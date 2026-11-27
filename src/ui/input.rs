@@ -83,6 +83,8 @@ pub(super) struct ScrollState {
   pub anchor: Option<UnitPoint>,
   /// Laid out once: the anchor's initial offset is behind it.
   pub laid: bool,
+  /// `offset` was asked for ([Ui::scroll_to]) since the last layout.
+  pub asked: bool,
   /// The offset the last layout left, which input and the view move on from.
   pub at: [f64; 2],
   /// Per axis, the last layout left the offset at the content's end and nothing moved it back:
@@ -119,7 +121,7 @@ impl ScrollState {
       self.stuck[ax] = end && (pin[ax].is_some() || req > self.at[ax]);
     }
 
-    (self.offset, self.at, self.laid) = (off, off, true);
+    (self.offset, self.at, self.laid, self.asked) = (off, off, true, false);
   }
 }
 
@@ -706,7 +708,7 @@ impl Ui<'_> {
   pub(crate) fn scroll_exact(&mut self, id: Id, offset: [f64; 2]) {
     let s = self.state::<ScrollState>(id);
     // Asked before the first layout, it opens there, not at its anchor.
-    (s.offset, s.pending, s.laid) = (offset, Point::default(), true);
+    (s.offset, s.pending, s.laid, s.asked) = (offset, Point::default(), true, true);
   }
 
   /// Scrolls `id` the least that shows `r` (in its content: (0, 0) is its top-left corner at

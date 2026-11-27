@@ -33,7 +33,7 @@ use std::hash::{BuildHasherDefault, Hash};
 use std::ops::Range;
 
 use super::input::{self, ScrollState};
-use super::{Flow, Id, Kind, Style, Ui, grow, px};
+use super::{Align, Flow, Id, Kind, Style, Ui, grow, px};
 use crate::text::FxHasher;
 
 /// How far past the viewport items are built, in points: a wheel step and more.
@@ -51,7 +51,7 @@ const GUESS: f64 = 32.0;
 struct Lazy {
   /// The space between items, as `ends` counts it.
   gap: f64,
-  /// Measured heights by item id, at `width`.
+  /// Measured heights by item id, at `width`, of the items the column has now.
   seen: HashMap<Id, f64, BuildHasherDefault<FxHasher>>,
   width: f64,
   /// The height of an item not measured: the mean of the first measured at this width, or of
@@ -62,9 +62,9 @@ struct Lazy {
   /// after it.
   heights: Vec<f64>,
   ends: Vec<f64>,
-  /// The ids of the first and last items when `heights` was indexed: other ones mean the items
-  /// changed, not only grew.
-  edges: (Id, Id),
+  /// The indices measured in `heights` and their items' ids: another item at one means the
+  /// items changed, not only grew.
+  measured: Vec<(usize, Id)>,
   /// The items built last pass, and the one at the viewport's top then: its index, id and
   /// top.
   built: Range<usize>,
@@ -96,23 +96,48 @@ impl Lazy {
   }
 
   /// Indexes the heights for the `n` items `item` names: grown at the end, the old indices
-  /// hold; else each is looked up by its id. Returns whether they changed.
+  /// hold; else each is looked up by its id. Returns whether they changed, which the measured
+  /// ones tell, each still at its item or not: what shows and has shown, not every item.
   fn index(&mut self, n: usize, item: &impl Fn(usize) -> Id) -> bool {
-    let edges = if n == 0 { (Id::ROOT, Id::ROOT) } else { (item(0), item(n - 1)) };
     let old = self.heights.len();
-    if edges == self.edges && n == old {
+    let held = n >= old && self.measured.iter().all(|&(i, id)| item(i) == id);
+    if held && n == old {
       return false;
     }
 
-    let grew = n > old && old > 0 && item(0) == self.edges.0 && item(old - 1) == self.edges.1;
-    if !grew {
+    // Indexed anew, the heights of the items gone go too.
+    let mut gone = HashMap::default();
+    if !held {
       self.heights.clear();
+      self.measured.clear();
+      gone = std::mem::take(&mut self.seen);
     }
 
-    let from = self.heights.len();
-    self.heights.extend((from..n).map(|i| self.seen.get(&item(i)).copied().unwrap_or(f64::NAN)));
-    self.edges = edges;
+    for i in self.heights.len()..n {
+      let id = item(i);
+      let h = gone.get(&id).or(self.seen.get(&id)).copied();
+      if let Some(h) = h {
+        self.seen.insert(id, h);
+        self.measured.push((i, id));
+      }
+
+      self.heights.push(h.unwrap_or(f64::NAN));
+    }
+
     true
+  }
+
+  /// The item `room` points from item `i`'s top: down, the first past it; up, the last within
+  /// it. Those not measured are as high as the nearest measured before them, `near` till one is.
+  fn reach(&self, mut i: usize, down: bool, mut room: f64, mut near: f64) -> usize {
+    let n = self.heights.len();
+    while room > 0.0 && (if down { i < n } else { i > 0 }) {
+      let j = if down { i } else { i - 1 };
+      near = if self.heights[j].is_nan() { near } else { self.heights[j] };
+      (room, i) = (room - near - self.gap, if down { i + 1 } else { j });
+    }
+
+    i
   }
 
   /// Where each item ends, with the gap after it, by the heights measured and the guess for
@@ -176,6 +201,7 @@ impl<'a> Ui<'a> {
       lz.width = c.size[0];
       lz.seen.clear();
       lz.heights.fill(f64::NAN);
+      lz.measured.clear();
       (lz.fresh, changed) = (true, true);
     }
 
@@ -184,6 +210,10 @@ impl<'a> Ui<'a> {
       let Some(r) = last.get(item_id(i)) else { continue };
       let h = r.size[1];
       (sum, k) = (sum + h, k + 1);
+      if lz.heights[i].is_nan() {
+        lz.measured.push((i, r.id));
+      }
+
       if lz.heights[i] != h {
         lz.heights[i] = h;
         lz.seen.insert(r.id, h);
@@ -200,15 +230,18 @@ impl<'a> Ui<'a> {
     }
 
     // The item at the viewport's top moved by what changed above it: the offset follows, so
-    // what shows stays put. Not while the anchor holds the area at its end.
+    // what shows stays put. Not while the anchor holds the area at its end, nor past an offset
+    // asked for since, which is in the content as it is now.
     let held = |ui: &Ui| {
       let st = area_id.and_then(|a| ui.st.store.peek::<ScrollState>(a));
       st.is_some_and(ScrollState::held)
     };
+    let asked = area_id.and_then(|a| self.st.store.peek::<ScrollState>(a)).is_some_and(|s| s.asked);
     if let (Some((i, at, was)), Some(a)) = (keep, area_id)
       && i < count
       && item_id(i) == at
       && !held(self)
+      && !asked
     {
       let by = lz.top(i) - was;
       if by != 0.0 {
@@ -247,7 +280,8 @@ impl<'a> Ui<'a> {
 
     // The offset the layout will take: the one asked within the last frame's content, grown or
     // shrunk by the column, or the end the anchor holds it at. Before the area is laid out, a
-    // window's height where its anchor opens it; outside one, everything.
+    // window's height where it was asked to scroll, or else where its anchor opens it; outside
+    // one, everything.
     let total = lz.total();
     let sc = area_id.and_then(|a| self.st.scroll_exact(a));
     let st = area_id.and_then(|a| self.st.store.peek::<ScrollState>(a));
@@ -259,6 +293,7 @@ impl<'a> Ui<'a> {
         (off, f64::from(vp.h))
       }
       (Some((off, vp)), ..) => (off[1], f64::from(vp.h)),
+      (None, _, Some(s)) if area.is_some() && s.laid => (s.offset[1], f64::from(self.size().h)),
       (None, _, st) if area.is_some() => {
         let view = f64::from(self.size().h);
         let y = st.and_then(|s| s.anchor).map_or(0.0, |a| f64::from(a.y));
@@ -267,26 +302,24 @@ impl<'a> Ui<'a> {
       _ => (0.0, f64::INFINITY),
     };
 
-    // Items above the viewport come a margin's worth at a time, when under half a margin is
-    // built: each new one moves what is below it by its guess's error, until the next pass.
+    // Around the viewport by the heights from its top item on, one not measured yet as high
+    // as the nearest measured toward it, or the ones built last on average (items near each
+    // other alike, unlike a guess from far off), so a pass builds enough to fill it and those
+    // it adds above are measured together.
     let y = off - top;
+    let near = if k > 0 { sum / f64::from(k) } else { lz.guess.unwrap_or(GUESS) };
+    let at = lz.at(y).min(n);
+    let top_at = lz.top(at) - y;
+    let above = |room: f64| lz.reach(at, false, room + top_at, near);
+
+    // Items above the viewport come a margin's worth at a time, when under half a margin is
+    // built: each new one moves what is below it by its height's error, until the next pass.
     let first = match lz.built.start.min(n) {
-      s if s <= lz.at(y - MARGIN / 2.0) && s >= lz.at(y - 2.0 * MARGIN) => s,
-      _ => lz.at(y - MARGIN).min(n),
+      s if s <= above(MARGIN / 2.0) && s >= above(2.0 * MARGIN) => s,
+      _ => above(MARGIN),
     };
 
-    // Past the viewport by a margin: by the ends, and by the heights from its top item on, one
-    // not measured yet as high as the nearest measured above it, or the ones built last on
-    // average (items near each other alike, unlike a guess from far off), so a pass builds
-    // enough to fill it.
-    let mut near = if k > 0 { sum / f64::from(k) } else { lz.guess.unwrap_or(GUESS) };
-    let (mut last, mut h) = (lz.at(y).min(n), 0.0);
-    let top_at = if last < n { lz.top(last) - y } else { 0.0 };
-    while last < n && top_at + h < view + MARGIN {
-      near = if lz.heights[last].is_nan() { near } else { lz.heights[last] };
-      (h, last) = (h + near + gap, last + 1);
-    }
-
+    let last = lz.reach(at, true, view + MARGIN - top_at, near);
     let end = (lz.at(y + view + MARGIN) + 1).max(last).min(n);
     let shown = first..end.max(first);
     // Past the end, the last item's gap is not the column's.
@@ -311,8 +344,10 @@ impl<'a> Ui<'a> {
             kept = Some(ui.st.tree.nodes.len() as u32);
           }
 
+          // Each in a box across the column, placed in it as the column's style aligns.
           ui.next_id = Some((item_id(i), false));
-          ui.col(Style::new().w(grow()), |ui| item(ui, i));
+          let row = Style { align: [style.align[0], Align::Start], ..Style::new().w(grow()) };
+          ui.col(row, |ui| item(ui, i));
         }
       });
 
@@ -359,9 +394,10 @@ fn spacer(ui: &mut Ui, h: f64) {
 
 #[cfg(test)]
 mod tests {
+  use super::Lazy;
   use crate::app::{App, Event, Phase};
   use crate::scene::{Point, Size};
-  use crate::ui::{Id, Style, TextStyle, Theme, Ui, UnitPoint, grow, px};
+  use crate::ui::{Align, Id, Style, TextStyle, Theme, Ui, UnitPoint, grow, px};
   use crate::{Harness, Modifiers};
 
   /// Item `i`'s height in [Mixed]: 20 to 119, in no order.
@@ -369,11 +405,12 @@ mod tests {
     20.0 + (i * 37 % 100) as f32
   }
 
-  /// A scroll area 300 high over a prefix `pre` high and a column of `n` items of mixed heights
-  /// (`wide` makes each half as high) in a box of `col`, the item `reveal` asked for in the next
-  /// view; at the bottom anchor when `bottom`. Counts the items it builds.
+  /// A scroll area 300 high over a prefix `pre` high and a column of `n` items keyed `order`, of
+  /// mixed heights (`wide`: half as high), in a box of `col`, the item `reveal` asked for in the
+  /// next view; at the bottom anchor when `bottom`. Counts the items it builds.
   struct Mixed {
     n: usize,
+    order: Vec<usize>,
     pre: f32,
     col: Style,
     bottom: bool,
@@ -385,7 +422,8 @@ mod tests {
   impl Mixed {
     fn new(n: usize) -> Self {
       let col = Style::new().w(grow());
-      Self { n, pre: 0.0, col, bottom: false, wide: false, reveal: None, built: 0 }
+      let order = (0..n).collect();
+      Self { n, order, pre: 0.0, col, bottom: false, wide: false, reveal: None, built: 0 }
     }
 
     /// Items 10 apart in a box padded 12 above and 20 below.
@@ -400,7 +438,7 @@ mod tests {
         ui.reveal_item(Id::of("col"), i);
       }
 
-      let wide = self.wide;
+      let (wide, order) = (self.wide, &self.order);
       let area = Style::new().w(grow()).h(px(300.0));
       let ui = if self.bottom { ui.default_scroll_anchor(UnitPoint::BOTTOM) } else { ui };
       let built = &mut self.built;
@@ -409,10 +447,11 @@ mod tests {
         ui.id("col").lazy_col(
           self.col,
           self.n,
-          |i| i,
+          |i| order[i],
           |ui, i| {
             *built += 1;
-            let h = if wide { height(i) / 2.0 } else { height(i) };
+            let h = height(order[i]);
+            let h = if wide { h / 2.0 } else { h };
             ui.el(Style::new().h(px(h)));
           },
         );
@@ -574,6 +613,22 @@ mod tests {
     assert!(top >= 0.0 && end <= 300.0, "{top}..{end}");
   }
 
+  /// Two measured items of other heights swapped inside the column, the first and last kept: the
+  /// one out of view takes the other's height, and the column's stays.
+  #[test]
+  fn items_swapped_inside_keep_their_heights() {
+    let mut h = Harness::new(Mixed::new(3000), Size::new(200.0, 300.0), 1.0);
+    h.frame();
+    h.app_mut().reveal = Some(1500);
+    settle(&mut h);
+    assert_ne!(height(2), height(1500));
+    let was = h.rect(Id::of("col")).unwrap().h;
+    h.app_mut().order.swap(2, 1500);
+    settle(&mut h);
+    assert_eq!(shown(&h, 2).map(|s| s.1 - s.0), Some(height(2)), "item 2, at 1500");
+    assert_eq!(h.rect(Id::of("col")).unwrap().h, was);
+  }
+
   /// At the top, the first item is under the padding; the column is as high as its items, the
   /// gaps between them and its padding.
   #[test]
@@ -645,13 +700,19 @@ mod tests {
     assert_eq!(narrow.h, h.app().narrow, "{narrow:?}");
   }
 
-  /// A scroll area 300 high over a column of `n` items, of `high(i)` points and `gap` apart, a
-  /// box 2000 high after it, scrolled to `to` in the next view.
+  /// A scroll area 300 high over a column of `n` items, `gap` apart: the first `tall` as high
+  /// as `high[0]`, the rest as `high[1]`; a box 2000 high after it; scrolled to `to` in the
+  /// next view; anchored at the `bottom` or the top. Each item is a box 20 wide, `("cell", i)`,
+  /// aligned across as `align` says.
+  #[derive(Default)]
   struct Heights {
     n: usize,
-    high: fn(usize) -> f32,
+    tall: usize,
+    high: [f32; 2],
     gap: f32,
     to: Option<f32>,
+    bottom: bool,
+    align: Align,
   }
 
   impl App for Heights {
@@ -660,9 +721,14 @@ mod tests {
         ui.scroll_to(Id::of("area"), Point::new(0.0, y));
       }
 
-      let (high, col) = (self.high, Style::new().w(grow()).gap(self.gap));
+      let (tall, high) = (self.tall, self.high);
+      let col = Style::new().w(grow()).gap(self.gap).align(self.align, Align::Start);
+      let ui = if self.bottom { ui.default_scroll_anchor(UnitPoint::BOTTOM) } else { ui };
       ui.id("area").scroll_area(Style::new().w(grow()).h(px(300.0)), |ui| {
-        let item = |ui: &mut Ui, i| _ = ui.el(Style::new().h(px(high(i))));
+        let item = |ui: &mut Ui, i| {
+          let cell = Style::new().w(px(20.0)).h(px(high[usize::from(i >= tall)]));
+          _ = ui.id(("cell", i)).el(cell);
+        };
         ui.id("col").lazy_col(col, self.n, |i| i, item);
         ui.el(Style::new().h(px(2000.0)));
       });
@@ -672,7 +738,7 @@ mod tests {
   /// Scrolled past, a spaced column keeps its height: its items and the gaps between them.
   #[test]
   fn a_spaced_column_scrolled_past_keeps_its_height() {
-    let app = Heights { n: 5, high: |_| 20.0, gap: 10.0, to: None };
+    let app = Heights { n: 5, tall: 5, high: [20.0; 2], gap: 10.0, ..Heights::default() };
     let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
     settle(&mut h);
     h.app_mut().to = Some(1000.0);
@@ -680,18 +746,80 @@ mod tests {
     assert_eq!(h.rect(Id::of("col")).unwrap().h, 140.0);
   }
 
-  /// Items far shorter than those measured first fill the viewport the frame they show in.
+  /// Items far shorter than those measured first fill the viewport from the frame they show in.
   #[test]
   fn short_items_after_tall_ones_fill_the_viewport() {
-    let high = |i| if i < 50 { 1000.0 } else { 1.0 };
-    let app = Heights { n: 2000, high, gap: 0.0, to: None };
+    let cases = [(50, [1000.0, 1.0], 50_000.0), (1000, [500.0, 20.0], 510_000.0)];
+    let cases = cases.into_iter().chain([(1000, [500.0, 1.0], 510_000.0)]);
+    for (tall, high, to) in cases {
+      let app = Heights { n: tall + 1000, tall, high, ..Heights::default() };
+      let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
+      h.frame();
+      h.app_mut().to = Some(to);
+      for frame in 0..4 {
+        h.redraw();
+        h.frame();
+
+        // Every frame, the items shown cover it, top to bottom.
+        let vp = h.rect(Id::of("area")).unwrap();
+        let items = (0..tall + 1000).filter_map(|i| h.rect(Id::of("col").key(i)));
+        let (top, end) =
+          items.fold((f32::MAX, f32::MIN), |(t, e), r| (t.min(r.y), e.max(r.y + r.h)));
+        assert!(top <= vp.y && end >= vp.y + vp.h, "{high:?} at {to}, frame {frame}: {top}..{end}");
+      }
+    }
+  }
+
+  /// Asked to scroll before its first layout, the area opens there, not at its anchor.
+  #[test]
+  fn a_scroll_asked_first_builds_there() {
+    let (to, bottom) = (Some(0.0), true);
+    let app = Heights { n: 100, tall: 100, high: [1000.0; 2], to, bottom, ..Heights::default() };
     let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
-    h.frame();
-    h.app_mut().to = Some(50_000.0);
-    h.redraw();
-    h.frame();
-    let vp = h.rect(Id::of("area")).unwrap();
-    let bottom = (0..2000).filter_map(|i| h.rect(Id::of("col").key(i))).map(|r| r.y + r.h);
-    assert!(bottom.fold(f32::MIN, f32::max) >= vp.y + vp.h, "the viewport filled");
+    settle(&mut h);
+    assert_eq!(h.scroll(Id::of("area")).map(|s| s.offset.y), Some(0.0));
+    assert!(h.rect(Id::of("col").key(0)).is_some(), "the first item built");
+  }
+
+  /// An offset asked for as the items above it change is the one taken, not moved with them.
+  #[test]
+  fn a_scroll_asked_as_the_gap_changes_is_taken() {
+    let mut h = Harness::new(
+      Heights { n: 100, tall: 100, high: [20.0; 2], ..Heights::default() },
+      Size::new(200.0, 300.0),
+      1.0,
+    );
+    h.app_mut().to = Some(1000.0);
+    settle(&mut h);
+    (h.app_mut().gap, h.app_mut().to) = (10.0, Some(0.0));
+    settle(&mut h);
+    assert_eq!(h.scroll(Id::of("area")).map(|s| s.offset.y), Some(0.0));
+    assert!(h.rect(Id::of("col").key(0)).is_some(), "the first item built");
+  }
+
+  /// Items sit across the column as its style aligns them, as in a plain column.
+  #[test]
+  fn items_align_as_the_column_does() {
+    for (align, x) in [(Align::Start, 0.0), (Align::Center, 90.0), (Align::End, 180.0)] {
+      let app = Heights { n: 3, tall: 3, high: [20.0; 2], align, ..Heights::default() };
+      let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
+      settle(&mut h);
+      let area = h.rect(Id::of("area")).unwrap();
+      assert_eq!(h.rect(Id::of(("cell", 1))).map(|r| r.x - area.x), Some(x), "{align:?}");
+    }
+  }
+
+  /// Items indexed anew keep the heights of those still there alone.
+  #[test]
+  fn the_heights_of_items_gone_go() {
+    let mut lz = Lazy::default();
+    for k in 0..100 {
+      lz.index(1, &|_| Id::of(k));
+      lz.heights[0] = 20.0;
+      lz.seen.insert(Id::of(k), 20.0);
+      lz.measured.push((0, Id::of(k)));
+    }
+
+    assert_eq!(lz.seen.len(), 1);
   }
 }
