@@ -546,9 +546,9 @@ nimbo: `ui.menu("Actions", |ui| { ui.menu_item("Copy"); })`
 
 ### Lazy column
 
-SwiftUI: `LazyVStack { ForEach(…) }`
+SwiftUI: `LazyVStack(spacing: 0) { ForEach(…) }`
 
-nimbo: `ui.lazy_col(n, |i| i, |ui, i| { … })`
+nimbo: `ui.lazy_col(Style::new(), n, |i| i, |ui, i| { … })`
 
 ![Lazy column](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/lazy-column.png)
 
