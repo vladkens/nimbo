@@ -13,7 +13,7 @@ use super::{
 };
 use crate::scene::Size;
 use crate::text::edit::graphemes;
-use crate::text::{Font, FxHasher, Ink, Memo, Metrics};
+use crate::text::{Font, FxHasher, Ink, Memo, Metrics, whole};
 use crate::ui::Run;
 use crate::ui::attributed::fonts;
 
@@ -252,17 +252,38 @@ pub fn wrap(t: &mut Tree, m: &mut dyn Measure, kept: &mut Kept) {
       for l in &mut t.lines[start as usize..] {
         l.stop = t.stops.len() as u32;
         let (a, b) = ((l.start - start_at) as usize, (l.end - start_at) as usize);
-        let stops = kept.stops.get(style.font, &sp.s[a..b], sp.key(a, b, 0), || {
-          let mut v = Vec::new();
-          sp.stops(m, a, b, &mut v);
-          v.iter_mut().for_each(|s| s.at -= a as u32);
-          v
-        });
-        t.stops.extend(stops.iter().map(|s| Stop { at: a as u32 + s.at, ..*s }));
+        line_stops(sp, (a, b), m, &mut kept.stops, &mut t.stops);
       }
 
       e.stops = (first, t.stops.len() as u32);
     }
+  }
+}
+
+/// Pushes the caret stops of line `a..b` of `sp`, each line's kept: a long line's by its pieces
+/// ([Measure::pieces]), each kept, so an edit measures the piece it is in again.
+fn line_stops(
+  sp: Span,
+  (a, b): (usize, usize),
+  m: &mut dyn Measure,
+  kept: &mut Memo<Vec<Stop>>,
+  out: &mut Vec<Stop>,
+) {
+  let pieces = if sp.runs.is_empty() { m.pieces(&sp.s[a..b]) } else { whole(b - a) };
+  let mut x = 0.0;
+  for r in pieces.iter() {
+    let (pa, pb) = (a + r.start, a + r.end);
+    let stops = kept.get(sp.style.font, &sp.s[pa..pb], sp.key(pa, pb, 0), || {
+      let mut v = Vec::new();
+      sp.stops(m, pa, pb, &mut v);
+      v.iter_mut().for_each(|s| s.at -= pa as u32);
+      v
+    });
+
+    // A piece's first stop is where the one before ended.
+    let (skip, from, at) = (usize::from(r.start > 0), x, pa as u32);
+    out.extend(stops[skip..].iter().map(|s| Stop { at: at + s.at, x: from + s.x }));
+    x = from + stops.last().map_or(0.0, |s| s.x);
   }
 }
 

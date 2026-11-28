@@ -3,7 +3,9 @@
 //! Text: shaping through the platform's text backend (`platform::text`: CoreText on
 //! macOS) with a shaped-line cache, glyphs rasterized by it into an R8 atlas and colour glyphs
 //! (emoji) into an RGBA one (`atlas`). Fonts are shaped at their point size; only glyph bitmaps
-//! are made at the pixel size. Everything here but the backend is portable.
+//! are made at the pixel size. A line longer than [LONG] is shaped, measured and drawn in pieces
+//! cut by its content ([TextSystem::pieces]), so typing into a megabyte on one line shapes the
+//! piece it types in, not the line. Everything here but the backend is portable.
 
 mod atlas;
 pub(crate) mod edit;
@@ -11,6 +13,7 @@ mod memo;
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 pub(crate) use atlas::{ATLAS_SIZE, AtlasGlyph, COLOR_ATLAS_SIZE, Upload};
@@ -22,6 +25,12 @@ use crate::platform::text::{self as sys, Face};
 
 /// Shaped lines kept before eviction starts dropping those not drawn in the last frame.
 const LINE_CAP: usize = 4096;
+/// A line longer than this, in bytes, is shaped in pieces ([pieces]), each kept apart: an edit
+/// of a megabyte on one line shapes the piece it is in, not the line.
+pub(crate) const LONG: usize = 8 << 10;
+/// Long lines kept whole besides their pieces: a long line edited makes one per keystroke, each
+/// as big as its text.
+const LONG_KEPT: usize = 4;
 /// Faces kept (fonts at every size asked, and their fallbacks) before the text system starts
 /// over: an app animating a font size makes a face per size.
 const FACE_CAP: usize = 256;
@@ -155,6 +164,19 @@ pub(crate) struct Ink {
   pub down: f32,
 }
 
+impl Ink {
+  /// Each side the farther of the two.
+  pub(crate) fn max(self, o: Ink) -> Ink {
+    let (a, b) = (self, o);
+    Ink {
+      left: a.left.max(b.left),
+      right: a.right.max(b.right),
+      up: a.up.max(b.up),
+      down: a.down.max(b.down),
+    }
+  }
+}
+
 #[derive(Debug)]
 pub(crate) struct Line {
   pub glyphs: Vec<Glyph>,
@@ -194,6 +216,11 @@ pub(crate) struct TextSystem {
   /// allocates nothing.
   lines: HashMap<u64, Entry, BuildHasherDefault<FxHasher>>,
   line_cap: usize,
+  /// The keys of the long lines in `lines`, the oldest first; at most [LONG_KEPT].
+  long: Vec<u64>,
+  /// The pieces of the long lines asked last ([TextSystem::pieces]), the newest first; at most
+  /// [LONG_KEPT].
+  cuts: Vec<(Box<str>, Pieces)>,
   atlas: Atlas,
   color_atlas: Atlas,
   uploads: Vec<Upload>,
@@ -219,6 +246,8 @@ impl TextSystem {
       ink: HashMap::default(),
       lines: HashMap::default(),
       line_cap: LINE_CAP,
+      long: Vec::new(),
+      cuts: Vec::new(),
       atlas: Atlas::new(ATLAS_SIZE, false),
       color_atlas: Atlas::new(COLOR_ATLAS_SIZE, true),
       uploads: Vec::new(),
@@ -316,7 +345,40 @@ impl TextSystem {
   }
 
   pub(crate) fn measure(&mut self, s: &str, font: Font) -> f32 {
-    self.layout(s, font).width
+    self.extent(s, font).0
+  }
+
+  /// The pieces a line longer than [LONG] is shaped, measured and drawn in ([cut]), kept for the
+  /// last few lines asked: a frame asks for its line several times.
+  pub(crate) fn pieces(&mut self, s: &str) -> Pieces {
+    if let Some(k) = self.cuts.iter().position(|(t, _)| **t == *s) {
+      let e = self.cuts.remove(k);
+      let r = e.1.clone();
+      self.cuts.insert(0, e);
+      return r;
+    }
+
+    let r: Pieces = cut(s).into();
+    self.cuts.insert(0, (s.into(), r.clone()));
+    self.cuts.truncate(LONG_KEPT);
+    r
+  }
+
+  /// The advance width of `s` and how far its ink reaches, as [TextSystem::layout]'s line; a long
+  /// line's by its pieces, not joined.
+  pub(crate) fn extent(&mut self, s: &str, font: Font) -> (f32, Ink) {
+    if s.len() <= LONG {
+      let line = self.layout(s, font);
+      return (line.width, line.ink);
+    }
+
+    let (mut w, mut ink) = (0.0, Ink::default());
+    for r in self.pieces(s).iter().cloned() {
+      let p = self.layout(&s[r], font);
+      (w, ink) = (w + p.width, ink.max(p.ink));
+    }
+
+    (w, ink)
   }
 
   /// Calls `f(offset, x)` for every grapheme boundary of `s` in order, the start and the end
@@ -324,6 +386,26 @@ impl TextSystem {
   /// (a ligature) is placed in proportion to its bytes. Left-to-right text only: the
   /// positions of right-to-left runs come out in logical order, not visual.
   pub(crate) fn carets(&mut self, s: &str, font: Font, mut f: impl FnMut(usize, f32)) {
+    if s.len() <= LONG {
+      return self.line_carets(s, font, &mut f);
+    }
+
+    // A long line's by its pieces, each going on from where the one before ends.
+    let mut x = 0.0;
+    for r in self.pieces(s).iter().cloned() {
+      let (at, start) = (r.start, x);
+      self.line_carets(&s[r], font, &mut |i, cx| {
+        if i > 0 || at == 0 {
+          f(at + i, start + cx);
+        }
+
+        x = start + cx;
+      });
+    }
+  }
+
+  /// [TextSystem::carets] of `s` shaped whole.
+  fn line_carets(&mut self, s: &str, font: Font, f: &mut dyn FnMut(usize, f32)) {
     let line = self.layout(s, font);
     let (g, at) = (&line.glyphs, &line.clusters);
     // The first glyph of the cluster after glyph `k`.
@@ -374,10 +456,41 @@ impl TextSystem {
       e.frame = self.frame;
       return e.line.clone();
     }
-    let line = Rc::new(self.shape(s, face));
+
+    // A long line by its pieces; a few kept whole, each as big as its text.
+    let line =
+      Rc::new(if s.len() > LONG { self.joined(s, font, face) } else { self.shape(s, face) });
     let entry = Entry { face, text: s.into(), line: line.clone(), frame: self.frame };
     self.lines.insert(key, entry);
+    if s.len() > LONG {
+      self.long.push(key);
+      if self.long.len() > LONG_KEPT {
+        let old = self.long.remove(0);
+        self.lines.remove(&old);
+      }
+    }
+
     line
+  }
+
+  /// A long line's pieces ([pieces]) shaped apart, each cached, and laid side by side; one
+  /// piece is shaped whole.
+  fn joined(&mut self, s: &str, font: Font, face: u16) -> Line {
+    let mut out =
+      Line { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, ink: Ink::default() };
+    for r in self.pieces(s).iter().cloned() {
+      if r.len() == s.len() {
+        return self.shape(s, face);
+      }
+
+      let (p, at) = (self.layout(&s[r.clone()], font), r.start as u32);
+      let x = out.width;
+      out.glyphs.extend(p.glyphs.iter().map(|g| Glyph { x: g.x + x, ..*g }));
+      out.clusters.extend(p.clusters.iter().map(|&c| c + at));
+      (out.ink, out.width) = (out.ink.max(p.ink), out.width + p.width);
+    }
+
+    out
   }
 
   /// The atlas slot of a glyph at one of 4 horizontal subpixel offsets, `sub` (colour glyphs have
@@ -475,6 +588,60 @@ impl TextSystem {
   }
 }
 
+/// The pieces a long line is shaped in ([TextSystem::pieces]), cut by content, not by place, so an
+/// edit moves the bounds of its own piece alone: after a space ending a word whose hash picks it,
+/// at least [PIECE] bytes on (one word in 64, more the longer the piece); with no such space, at
+/// a grapheme boundary the hash of the bytes before it picks, 4 × [PIECE] on; past [LONG] bytes
+/// at any boundary, so no piece is a long line itself (a run of `=`, of flags). Shaping stops at
+/// the cuts: no kerning across them, and right-to-left words keep the pieces' order.
+fn cut(s: &str) -> Vec<Range<usize>> {
+  // FxHash's high bits: its low ones follow the last bytes alone.
+  let hash = |x: &[u8]| {
+    let mut h = FxHasher::default();
+    h.write(x);
+    h.finish() >> 32
+  };
+
+  let b = s.as_bytes();
+  let (mut out, mut start, mut word) = (Vec::new(), 0, 0);
+  for (i, &c) in b.iter().enumerate() {
+    let end = i + 1;
+    let cut = match c {
+      // The longer the piece, the more words pick a cut: text of few words in a loop still
+      // gets one.
+      b' ' => {
+        let odds = (64 * PIECE / (end - start).max(1)).max(1) as u64;
+        let picked = end - start >= PIECE && hash(&b[word..i]) % odds == 0;
+        word = end;
+        picked
+      }
+      _ => end - start >= 4 * PIECE && end < b.len() && hash(&b[end - 8..end]) % 1024 == 0,
+    } || end - start >= LONG && end < b.len();
+
+    if cut && s.is_char_boundary(end) && edit::is_boundary(s, end) {
+      out.push(start..end);
+      start = end;
+    }
+  }
+
+  if start < s.len() || out.is_empty() {
+    out.push(start..s.len());
+  }
+
+  out
+}
+
+/// A long line's pieces, byte ranges of it in order ([TextSystem::pieces]).
+pub(crate) type Pieces = Rc<[Range<usize>]>;
+
+/// One piece, all of a line `0..len`.
+pub(crate) fn whole(len: usize) -> Pieces {
+  std::iter::once(0..len).collect()
+}
+
+/// The least bytes of a piece of a long line that ends at a space ([cut]).
+const PIECE: usize = 1 << 10;
+
 /// FxHash (rustc's hasher): a multiply and a rotate per word, enough for cache keys.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FxHasher(u64);
@@ -539,6 +706,89 @@ mod tests {
     ts.end_frame();
     assert_eq!(ts.lines.len(), 1);
     assert!(!Rc::ptr_eq(&a, &ts.layout("hello", font)));
+  }
+
+  /// `n` bytes of words of 2 to 17 letters, or with `spaces` off one word of letters and flags,
+  /// the same for a seed.
+  fn words(n: usize, spaces: bool) -> String {
+    let (mut s, mut x) = (String::new(), 7u64);
+    while s.len() < n {
+      x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+      for k in 0..2 + (x >> 60) as usize {
+        s.push((b'a' + ((x >> (k * 3)) % 26) as u8) as char);
+      }
+
+      s.push_str(if spaces {
+        " "
+      } else if x % 7 == 0 {
+        "🇺🇦"
+      } else {
+        ""
+      });
+    }
+
+    s
+  }
+
+  /// A long line is cut by its content: the pieces cover it, end where a grapheme does, and an
+  /// edit inside one leaves the others as they were, those after it moved along.
+  #[test]
+  fn a_long_line_is_cut_by_its_content() {
+    for spaces in [true, false] {
+      let s = words(256 << 10, spaces);
+      let old = cut(&s);
+      assert!(old.len() > 8, "{} pieces", old.len());
+      assert!(old.windows(2).all(|w| w[0].end == w[1].start) && old.last().unwrap().end == s.len());
+      assert!(old.iter().all(|r| edit::is_boundary(&s, r.end)));
+
+      // One letter typed in the middle of the fourth piece.
+      let at = (old[3].start + old[3].end) / 2;
+      let at = (at..).find(|&i| s.is_char_boundary(i)).unwrap();
+      let t = format!("{}x{}", &s[..at], &s[at..]);
+      let texts = |s: &str, r: &[Range<usize>]| r.iter().map(|r| s[r.clone()].to_owned()).collect();
+      let (was, now): (Vec<String>, Vec<String>) = (texts(&s, &old), texts(&t, &cut(&t)));
+      let new = now.iter().filter(|p| !was.contains(p)).count();
+      assert!(new <= 2, "spaces {spaces}: {new} pieces changed");
+    }
+
+    assert!(cut("short").iter().eq(std::iter::once(&(0..5))));
+  }
+
+  /// Text no hash cuts (a run of one character, of flags) is cut past [LONG] bytes, so each piece
+  /// stays shaped from frame to frame: one taken for a long line would be shaped again whole.
+  #[test]
+  fn a_piece_is_never_a_long_line() {
+    let (mut ts, font) = (TextSystem::new(2.0), Font::ui(13.0));
+    for run in ["=", "🇺🇦"] {
+      let s = (0..6).map(|_| run.repeat((24 << 10) / run.len()) + " wK ").collect::<String>();
+      let pieces = ts.pieces(&s);
+      assert!(pieces.len() >= 18 && pieces.iter().all(|r| r.len() <= LONG + 8), "{pieces:?}");
+      assert!(pieces.iter().all(|r| edit::is_boundary(&s, r.end)));
+
+      let line =
+        |ts: &mut TextSystem| pieces.iter().map(|r| ts.layout(&s[r.clone()], font)).collect();
+      let (was, now): (Vec<_>, Vec<_>) = (line(&mut ts), line(&mut ts));
+      assert!(was.iter().zip(&now).all(|(a, b)| Rc::ptr_eq(a, b)));
+    }
+  }
+
+  /// A long line is measured, stopped at and shaped by its pieces: an edit shapes the piece it
+  /// is in, and its caret stops run on from piece to piece up to its width.
+  #[test]
+  fn an_edit_of_a_long_line_shapes_one_piece() {
+    let (mut ts, font) = (TextSystem::new(2.0), Font::ui(13.0));
+    let s = words(64 << 10, true);
+    let (w, _) = ts.extent(&s, font);
+    let mut stops = Vec::new();
+    ts.carets(&s, font, |i, x| stops.push((i, x)));
+    assert_eq!(stops.len(), edit::graphemes(&s).count() + 1);
+    assert!(stops.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 <= p[1].1));
+    assert_eq!(stops.last().copied(), Some((s.len(), w)));
+
+    let shaped = ts.lines.len();
+    let t = format!("{}x{}", &s[..s.len() / 2], &s[s.len() / 2..]);
+    ts.extent(&t, font);
+    assert!(ts.lines.len() - shaped <= 2, "{} shaped", ts.lines.len() - shaped);
   }
 
   #[test]

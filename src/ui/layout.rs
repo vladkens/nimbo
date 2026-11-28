@@ -21,7 +21,7 @@ use super::{Align, Axes, Clip, Dim, Float, Id, Style, TextLines, TextStyle, Trun
 use crate::keys::Binding;
 use crate::scene::{Color, ImageId, Images, Rect, Size};
 use crate::text::edit::next_grapheme;
-use crate::text::{Font, FxHasher, Ink, Metrics, TextSystem};
+use crate::text::{Font, FxHasher, Ink, LONG, Metrics, Pieces, TextSystem, whole};
 use crate::ui::CoordinateSpace;
 
 /// Slack for float sums when comparing sizes, in points.
@@ -55,6 +55,12 @@ pub(crate) trait Measure {
 
       i = next_grapheme(s, i);
     }
+  }
+
+  /// The pieces a long line is measured in, side by side ([TextSystem::pieces]): its stops are
+  /// kept per piece, so an edit finds those of the piece it is in again. By default one.
+  fn pieces(&mut self, s: &str) -> Pieces {
+    whole(s.len())
   }
 }
 
@@ -711,8 +717,7 @@ impl Measure for Sys<'_> {
   }
 
   fn line(&mut self, s: &str, font: Font) -> (f32, Ink) {
-    let line = self.text.layout(s, font);
-    (line.width, line.ink)
+    self.text.extent(s, font)
   }
 
   fn metrics(&mut self, font: Font) -> Metrics {
@@ -726,6 +731,13 @@ impl Measure for Sys<'_> {
 
   fn stops(&mut self, s: &str, font: Font, base: u32, out: &mut Vec<Stop>) {
     self.text.carets(s, font, |i, x| out.push(Stop { at: base + i as u32, x }));
+  }
+
+  fn pieces(&mut self, s: &str) -> Pieces {
+    match s.len() > LONG {
+      true => self.text.pieces(s),
+      false => whole(s.len()),
+    }
   }
 }
 

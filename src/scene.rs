@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use crate::geom::{Axis, Color, Point, Rect, Size, alpha, mix, rgb};
-use crate::text::{Font, Line, Metrics, TextSystem};
+use crate::text::{Font, LONG, Line, Metrics, TextSystem};
 
 // MARK: Instances
 
@@ -483,9 +483,27 @@ impl Frame<'_> {
   /// the clip are skipped before they take an atlas slot (a long line scrolled sideways), as is
   /// fully transparent text.
   pub fn text(&mut self, x: f32, y: f32, s: &str, font: Font, color: Color) -> f32 {
-    let line = self.text.layout(s, font);
-    self.glyphs(x, y, &line, |_| color);
-    line.width
+    if s.len() <= LONG {
+      let line = self.text.layout(s, font);
+      self.glyphs(x, y, &line, |_| color);
+      return line.width;
+    }
+
+    // A long line by its pieces, those out of view skipped by their width.
+    let frame = Rect::new(0.0, 0.0, self.size.w, self.size.h);
+    let view = self.scene.clip().map_or(frame, |c| c.intersect(frame));
+    let mut w = 0.0;
+    for r in self.text.pieces(s).iter().cloned() {
+      let line = self.text.layout(&s[r], font);
+      let (a, b) = (x + w - line.ink.left, x + w + line.width + line.ink.right);
+      if b >= view.x - 1.0 && a <= view.x + view.w + 1.0 {
+        self.glyphs(x + w, y, &line, |_| color);
+      }
+
+      w += line.width;
+    }
+
+    w
   }
 
   /// Draws `line`, shaped by the text system, as [Frame::text] draws its text: each glyph in the
