@@ -77,18 +77,31 @@ pub fn languages() -> Vec<String> {
 }
 
 /// The user's short date as a `strftime` pattern (`%d.%m.%Y`, `%m/%d/%y`): the C library's
-/// `nl_langinfo(D_FMT)` for `LC_TIME`; `None` in the `C` locale (`%m/%d/%y`, which is no one's).
+/// `nl_langinfo_l(D_FMT)` for the environment's `LC_TIME`, its own locale, so whether GTK set the
+/// process's yet doesn't matter; `None` in the `C` locale (`%m/%d/%y`, which is no one's).
 pub fn date_pattern() -> Option<String> {
-  // glibc's and musl's `D_FMT`, <langinfo.h>.
+  // glibc's and musl's `D_FMT` and `LC_TIME_MASK`, <langinfo.h> and <locale.h>.
   const D_FMT: c_int = 0x20029;
+  const LC_TIME_MASK: c_int = 1 << 2;
   unsafe extern "C" {
-    fn nl_langinfo(item: c_int) -> *const c_char;
+    fn newlocale(mask: c_int, locale: *const c_char, base: *mut c_void) -> *mut c_void;
+    fn nl_langinfo_l(item: c_int, locale: *mut c_void) -> *const c_char;
+    fn freelocale(locale: *mut c_void);
   }
 
-  // SAFETY: a string the C library keeps, read before another call can change it.
-  let p = unsafe { nl_langinfo(D_FMT) };
-  let s = (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())?;
-  (s != "%m/%d/%y").then_some(s)
+  // SAFETY: a locale from the environment (`""`), read and freed here; the string it keeps is
+  // copied before it goes.
+  unsafe {
+    let loc = newlocale(LC_TIME_MASK, c"".as_ptr(), null_mut());
+    if loc.is_null() {
+      return None;
+    }
+
+    let p = nl_langinfo_l(D_FMT, loc);
+    let s = (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
+    freelocale(loc);
+    s.filter(|s| s != "%m/%d/%y")
+  }
 }
 
 /// Today in the user's time zone as (year, month, day): the C library's `localtime_r`.
