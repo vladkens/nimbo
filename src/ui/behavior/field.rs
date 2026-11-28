@@ -276,6 +276,8 @@ impl Ui<'_> {
     let disabled = self.begin(id, role).is_some();
     let mut st = std::mem::take(self.state::<FieldState>(id));
     (st.text_id, st.editing) = (id.key("text"), Editing::Field(kind));
+    // A field edits plain text: the runs a selectable text under its id had go.
+    st.runs.clear();
     st.ed.multiline = kind == FieldKind::MultiLine;
     self.revealed(&mut st);
     // A value from the app reveals the caret too.
@@ -997,6 +999,32 @@ mod tests {
       let style = Theme::PLATES_LIGHT.field().text;
       ui.id("t").selectable_text(&self.0, style);
     }
+  }
+
+  /// Selectable styled text, or a field over `field` under the same id.
+  struct Turns(AttributedString, Option<String>);
+
+  impl App for Turns {
+    fn view(&mut self, ui: &mut Ui) {
+      let style = Theme::PLATES_LIGHT.field().text;
+      match &mut self.1 {
+        Some(text) => _ = ui.id("t").text_field(text, ""),
+        None => _ = ui.id("t").selectable_text(&self.0, style),
+      }
+    }
+  }
+
+  /// A field taking a selectable text's place under its id draws its own text without the runs.
+  #[test]
+  fn a_field_after_styled_text_drops_its_runs() {
+    let (bold, plain) = (Attributes::new().weight(Weight::Bold), Attributes::new());
+    let mut s = AttributedString::new();
+    s.push("a", bold).push("b", plain);
+    let mut h = Harness::new(Turns(s, None), Size::new(200.0, 100.0), 1.0);
+    h.frame();
+    h.app_mut().1 = Some("é".into());
+    h.frame();
+    assert_eq!(h.text(Id::of("t")), Some("é"));
   }
 
   /// Runs alike in their ends over a text the editor changes (`\r\n` to `\n`) are dropped, not
