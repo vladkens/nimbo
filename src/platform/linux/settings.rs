@@ -13,7 +13,7 @@
 //! The text scale ([zoom]) is GtkSettings' too, followed the same way.
 
 use std::cell::Cell;
-use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
@@ -110,13 +110,14 @@ pub fn today() -> (u32, u32, u32) {
   #[repr(C)]
   struct Tm {
     sec_to_isdst: [c_int; 9],
-    gmtoff: std::ffi::c_long,
+    gmtoff: c_long,
     zone: *const c_char,
   }
 
+  // `time_t`: a `long` on glibc and musl, 32 bits on a 32-bit target.
   unsafe extern "C" {
-    fn time(t: *mut i64) -> i64;
-    fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
+    fn time(t: *mut c_long) -> c_long;
+    fn localtime_r(t: *const c_long, tm: *mut Tm) -> *mut Tm;
   }
 
   let mut tm = Tm { sec_to_isdst: [0; 9], gmtoff: 0, zone: null() };
