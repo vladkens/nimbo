@@ -8,8 +8,9 @@ The gallery prints the page (`--api`) and the blocks' slugs (`--list`); each pic
 alone, as high as its variants, in the light appearance at 2x, from the harness without a window
 (`<slug> --shot target/api-shots/<slug>.png`), compressed as TinyPNG would (pngquant, then
 oxipng: `brew install pngquant oxipng`). The pictures live on the repo's `assets` branch:
-when its worktree is there (`<root>/.worktrees/assets`) they go to its `api/`, those of blocks no
-longer in the table out of it, and the gallery's test checks every one byte for byte
+when its worktree is there (`<root>/.worktrees/assets`) they go to its `api/`, added and never
+taken out, so a picture an older `docs/api.md` shows (main's, a block since gone) stays; the
+gallery's test checks every one of the table's byte for byte
 (`NIMBO_API_SHOTS_STRICT`); a person commits and pushes that branch after looking at them.
 
 uv run scripts/api-shots.py
@@ -74,10 +75,6 @@ def main() -> None:
 
   api = branch / "api"
   api.mkdir(exist_ok=True)
-  for old in api.glob("*.png"):
-    if old.stem not in slugs:
-      old.unlink()
-
   for slug in slugs:
     shutil.copyfile(OUT / f"{slug}.png", api / f"{slug}.png")
 
