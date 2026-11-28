@@ -17,6 +17,9 @@
 //! none. A run in another font measures in it, and the paragraph's lines are as high as its
 //! tallest font; runs side by side in one font are shaped as one, kerned across their edges as
 //! AppKit's, so runs that change only colours, lines or grounds wrap and draw as the plain text.
+//! Not yet: bidi across fonts. Runs in different fonts go left to right in the text's order, so
+//! right-to-left text keeps its visual order only within one font, as an editable text places
+//! right-to-left text in logical order.
 
 use std::fmt::{Display, Write};
 
