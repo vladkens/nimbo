@@ -41,7 +41,7 @@ The owner ran #123's examples in real windows on 2026-11-27 and found them broke
 - [x] Menu bar block isn't live: the gallery sets no menu bar: Track ▸ Play ⌘P and File ▸ New Track ⌘N, counted in the block; checked on the VM by menu and by key
 - [x] Styled text's sample in the theme's colours, not the code boxes' palette
 - [x] The blocks' whole code dwarfed SwiftUI's one line: each block shows nimbo's call beside it (written with its code's words, a test checks), the whole code a click away in place; `docs/api.md` links it on main by its lines, which the gallery's test keeps fresh
-- [ ] The `assets` branch serves main too: `make api-shots` deletes and redraws pictures main's `docs/api.md` still shows (`stacks.png`, `shortcut-recorder.png` kept by hand; `grid.png` and others now show the new blocks)
+- [x] The `assets` branch serves main too: `make api-shots` deleted pictures main's `docs/api.md` still showed; it adds new ones and keeps the old now ([nimbo#132](https://github.com/vladkens/nimbo/pull/132))
 
 ## 7GUIs
 
@@ -77,4 +77,4 @@ The owner ran #123's examples in real windows on 2026-11-27 and found them broke
 ## Other
 
 - [ ] A disabled segmented picker keeps a dimmed accent while the gallery's custom chips go grey; one rule for both is open
-- [ ] `cargo` warns that `package.homepage` is redundant: from the main checkout's Cargo.toml (#122 removes it); nothing to do once #122 is merged
+- [x] `cargo` warned that `package.homepage` is redundant: a build in `.worktrees/` read the main checkout's manifest above it; `Cargo.toml` is a workspace of its own now ([nimbo#132](https://github.com/vladkens/nimbo/pull/132))
