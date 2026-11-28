@@ -174,7 +174,8 @@ impl DateFormat {
 
   /// A pattern's order and separator: Unicode's date symbols (`dd.MM.yyyy`, `M/d/y`, which
   /// macOS and Windows give) or `strftime`'s (`%d.%m.%Y`, Linux's): where its day, month and
-  /// year are, and the first mark between two of them (not a letter, a space or a quote).
+  /// year are, and the first mark between two of them (not a letter, a space, a quote or a
+  /// direction mark: Arabic's `d\u{200f}/M\u{200f}/y` is `/`).
   fn of(pattern: &str) -> Option<Self> {
     let p = pattern.replace("%D", "%m/%d/%y").replace("%F", "%Y-%m-%d");
     let at = |set: &[char]| p.find(set);
@@ -186,7 +187,12 @@ impl DateFormat {
     };
 
     let (a, b) = (d.min(m).min(y), d.max(m).max(y));
-    let mark = |c: &char| !c.is_alphanumeric() && !c.is_whitespace() && !"%'\"".contains(*c);
+    let bidi = |c| {
+      matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}')
+        || ('\u{2066}'..='\u{2069}').contains(&c)
+    };
+    let mark =
+      |c: &char| !c.is_alphanumeric() && !c.is_whitespace() && !"%'\"".contains(*c) && !bidi(*c);
     let separator = p[a..b].chars().find(mark)?;
     Some(Self { order, separator })
   }
@@ -271,6 +277,7 @@ mod tests {
     assert_eq!(of("M/d/y"), Some((MonthDayYear, '/')));
     assert_eq!(of("y-MM-dd"), Some((YearMonthDay, '-')));
     assert_eq!(of("d. M. y"), Some((DayMonthYear, '.')), "Czech, spaced");
+    assert_eq!(of("d\u{200f}/M\u{200f}/y"), Some((DayMonthYear, '/')), "Arabic, marked");
     assert_eq!(of("%d.%m.%Y"), Some((DayMonthYear, '.')));
     assert_eq!(of("%D"), Some((MonthDayYear, '/')));
     assert_eq!(of("%F"), Some((YearMonthDay, '-')));
