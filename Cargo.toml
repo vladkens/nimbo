@@ -31,3 +31,7 @@ windows-sys = { version = "0.61.2", default-features = false, features = ["Win32
 [lints.clippy]
 # Long paths in code through a `use` (clippy.toml).
 absolute_paths = "warn"
+
+# A workspace of its own: cargo looks no further up, so a worktree in `.worktrees/` never reads
+# the main checkout's manifest (and its warnings) above it.
+[workspace]
