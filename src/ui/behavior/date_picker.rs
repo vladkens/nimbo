@@ -114,15 +114,11 @@ impl Ui<'_> {
     *date = was.clamp(lo, hi);
     let mut control = match self.begin(id, Role::TextField) {
       Some(b) => {
-        // Disabled, it ends what was typed, as when its focus goes.
-        let mut e = std::mem::take(self.state::<Edit>(id));
-        if e.focused {
-          e.commit(date, f, (lo, hi));
-        }
-
+        // Disabled, the digits typed and not yet set go: the app's date stands, whatever it
+        // set meanwhile.
+        let e = self.state::<Edit>(id);
+        (e.typed, e.moved, e.focused) = (String::new(), false, false);
         e.drop_draft();
-        e.focused = false;
-        *self.state::<Edit>(id) = e;
         b
       }
       None => self.edit_date(id, date, f, (lo, hi)),
@@ -606,20 +602,29 @@ mod tests {
     assert_eq!(h.app().date, d(2027, 3, 31));
   }
 
-  /// Disabled while typed, it ends what was typed: a date the app sets meanwhile stays.
+  /// Disabled while typed, it drops the digits not yet set: the app's date stands, one it set
+  /// as it disabled the picker too.
   #[test]
-  fn disabled_it_ends_what_was_typed() {
-    let mut h = harness(Day::new(d(2026, 11, 27)));
-    h.key(NamedKey::Tab, NONE);
-    h.type_text("27");
-    h.app_mut().off = true;
-    h.frame();
-    assert_eq!(h.app().date, d(2027, 11, 27), "the year typed, ended");
-    h.app_mut().date = d(2030, 6, 15);
-    h.frame();
-    h.app_mut().off = false;
-    h.frame();
-    assert_eq!(h.app().date, d(2030, 6, 15));
+  fn disabled_it_drops_what_was_typed() {
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    for set in [false, true] {
+      let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
+      h.key(NamedKey::Tab, NONE);
+      h.type_text("05.06.27");
+      if set {
+        h.app_mut().date = d(2030, 1, 9);
+      }
+
+      h.app_mut().off = true;
+      h.frame();
+      let was = if set { d(2030, 1, 9) } else { d(2026, 6, 5) };
+      assert_eq!(h.app().date, was, "set: {set}");
+      h.app_mut().date = d(2030, 6, 15);
+      h.frame();
+      h.app_mut().off = false;
+      h.frame();
+      assert_eq!(h.app().date, d(2030, 6, 15), "set: {set}");
+    }
   }
 
   /// A date the app changes while one is typed wins over what was typed before the change.
