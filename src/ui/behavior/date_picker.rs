@@ -87,6 +87,9 @@ struct Edit {
   /// The date as typed while focused, real but not yet in the range, so a day typed before its
   /// month isn't lost to the range (`01` of November under a 28 November minimum, then `12`).
   draft: Option<Date>,
+  /// The day as typed with the draft, which a month typed after it keeps when it has the day
+  /// (`31`, then `12`) though the month before had not.
+  day: Option<u32>,
 }
 
 impl Ui<'_> {
@@ -150,7 +153,7 @@ impl Ui<'_> {
 
     // A date the app changed meanwhile ends the draft, before anything goes on from it.
     if e.draft.is_some_and(|d| d.clamp(range.0, range.1) != *date) {
-      e.draft = None;
+      e.drop_draft();
     }
 
     let focused = self.focused(id);
@@ -159,7 +162,7 @@ impl Ui<'_> {
       (true, false) => e.at = 0,
       (false, true) => {
         e.commit(date, f, range);
-        e.draft = None;
+        e.drop_draft();
       }
       _ => {}
     }
@@ -185,7 +188,7 @@ impl Ui<'_> {
 
     if step != 0 {
       e.commit(date, f, range);
-      e.draft = None;
+      e.drop_draft();
       *date = stepped(*date, f.parts()[e.at], step).clamp(range.0, range.1);
     }
 
@@ -196,7 +199,8 @@ impl Ui<'_> {
     }
 
     if let Some(d) = self.a11y_value(id).and_then(|s| f.parse(s)) {
-      (e.typed, e.draft) = (String::new(), None);
+      e.typed.clear();
+      e.drop_draft();
       *date = d.clamp(range.0, range.1);
     }
 
@@ -215,8 +219,14 @@ impl Edit {
     if f.parts()[self.at] == Part::Year {
       let year = if typed.len() <= 2 { 2000 + n } else { n };
       let d = self.draft.unwrap_or(*date);
-      self.set(date, Date::clamped(year, d.month(), d.day()), (lo, hi));
+      let day = self.day.unwrap_or(d.day());
+      self.set(date, Date::clamped(year, d.month(), day), (lo, hi));
     }
+  }
+
+  /// Ends the date as typed, and the day with it.
+  fn drop_draft(&mut self) {
+    (self.draft, self.day) = (None, None);
   }
 
   /// `date` the range's nearest to `draft`, which typing goes on from.
@@ -267,8 +277,9 @@ impl Edit {
       let digits = self.typed.len();
       let full = if part == Part::Year { digits >= 4 } else { digits >= 2 || n * 10 > max };
       if part != Part::Year && n > 0 {
-        let (y, m, d) = (base.year(), base.month(), base.day());
+        let (y, m, d) = (base.year(), base.month(), self.day.unwrap_or(base.day()));
         let (m, d) = if part == Part::Day { (m, n) } else { (n, d) };
+        self.day = Some(d);
         self.set(date, Date::clamped(y, m, d), range);
       }
 
@@ -559,6 +570,19 @@ mod tests {
     assert_eq!(h.app().date, d(2026, 12, 1));
     h.key(NamedKey::Tab, NONE);
     assert_eq!(h.app().date, d(2026, 12, 1));
+  }
+
+  /// A day the month before its own lacks is kept for the month typed after it: the 31st
+  /// typed in November is the 31st of December.
+  #[test]
+  fn a_day_typed_past_the_month_it_was_typed_in_is_kept() {
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
+    h.key(NamedKey::Tab, NONE);
+    h.type_text("31");
+    assert_eq!(h.app().date, d(2026, 11, 30), "November's last meanwhile");
+    h.type_text(".12.2026");
+    assert_eq!(h.app().date, d(2026, 12, 31));
   }
 
   /// A date the app changes while one is typed wins over what was typed before the change.
