@@ -802,6 +802,18 @@ mod tests {
     assert_eq!(h.scroll(Id::of("area")).unwrap().offset.y, 100.0);
   }
 
+  /// Held at its end, an area asked to scroll where it is as its content grows stays there.
+  #[test]
+  fn a_scroll_asked_at_the_held_end_stays() {
+    let app = Anchored { n: 2, anchor: UnitPoint::BOTTOM, ask: None };
+    let mut h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
+    h.frame();
+    (h.app_mut().n, h.app_mut().ask) = (40, Some(0.0));
+    h.redraw();
+    h.frame();
+    assert_eq!(h.scroll(Id::of("area")).unwrap().offset.y, 0.0);
+  }
+
   /// Short content sits at the start, centre or end the anchor is nearest.
   #[test]
   fn short_content_sits_where_the_anchor_is_nearest() {

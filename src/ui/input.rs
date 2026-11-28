@@ -95,13 +95,14 @@ pub(super) struct ScrollState {
 impl ScrollState {
   /// Per axis, the fraction of the overflow the layout puts the offset at, if the anchor says:
   /// its own before the first layout; the end while the offset is stuck there and has not
-  /// moved since, so the content can grow or shrink under it.
+  /// moved or been asked for since, so the content can grow or shrink under it.
   pub fn pin(&self) -> [Option<f32>; 2] {
     let Some(a) = self.anchor else { return [None; 2] };
     [0, 1].map(|ax| match self.laid {
       false => Some(a.at(ax)).filter(|&f| f > 0.0),
       true => {
-        let held = a.at(ax) >= 1.0 && self.stuck[ax] && self.offset[ax] == self.at[ax];
+        let moved = self.asked || self.offset[ax] != self.at[ax];
+        let held = a.at(ax) >= 1.0 && self.stuck[ax] && !moved;
         held.then_some(1.0)
       }
     })
