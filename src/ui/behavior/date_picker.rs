@@ -266,10 +266,10 @@ impl Edit {
       let part = f.parts()[self.at];
       let n: u32 = self.typed.parse().unwrap_or(0);
       // The most the segment takes, and whether a digit more could still fit: not past two in a
-      // day or a month.
+      // day or a month. A day takes any month's, for a month typed after it.
       let base = self.draft.unwrap_or(*date);
       let max = match part {
-        Part::Day => base.days_in_month(),
+        Part::Day => 31,
         Part::Month => 12,
         Part::Year => 9999,
       };
@@ -521,7 +521,7 @@ mod tests {
     h.type_text("2027");
     h.type_text("2");
     assert_eq!(h.app().date, d(2027, 2, 27));
-    // A day of 3 in February is full: 30 doesn't fit; the 31st a month later is the 3rd.
+    // A day of 3 in February waits for a digit more, as some month has the 30th.
     h.type_text("3");
     assert_eq!(h.app().date, d(2027, 2, 3));
     h.key(NamedKey::ArrowLeft, NONE);
@@ -583,6 +583,16 @@ mod tests {
     assert_eq!(h.app().date, d(2026, 11, 30), "November's last meanwhile");
     h.type_text(".12.2026");
     assert_eq!(h.app().date, d(2026, 12, 31));
+  }
+
+  /// A day typed first in February may be one February lacks: `31.03.2027` is 31 March.
+  #[test]
+  fn a_day_past_this_months_is_typed_first() {
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let mut h = harness(Day { format, ..Day::new(d(2027, 2, 10)) });
+    h.key(NamedKey::Tab, NONE);
+    h.type_text("31.03.2027");
+    assert_eq!(h.app().date, d(2027, 3, 31));
   }
 
   /// A date the app changes while one is typed wins over what was typed before the change.
