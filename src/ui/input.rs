@@ -114,12 +114,14 @@ impl ScrollState {
   }
 
   /// After a layout that left the offset at `off` of at most `max`, from `pin`: it sticks at
-  /// the end (within a pixel's snap) pinned or moved down there, not clamped there as the
-  /// content shrank under it (a lazy column's guesses replaced, which moves it back itself).
+  /// the end (within a pixel's snap) pinned, moved down there or kept there, not clamped there
+  /// as the content shrank under it (a lazy column's guesses replaced, which moves it back
+  /// itself).
   pub fn laid_out(&mut self, off: [f64; 2], max: [f64; 2], pin: [Option<f32>; 2]) {
     for ax in 0..2 {
       let (req, end) = (self.offset[ax], off[ax] >= max[ax] - 1.0);
-      self.stuck[ax] = end && (pin[ax].is_some() || req > self.at[ax]);
+      let kept = req == self.at[ax] && self.stuck[ax];
+      self.stuck[ax] = end && (pin[ax].is_some() || req > self.at[ax] || kept);
     }
 
     (self.offset, self.at, self.laid, self.asked) = (off, off, true, false);
