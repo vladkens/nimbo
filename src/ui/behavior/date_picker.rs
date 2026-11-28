@@ -90,6 +90,8 @@ struct Edit {
   /// The day as typed with the draft, which a month typed after it keeps when it has the day
   /// (`31`, then `12`) though the month before had not.
   day: Option<u32>,
+  /// The date as the picker left it, which another means the app changed it.
+  left: Option<Date>,
 }
 
 impl Ui<'_> {
@@ -103,7 +105,8 @@ impl Ui<'_> {
   /// century as the segment is left. A click on [DatePickerBehavior::increment] or
   /// [DatePickerBehavior::decrement] steps the selected segment. The date stays real (the day
   /// within its month) and in `range`, a date outside it brought in; `changed` when it moved.
-  /// Assistive technology reads it as a text field with the date in the format, and sets it so.
+  /// A date the app sets, or the picker disabled, ends what was typed. Assistive technology reads
+  /// it as a text field with the date in the format, and sets it so.
   pub fn date_picker_behavior(
     &mut self,
     id: Id,
@@ -158,8 +161,9 @@ impl Ui<'_> {
       self.focus(Some(id));
     }
 
-    // A date the app changed meanwhile ends the draft, before anything goes on from it.
-    if e.draft.is_some_and(|d| d.clamp(range.0, range.1) != *date) {
+    // A date the app changed meanwhile ends what was typed, before anything goes on from it.
+    if e.left.is_some_and(|d| d != *date) {
+      (e.typed, e.moved) = (String::new(), false);
       e.drop_draft();
     }
 
@@ -211,6 +215,7 @@ impl Ui<'_> {
       *date = d.clamp(range.0, range.1);
     }
 
+    e.left = Some(*date);
     *self.state::<Edit>(id) = e;
     self.pointer_state(id)
   }
@@ -627,18 +632,26 @@ mod tests {
     }
   }
 
-  /// A date the app changes while one is typed wins over what was typed before the change.
+  /// A date the app changes while one is typed wins over what was typed before the change,
+  /// digits not yet set too, whether a mark or the focus going ends them.
   #[test]
   fn the_apps_date_ends_what_was_typed_before_it() {
     let format = DateFormat::new(DateOrder::DayMonthYear, '.');
-    let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
-    h.key(NamedKey::Tab, NONE);
-    h.type_text("0506");
-    h.type_text("27");
-    h.app_mut().date = d(2030, 1, 9);
-    h.frame();
-    h.type_text(".");
-    assert_eq!(h.app().date, d(2027, 1, 9));
+    for end in [".", "focus"] {
+      let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
+      h.key(NamedKey::Tab, NONE);
+      h.type_text("0506");
+      h.type_text("27");
+      h.app_mut().date = d(2030, 1, 9);
+      h.frame();
+      match end {
+        "." => _ = h.type_text("."),
+        _ => h.set_focus(None),
+      }
+
+      h.frame();
+      assert_eq!(h.app().date, d(2030, 1, 9), "ended by {end:?}");
+    }
   }
 
   #[test]
