@@ -1,7 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Files on macOS: the open and save panels a window asks for ([crate::FileDialog]), as a sheet
-//! over it, and files dragged over a view or dropped on it.
+//! Files on macOS: the open (files or folders) and save panels a window asks for
+//! ([crate::FileDialog]), as a sheet over it, and files dragged over a view or dropped on it.
 
 use std::path::PathBuf;
 
@@ -21,21 +21,30 @@ use crate::scene::Point;
 use crate::{Event, FileDialog};
 
 /// Shows `d` as a sheet over `window` and sends its answer to `view` as [Event::FileDialog]:
-/// `None` at once while a sheet is up already.
+/// none at once while a sheet is up already.
 pub fn show(view: &View, window: &NSWindow, d: FileDialog) {
   if window.attachedSheet().is_some() {
-    view.send(Event::FileDialog(None));
+    view.send(Event::FileDialog(Vec::new()));
     return;
   }
 
-  let panel = match d.kind == FileDialogKind::Save {
-    true => NSSavePanel::savePanel(super::mtm()),
-    false => Retained::into_super(NSOpenPanel::openPanel(super::mtm())),
+  let open = (d.kind != FileDialogKind::Save).then(|| NSOpenPanel::openPanel(super::mtm()));
+  let panel = match &open {
+    Some(open) => Retained::into_super(open.clone()),
+    None => NSSavePanel::savePanel(super::mtm()),
   };
+
+  if let Some(open) = &open {
+    let folder = d.kind == FileDialogKind::Folder;
+    open.setCanChooseFiles(!folder);
+    open.setCanChooseDirectories(folder);
+    open.setCanCreateDirectories(folder);
+    open.setAllowsMultipleSelection(d.is_multiple());
+  }
 
   let ns = |s: &str| NSString::from_str(s);
   panel.setMessage(Some(&ns(&d.title)));
-  if let Some(name) = &d.name {
+  if let Some(name) = d.name.as_ref().filter(|_| d.kind == FileDialogKind::Save) {
     panel.setNameFieldStringValue(&ns(name));
   }
 
@@ -44,7 +53,9 @@ pub fn show(view: &View, window: &NSWindow, d: FileDialog) {
   }
 
   // A content type per extension; AppKit loads UniformTypeIdentifiers, which has the class.
-  if let Some(ut) = AnyClass::get(c"UTType").filter(|_| !d.types.is_empty()) {
+  // Not for folders: a folder is none of them.
+  let types = !d.types.is_empty() && d.kind != FileDialogKind::Folder;
+  if let Some(ut) = AnyClass::get(c"UTType").filter(|_| types) {
     let types: Vec<Retained<AnyObject>> = (d.types.iter())
       .filter_map(|t| unsafe { msg_send![ut, typeWithFilenameExtension: &*ns(t)] })
       .collect();
@@ -52,9 +63,16 @@ pub fn show(view: &View, window: &NSWindow, d: FileDialog) {
       unsafe { msg_send![&panel, setAllowedContentTypes: &*NSArray::from_retained_slice(&types)] };
   }
 
+  // An open panel's picks are its `URLs`, a save panel's its `URL`.
   let (view, picked) = (view.retain(), panel.clone());
   let done = RcBlock::new(move |r: NSModalResponse| {
-    view.send(Event::FileDialog((r == NSModalResponseOK).then(|| path(picked.URL()?)).flatten()));
+    let urls = match &open {
+      _ if r != NSModalResponseOK => Vec::new(),
+      Some(open) => open.URLs().into_iter().collect(),
+      None => picked.URL().into_iter().collect(),
+    };
+
+    view.send(Event::FileDialog(urls.into_iter().filter_map(path).collect()));
   });
   panel.beginSheetModalForWindow_completionHandler(window, &done);
 }

@@ -680,7 +680,7 @@ impl Win {
       && let Err(e) = files::show(self.id, self.window, &d)
     {
       eprintln!("nimbo: {e}");
-      self.send(Event::FileDialog(None));
+      self.send(Event::FileDialog(Vec::new()));
     }
 
     if let Some((on, at, menu)) = self.rt.take_context_menu() {

@@ -1398,7 +1398,7 @@ impl Messenger {
           let ui = ui.a11y_label(&t!("Attach Files")).help(&t!("Attach Files")).id(ATTACH);
           if ui.icon_button(PAPERCLIP).clicked {
             self.asked = Some(Asked::Attach(self.open));
-            ui.file_dialog(FileDialog::open(&t!("Attach Files")));
+            ui.file_dialog(FileDialog::open(&t!("Attach Files")).multiple(true));
           }
         });
 
@@ -1572,9 +1572,9 @@ impl App for Messenger {
 
         self.dragging = false;
       }
-      Event::FileDialog(path) => match (self.asked.take(), path) {
-        (Some(Asked::Attach(i)), Some(p)) => self.attach(i, std::slice::from_ref(p)),
-        (Some(Asked::Export(i)), Some(p)) => {
+      Event::FileDialog(paths) => match (self.asked.take(), paths.as_slice()) {
+        (Some(Asked::Attach(i)), _) => self.attach(i, paths),
+        (Some(Asked::Export(i)), [p]) => {
           if let Err(e) = std::fs::write(p, self.transcript(i)) {
             eprintln!("export: {e}");
           }

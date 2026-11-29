@@ -3,7 +3,7 @@
 //! The harness itself ([Harness]): an app's runtime and the CPU renderer with no window, driven
 //! by scripted input on virtual time.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{Element, Image, mac_titlebar, us_key};
@@ -121,11 +121,12 @@ impl<A: App> Harness<A> {
   }
 
   /// Answers the file panel the app asked for ([crate::Ui::file_dialog]) as the person would,
-  /// with `answer` (`None` cancels), and returns what it asked; `None` and no answer when it
-  /// asked for none.
-  pub fn file_dialog(&mut self, answer: Option<&Path>) -> Option<FileDialog> {
+  /// with `answer` (none cancels), and returns what it asked; `None` and no answer when it asked
+  /// for none. Panics on several for a panel that picks one, which the OS never sends.
+  pub fn file_dialog(&mut self, answer: &[PathBuf]) -> Option<FileDialog> {
     let asked = self.rt.take_file_dialog()?;
-    self.event(Event::FileDialog(answer.map(Path::to_path_buf)));
+    assert!(answer.len() <= 1 || asked.is_multiple(), "{} paths for {asked:?}", answer.len());
+    self.event(Event::FileDialog(answer.to_vec()));
     Some(asked)
   }
 

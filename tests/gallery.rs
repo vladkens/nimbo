@@ -34,6 +34,7 @@ mod gallery;
 mod common;
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use common::{diff, mid, px, reads};
@@ -43,8 +44,8 @@ use gallery::*;
 use nimbo::a11y::{Action, Role};
 use nimbo::harness::Image;
 use nimbo::{
-  Appearance, Event, Harness, Id, Modifiers, NamedKey, Rect, Size, Theme, alpha, character_palette,
-  mix,
+  Appearance, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey, Rect, Size, Theme, alpha,
+  character_palette, mix,
 };
 
 type H = Harness<Gallery>;
@@ -591,6 +592,40 @@ fn the_alert_asks_and_counts_its_action() {
   assert!(h.act(Id::of(DIALOG).key("action"), Action::Press));
   h.frame();
   assert_eq!((h.app().ask, h.app().deleted), (false, 1));
+}
+
+/// Each button asks for its panel, files of the block's types or folders, several at once, and
+/// the block shows what the panel picked, a line each; a cancel shows nothing picked.
+#[test]
+fn the_file_importer_shows_what_its_panel_picked() {
+  let mut h = gallery(page("File importer"), false);
+  assert!(h.file_dialog(&[]).is_none(), "no panel before a click");
+  assert!(h.act(find(&h, Role::Button, "Open Files…"), Action::Press));
+  h.frame();
+  let files = [PathBuf::from("/tmp/a.txt"), PathBuf::from("/tmp/b.md")];
+  let asked = h.file_dialog(&files).expect("the open panel");
+  assert_eq!(
+    (asked.kind(), asked.get_types()),
+    (FileDialogKind::Open, &["txt".into(), "md".into()][..])
+  );
+  assert!(asked.is_multiple());
+  h.frame();
+  assert_eq!(h.app().picked, files);
+  reads(&h.a11y(), &["static text \"/tmp/a.txt\"", "static text \"/tmp/b.md\""]);
+
+  assert!(h.act(find(&h, Role::Button, "Add Folders…"), Action::Press));
+  h.frame();
+  let asked = h.file_dialog(&[PathBuf::from("/tmp")]).expect("the folder panel");
+  assert_eq!((asked.kind(), asked.is_multiple()), (FileDialogKind::Folder, true));
+  h.frame();
+  reads(&h.a11y(), &["static text \"/tmp\""]);
+
+  assert!(h.act(find(&h, Role::Button, "Add Folders…"), Action::Press));
+  h.frame();
+  assert!(h.file_dialog(&[]).is_some(), "cancelled");
+  h.frame();
+  assert!(h.app().picked.is_empty());
+  reads(&h.a11y(), &["static text \"Nothing picked\""]);
 }
 
 /// The `assets` branch's pictures (`api/`), when its worktree is there: `.worktrees/assets` of the

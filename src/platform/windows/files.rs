@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Files on Windows: the open and save dialogs a window asks for ([crate::FileDialog]), owned by
-//! it, and the files dragged onto it, which an IDropTarget of ours registered for the window
-//! reads from the drag's data object (CF_HDROP).
+//! Files on Windows: the open (files or folders) and save dialogs a window asks for
+//! ([crate::FileDialog]), owned by it, and the files dragged onto it, which an IDropTarget of
+//! ours registered for the window reads from the drag's data object (CF_HDROP).
 //!
 //! The COM interfaces are called through their vtables by slot number as in [super::text] (the
 //! order of `shobjidl_core.h`, `objidl.h`, `oleidl.h`).
@@ -28,11 +28,12 @@ use crate::Event;
 use crate::file_dialog::FileDialogKind;
 
 const IID_FILE_DIALOG: u128 = 0x42f85136_db7e_439c_85f1_e4075d135fc8;
+const IID_FILE_OPEN_DIALOG: u128 = 0xd57c7288_d4ad_4768_be02_9d969532d960;
 const IID_SHELL_ITEM: u128 = 0x43826d1e_e718_42ee_bc55_a1e261c37bfe;
 const IID_DROP_TARGET: u128 = 0x00000122_0000_0000_c000_000000000046;
 
-// Vtable slots (IUnknown is 0–2): IModalWindow's Show, then IFileDialog's; IShellItem's;
-// IDataObject's.
+// Vtable slots (IUnknown is 0–2): IModalWindow's Show, then IFileDialog's, IFileOpenDialog's
+// after them; IShellItem's; IShellItemArray's; IDataObject's.
 const SHOW: usize = 3;
 const SET_FILE_TYPES: usize = 4;
 const SET_OPTIONS: usize = 9;
@@ -42,58 +43,68 @@ const SET_FILE_NAME: usize = 15;
 const SET_TITLE: usize = 17;
 const GET_RESULT: usize = 20;
 const SET_DEFAULT_EXTENSION: usize = 22;
+const GET_RESULTS: usize = 27;
 const ITEM_DISPLAY_NAME: usize = 5;
+const ARRAY_COUNT: usize = 7;
+const ARRAY_ITEM: usize = 8;
 const DATA_GET: usize = 3;
 
 // MARK: Dialogs
 
 /// Shows the dialog window `hwnd` asked for ([crate::Runtime::take_file_dialog]) and sends it
-/// the answer as [Event::FileDialog]: `None` at once while one is up (it disables the window);
+/// the answer as [Event::FileDialog]: none at once while one is up (it disables the window);
 /// whether it asked. Outside the window's borrow: the dialog runs the thread's messages until
 /// it closes, the window's frames coming from its modal timer meanwhile.
 pub(super) fn apply(hwnd: HWND) -> bool {
   let Some(d) = with_window(hwnd, |w| w.rt.take_file_dialog()).flatten() else { return false };
-  let path = (unsafe { IsWindowEnabled(hwnd) } != 0).then(|| {
+  let paths = (unsafe { IsWindowEnabled(hwnd) } != 0).then(|| {
     modal(1);
-    let path = show(hwnd, &d);
+    let paths = show(hwnd, &d);
     modal(-1);
-    path
+    paths
   });
-  with_window(hwnd, |w| w.send(Event::FileDialog(path.flatten())));
+  with_window(hwnd, |w| w.send(Event::FileDialog(paths.unwrap_or_default())));
   true
 }
 
-/// Runs `d` owned by `hwnd`: the path picked, `None` when cancelled.
-fn show(hwnd: HWND, d: &crate::FileDialog) -> Option<PathBuf> {
+/// Runs `d` owned by `hwnd`: the paths picked, none when cancelled.
+fn show(hwnd: HWND, d: &crate::FileDialog) -> Vec<PathBuf> {
+  let save = d.kind == FileDialogKind::Save;
   let (clsid, iid) =
-    (if d.kind == FileDialogKind::Save { FileSaveDialog } else { FileOpenDialog }, IID_FILE_DIALOG);
+    if save { (FileSaveDialog, IID_FILE_DIALOG) } else { (FileOpenDialog, IID_FILE_OPEN_DIALOG) };
   let iid = GUID::from_u128(iid);
-  let dialog =
-    out(|p| unsafe { CoCreateInstance(&clsid, null_mut(), CLSCTX_INPROC_SERVER, &iid, p) })?;
+  let Some(dialog) =
+    out(|p| unsafe { CoCreateInstance(&clsid, null_mut(), CLSCTX_INPROC_SERVER, &iid, p) })
+  else {
+    return Vec::new();
+  };
+
   let set =
     |slot, s: &str| unsafe { call!(dialog, slot, (*const u16) -> HRESULT; wide(s).as_ptr()) };
   set(SET_TITLE, &d.title);
-  // Only file system paths, as the shell items picked are read as one.
+  // Only file system paths, as the shell items picked are read as one; folders, several.
   let mut options = 0u32;
+  let folder = if d.kind == FileDialogKind::Folder { FOS_PICKFOLDERS } else { 0 };
+  let several = if d.is_multiple() { FOS_ALLOWMULTISELECT } else { 0 };
   unsafe {
     call!(dialog, GET_OPTIONS, (*mut u32) -> HRESULT; &mut options);
-    call!(dialog, SET_OPTIONS, (u32) -> HRESULT; options | FOS_FORCEFILESYSTEM);
+    call!(dialog, SET_OPTIONS, (u32) -> HRESULT; options | FOS_FORCEFILESYSTEM | folder | several);
   }
 
   // One filter of all the types, "txt, md" for "*.txt;*.md"; a save adds the first one.
   let specs: Vec<String> = d.types.iter().map(|t| format!("*.{t}")).collect();
   let (name, spec) = (wide(&d.types.join(", ")), wide(&specs.join(";")));
   let filter = COMDLG_FILTERSPEC { pszName: name.as_ptr(), pszSpec: spec.as_ptr() };
-  if let Some(ext) = d.types.first() {
+  if let Some(ext) = d.types.first().filter(|_| folder == 0) {
     unsafe {
       call!(dialog, SET_FILE_TYPES, (u32, *const COMDLG_FILTERSPEC) -> HRESULT; 1, &filter)
     };
-    if d.kind == FileDialogKind::Save {
+    if save {
       set(SET_DEFAULT_EXTENSION, ext);
     }
   }
 
-  if let Some(name) = &d.name {
+  if let Some(name) = d.name.as_ref().filter(|_| save) {
     set(SET_FILE_NAME, name);
   }
 
@@ -105,10 +116,25 @@ fn show(hwnd: HWND, d: &crate::FileDialog) -> Option<PathBuf> {
 
   // Cancelled: HRESULT_FROM_WIN32(ERROR_CANCELLED).
   if unsafe { call!(dialog, SHOW, (HWND) -> HRESULT; hwnd) } < 0 {
-    return None;
+    return Vec::new();
   }
 
-  let item = out(|p| unsafe { call!(dialog, GET_RESULT, (*mut *mut c_void) -> HRESULT; p) })?;
+  // A save's one item; an open's array of them, in the order picked.
+  let get = |slot| out(|p| unsafe { call!(dialog, slot, (*mut *mut c_void) -> HRESULT; p) });
+  if save {
+    return get(GET_RESULT).and_then(|item| path(&item)).into_iter().collect();
+  }
+
+  let Some(items) = get(GET_RESULTS) else { return Vec::new() };
+  let mut n = 0u32;
+  unsafe { call!(items, ARRAY_COUNT, (*mut u32) -> HRESULT; &mut n) };
+  let item =
+    |i| out(|p| unsafe { call!(items, ARRAY_ITEM, (u32, *mut *mut c_void) -> HRESULT; i, p) });
+  (0..n).filter_map(|i| path(&item(i)?)).collect()
+}
+
+/// A shell item's file system path.
+fn path(item: &Com) -> Option<PathBuf> {
   let mut s = null_mut::<u16>();
   unsafe {
     call!(item, ITEM_DISPLAY_NAME, (i32, *mut *mut u16) -> HRESULT; SIGDN_FILESYSPATH, &mut s)

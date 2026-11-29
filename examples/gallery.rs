@@ -133,6 +133,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Scroll indicators", "NSScroller.knobStyle = .light (AppKit; SwiftUI has none)", "let red = ScrollerKnob::DARK.color(alpha(t.danger(), 0.6));\nui.set_environment(Some(red))"),
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
+  b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\") { … } }", "let menu = Menu::new(vec![Item::button(Action::Copy, \"Copy\"), …]);\nui.context_menu(r.id, menu)"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
@@ -1435,12 +1436,12 @@ mod pages {
     }
   }
   mod presentation {
-    //! The presentation blocks, built live: an alert, a context menu, the menu bar, tooltips and a
-    //! help style of the gallery's own.
+    //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
+    //! bar, tooltips and a help style of the gallery's own.
 
     use nimbo::{
-      Answer, ButtonRole, CommandGroupPlacement, Commands, Dialog, HelpConfiguration, HelpStyle,
-      Icon, Item, Menu, Shortcut, Style, TextStyle, Ui,
+      Answer, ButtonRole, CommandGroupPlacement, Commands, Dialog, FileDialog, HelpConfiguration,
+      HelpStyle, Icon, Item, Menu, Shortcut, Style, TextStyle, TruncationMode, Ui, px,
     };
 
     use super::{DIALOG, Gallery, Shown};
@@ -1494,6 +1495,25 @@ mod pages {
             if d.show(ui.id(DIALOG), &mut self.ask) == Some(Answer::Action) {
               self.deleted += 1;
             }
+          }),
+
+          // Text files or folders, several at once; the panel's answer comes as an event, kept in
+          // `picked` ([Gallery::event]), a line each.
+          "File importer" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            if ui.button("Open Files…").clicked {
+              ui.file_dialog(FileDialog::open("Open Files").types(&["txt", "md"]).multiple(true));
+            }
+
+            if ui.button("Add Folders…").clicked {
+              ui.file_dialog(FileDialog::folder("Add Folders").multiple(true));
+            }
+
+            let path = t.muted().truncation(TruncationMode::Middle);
+            ui.col(Style::new().w(px(220.0)).gap(2.0), |ui| match self.picked.as_slice() {
+              [] => ui.text("Nothing picked", t.muted()),
+              picked => picked.iter().for_each(|p| ui.text(&*p.to_string_lossy(), path)),
+            });
           }),
           "Context menu" => Self::variants(ui, Shown::Plain, |ui| {
             let r = ui.button("Right-click me");
@@ -1942,6 +1962,7 @@ pub mod canvas {
   }
 }
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use nimbo::a11y::Role;
@@ -2028,6 +2049,8 @@ pub struct Gallery {
   pub tracks: usize,
   pub ask: bool,
   pub deleted: usize,
+  /// The file importer's last answer.
+  pub picked: Vec<PathBuf>,
   pub copied: usize,
   /// The keyboard shortcut block's ⌘K presses.
   pub counted: usize,
@@ -2102,6 +2125,7 @@ impl Default for Gallery {
       tracks: 0,
       ask: false,
       deleted: 0,
+      picked: Vec::new(),
       copied: 0,
       counted: 0,
       on: true,
@@ -2180,6 +2204,11 @@ impl Gallery {
 
 impl App for Gallery {
   fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
+    if let Event::FileDialog(paths) = ev {
+      self.picked = paths.clone();
+      return true;
+    }
+
     self.page == CANVAS && self.pad_event(cx, ev)
   }
 

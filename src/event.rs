@@ -118,9 +118,10 @@ pub enum Event {
     pos: Point,
     paths: Vec<PathBuf>,
   },
-  /// The file picked in the panel the window asked for ([crate::Ui::file_dialog]); `None` when
+  /// The files or folders picked in the panel the window asked for ([crate::Ui::file_dialog]),
+  /// in the panel's order: one unless it picks several ([crate::FileDialog::multiple]); none when
   /// cancelled.
-  FileDialog(Option<PathBuf>),
+  FileDialog(Vec<PathBuf>),
   /// The item chosen in the context menu of `on` the platform showed ([crate::Ui::native_menu]),
   /// by its action's number ([crate::Menu]); `None` when dismissed. Delivered to `on` in a view
   /// pass, then to the app when no view took it.

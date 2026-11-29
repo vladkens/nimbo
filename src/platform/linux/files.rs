@@ -1,13 +1,13 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Files on Linux: the open and save panels a window asks for ([crate::FileDialog]) through
-//! the XDG desktop portal's `org.freedesktop.portal.FileChooser`
+//! Files on Linux: the open (files or folders) and save panels a window asks for
+//! ([crate::FileDialog]) through the XDG desktop portal's `org.freedesktop.portal.FileChooser`
 //! (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html>,
 //! as of 2026-10), and files dragged onto a window, GTK 3's drag destination on its area.
 //!
 //! A panel is a portal request: its `Response` signal, subscribed before the call, brings the
-//! picked file's URI to the window as [Event::FileDialog]; without a portal the answer is `None`
-//! at once. A drag's files come from GTK only on request (`text/uri-list`): asked on its first
+//! URIs picked to the window as [Event::FileDialog]; without a portal the answer is none at
+//! once. A drag's files come from GTK only on request (`text/uri-list`): asked on its first
 //! motion, they come with each [Event::DragOver] after it and with the [Event::Drop].
 
 use std::cell::{Cell, RefCell};
@@ -92,12 +92,21 @@ pub fn show(id: u64, window: P, d: &FileDialog) -> Result<(), String> {
   })
 }
 
-/// The portal's options for `d`: the request's token, modal, its types as one filter of
-/// `*.ext` globs in any case (GTK's are case-sensitive: `*.[tT][xX][tT]`), the folder it starts
-/// in and a save panel's name.
+/// The portal's options for `d`: the request's token, modal, whether it picks folders (the
+/// portal's version 3) and several, its types as one filter of `*.ext` globs in any case (GTK's
+/// are case-sensitive: `*.[tT][xX][tT]`), the folder it starts in and a save panel's name.
 fn options(d: &FileDialog, token: &str) -> V {
   let mut o = vec![("handle_token", V::s(token)), ("modal", V::B(true))];
-  if !d.types.is_empty() {
+  let folder = d.kind == FileDialogKind::Folder;
+  if folder {
+    o.push(("directory", V::B(true)));
+  }
+
+  if d.is_multiple() {
+    o.push(("multiple", V::B(true)));
+  }
+
+  if !d.types.is_empty() && !folder {
     let name = d.types.iter().map(|t| format!("*.{t}")).collect::<Vec<_>>().join(", ");
     let class = |c: char| format!("[{}{}]", c.to_lowercase(), c.to_uppercase());
     let glob = |t: &String| format!("*.{}", t.chars().map(class).collect::<String>());
@@ -128,16 +137,16 @@ fn parent(window: P) -> String {
   }
 }
 
-/// A request's `Response(u code, a{sv} results)`: for a panel of ours, the first of `uris` on
-/// success (code 0) to its window.
+/// A request's `Response(u code, a{sv} results)`: for a panel of ours, the files of its `uris`
+/// on success (code 0) to its window.
 unsafe extern "C" fn on_response(_: P, _: S, path: S, _: S, _: S, args: P, _: P) {
   let path = dbus::text(path);
   let id = OPEN.with_borrow_mut(|o| Some(o.remove(o.iter().position(|r| r.1 == path)?).0));
   let Some(id) = id else { return };
   let args = Gv::borrowed(args);
   let uris = (args.child(0).u32() == 0).then(|| args.child(1).get("uris")).flatten();
-  let path = uris.filter(|u| u.len() > 0).and_then(|u| file(&u.child(0).str()));
-  with_data(id as usize as P, false, |w| w.send(Event::FileDialog(path)));
+  let paths = uris.map(|u| (0..u.len()).filter_map(|i| file(&u.child(i).str())).collect());
+  with_data(id as usize as P, false, |w| w.send(Event::FileDialog(paths.unwrap_or_default())));
 }
 
 // MARK: Drops
@@ -296,5 +305,17 @@ mod tests {
     assert_eq!(o, want);
     let open = options(&FileDialog::open("Import").name("x"), "t2");
     assert_eq!(open, V::dict(vec![("handle_token", V::s("t2")), ("modal", V::B(true))]));
+  }
+
+  #[test]
+  fn portal_options_for_folders_and_several() {
+    let base = |t: &str| vec![("handle_token", V::s(t)), ("modal", V::B(true))];
+    let folders = options(&FileDialog::folder("Add").types(&["txt"]).multiple(true), "t3");
+    let want = [base("t3"), vec![("directory", V::B(true)), ("multiple", V::B(true))]].concat();
+    assert_eq!(folders, V::dict(want));
+    let files = options(&FileDialog::open("Import").multiple(true), "t4");
+    assert_eq!(files, V::dict([base("t4"), vec![("multiple", V::B(true))]].concat()));
+    let save = options(&FileDialog::save("Export").multiple(true), "t5");
+    assert_eq!(save, V::dict(base("t5")), "a save panel saves one");
   }
 }

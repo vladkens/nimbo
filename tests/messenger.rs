@@ -566,15 +566,15 @@ fn sunset() -> PathBuf {
 #[test]
 fn a_file_from_the_open_panel_sends_with_its_picture() {
   let mut h = messenger();
-  assert!(h.file_dialog(None).is_none(), "no panel before a click");
+  assert!(h.file_dialog(&[]).is_none(), "no panel before a click");
   h.click_id(Id::of(ATTACH));
-  assert!(h.file_dialog(None).is_some(), "cancelled");
+  assert!(h.file_dialog(&[]).is_some(), "cancelled");
   h.frame();
   assert!(h.app().chats[0].files.is_empty());
 
   h.click_id(Id::of(ATTACH));
-  let asked = h.file_dialog(Some(&sunset())).expect("the open panel");
-  assert_eq!(asked.kind(), FileDialogKind::Open);
+  let asked = h.file_dialog(&[sunset()]).expect("the open panel");
+  assert_eq!((asked.kind(), asked.is_multiple()), (FileDialogKind::Open, true));
   h.frame();
   let files = &h.app().chats[0].files;
   assert!(files.len() == 1 && files[0].image.is_some(), "the picture decoded");
@@ -587,6 +587,19 @@ fn a_file_from_the_open_panel_sends_with_its_picture() {
   h.frame();
   let r = rect(&h, Id::of(BUBBLE).key(m.id));
   assert!(r.h > 120.0, "the thumbnail in its bubble: {r:?}");
+}
+
+/// Several files picked at once attach in the panel's order.
+#[test]
+fn several_files_from_the_open_panel_attach_in_order() {
+  let mut h = messenger();
+  h.click_id(Id::of(ATTACH));
+  let notes = PathBuf::from("/tmp/notes.txt");
+  assert!(h.file_dialog(&[sunset(), notes]).is_some());
+  h.frame();
+  let names: Vec<_> = h.app().chats[0].files.iter().map(|f| f.name()).collect();
+  assert_eq!(names, ["sunset.jpg", "notes.txt"]);
+  reads(&h.a11y(), &["static text \"sunset.jpg\"", "static text \"notes.txt\""]);
 }
 
 #[test]
@@ -634,7 +647,7 @@ fn the_profile_exports_the_chat_through_the_save_panel() {
   );
   h.click_id(Id::of(EXPORT));
   let out = std::env::temp_dir().join(format!("nimbo-messenger-{}.txt", std::process::id()));
-  let asked = h.file_dialog(Some(&out)).expect("the save panel");
+  let asked = h.file_dialog(std::slice::from_ref(&out)).expect("the save panel");
   assert_eq!((asked.kind(), asked.get_name()), (FileDialogKind::Save, Some("Alice Moreau.txt")));
   let text = std::fs::read_to_string(&out).unwrap();
   _ = std::fs::remove_file(&out);
@@ -673,7 +686,7 @@ fn a_panel_answers_for_the_chat_that_asked() {
   h.app_mut().open_chat(1);
   h.frame();
   let out = std::env::temp_dir().join(format!("nimbo-messenger-asked-{}.txt", std::process::id()));
-  h.file_dialog(Some(&out)).expect("the save panel");
+  h.file_dialog(std::slice::from_ref(&out)).expect("the save panel");
   let text = std::fs::read_to_string(&out).unwrap();
   _ = std::fs::remove_file(&out);
   assert_eq!(text, h.app().transcript(0), "Echo's");
@@ -681,7 +694,7 @@ fn a_panel_answers_for_the_chat_that_asked() {
   h.click_id(Id::of(ATTACH));
   h.app_mut().open_chat(2);
   h.frame();
-  h.file_dialog(Some(&sunset())).expect("the open panel");
+  h.file_dialog(&[sunset()]).expect("the open panel");
   h.frame();
   assert_eq!((h.app().chats[1].files.len(), h.app().chats[2].files.len()), (1, 0));
 }
@@ -707,7 +720,7 @@ fn a_narrow_window_lays_the_profile_over_the_chat() {
   h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
   h.wait(Duration::from_millis(300));
   h.click_id(Id::of(EXPORT));
-  assert!(h.file_dialog(None).is_some(), "its buttons work over the chat");
+  assert!(h.file_dialog(&[]).is_some(), "its buttons work over the chat");
 }
 
 #[test]
