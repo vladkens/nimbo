@@ -22,6 +22,7 @@ use crate::keys::Binding;
 use crate::scene::{Color, ImageId, Images, Rect, Size};
 use crate::text::edit::next_grapheme;
 use crate::text::{Font, FxHasher, Ink, LONG, Metrics, Pieces, TextSystem, whole};
+use crate::transfer::Transfer;
 use crate::ui::CoordinateSpace;
 
 /// Slack for float sums when comparing sizes, in points.
@@ -223,6 +224,8 @@ pub(crate) struct Tree {
   pub pins: Vec<(u32, [Option<f32>; 2])>,
   /// Elements that move the window when pressed ([super::Ui::drags_window]), in tree order.
   pub drags: Vec<u32>,
+  /// Elements dragged out of the window ([super::Ui::draggable]) and what each carries.
+  pub transfers: Vec<(Id, Transfer)>,
   /// Elements hit for their tip alone ([super::Ui::help]), in tree order: hovered, but a press
   /// goes on to the interactive element around them.
   pub tips: Vec<u32>,
@@ -264,6 +267,7 @@ impl Tree {
     self.scrolls.clear();
     self.pins.clear();
     self.drags.clear();
+    self.transfers.clear();
     self.tips.clear();
     self.keymaps.clear();
     self.menus.clear();

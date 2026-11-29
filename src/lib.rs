@@ -192,6 +192,7 @@ mod shell;
 mod svg;
 pub mod system;
 mod text;
+mod transfer;
 pub mod tray;
 mod ui;
 pub mod uninstall;
@@ -219,6 +220,7 @@ pub use shell::{
   app, attach_console,
 };
 pub use text::{Design, Font, Metrics, Weight};
+pub use transfer::Transfer;
 pub use ui::{
   Align, Answer, AttributedString, Attributes, AutomaticDisclosureGroupStyle, Axes, Axis, Behavior,
   BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, Button,

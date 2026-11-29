@@ -16,6 +16,7 @@ mod alert;
 mod app;
 mod clipboard;
 mod control;
+mod drag;
 mod files;
 pub mod image;
 mod input;
@@ -518,6 +519,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     files::apply(hwnd);
     alert::apply(hwnd);
     app::menu::apply(hwnd);
+    drag::apply(hwnd);
     with(|w| w.sync_modal());
     res
   })

@@ -170,6 +170,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
+  b("Modifiers", "Draggable", ".draggable(fileURL); .draggable(\"Hello\"); .draggable(image)", "ui.draggable(sunset_file()).row(chip, |ui| { … })\nui.draggable(\"Hello from nimbo\").row(chip, |ui| …)\nui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)"),
 ];
 }
 pub mod code {
@@ -1550,6 +1551,8 @@ mod pages {
     //! widget parts, frame requests and the theme.
 
     use std::f32::consts::TAU;
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
     use std::time::Duration;
 
     use nimbo::a11y::LabeledPairRole;
@@ -1557,9 +1560,10 @@ mod pages {
     use nimbo::system::{self, Change};
     use nimbo::{
       Align, Binding, CheckboxToggleStyle, Color, Command, Cursor, Enabled, EnvironmentValue, Icon,
-      Id, Point, Shortcut, Style, Tone, Ui, px,
+      Id, Point, Shortcut, Style, Tone, Transfer, Ui, px,
     };
 
+    use super::super::SUNSET_PNG;
     use super::{Gallery, Shown};
 
     /// The system's changes the gallery watches, which its block shows.
@@ -1833,9 +1837,37 @@ mod pages {
               }
             });
           }),
+
+          // A file, a text and an image, each dragged out of the window: the file to Finder,
+          // Explorer or Files, the text to an editor, the image to an image app or a document.
+          "Draggable" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let chip = Style::new().h(px(56.0)).pad_xy(12.0, 0.0).gap(8.0).center().radius(8.0);
+            let chip = chip.bg(t.raised());
+            ui.draggable(sunset_file()).row(chip, |ui| {
+              ui.icon(Icon::DOC.stroke(1.6), 20.0, t.text());
+              ui.text("sunset.png", t.label());
+            });
+            ui.draggable("Hello from nimbo").row(chip, |ui| ui.text("“Hello”", t.label()));
+            if let Some(photo) = &self.photo {
+              let image = Transfer::new().png(SUNSET_PNG);
+              ui.draggable(image).image(photo, Style::new().w(px(84.0)).h(px(56.0)));
+            }
+          }),
           _ => unreachable!("{name} is not a modifier block"),
         }
       }
+    }
+
+    /// The sunset as a PNG file in the temporary folder, written there once: the file the
+    /// draggable block drags.
+    fn sunset_file() -> &'static Path {
+      static FILE: OnceLock<PathBuf> = OnceLock::new();
+      FILE.get_or_init(|| {
+        let path = std::env::temp_dir().join("sunset.png");
+        _ = std::fs::write(&path, SUNSET_PNG);
+        path
+      })
     }
   }
   mod presentation {
@@ -2766,7 +2798,8 @@ msgstr[2] "{n} файлов"
 
 /// A sunset drawn for the photo block, 240 × 160.
 pub const SUNSET: &[u8] = include_bytes!("../tests/images/sunset.jpg");
-/// The sunset as a PNG, which the clipboard block copies with HTML and its plain text.
+/// The sunset as a PNG, 240 × 160, which the clipboard block copies with HTML and its plain text
+/// and the draggable block's image carries.
 pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
 pub const COPIED_HTML: &str = "<p>A <b>sunset</b> from <i>nimbo</i></p>";
 pub const COPIED_TEXT: &str = "A sunset from nimbo";

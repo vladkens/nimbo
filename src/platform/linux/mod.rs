@@ -28,6 +28,7 @@ mod control;
 mod dbus;
 mod display;
 mod dl;
+mod drag;
 mod files;
 pub mod image;
 mod input;
@@ -472,6 +473,7 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     connect_id(area, c"draw", on_draw as Fp, 0, id);
     connect_id(area, c"event", on_event as Fp, 0, id);
     files::dest(area, id);
+    drag::source(area, id);
     (window, area)
   };
 
@@ -713,6 +715,8 @@ impl Win {
       let at = Point::new(at.x * self.zoom, at.y * self.zoom);
       app::gtk_menu::ask(self.id, self.area, press, on, at, &menu);
     }
+
+    self.begin_drag();
 
     self.sync_cursor();
     if self.rt.quit_requested() {

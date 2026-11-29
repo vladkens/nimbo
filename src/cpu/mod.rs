@@ -371,6 +371,37 @@ impl Renderer {
     c.draw(self, scene, size, scale, false);
     c.pixels()
   }
+
+  /// Renders the part of the frame under `rect` (points, cut to the frame) into new pixels,
+  /// its corners of `radii` cut out transparent: a drag's image of its element
+  /// ([crate::Ui::draggable]). Only that part is drawn, into a frame's buffer as the bands need.
+  pub fn snapshot_rect(
+    &mut self,
+    scene: &Scene,
+    size: Size,
+    scale: f32,
+    rect: Rect,
+    radii: [f32; 4],
+  ) -> Pixels {
+    self.prepare(scene, size, scale);
+    let (w, h) = self.size;
+    let r = scissor(rect, scale, IRect::new(0, 0, w as i32, h as i32));
+    let mut px = vec![0; w * h];
+    self.draw(scene, &mut px, w, &[r]);
+
+    let round = radii != [0.0; 4];
+    let mut data = Vec::with_capacity(r.area() * 4);
+    for y in r.y0..r.y1 {
+      for x in r.x0..r.x1 {
+        let at = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        let k = if round { raster::rounded_coverage(rect, radii, at, scale) } else { 1.0 };
+        let p = px[y as usize * w + x as usize].to_le_bytes();
+        data.extend(p.map(|c| (c as f32 * k).round() as u8));
+      }
+    }
+
+    Pixels { w: (r.x1 - r.x0) as usize, h: (r.y1 - r.y0) as usize, data }
+  }
 }
 
 /// A frame buffer the renderer draws into, with the tile hashes of what it holds.

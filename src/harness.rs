@@ -63,8 +63,8 @@ pub fn us_key(key: Key, mods: Modifiers) -> KeyEvent {
 /// Offscreen frame pixels with their backing scale.
 #[non_exhaustive]
 pub struct Image {
-  scale: f32,
-  pixels: Pixels,
+  pub(crate) scale: f32,
+  pub(crate) pixels: Pixels,
 }
 
 impl Image {

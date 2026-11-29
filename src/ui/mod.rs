@@ -14,6 +14,7 @@ mod attributed;
 pub(crate) mod behavior;
 pub(crate) mod containers;
 pub(crate) mod dialog;
+mod drag;
 mod environment;
 pub(crate) mod form;
 pub(crate) mod icon;
@@ -58,6 +59,7 @@ pub use containers::{
   MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement,
 };
 pub use dialog::{Answer, Dialog};
+pub(crate) use drag::DragOut;
 pub use environment::{Enabled, EnvironmentValue};
 pub use form::{FormRow, FormStyle, Glass, Section};
 pub use icon::{Icon, IconPaint};
@@ -89,6 +91,7 @@ use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
 use crate::text::{Font, Metrics, TextSystem};
+use crate::transfer::Transfer;
 use crate::{Alert, FileDialog, TitleBar, WindowControl, WindowToolbarStyle, character_palette};
 
 /// Which way focus moves among the focusable elements ([Ui::focus_next]): Tab and Shift-Tab,
@@ -165,6 +168,8 @@ pub(crate) struct UiState {
   /// one meanwhile doesn't ask again.
   pub(crate) alerts: Vec<(Id, Alert<usize>)>,
   pub(crate) alerts_up: Vec<Id>,
+  /// The drag out of the window a press began ([Ui::draggable]), until the platform takes it.
+  pub(crate) drag: Option<DragOut>,
   /// The system's emoji picker was asked for ([Ui::character_palette]), until the platform
   /// takes it.
   pub(crate) palette: bool,
@@ -250,6 +255,7 @@ impl Default for UiState {
       file_dialog: None,
       alerts: Vec::new(),
       alerts_up: Vec::new(),
+      drag: None,
       palette: false,
       native_menus: false,
       context_menu: None,
@@ -490,6 +496,8 @@ pub struct Ui<'a> {
   next_autofocus: bool,
   /// The next element moves the window when pressed ([Ui::drags_window]).
   next_drag: bool,
+  /// What the next element carries dragged out of the window ([Ui::draggable]).
+  next_transfer: Option<Transfer>,
   /// The next element takes no pointer input of its own ([Ui::allows_hit_testing]).
   next_no_hit: bool,
   /// The next element's focus and pointer, over its style's ([Ui::focusable],
@@ -538,6 +546,7 @@ impl<'a> Ui<'a> {
       helps: Vec::new(),
       next_autofocus: false,
       next_drag: false,
+      next_transfer: None,
       next_no_hit: false,
       next_focus: None,
       next_cursor: None,
@@ -1102,15 +1111,18 @@ impl<'a> Ui<'a> {
     // Taken whatever the element is: the modifier is the next element's only. What needs the
     // pointer to work, a scroll container, a focusable element, a tip, takes it anyway.
     let off = std::mem::take(&mut self.next_no_hit);
-    let hit = style.hit || named || style.cursor != Cursor::Inherit;
+    let transfer = self.next_transfer.take();
+    let hit = style.hit || named || style.cursor != Cursor::Inherit || transfer.is_some();
     let own = (hit && !off) || scrolls || focus;
     let hit = own || help.is_some();
     // Its style's `hit` turned off too: no hover as an interactive child's ancestor.
     style.hit = hit;
+
     let tree = &mut self.st.tree;
     let i = tree.nodes.len() as u32;
     self.helps.extend(help.map(|tip| (i, tip)));
     tree.drags.extend(drag.then_some(i));
+    tree.transfers.extend(transfer.map(|t| (id, t)));
     tree.tips.extend((hit && !own).then_some(i));
 
     let float = self.next_float.take();

@@ -4,7 +4,7 @@
 //! premultiplied (One, OneMinusSourceAlpha) into `BGRA8Unorm`, each channel rounded to 8 bits
 //! after every draw. Spans of one colour (a panel's inside) skip the per-pixel maths.
 
-use crate::scene::{Color, Quad, Segment, Sprite};
+use crate::scene::{Color, Quad, Rect, Segment, Sprite};
 
 /// A rect of whole pixels, half-open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -229,6 +229,15 @@ fn pick_radius(c: (f32, f32), radii: [f32; 4]) -> f32 {
 fn rounded_rect(c: (f32, f32), half: (f32, f32), r: f32) -> f32 {
   let q = (c.0.abs() - half.0 + r, c.1.abs() - half.1 + r);
   length(q.0.max(0.0), q.1.max(0.0)) + q.0.max(q.1).min(0.0) - r
+}
+
+/// How much of the pixel centred at `p` (points) the rect `r` with corners `radii` covers, at
+/// `scale` pixels a point: a drag's image cut to its element's corners.
+pub fn rounded_coverage(r: Rect, radii: [f32; 4], p: (f32, f32), scale: f32) -> f32 {
+  let half = (r.w * 0.5, r.h * 0.5);
+  let c = (p.0 - (r.x + half.0), p.1 - (r.y + half.1));
+  let rad = pick_radius(c, radii).min(half.0.min(half.1));
+  saturate(0.5 - rounded_rect(c, half, rad) * scale)
 }
 
 /// `quad_fs` at the point `p` (points).

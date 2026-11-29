@@ -23,7 +23,7 @@ use crate::text::{Font, Metrics};
 use crate::ui::a11y::A11yTree;
 use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput};
 use crate::window::{Control, WindowState};
-use crate::{Error, Modifiers, TitleBar, cpu};
+use crate::{Error, Modifiers, TitleBar, Transfer, cpu};
 
 /// A display refresh at 120 Hz, the step of [Harness::wait].
 pub(crate) const TICK: Duration = Duration::from_nanos(8_333_333);
@@ -185,6 +185,16 @@ impl<A: App> Harness<A> {
     }
 
     asked
+  }
+
+  /// The drag out of the window the app began ([crate::Ui::draggable]), once: what it carries
+  /// and its image, the element as the last frame drew it, as a window hands them to the OS.
+  /// None runs: the press it began from has ended, and nothing drops.
+  pub fn dragged(&mut self) -> Option<(Transfer, Image)> {
+    let d = self.rt.take_drag()?;
+    let (size, scale) = (self.rt.size, self.rt.scale);
+    let pixels = self.cpu.snapshot_rect(&self.rt.scene, size, scale, d.rect, d.radii);
+    Some((d.item, Image { scale, pixels }))
   }
 
   /// Plays a platform that shows context menus itself, when `on`: they are asked for, not drawn

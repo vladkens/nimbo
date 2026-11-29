@@ -29,10 +29,10 @@ use objc2::{
   sel,
 };
 use objc2_app_kit::{
-  NSApplication, NSCursor, NSDragOperation, NSDraggingInfo, NSEvent, NSEventModifierFlags,
-  NSEventType, NSMenuItem, NSPasteboardTypeFileURL, NSResponder, NSTextInputClient,
-  NSTextInputContext, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-  NSWindowOcclusionState, NSWindowStyleMask,
+  NSApplication, NSCursor, NSDragOperation, NSDraggingContext, NSDraggingInfo, NSDraggingSession,
+  NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem,
+  NSPasteboardTypeFileURL, NSResponder, NSTextInputClient, NSTextInputContext, NSTrackingArea,
+  NSTrackingAreaOptions, NSView, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
   NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObject, NSObjectProtocol,
@@ -54,6 +54,7 @@ use crate::text::edit::utf16_len;
 use crate::ui::{Cursor, Id, TextInput, UiState};
 
 mod asks;
+mod drag;
 
 pub(super) type WeakView = Arc<MainThreadBound<Weak<View>>>;
 
@@ -503,6 +504,21 @@ define_class!(
       at.unwrap_or(NSNotFound as NSUInteger)
     }
   }
+
+  unsafe impl NSObjectProtocol for View {}
+
+  /// The source of the drags out of the view ([drag]): a copy, as Finder makes of a file.
+  unsafe impl NSDraggingSource for View {
+    #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+    fn drag_mask(&self, _: &NSDraggingSession, _: NSDraggingContext) -> NSDragOperation {
+      NSDragOperation::Copy
+    }
+
+    #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+    fn drag_end(&self, _: &NSDraggingSession, _: NSPoint, _: NSDragOperation) {
+      self.drag_ended();
+    }
+  }
 );
 
 impl View {
@@ -718,6 +734,7 @@ impl View {
     }
 
     self.apply_asks();
+    self.begin_drag();
     if self.ivars().rewake.take() {
       self.wake();
     }
@@ -927,6 +944,7 @@ impl View {
     a11y::sync(self);
     self.sync_ime();
     self.apply_asks();
+    self.begin_drag();
     if self.ivars().rewake.take() {
       self.wake();
     }

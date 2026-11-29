@@ -1463,3 +1463,32 @@ fn the_system_block_lists_each_change() {
   assert!(other.event(Event::System(Change::Wake)), "redrawn on another page");
   assert_eq!(other.app().system.log.last().map(|l| l.1), Some("Wake"));
 }
+
+/// The draggable block's tiles each begin a drag out of the window with what they carry, past
+/// the threshold, their look cut to their corners its image: the sunset's file, the text, the
+/// sunset as a PNG.
+#[test]
+fn the_draggable_tiles_drag_a_file_a_text_and_an_image() {
+  let mut h = gallery(page("Draggable"), true);
+  let file = h.find(Role::StaticText, "sunset.png").unwrap().rect;
+  let text = h.find(Role::StaticText, "“Hello”").unwrap().rect;
+  let image = (text.x + text.w + 60.0, text.y + text.h / 2.0);
+  let drag = |h: &mut H, (x, y): (f32, f32)| {
+    h.press(x, y);
+    h.move_to(x + 20.0, y);
+    h.release(x + 20.0, y);
+    h.dragged().expect("a drag")
+  };
+
+  let (item, shot) = drag(&mut h, mid(file));
+  assert_eq!(item.files, [std::env::temp_dir().join("sunset.png")]);
+  assert_eq!(std::fs::read(&item.files[0]).unwrap(), SUNSET_PNG);
+  assert!(shot.size().w > file.w && shot.size().h == 56.0, "the chip: {:?}", shot.size());
+  let (corner, inside) = (shot.pixel(0.5, 0.5), shot.pixel(8.0, 28.0));
+  assert_eq!((corner[3], inside[3]), (0, 255), "cut to the chip's corners");
+  let (item, _) = drag(&mut h, mid(text));
+  assert_eq!(item.text.as_deref(), Some("Hello from nimbo"));
+  let (item, shot) = drag(&mut h, image);
+  assert_eq!(item.png.as_deref(), Some(SUNSET_PNG));
+  assert_eq!(shot.size(), Size::new(84.0, 56.0), "the photo");
+}

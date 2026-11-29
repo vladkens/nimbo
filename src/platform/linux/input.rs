@@ -555,7 +555,7 @@ impl Win {
 
   /// Another client took the pointer while buttons were held: the press ends without a click,
   /// the buttons go up, and the pointer exits if it was out.
-  fn let_go(&mut self) {
+  pub(super) fn let_go(&mut self) {
     let (pos, mods) = (self.input.mouse, self.input.mods);
     let held = std::mem::take(&mut self.input.buttons);
     if !held.is_empty() {

@@ -470,9 +470,10 @@ impl UiState {
   /// scrolling. Returns whether anything a view can show changed.
   pub(crate) fn pointer(&mut self, ev: &Event, now: Duration) -> bool {
     match *ev {
-      // A move with a button held is a drag, which the view follows.
+      // A move with a button held is a drag, which the view follows, or one out of the window.
       Event::MouseMove { pos, .. } => {
-        self.hover_at(Some(pos), false) | self.input.press.is_some() | self.input.moves
+        let out = self.drag_out(pos);
+        self.hover_at(Some(pos), false) | self.input.press.is_some() | self.input.moves | out
       }
       Event::Magnify { pos, .. } | Event::DragOver { pos, .. } | Event::Drop { pos, .. } => {
         self.hover_at(Some(pos), false)

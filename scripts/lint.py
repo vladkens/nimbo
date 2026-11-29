@@ -753,6 +753,7 @@ PLACES = {
     **{x: "base" for x in ("alert.rs", "clipboard", "geom.rs", "info.rs", "keys.rs", "locale", "menu.rs")},
     "keys": "base",
     "error.rs": "base",
+    "transfer.rs": "base",
     "commands.rs": "base",
     "clipboard/system.rs": "service",
     "defaults": "service",

@@ -19,7 +19,7 @@ use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::text::TextSystem;
 use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
-  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DrawnEditMenu, FocusDirection,
+  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, FocusDirection,
   FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle, MenuPickerStyle,
   MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
   StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
@@ -400,6 +400,13 @@ impl<A: App> Runtime<A> {
   /// [Event::Alert].
   pub fn take_alerts(&mut self) -> Vec<(Id, Alert<usize>)> {
     std::mem::take(&mut self.ui.alerts)
+  }
+
+  /// The drag out of the window a press began ([Ui::draggable]), once: the platform runs it
+  /// after the event, its image the element's rect of the last frame
+  /// ([crate::cpu::Renderer::snapshot_rect]).
+  pub fn take_drag(&mut self) -> Option<DragOut> {
+    self.ui.drag.take()
   }
 
   /// Whether the app asked for the system's emoji picker ([Ui::character_palette]) with a field
