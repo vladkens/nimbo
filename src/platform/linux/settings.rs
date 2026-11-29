@@ -11,9 +11,15 @@
 //! library's, in the locale GTK set up (`setlocale(LC_ALL, "")` as it starts).
 //!
 //! The text scale ([zoom]) is GtkSettings' too, followed the same way.
+//!
+//! The app's own light or dark ([set_color_scheme]) takes the OS's place, and GTK draws what it
+//! draws for the app in it, else in the portal's ([theme_gtk]: its menus, dialogs, the title bar
+//! it draws on Wayland; GTK 3 reads no portal itself). The tray's menu and the file panel are
+//! other processes', in the desktop's look.
 
 use std::cell::Cell;
-use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
@@ -25,6 +31,8 @@ use crate::app::{Appearance, ColorScheme, Event};
 thread_local! {
   /// [zoom], read when GTK opened its display and as it changes.
   static ZOOM: Cell<f32> = const { Cell::new(1.0) };
+  /// The app's light or dark ([set_color_scheme]); `None` follows the OS's.
+  static SCHEME: Cell<Option<ColorScheme>> = const { Cell::new(None) };
 }
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
@@ -40,11 +48,14 @@ fns!(Gtk {
   fn gtk_settings_get_default() -> P;
 });
 
-/// GTK's settings, and `g_object_get` (property names and where each value goes, then null),
-/// which `fns!` can't declare.
+/// GTK's settings, and `g_object_get` and `g_object_set` (property names and where each value
+/// goes or the value, then null), which `fns!` can't declare; `gtk_settings_reset_property`,
+/// GTK 3.20's.
 struct Api {
   f: Gtk,
   g_object_get: unsafe extern "C" fn(P, S, ...),
+  g_object_set: unsafe extern "C" fn(P, S, ...),
+  reset: Option<unsafe extern "C" fn(P, S)>,
 }
 
 fn api() -> Option<&'static Api> {
@@ -54,17 +65,92 @@ fn api() -> Option<&'static Api> {
       let lib = lib()?;
       // SAFETY: gobject.h's declaration.
       let g_object_get = unsafe { lib.sym("g_object_get\0") }?;
-      Some(Api { f: Gtk::load(&lib)?, g_object_get })
+      let g_object_set = unsafe { lib.sym("g_object_set\0") }?;
+      // SAFETY: gtksettings.h's declaration.
+      let reset = unsafe { lib.sym("gtk_settings_reset_property\0") };
+      Some(Api { f: Gtk::load(&lib)?, g_object_get, g_object_set, reset })
     })
     .as_ref()
 }
 
-/// The OS's light or dark setting and accent now: the portal's, else GtkSettings' (light
-/// before GTK opened a display).
+/// The OS's light or dark setting, the app's in its place once it chose one, and the accent now.
 pub fn appearance() -> Appearance {
+  let os = system();
+  Appearance { scheme: SCHEME.get().unwrap_or(os.scheme), ..os }
+}
+
+/// The OS's own light or dark setting and accent now, whatever the app chose (the panel's, for
+/// the tray's icon): the portal's, else GtkSettings' (light before GTK opened a display).
+pub(super) fn system() -> Appearance {
   let Some(a) = api() else { return Appearance::LIGHT };
   let (dark, accent) = portal();
   Appearance { scheme: ColorScheme::of(dark.unwrap_or_else(|| gtk_dark(a))), accent }
+}
+
+/// The app's light or dark from now on ([crate::Main::set_color_scheme]): GTK's look
+/// ([theme_gtk]), then every window's appearance.
+pub fn set_color_scheme(scheme: Option<ColorScheme>) {
+  SCHEME.set(scheme);
+  theme_gtk();
+  unsafe { deliver(null_mut()) };
+}
+
+/// GTK's own widgets in the app's light or dark, else the portal's: GtkSettings' dark preference,
+/// and for light a dark theme's light one if installed (Ubuntu's dark style sets `Yaru-dark`);
+/// with neither, the session's settings again.
+fn theme_gtk() {
+  let Some(a) = api() else { return };
+  let settings = unsafe { (a.f.gtk_settings_get_default)() };
+  if settings.is_null() {
+    return;
+  }
+
+  let (d, t) = (c"gtk-application-prefer-dark-theme", c"gtk-theme-name");
+  // SAFETY: GtkSettings' properties by name: a gboolean, a string, each then the null that ends
+  // the list.
+  unsafe {
+    if let Some(reset) = a.reset {
+      reset(settings, d.as_ptr());
+      reset(settings, t.as_ptr());
+    }
+
+    let Some(dark) = prefer_dark(SCHEME.get(), portal().0) else { return };
+    (a.g_object_set)(settings, d.as_ptr(), c_int::from(dark), null::<c_char>());
+    let light = light_theme(&gtk_theme(a)).filter(|n| installed(n)).map(CString::new);
+    if !dark && let Some(Ok(light)) = light {
+      (a.g_object_set)(settings, t.as_ptr(), light.as_ptr(), null::<c_char>());
+    }
+  }
+}
+
+/// Whether GTK draws dark: as the app chose, else as the portal prefers; `None` for the
+/// session's settings.
+fn prefer_dark(app: Option<ColorScheme>, portal: Option<bool>) -> Option<bool> {
+  app.map(ColorScheme::is_dark).or(portal)
+}
+
+/// A dark theme's light one by its name: `Yaru-dark`'s `Yaru`, `Breeze-Dark`'s `Breeze`.
+fn light_theme(name: &str) -> Option<&str> {
+  let cut = name.len().checked_sub("-dark".len())?;
+  let dark = name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case("-dark");
+  (dark && cut > 0).then(|| &name[..cut])
+}
+
+/// Whether GTK 3 finds the theme `name`: built in (Adwaita, HighContrast), else a `gtk-3.0` of
+/// its in the user's or the system's themes, where GTK looks.
+fn installed(name: &str) -> bool {
+  if matches!(name, "Adwaita" | "HighContrast") {
+    return true;
+  }
+
+  let var = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+  let home = var("HOME").unwrap_or_default();
+  let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+  let dirs = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty());
+  let dirs = dirs.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+  let shared = dirs.split(':').map(|d| PathBuf::from(d).join("themes")).collect::<Vec<_>>();
+  let mut all = [data.join("themes"), home.join(".themes")].into_iter().chain(shared);
+  all.any(|d| d.join(name).join("gtk-3.0/gtk.css").is_file())
 }
 
 /// The user's preferred languages, the most preferred first, as tags, as gettext picks them:
@@ -170,6 +256,7 @@ pub fn watch() {
   unsafe {
     let settings = (a.f.gtk_settings_get_default)();
     if !settings.is_null() {
+      theme_gtk();
       connect(settings, c"notify::gtk-theme-name", on_changed as Fp, 0);
       connect(settings, c"notify::gtk-application-prefer-dark-theme", on_changed as Fp, 0);
       connect(settings, c"notify::gtk-xft-dpi", on_dpi as Fp, 0);
@@ -208,6 +295,7 @@ unsafe extern "C" fn refit(_: P) -> c_int {
 /// `SettingChanged(namespace, key, value)`: one in the appearance namespace.
 unsafe extern "C" fn on_portal(_: P, _: S, _: S, _: S, _: S, args: P, _: P) {
   if Gv::borrowed(args).child(0).str() == NAMESPACE {
+    theme_gtk();
     super::app::tray::repaint();
     unsafe { deliver(null_mut()) };
   }
@@ -266,12 +354,24 @@ fn gtk_dark(a: &Api) -> bool {
     return false;
   }
 
-  let (mut dark, mut theme): (c_int, *mut c_char) = (0, null_mut());
-  let (d, t) = (c"gtk-application-prefer-dark-theme", c"gtk-theme-name");
-  // SAFETY: an int and a string property, then the null that ends the list; the string is ours.
-  let name = unsafe {
-    let end = null::<c_char>();
-    (a.g_object_get)(settings, d.as_ptr(), &mut dark, t.as_ptr(), &mut theme, end);
+  let mut dark: c_int = 0;
+  let d = c"gtk-application-prefer-dark-theme";
+  // SAFETY: an int property, then the null that ends the list.
+  unsafe { (a.g_object_get)(settings, d.as_ptr(), &mut dark, null::<c_char>()) };
+  dark != 0 || dark_theme(&gtk_theme(a))
+}
+
+/// GtkSettings' theme name; empty before GTK opened a display.
+fn gtk_theme(a: &Api) -> String {
+  let settings = unsafe { (a.f.gtk_settings_get_default)() };
+  if settings.is_null() {
+    return String::new();
+  }
+
+  let mut theme: *mut c_char = null_mut();
+  // SAFETY: a string property, then the null that ends the list; the string is ours.
+  unsafe {
+    (a.g_object_get)(settings, c"gtk-theme-name".as_ptr(), &mut theme, null::<c_char>());
     let name = match theme.is_null() {
       true => String::new(),
       false => CStr::from_ptr(theme).to_string_lossy().into_owned(),
@@ -279,9 +379,7 @@ fn gtk_dark(a: &Api) -> bool {
 
     (a.f.g_free)(theme.cast::<c_void>());
     name
-  };
-
-  dark != 0 || dark_theme(&name)
+  }
 }
 
 fn dark_theme(name: &str) -> bool {
@@ -345,6 +443,34 @@ mod tests {
     assert_eq!(dark_scheme(0), None);
     assert!(dark_theme("Adwaita-dark") && dark_theme("Breeze-Dark"));
     assert!(!dark_theme("Breeze") && !dark_theme("Yaru"));
+  }
+
+  /// The app's light or dark takes the OS's place, the accent kept, and GTK draws in it, else in
+  /// the portal's; a dark theme's light one by its name.
+  #[test]
+  fn the_apps_scheme_takes_the_oss_place() {
+    let os = system();
+    for s in [ColorScheme::Light, ColorScheme::Dark] {
+      SCHEME.set(Some(s));
+      assert_eq!(appearance(), Appearance { scheme: s, ..os });
+    }
+
+    SCHEME.set(None);
+    assert_eq!(appearance(), os);
+
+    assert_eq!(prefer_dark(Some(ColorScheme::Light), Some(true)), Some(false), "the app's");
+    assert_eq!(prefer_dark(Some(ColorScheme::Dark), None), Some(true));
+    assert_eq!(prefer_dark(None, Some(true)), Some(true), "the portal's");
+    assert_eq!(prefer_dark(None, None), None, "the session's");
+
+    assert_eq!(light_theme("Yaru-dark"), Some("Yaru"));
+    assert_eq!(light_theme("Breeze-Dark"), Some("Breeze"));
+    assert_eq!(light_theme("Yaru-blue-dark"), Some("Yaru-blue"));
+    assert_eq!(light_theme("Adwaita"), None);
+    assert_eq!(light_theme("-dark"), None);
+    assert_eq!(light_theme("Тёмная-dark"), Some("Тёмная"));
+    assert!(installed("Adwaita"), "GTK's own");
+    assert!(!installed("nimbo-no-such-theme"));
   }
 
   #[test]

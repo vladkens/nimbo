@@ -264,6 +264,16 @@ fn with_window<R>(hwnd: HWND, f: impl FnOnce(&mut Window) -> R) -> Option<R> {
   Some(r)
 }
 
+/// Every window follows the appearance now ([Window::restyle]): the app chose its light or dark.
+/// One busy up the stack, again in a moment.
+pub(crate) fn restyle_all() {
+  let all: Vec<_> = WINDOWS.with_borrow(|ws| ws.iter().map(|w| w.0).collect());
+  let missed = all.into_iter().filter(|&h| with_window(h, |w| w.restyle()).is_none()).count();
+  if missed > 0 {
+    shell::post(Duration::from_millis(100), Box::new(restyle_all));
+  }
+}
+
 /// Sends `events` to the current window, or keeps them for it while it is busy.
 fn send_or_wait(events: [Event; 2]) {
   let hwnd = CURRENT.get();
@@ -774,9 +784,11 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(WinClipboard::new(hwnd)));
   rt.set_native_menus(true);
 
-  // The title bar's mode before the window shows, so it never flashes light.
+  // The title bar's mode before the window shows, so it never flashes light; its menus dark too
+  // while the system's mode is, unless the app chose its own.
   let look = appearance();
   settings::title_bar(hwnd, look.scheme.is_dark());
+  settings::allow_dark(hwnd);
   rt.event(Event::Appearance(look));
 
   // A wake from any thread posts a message; the window handle crosses threads as a number, held
@@ -1253,6 +1265,12 @@ mod tests {
     change();
     assert_eq!(*seen.borrow(), [now, other, now]);
     assert_eq!(with(|w| w.look), Some(now));
+
+    // The app's light or dark over the system's, then the system's again.
+    settings::set_color_scheme(Some(now.scheme.other()));
+    assert_eq!(with_window(hwnd, |w| w.look), Some(other));
+    settings::set_color_scheme(None);
+    assert_eq!(*seen.borrow(), [now, other, now, other, now]);
 
     unsafe { DestroyWindow(hwnd) };
   }

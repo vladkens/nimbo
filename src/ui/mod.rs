@@ -561,7 +561,8 @@ impl<'a> Ui<'a> {
     }
   }
 
-  /// The OS's look, for an app drawing in colours of its own: light or dark and the accent.
+  /// The OS's look, for an app drawing in colours of its own: light or dark (the app's once it
+  /// chose one, [crate::Main::set_color_scheme]) and the accent.
   pub fn appearance(&self) -> Appearance {
     self.st.appearance
   }

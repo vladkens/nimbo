@@ -35,7 +35,8 @@ pub use crate::window::Anchor;
 use crate::window::WindowControl;
 use crate::window::{Control, WindowState};
 use crate::{
-  Alert, AlertAnswer, App, Commands, Config, Error, Event, defaults, paste, paths, runloop,
+  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, paste, paths,
+  runloop,
 };
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
@@ -437,6 +438,20 @@ impl Main {
   pub fn set_localizations(&mut self, catalogs: Localizations) {
     locale::replace(catalogs);
     redraw(windows());
+  }
+
+  /// The app's light or dark from now on, as SwiftUI's `.preferredColorScheme` on every window
+  /// and Electron's `nativeTheme.themeSource`: `Some` holds it whatever the OS's setting, `None`
+  /// follows the OS's again (the default). Every window's appearance takes it ([Event::Appearance],
+  /// so [crate::Theme::system] and the windows that follow the system), and so do the parts the
+  /// OS draws, as each OS lets an app: macOS all (`NSApp.appearance`: title bars, menus, the
+  /// tray's, panels and alerts); Windows the title bars and the menus, the tray's too (through
+  /// uxtheme's undocumented dark mode, where Windows 10 1809 or later has it), not the file
+  /// dialog nor the alert; Linux what GTK draws (its dark preference: context menus, alerts, the
+  /// title bar on Wayland), not the tray's menu nor the file panel, which other processes draw.
+  /// A window's own theme ([crate::Ui::set_theme]) stays its own.
+  pub fn set_color_scheme(&mut self, scheme: Option<ColorScheme>) {
+    imp::set_color_scheme(scheme);
   }
 
   /// `f` runs when the app is opened again while it runs (macOS: the Dock icon, Finder,

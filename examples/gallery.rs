@@ -152,6 +152,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
+  b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1880,10 +1881,10 @@ mod pages {
 
     use nimbo::open::Opened;
     use nimbo::{
-      Alert, AlertAnswer, Answer, Bitmap, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement,
-      Commands, ContentMode, Contents, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle,
-      Icon, Item, Main, Menu, Point, Shortcut, Style, TextStyle, TruncationMode, Ui,
-      UserAttentionType, WindowId, grow, px,
+      Alert, AlertAnswer, Answer, Bitmap, ButtonRole, CheckboxToggleStyle, ColorScheme,
+      CommandGroupPlacement, Commands, ContentMode, Contents, Dialog, FileDialog, Font,
+      HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, SegmentedPickerStyle, Shortcut,
+      Style, Tag, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -1962,6 +1963,13 @@ mod pages {
           (self.page, self.code_open) = (page, false);
           // The sidebar's selection follows.
           self.sel.clear();
+        }
+      }
+
+      /// Runs `f` on the main thread, in a window ([Gallery::proxy]); nothing in the harness.
+      fn on_main(&self, f: impl FnOnce(&mut Main) + Send + 'static) {
+        if let Some(p) = &self.proxy {
+          p.post(f);
         }
       }
 
@@ -2054,6 +2062,38 @@ mod pages {
                 self.copied += 1;
               }
             });
+          }),
+
+          // The app's light or dark, as the OS draws its parts too: this window's title bar, the
+          // menu, the file panel and the alert follow the pick.
+          "Preferred color scheme" => Self::variants(ui, Shown::Alone, |ui| {
+            let schemes = [
+              Tag::new(None, "System"),
+              Tag::new(Some(ColorScheme::Light), "Light"),
+              Tag::new(Some(ColorScheme::Dark), "Dark"),
+            ];
+            let was = self.scheme;
+            let picker = ui.picker_style(&SegmentedPickerStyle).a11y_label("Appearance");
+            picker.picker(&mut self.scheme, &schemes);
+            let scheme = self.scheme;
+            if scheme != was {
+              self.on_main(move |main| main.set_color_scheme(scheme));
+            }
+
+            let r = ui.button("Right-click me");
+            let menu = || Menu::new(vec![Item::button(Action::Copy, "Copy")]);
+            if ui.context_menu(r.id, menu) == Some(Action::Copy) {
+              self.copied += 1;
+            }
+
+            if ui.button("Open…").clicked {
+              ui.file_dialog(FileDialog::open("Open a file"));
+            }
+
+            if ui.button("Alert…").clicked {
+              let alert = Alert::<()>::new("Alert").message("In the app's light or dark.");
+              self.on_main(|main| main.alert(alert, |_, _| {}));
+            }
           }),
 
           // The menu bar is the app's, not a view's: what its items ran, counted.
@@ -2661,9 +2701,9 @@ use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle,
-  Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Selection, Style, Tag,
-  TextStyle, Ui, UserAttentionType, WindowId, grow, px,
+  AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, Event, Font,
+  Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Selection,
+  Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -2784,6 +2824,8 @@ pub struct Gallery {
   /// The clipboard block's paste: the image decoded, and the HTML.
   pub pasted: Option<Bitmap>,
   pub pasted_html: Option<String>,
+  /// The preferred color scheme block's pick ([Main::set_color_scheme]).
+  pub scheme: Option<ColorScheme>,
   /// The Canvas page's raw input.
   pub pad: Pad,
   /// The system changes block's.
@@ -2882,6 +2924,7 @@ impl Default for Gallery {
       photo: Bitmap::decode(SUNSET, 240).ok(),
       pasted: None,
       pasted_html: None,
+      scheme: None,
       pad: Pad::default(),
       system: Watched::default(),
     }

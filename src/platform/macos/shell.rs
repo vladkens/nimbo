@@ -26,7 +26,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-  NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType, NSEvent,
+  NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+  NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType, NSEvent,
   NSEventModifierFlags, NSEventType, NSMenuItem, NSSystemColorsDidChangeNotification, NSWindow,
   NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
@@ -41,7 +42,7 @@ pub use super::app::{
 };
 use super::view::View;
 use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};
-use crate::app::{App, Clock, Event, Runtime};
+use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::open::Opened;
 use crate::shell::{Anchor, AppInfo, Main, OnChosen, Presence};
@@ -318,6 +319,20 @@ pub fn quit() {
 
 pub fn terminating() -> bool {
   shell(|s| s.terminating)
+}
+
+/// The app's light or dark ([crate::Main::set_color_scheme]): `NSApp.appearance`, Aqua, Dark Aqua
+/// or nil (System Settings'), which everything AppKit draws for the app inherits; each view hears
+/// it in `viewDidChangeEffectiveAppearance` and here again (the runtime drops repeats).
+pub fn set_color_scheme(scheme: Option<ColorScheme>) {
+  let named =
+    |dark: bool| unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+  let look = scheme.and_then(|s| NSAppearance::appearanceNamed(named(s.is_dark())));
+  NSApplication::sharedApplication(mtm()).setAppearance(look.as_deref());
+  super::tray::follow_app();
+  for view in views() {
+    view.send(Event::Appearance(appearance()));
+  }
 }
 
 /// A window is shown: the app is in the Dock ([super::app::sync_presence]).

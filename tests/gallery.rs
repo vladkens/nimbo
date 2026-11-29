@@ -48,8 +48,8 @@ use nimbo::harness::Image;
 use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, Appearance, ButtonRole, Contents, Event, FileDialogKind, Harness, Icon, Id,
-  Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os,
+  AlertAnswer, Appearance, ButtonRole, ColorScheme, Contents, Event, FileDialogKind, Harness, Icon,
+  Id, Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os,
   paths,
 };
 
@@ -324,6 +324,36 @@ fn the_character_palette_types_into_the_field() {
   assert!(h.character_palette(Some("🎉")), "asked from the edit menu");
   h.frame();
   assert!(h.app().message.contains('🎉'), "{}", h.app().message);
+}
+
+/// The preferred color scheme block picks the app's light or dark, which a window's main thread
+/// sets for the app (none here: the pick alone), and the gallery draws in the appearance that comes
+/// back; its menu and panel are the OS's, asked of the platform, the menu's choice counted.
+#[test]
+fn the_preferred_color_scheme_block_picks_and_asks_the_os() {
+  let mut h = on("Preferred color scheme", Appearance::LIGHT);
+  h.set_native_menus(true);
+  let ground = |h: &mut H| h.render().pixel(WIDTH + 190.0, 590.0);
+  assert!(diff(ground(&mut h), px(Theme::PLATES_LIGHT.bg())) < 4);
+  h.click_id(find(&h, Role::RadioButton, "Dark"));
+  assert_eq!(h.app().scheme, Some(ColorScheme::Dark));
+  h.event(Event::Appearance(Appearance::DARK));
+  h.frame();
+  assert!(diff(ground(&mut h), px(Theme::PLATES_DARK.bg())) < 4);
+  h.click_id(find(&h, Role::RadioButton, "System"));
+  assert_eq!(h.app().scheme, None);
+
+  let (_, r) = node(&h, Role::Button, "Right-click me");
+  h.right_click(r.x + 10.0, r.y + r.h / 2.0);
+  h.frame();
+  let (_, menu) = h.context_menu(Some("Copy")).expect("the OS's menu");
+  assert_eq!(menu.items().len(), 1);
+  h.frame();
+  assert_eq!(h.app().copied, 1);
+
+  h.click_id(find(&h, Role::Button, "Open…"));
+  h.frame();
+  assert!(h.file_dialog(&[]).is_some(), "the OS's panel");
 }
 
 /// The date picker, clicked on its year, takes typed digits, the arrows and the stepper, within

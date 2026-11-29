@@ -3,10 +3,10 @@
 //! Popup menus on Windows built from [crate::Menu]: the tray's ([super::tray]) and the context menu
 //! a window's view asks for ([crate::Ui::context_menu]), opened at its point by `TrackPopupMenuEx`
 //! outside the window's borrow, the choice sent back as [Event::Menu]. A command id is one more
-//! than the item's index in [choices]. The menus stay light in dark mode: Win32 menus follow it
-//! only through uxtheme's undocumented ordinals. An item's icon is its `hbmpItem`, a 32-bit
-//! premultiplied DIB (the alpha counts only then) in the menu's text colour, which shares the
-//! check marks' column (`MNS_CHECKORBMP`).
+//! than the item's index in [choices]. The menus are light or dark as the app's look: Win32 menus
+//! follow it only through uxtheme's undocumented ordinals (`settings.rs`). An item's icon is its
+//! `hbmpItem`, a 32-bit premultiplied DIB (the alpha counts only then) in the menu's text colour,
+//! which shares the check marks' column (`MNS_CHECKORBMP`).
 
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -15,7 +15,7 @@ use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::super::{wide, with_window};
+use super::super::{settings, wide, with_window};
 use crate::menu::Item;
 use crate::platform::icon_alpha;
 use crate::{Event, Icon};
@@ -47,6 +47,7 @@ pub(crate) fn apply(hwnd: HWND) -> bool {
 /// Runs `menu` at screen pixel `p`, owned by `owner`, dropping to the side the system's
 /// handedness wants (`SM_MENUDROPALIGNMENT`): the command chosen, 0 for none.
 pub(super) fn track(menu: HMENU, flags: TRACK_POPUP_MENU_FLAGS, p: POINT, owner: HWND) -> u32 {
+  settings::menus_follow();
   let right = unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0;
   let flags = flags | TPM_RETURNCMD | if right { TPM_RIGHTALIGN } else { 0 };
   unsafe { TrackPopupMenuEx(menu, flags, p.x, p.y, owner, null()) }.max(0) as u32
@@ -88,8 +89,7 @@ fn fill(items: &[Item<usize>], scale: f32, bitmaps: &mut Vec<HBITMAP>) -> HMENU 
     let divider = matches!(it, Item::Divider);
     unsafe { AppendMenuW(menu, flags(it), id, if divider { null() } else { text.as_ptr() }) };
     let Some(icon) = it.image() else { continue };
-    let color = if it.is_enabled() { COLOR_MENUTEXT } else { COLOR_GRAYTEXT };
-    let bitmap = bitmap(icon, scale, unsafe { GetSysColor(color) });
+    let bitmap = bitmap(icon, scale, icon_color(it.is_enabled()));
     if bitmap.is_null() {
       continue;
     }
@@ -109,6 +109,17 @@ fn fill(items: &[Item<usize>], scale: f32, bitmaps: &mut Vec<HBITMAP>) -> HMENU 
   }
 
   menu
+}
+
+/// An item's icon colour, a COLORREF, as its text: the system's menu text in a light menu, white
+/// in a dark one ([settings::menus_dark]), whose text the system colours don't know; dimmed when
+/// disabled.
+fn icon_color(enabled: bool) -> u32 {
+  match (settings::menus_dark(), enabled) {
+    (true, true) => 0x00ff_ffff,
+    (true, false) => 0x006d_6d6d,
+    (false, on) => unsafe { GetSysColor(if on { COLOR_MENUTEXT } else { COLOR_GRAYTEXT }) },
+  }
 }
 
 /// `icon` as a 16 point square of premultiplied BGRA at `scale`, in `color` (a COLORREF,

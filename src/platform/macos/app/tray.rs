@@ -20,9 +20,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-  NSBezierPath, NSCellImagePosition, NSColor, NSControlStateValueOn, NSEventModifierFlags, NSFont,
-  NSFontWeightRegular, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem,
-  NSVariableStatusItemLength, NSWindingRule,
+  NSAppearanceCustomization, NSApplication, NSBezierPath, NSCellImagePosition, NSColor,
+  NSControlStateValueOn, NSEventModifierFlags, NSFont, NSFontWeightRegular, NSImage, NSMenu,
+  NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWindingRule,
 };
 use objc2_core_foundation::CFRunLoop;
 use objc2_core_graphics::{
@@ -63,6 +63,23 @@ impl Drop for Inner {
 
 #[derive(Clone)]
 pub struct Tray(Rc<Inner>);
+
+thread_local! {
+  /// The trays made, for [follow_app].
+  static TRAYS: RefCell<Vec<Weak<Inner>>> = RefCell::default();
+}
+
+/// Each tray's menu in the app's light or dark ([crate::Main::set_color_scheme]), not the menu
+/// bar's it would inherit; set before it opens, as AppKit reads it as the click comes.
+pub(crate) fn follow_app() {
+  let look = NSApplication::sharedApplication(mtm()).appearance();
+  TRAYS.with_borrow_mut(|all| {
+    all.retain(|t| t.strong_count() > 0);
+    for t in all.iter().filter_map(Weak::upgrade) {
+      t.menu.setAppearance(look.as_deref());
+    }
+  });
+}
 
 define_class!(
   // SAFETY: NSObject has no subclassing requirements; we implement only delegate methods.
@@ -151,6 +168,7 @@ impl Tray {
     tooltip: &str,
   ) -> Self {
     let menu = NSMenu::new(mtm);
+    menu.setAppearance(NSApplication::sharedApplication(mtm).appearance().as_deref());
     menu.setAutoenablesItems(false);
     let delegate = Delegate::new(mtm);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -165,6 +183,7 @@ impl Tray {
     };
     let tray = Self(Rc::new(inner));
     *tray.0.delegate.ivars().borrow_mut() = Rc::downgrade(&tray.0);
+    TRAYS.with_borrow_mut(|all| all.push(Rc::downgrade(&tray.0)));
     tray.show_icon();
     tray.set_tooltip(tooltip);
     tray

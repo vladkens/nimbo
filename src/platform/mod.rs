@@ -46,6 +46,11 @@
 //!     none, never `Some(0)`; called only with a change): the Dock's badge (macOS), each window's
 //!     taskbar overlay, those opened later too (Windows, drawn by `badge`), Unity's launcher entry
 //!     (Linux);
+//!   - `set_color_scheme(Option<ColorScheme>)` ([crate::Main::set_color_scheme]): from then on
+//!     `appearance()` has that scheme in place of the OS's (`None`: the OS's again), every open
+//!     window gets the new `Event::Appearance`, its title bar too, and what the OS draws for the
+//!     app follows where it can (macOS `NSApp.appearance`; Windows uxtheme's app mode for menus;
+//!     Linux GtkSettings' dark preference, else the portal's `color-scheme`);
 //!   - `set_presence(Presence)`, `terminating() -> bool`, `quit()`; a second launch, where the OS
 //!     tells (macOS), runs `crate::shell::reopened`, and the OS's own reopen goes on (a minimized
 //!     window comes back when none is on screen); documents and links the OS opens the app with,
@@ -248,7 +253,8 @@
 //!   with "ImmersiveColorSet", the accent from `AccentColorMenu`, and the title bar dark with
 //!   `DWMWA_USE_IMMERSIVE_DARK_MODE`. Linux: the XDG portal's `org.freedesktop.appearance`
 //!   `color-scheme` and `accent-color`, changes by its `SettingChanged` signal; else GtkSettings'
-//!   dark preference or theme name.
+//!   dark preference or theme name. Once the app chose its scheme (`shell::set_color_scheme`), that
+//!   one in place of the OS's (macOS: `NSApp.appearance`, which `effectiveAppearance` follows).
 //! - `pub fn languages() -> Vec<String>` ([crate::Locale::System]), from any thread: the user's
 //!   preferred languages, the most preferred first, as BCP 47 tags (`ru-RU`; macOS
 //!   `NSLocale.preferredLanguages`, with the app's own language first; Windows

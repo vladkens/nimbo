@@ -19,6 +19,7 @@ use std::time::Duration;
 
 pub use super::super::alert::alert;
 use super::super::dbus::{self, V};
+pub use super::super::settings::set_color_scheme;
 use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, slot};
 use crate::app::{App, Event};
 use crate::commands::Bar;

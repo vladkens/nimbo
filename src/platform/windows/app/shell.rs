@@ -5,7 +5,8 @@
 //! out of the taskbar) that runs posted work ([post]: a message carrying the boxed closure, or a
 //! timer for a delay), takes the tray's callbacks and the broadcasts only top-level windows get:
 //! the session ending (`WM_ENDSESSION`, which runs the quit hook and exits), `TaskbarCreated`
-//! (Explorer restarted: the tray icons are added again) and colour changes (the icons retinted);
+//! (Explorer restarted: the tray icons are added again) and colour changes (the icons retinted,
+//! the menus' mode refreshed: [settings::menus_follow]);
 //! the lid's power setting while it is watched ([hardware]), sleep and wake, and the session's
 //! lock once it is watched ([session]). Modal loops (a menu, a live
 //! resize) dispatch its messages too, so posts run under them.
@@ -31,6 +32,7 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub use super::super::alert::alert;
+pub use super::super::settings::set_color_scheme;
 use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_window};
 use super::{badge, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
@@ -80,6 +82,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   MAIN.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
   unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
   shell(|s| *s = Shell::default());
+  settings::menus_follow();
   let hwnd = make_host(info.name);
   super::HOST.store(hwnd as isize, Ordering::Release);
 
@@ -134,6 +137,8 @@ fn make_host(name: &str) -> HWND {
     )
   };
   assert!(!hwnd.is_null(), "nimbo: CreateWindowExW failed for the app's window");
+  // It owns the tray's menu.
+  settings::allow_dark(hwnd);
   hwnd
 }
 
@@ -306,6 +311,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
     m if settings::changed(m, lp) => {
       tray::retint();
+      settings::menus_follow();
       unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
     }
 

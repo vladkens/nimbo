@@ -105,7 +105,8 @@ pub enum Event {
   /// An input method composing or committing text, for the focused text field.
   Ime(Ime),
   /// The OS's light or dark setting or accent colour changed, or is first known (before the
-  /// first frame): the theme follows it unless the app set one (`Ui::set_theme`).
+  /// first frame), or the app chose its light or dark ([crate::Main::set_color_scheme]): the
+  /// theme follows it unless the app set one (`Ui::set_theme`).
   Appearance(Appearance),
   /// A change in the system the app watches ([crate::Main::watch]), to read again
   /// ([crate::system]); redraws when the app uses it.
@@ -191,8 +192,8 @@ impl std::str::FromStr for ColorScheme {
   }
 }
 
-/// The OS's look: its [ColorScheme], and the accent colour the user picked, if the OS has one
-/// ([crate::Ui::appearance]).
+/// The OS's look: its [ColorScheme] (the app's once it chose one, [crate::Main::set_color_scheme]),
+/// and the accent colour the user picked, if the OS has one ([crate::Ui::appearance]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Appearance {

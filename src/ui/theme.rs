@@ -961,7 +961,8 @@ impl Ui<'_> {
 
   /// Sets the theme, kept until changed, over the OS's appearance, and its light or dark
   /// ([Ui::color_scheme], which scroll areas' knobs follow); its focus ring is the one the shell
-  /// puts after each view, unless the view sets its own ([Ui::set_focus_ring]).
+  /// puts after each view, unless the view sets its own ([Ui::set_focus_ring]). What the OS draws
+  /// takes the app's light or dark instead ([crate::Main::set_color_scheme]).
   pub fn set_theme(&mut self, theme: Theme) {
     self.set_environment(Some(theme));
     self.set_environment(Some(theme.scheme));

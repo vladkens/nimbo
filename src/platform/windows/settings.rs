@@ -12,21 +12,32 @@
 //! [DWMWINDOWATTRIBUTE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute)
 //! (as of 2026-10). The user's languages come from `GetUserPreferredUILanguages`, the short date's
 //! pattern from `GetLocaleInfoEx` and today from `GetLocalTime`.
+//!
+//! The app's own light or dark ([set_color_scheme]) takes the app mode's place. Win32 popup menus
+//! (context menus, the tray's) are light unless uxtheme's undocumented dark mode is asked for
+//! ([DarkMode], from Windows 10 1809): the app's mode then makes them dark or light always, or
+//! follow the system's in the windows that allow it ([allow_dark]), every nimbo window and the
+//! shell's. The file dialog and the message box keep the system's look.
 
-use std::mem::zeroed;
+use std::cell::Cell;
+use std::mem::{transmute, zeroed};
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, SYSTEMTIME};
 use windows_sys::Win32::Globalization::{
   GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_SSHORTDATE, MUI_LANGUAGE_NAME,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::System::LibraryLoader::{
+  GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::System::SystemInformation::{GetLocalTime, OSVERSIONINFOW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
   SPI_GETMOUSEVANISH, SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
 };
-use windows_sys::core::BOOL;
+use windows_sys::core::{BOOL, PCSTR};
 
 use super::wide;
 use crate::app::{Appearance, ColorScheme};
@@ -39,9 +50,132 @@ const ACCENT: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent
 /// documented from Windows 11 only, though Windows 10 takes it from 20H1 on.
 const DARK_MODE_BEFORE_20H1: u32 = 19;
 
-/// The OS's light or dark app mode and its accent colour now.
+thread_local! {
+  /// The app's light or dark ([set_color_scheme]); `None` follows the app mode.
+  static SCHEME: Cell<Option<ColorScheme>> = const { Cell::new(None) };
+}
+
+/// The OS's light or dark app mode, the app's in its place once it chose one, and the accent
+/// colour now.
 pub fn appearance() -> Appearance {
-  read(dword(PERSONALIZE, "AppsUseLightTheme"), dword(ACCENT, "AccentColorMenu"))
+  let os = read(dword(PERSONALIZE, "AppsUseLightTheme"), dword(ACCENT, "AccentColorMenu"));
+  Appearance { scheme: SCHEME.get().unwrap_or(os.scheme), ..os }
+}
+
+/// The app's light or dark from now on ([crate::Main::set_color_scheme]): the menus' mode, then
+/// every window's title bar and appearance ([super::restyle_all]).
+pub fn set_color_scheme(scheme: Option<ColorScheme>) {
+  SCHEME.set(scheme);
+  menus_follow();
+  super::restyle_all();
+}
+
+/// uxtheme's dark mode, undocumented and exported by ordinal only, as Notepad++, Chromium and
+/// Windows Terminal call it ([win32-darkmode](https://github.com/ysc3839/win32-darkmode), as of
+/// 2026-11): from Windows 10 1809 (build 17763) on, before which the ordinals are other functions.
+struct DarkMode {
+  /// 135, `SetPreferredAppMode` ([app_mode]); 1809's `AllowDarkModeForApp` takes a BOOL there.
+  set_mode: SetMode,
+  /// 133, `AllowDarkModeForWindow(hwnd, allow)`.
+  allow: Allow,
+  /// 104, `RefreshImmersiveColorPolicyState`: the mode set, and the system's, take effect.
+  refresh: Call,
+  /// 136, `FlushMenuThemes`: menus themed already draw in the mode now.
+  flush: Call,
+}
+
+/// What `GetProcAddress` finds, and [DarkMode]'s functions.
+type Proc = unsafe extern "system" fn() -> isize;
+type SetMode = unsafe extern "system" fn(i32) -> i32;
+type Allow = unsafe extern "system" fn(HWND, BOOL) -> BOOL;
+type Call = unsafe extern "system" fn();
+
+/// uxtheme's dark mode when this Windows has it, loaded once.
+fn dark_mode() -> Option<&'static DarkMode> {
+  static DARK: OnceLock<Option<DarkMode>> = OnceLock::new();
+  let load = || {
+    if build() < 17763 {
+      return None;
+    }
+
+    let name = wide("uxtheme.dll");
+    let lib = unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    if lib.is_null() {
+      return None;
+    }
+
+    // An ordinal in place of a name, as MAKEINTRESOURCEA makes it.
+    let at = |n: usize| unsafe { GetProcAddress(lib, n as PCSTR) };
+    // SAFETY: the ordinals' signatures from 1809 on (see [DarkMode]).
+    unsafe {
+      Some(DarkMode {
+        set_mode: transmute::<Proc, SetMode>(at(135)?),
+        allow: transmute::<Proc, Allow>(at(133)?),
+        refresh: transmute::<Proc, Call>(at(104)?),
+        flush: transmute::<Proc, Call>(at(136)?),
+      })
+    }
+  };
+  DARK.get_or_init(load).as_ref()
+}
+
+/// Windows' build number (`RtlGetVersion`, which no manifest bends as `GetVersionEx`); 0 when
+/// unknown.
+fn build() -> u32 {
+  type GetVersion = unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32;
+  let ntdll = wide("ntdll.dll");
+  // SAFETY: ntdll is in every process; `RtlGetVersion` fills the struct its size names.
+  unsafe {
+    let Some(f) =
+      GetProcAddress(GetModuleHandleW(ntdll.as_ptr()), c"RtlGetVersion".as_ptr().cast())
+    else {
+      return 0;
+    };
+
+    let f = transmute::<Proc, GetVersion>(f);
+    let mut v: OSVERSIONINFOW = zeroed();
+    v.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
+    if f(&mut v) == 0 { v.dwBuildNumber } else { 0 }
+  }
+}
+
+/// `SetPreferredAppMode`'s mode for the app's light or dark: 1 dark while the system's mode is
+/// (in the windows that allow it), 2 dark always, 0 the default, light (not 3, light always:
+/// 1809 reads its BOOL as yes).
+fn app_mode(scheme: Option<ColorScheme>) -> i32 {
+  match scheme {
+    None => 1,
+    Some(ColorScheme::Dark) => 2,
+    Some(ColorScheme::Light) => 0,
+  }
+}
+
+/// The popup menus in the app's light or dark, else the system's: the app's mode set, then in
+/// effect. As the app starts, chooses or the system's mode changes, and again as each menu opens:
+/// a change alone didn't always reach the next menu (Windows 11 24H2).
+pub(super) fn menus_follow() {
+  let Some(d) = dark_mode() else { return };
+  // SAFETY: uxtheme's functions as [DarkMode] names them.
+  unsafe {
+    (d.set_mode)(app_mode(SCHEME.get()));
+    (d.refresh)();
+    (d.flush)();
+  }
+}
+
+/// Whether the popup menus draw dark: the app's light or dark, else the system's, is dark and
+/// this Windows themes menus so ([menus_follow]).
+pub(super) fn menus_dark() -> bool {
+  dark_mode().is_some() && appearance().scheme.is_dark()
+}
+
+/// Lets the menus `hwnd` owns (its context menus; the tray's, owned by the shell's window) be dark
+/// while the system's mode is, when the app follows it ([menus_follow]).
+pub(super) fn allow_dark(hwnd: HWND) {
+  if let Some(d) = dark_mode() {
+    // SAFETY: a window of ours.
+    unsafe { (d.allow)(hwnd, 1) };
+  }
 }
 
 /// The user's preferred display languages, the most preferred first, as tags (`ru-RU`):
@@ -154,6 +288,29 @@ mod tests {
     assert!(!read(Some(1), None).scheme.is_dark(), "1 is light");
     assert!(!read(None, None).scheme.is_dark(), "missing (before 1809) is light");
     assert_eq!(read(Some(1), None), Appearance::LIGHT);
+  }
+
+  /// The app's light or dark takes the app mode's place, the accent kept; none, the mode's again.
+  #[test]
+  fn the_apps_scheme_takes_the_modes_place() {
+    let os = appearance();
+    for s in [ColorScheme::Light, ColorScheme::Dark] {
+      SCHEME.set(Some(s));
+      assert_eq!(appearance(), Appearance { scheme: s, ..os });
+    }
+
+    SCHEME.set(None);
+    assert_eq!(appearance(), os);
+
+    let modes = [None, Some(ColorScheme::Dark), Some(ColorScheme::Light)].map(app_mode);
+    assert_eq!(modes, [1, 2, 0], "the system's, dark always, the default");
+  }
+
+  /// uxtheme's dark mode is there from Windows 10 1809 on, never before.
+  #[test]
+  fn the_dark_mode_loads_from_1809_on() {
+    assert!(build() > 0);
+    assert_eq!(dark_mode().is_some(), build() >= 17763, "build {}", build());
   }
 
   #[test]
