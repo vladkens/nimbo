@@ -144,7 +144,7 @@ mod app {
         0 | 1 => {
           let at = if i == 0 { 0 } else { ROWS - 1 };
           self.sel.select(at as u64, at);
-          ui.reveal_row(list, at);
+          ui.reveal_row(list, at, None);
         }
         2 => self.sel.clear(),
         _ => self.opened = self.sel.cursor().map(|k| k as usize),

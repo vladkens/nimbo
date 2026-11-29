@@ -1013,7 +1013,7 @@ impl Cells {
     let c = self.sel.1.saturating_add_signed(dc).min(COLS - 1);
     self.sel = (r, c);
     let at = Rect::new(c as f32 * CELL_W, r as f32 * CELL_H, CELL_W + HEAD_W, CELL_H * 2.0);
-    ui.reveal(Id::of(SHEET), at);
+    ui.reveal(Id::of(SHEET), at, None);
   }
 
   /// Starts editing the selected cell from `text` in its field.

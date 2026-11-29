@@ -683,7 +683,7 @@ impl UiState {
       // In the container's content, then its offset after showing it.
       let (x, y) = (f64::from(r.x - n.rect.x), f64::from(r.y - n.rect.y));
       let c = [x + n.scroll[0], y + n.scroll[1], r.w.into(), r.h.into()];
-      let off = reveal_offset(n.scroll, n.rect, c);
+      let off = reveal_offset(n.scroll, n.rect, c, [None; 2]);
       let s = self.store.raw::<ScrollState>(n.id);
       (s.offset, s.pending) = (off, Point::default());
       let d = [(off[0] - n.scroll[0]) as f32, (off[1] - n.scroll[1]) as f32];
@@ -714,29 +714,37 @@ impl Ui<'_> {
     (s.offset, s.pending, s.laid, s.asked) = (offset, Point::default(), true, true);
   }
 
-  /// Scrolls `id` the least that shows `r` (in its content: (0, 0) is its top-left corner at
-  /// offset 0), using the last frame's viewport: keeps a caret or a selected row visible.
-  pub fn reveal(&mut self, id: Id, r: Rect) {
-    self.reveal_exact(id, [r.x.into(), r.y.into(), r.w.into(), r.h.into()]);
+  /// Scrolls `id` to show `r` of its content ((0, 0) its top-left at offset 0) by the last frame's
+  /// viewport, as SwiftUI's `ScrollViewProxy.scrollTo(_:anchor:)`: with no `anchor`, the least
+  /// (a caret kept in view); with one, that point of `r` on the viewport's (`UnitPoint::TOP`: its
+  /// top at the top, centred across), as far as the content lets it.
+  pub fn reveal(&mut self, id: Id, r: Rect, anchor: Option<UnitPoint>) {
+    let at = [anchor.map(|a| a.x), anchor.map(|a| a.y)];
+    self.reveal_exact(id, [r.x.into(), r.y.into(), r.w.into(), r.h.into()], at);
   }
 
-  /// [Ui::reveal] of x, y, width and height in `f64`, as [Ui::scroll_exact].
-  pub(crate) fn reveal_exact(&mut self, id: Id, r: [f64; 4]) {
+  /// [Ui::reveal] of x, y, width and height in `f64`, as [Ui::scroll_exact], anchored on each
+  /// axis on its own: the anchor's fraction along it, `None` for the least scroll.
+  pub(crate) fn reveal_exact(&mut self, id: Id, r: [f64; 4], anchor: [Option<f32>; 2]) {
     let Some((off, viewport)) = self.st.scroll_exact(id) else { return };
-    self.scroll_exact(id, reveal_offset(off, viewport, r));
+    self.scroll_exact(id, reveal_offset(off, viewport, r, anchor));
   }
 }
 
-/// The offset of a scroll container showing `viewport` at `off` that moves the least to show
-/// `r`, a rect of its content.
-/// `r` is x, y, width and height, in `f64` as the offset.
-fn reveal_offset(off: [f64; 2], viewport: Rect, r: [f64; 4]) -> [f64; 2] {
-  let fit = |off: f64, lo: f64, len: f64, view: f32| match () {
-    _ if lo < off => lo,
-    _ if lo + len > off + f64::from(view) => (lo + len - f64::from(view)).min(lo),
-    _ => off,
+/// The offset of a scroll container showing `viewport` at `off` that shows `r` (x, y, width and
+/// height of its content): on an axis with no anchor, moving the least; with one, the anchor's
+/// fraction of `r` on the viewport's, not before the content's start (the layout clamps its end).
+fn reveal_offset(off: [f64; 2], viewport: Rect, r: [f64; 4], anchor: [Option<f32>; 2]) -> [f64; 2] {
+  let fit = |ax: usize, view: f32| {
+    let (off, lo, len, view) = (off[ax], r[ax], r[ax + 2], f64::from(view));
+    match anchor[ax].map(f64::from) {
+      Some(a) => (lo + a * (len - view)).max(0.0),
+      None if lo < off => lo,
+      None if lo + len > off + view => (lo + len - view).min(lo),
+      None => off,
+    }
   };
-  [fit(off[0], r[0], r[2], viewport.w), fit(off[1], r[1], r[3], viewport.h)]
+  [fit(0, viewport.w), fit(1, viewport.h)]
 }
 
 #[cfg(test)]
@@ -1376,10 +1384,37 @@ mod tests {
     let mut st = frame(UiState::default(), list);
     for (r, want) in [((300.0, 20.0), 220.0), ((250.0, 20.0), 220.0), ((100.0, 20.0), 100.0)] {
       st = frame(st, |ui| {
-        ui.reveal(id, Rect::new(0.0, r.0, 10.0, r.1));
+        ui.reveal(id, Rect::new(0.0, r.0, 10.0, r.1), None);
         list(ui);
       });
       assert_eq!(offset(&st, "list"), want, "{r:?}");
+    }
+  }
+
+  /// Anchored, the anchor's point of the rect goes on the viewport's, as far as the content
+  /// goes: across too, where the area scrolls both ways.
+  #[test]
+  fn reveal_puts_the_anchor_on_the_viewports() {
+    let area = |ui: &mut Ui| {
+      let s = Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::ALL);
+      ui.id("area").col(s, |ui| _ = ui.el(Style::new().w(px(1000.0)).h(px(1000.0))));
+    };
+    let id = Id::of("area");
+    let mut st = frame(UiState::default(), area);
+    let cases = [
+      (UnitPoint::TOP, (300.0, 20.0), [260.0, 300.0]),
+      (UnitPoint::CENTER, (300.0, 20.0), [260.0, 260.0]),
+      (UnitPoint::BOTTOM_TRAILING, (300.0, 20.0), [220.0, 220.0]),
+      (UnitPoint::TOP_LEADING, (990.0, 10.0), [900.0, 900.0]),
+      (UnitPoint::BOTTOM, (10.0, 10.0), [0.0, 0.0]),
+    ];
+    for (anchor, (y, h), want) in cases {
+      st = frame(st, |ui| {
+        ui.reveal(id, Rect::new(y, y, h, h), Some(anchor));
+        area(ui);
+      });
+      let off = st.scroll(id).unwrap().offset;
+      assert_eq!([off.x, off.y], want, "{anchor:?} at {y}");
     }
   }
 }

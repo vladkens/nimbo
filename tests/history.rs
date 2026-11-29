@@ -65,7 +65,7 @@ mod app {
     fn view(&mut self, ui: &mut Ui) {
       let fs = FormStyle::plates(&ui.theme());
       if let Some((g, i)) = self.reveal.take() {
-        ui.reveal_row(Id::of(LIST), self.starts[g] + i);
+        ui.reveal_row(Id::of(LIST), self.starts[g] + i, None);
       }
 
       let (rows, days, starts) = (self.rows, &self.days, &self.starts);

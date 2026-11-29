@@ -123,7 +123,7 @@ mod tests {
   use crate::scene::{Point, Size};
   use crate::ui::input::ScrollState;
   use crate::ui::layout::tests::Fake;
-  use crate::ui::{Id, List, PlainListStyle, Selection, UiState, grow, px};
+  use crate::ui::{Id, List, PlainListStyle, Selection, UiState, UnitPoint, grow, px};
 
   fn sorted(s: &Selection) -> Vec<u64> {
     let mut v: Vec<_> = s.keys().collect();
@@ -163,7 +163,7 @@ mod tests {
   impl crate::App for Rows {
     fn view(&mut self, ui: &mut Ui) {
       if !std::mem::replace(&mut self.asked, true) {
-        ui.reveal_row(Id::of("list"), 500);
+        ui.reveal_row(Id::of("list"), 500, None);
       }
 
       ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
@@ -997,5 +997,49 @@ mod tests {
     h.press(x, y);
     h.wait(Duration::from_millis(50));
     assert_eq!((h.app().sel.cursor(), h.app().shown), (Some(1), Some(1)));
+  }
+
+  /// A list of 100 rows 20 high in a box 200 high, asking for row `.0` at anchor `.1` next.
+  struct Anchored(Option<(usize, Option<UnitPoint>)>, Selection);
+
+  impl crate::App for Anchored {
+    fn view(&mut self, ui: &mut Ui) {
+      if let Some((i, anchor)) = self.0.take() {
+        ui.reveal_row(Id::of("list"), i, anchor);
+      }
+
+      ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
+        let list = List::new(100, 20.0).selection(&mut self.1).style(Style::new().grow());
+        list.show(ui.id("list"), |ui, _| ui.label("row"));
+      });
+    }
+  }
+
+  /// A row asked at an anchor lies there: its top at the list's top, its middle on the middle,
+  /// its end at the end; with none, the least that shows it; near the ends, as far as they go.
+  #[test]
+  fn a_row_is_revealed_at_its_anchor() {
+    use crate::Harness;
+    let (top, center, bottom) = (UnitPoint::TOP, UnitPoint::CENTER, UnitPoint::BOTTOM);
+    let cases = [
+      (50, Some(top), 0.0),
+      (50, Some(center), 90.0),
+      (50, Some(bottom), 180.0),
+      (50, None, 180.0),
+      (99, Some(top), 180.0),
+      (1, Some(bottom), 20.0),
+    ];
+    for (i, anchor, want) in cases {
+      let mut h = Harness::new(Anchored(None, Selection::default()), Size::new(300.0, 300.0), 1.0);
+      h.frame();
+      h.app_mut().0 = Some((i, anchor));
+      h.redraw();
+      h.frame();
+      h.frame();
+
+      let list = h.rect(Id::of("list")).unwrap();
+      let r = h.rect(Id::of("list").key(("row", i as u64))).expect("built");
+      assert_eq!(r.y - list.y, want, "row {i} at {anchor:?}");
+    }
   }
 }

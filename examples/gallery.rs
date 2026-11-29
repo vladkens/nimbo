@@ -64,6 +64,7 @@ pub const BLOCKS: &[Block] = &[
   b("Layout", "Divider", "HStack { Text(\"Cut\"); Divider(); Text(\"Copy\") }; VStack { …; Divider(); … }", "ui.row(…, |ui| { … ui.divider(); … })\nui.col(…, |ui| { … ui.divider(); … })"),
   b("Layout", "Scroll view", "ScrollView(.vertical) { … }", "ui.scroll_area(Style::new().scroll(Axes::VERTICAL), |ui| { … })"),
   b("Layout", "Scroll anchor", "ScrollView { LazyVStack { … } }.defaultScrollAnchor(.bottom)", "ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(area, |ui| { … })"),
+  b("Layout", "Scroll to", "ScrollViewReader { proxy in Button(\"Top\") { proxy.scrollTo(42, anchor: .top) }; ScrollView { … } }", "if ui.button(\"Top\").clicked {\n  ui.reveal_item(rows, 41, Some(UnitPoint::TOP));\n}"),
   b("Layout", "Content margins", "ScrollView { … }.contentMargins(.top, 28).contentMargins(.bottom, 8)", "ui.content_margins([28.0, 0.0, 8.0, 0.0], ContentMarginPlacement::Automatic)\n  .scroll_area(area, |ui| { … })"),
   b("Layout", "Overlay", ".overlay(alignment: .topTrailing) { … }", "ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot)"),
   b("Text", "Text", "Text(\"Title\").font(.headline).foregroundStyle(.secondary)", "ui.text(\"Title\", TextStyle::new(t.bold(), t.text()))"),
@@ -980,10 +981,11 @@ mod pages {
   }
   mod layout {
     //! The layout blocks, built live: a row and a column in their alignments, a grid, spacers,
-    //! dividers, a scroll view, its anchor and margins, and an overlay.
+    //! dividers, a scroll view, its anchor, a row scrolled to and margins, and an overlay.
 
     use nimbo::{
-      Align, Axes, ContentMarginPlacement, Float, Style, TextStyle, Ui, UnitPoint, grow, pct, px,
+      Align, Axes, ContentMarginPlacement, Float, Id, Style, TextStyle, Ui, UnitPoint, alpha, grow,
+      pct, px,
     };
 
     use super::{Gallery, Shown};
@@ -1113,6 +1115,39 @@ mod pages {
                   ui.row(bubble, |ui| ui.text(format_args!("Message {i}"), text));
                 });
               }
+            });
+          }),
+
+          // Row 42 of a thousand sent to the top, the middle or the bottom, 24 points each, inset 4
+          // inside a border of 1.
+          "Scroll to" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let rows = Id::of("scroll to rows");
+            ui.col(Style::new().gap(8.0), |ui| {
+              ui.row(Style::new().gap(6.0), |ui| {
+                let anchors = [
+                  ("Top", UnitPoint::TOP),
+                  ("Middle", UnitPoint::CENTER),
+                  ("Bottom", UnitPoint::BOTTOM),
+                ];
+                for (name, at) in anchors {
+                  if ui.button(name).clicked {
+                    ui.reveal_item(rows, 41, Some(at));
+                  }
+                }
+              });
+
+              let area = Style::new().w(px(200.0)).h(px(122.0)).radius(8.0).border(1.0, t.line());
+              let row = |ui: &mut Ui, i: usize| {
+                let s = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
+                let s = if i == 41 { s.radius(5.0).bg(alpha(t.accent(), 0.18)) } else { s };
+                ui.row(s.align(Align::Start, Align::Center), |ui| {
+                  ui.text(format_args!("Row {}", i + 1), t.label())
+                });
+              };
+              ui.scroll_area(area.bg(t.panel()), |ui| {
+                ui.with_id(rows).lazy_col(Style::new().w(grow()).pad_xy(4.0, 4.0), 1000, |i| i, row)
+              });
             });
           }),
 
@@ -2338,6 +2373,14 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Frame request") => _ = h.wait(Duration::from_millis(1250)),
+    Some("Scroll to") => {
+      if let Some(top) = h.find(Role::Button, "Top") {
+        h.click_id(top.id);
+      }
+
+      h.leave();
+    }
+
     _ => {}
   }
 

@@ -1300,8 +1300,9 @@ pub struct Rill {
   pub status: String,
   /// The repository and commit shown last, to start a new one at its top.
   viewing: Option<(usize, usize)>,
-  /// A row to scroll into view in the next frame.
-  reveal: Option<usize>,
+  /// A row to scroll into view in the next frame, and where: the least that shows it, or at the
+  /// top for a commit gone to.
+  reveal: Option<(usize, Option<UnitPoint>)>,
   /// The commit selected before the search, and the one the search picked for it: cleared, the
   /// search goes back to the first unless another was picked meanwhile.
   before: Option<(usize, Option<usize>)>,
@@ -1361,7 +1362,14 @@ impl Rill {
 
     let row = self.shown.iter().position(|&s| s == c).unwrap_or(0);
     self.sel.select(c as u64, row);
-    self.reveal = Some(row);
+    self.reveal = Some((row, None));
+  }
+
+  /// Goes to commit `c` from elsewhere (a branch, a tag, a parent): selected, its row at the top
+  /// of the history, as far as the history goes.
+  pub fn go(&mut self, c: usize) {
+    self.select(c);
+    self.reveal = self.reveal.map(|(row, _)| (row, Some(UnitPoint::TOP)));
   }
 
   /// Filters the history by the search's text (or shows all of it again): a commit the filter
@@ -1441,7 +1449,7 @@ impl Rill {
         ui.text(format_args!("↑{ahead} ↓0"), s.color(p.muted));
       };
       if ui.help("Show the commit checked out").id(BRANCH_BUTTON).button(branch).clicked {
-        self.select(head);
+        self.go(head);
       }
 
       ui.spacer();
@@ -1519,13 +1527,13 @@ impl Rill {
     });
 
     if let Some(c) = go {
-      self.select(c);
+      self.go(c);
     }
   }
 
   fn history(&mut self, ui: &mut Ui, p: Palette) {
-    if let Some(row) = self.reveal.take() {
-      ui.reveal_row(Id::of(COMMITS), row);
+    if let Some((row, anchor)) = self.reveal.take() {
+      ui.reveal_row(Id::of(COMMITS), row, anchor);
     }
 
     let Self { repos, repo, shown, sel, query, .. } = self;
@@ -1647,7 +1655,7 @@ impl Rill {
     });
 
     if let Some(c) = go {
-      self.select(c);
+      self.go(c);
     }
   }
 }

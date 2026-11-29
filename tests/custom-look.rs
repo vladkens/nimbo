@@ -356,16 +356,26 @@ fn a_section_folds_and_opens() {
   assert!(h.rect(Id::of(REF).key((3usize, 0usize))).is_some());
 }
 
+/// A branch, a tag or the branch button goes to its commit: selected, its row at the top of
+/// the history (as SwiftUI's `scrollTo(id, anchor: .top)`), or the history at its end.
 #[test]
-fn a_branch_or_a_tag_selects_its_commit_and_shows_it() {
+fn a_branch_or_a_tag_selects_its_commit_and_shows_it_at_the_top() {
   let mut h = rill(Appearance::DARK);
-  for (k, i) in [(0usize, 1usize), (2, 5)] {
-    let c = h.app().repo().refs[k][i].commit;
-    click(&mut h, Id::of(REF).key((k, i)));
+  let commit = |h: &H, k: usize, i: usize| h.app().repo().refs[k][i].commit;
+  let goes = [
+    (Id::of(REF).key((0usize, 1usize)), commit(&h, 0, 1)),
+    (Id::of(REF).key((2usize, 5usize)), commit(&h, 2, 5)),
+    (Id::of(BRANCH_BUTTON), commit(&h, 0, 0)),
+  ];
+  for (button, c) in goes {
+    click(&mut h, button);
     h.frame();
     assert_eq!(h.app().selected(), Some(c));
     let (r, list) = (rect(&h, row(c)), rect(&h, Id::of(COMMITS)));
-    assert!(r.y >= list.y - 0.5 && r.y + r.h <= list.y + list.h + 0.5, "{r:?} in {list:?}");
+    let end = h.scroll(Id::of(COMMITS)).is_some_and(|s| {
+      s.offset.y >= s.content.h - s.viewport.h - 0.5 && r.y + r.h <= list.y + list.h + 0.5
+    });
+    assert!((r.y - list.y).abs() <= 0.5 || end, "{r:?} at the top of {list:?}");
   }
 }
 

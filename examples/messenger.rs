@@ -1256,7 +1256,7 @@ impl Messenger {
 
     c.seen = c.msgs.len();
     if let Some(i) = self.reveal.take() {
-      ui.reveal_item(column, i);
+      ui.reveal_item(column, i, None);
     }
 
     let mut act = None;

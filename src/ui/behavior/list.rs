@@ -14,10 +14,10 @@ use std::time::Duration;
 use crate::Modifiers;
 use crate::app::MouseButton;
 use crate::keys::{Binding, CMD, Command, Delete, Extent, Move, Os, Shortcut};
-use crate::scene::{Point, Rect};
+use crate::scene::Point;
 use crate::text::FxHasher;
 use crate::ui::input::{Click, ScrollState};
-use crate::ui::{Enabled, Focus, Id, Role, State, Style, Ui, px};
+use crate::ui::{Enabled, Focus, Id, Role, State, Style, Ui, UnitPoint, px};
 
 /// Rows built past each edge of the viewport.
 const OVERSCAN: usize = 2;
@@ -243,8 +243,8 @@ impl<'s> ListRows<'s> {
 /// A list's state in the store, under its id.
 #[derive(Default)]
 struct ListState {
-  /// A row to scroll into view once the list knows its viewport.
-  reveal: Option<usize>,
+  /// A row to scroll into view once the list knows its viewport, and where in it.
+  reveal: Option<(usize, Option<UnitPoint>)>,
   /// The press a pass saw last ([crate::ui::Press::seq]).
   pressed: Option<u32>,
   /// The rows built last time, keyed as then, from index `from`: what a press can be on.
@@ -353,12 +353,13 @@ impl<'a> Ui<'a> {
     // Not laid out yet, it waits for the next frame, which comes at once.
     let [pad_t, pad_b] = rows.pad;
     match (st.reveal, sc) {
-      (Some(i), Some(sc)) => {
+      (Some((i, anchor)), Some(sc)) => {
         st.reveal = None;
         let top = if i == 0 { 0.0 } else { pad_t + rows.top(i) };
         let end = pad_t + rows.top(i + 1) + if i + 1 == rows.n { pad_b } else { 0.0 };
         if i < rows.n {
-          self.reveal(id, Rect::new(sc.offset.x, top, 1.0, end - top));
+          let r = [sc.offset.x.into(), top.into(), 1.0, (end - top).into()];
+          self.reveal_exact(id, r, [None, anchor.map(|a| a.y)]);
         }
       }
       (Some(_), None) => self.st.animating = true,
@@ -440,9 +441,12 @@ impl<'a> Ui<'a> {
     shown
   }
 
-  /// Scrolls row `i` of list `id` into view, the least that shows it, in the list's next build.
-  pub fn reveal_row(&mut self, id: Id, i: usize) {
-    self.state::<ListState>(id).reveal = Some(i);
+  /// Scrolls row `i` of list `id` into view in its next build, as SwiftUI's
+  /// `ScrollViewProxy.scrollTo(_:anchor:)`: with no `anchor`, the least; with one, the row's point
+  /// at the anchor's height on the viewport's (`UnitPoint::TOP`: its top, or its header's, at
+  /// the list's top), as far as the rows go.
+  pub fn reveal_row(&mut self, id: Id, i: usize, anchor: Option<UnitPoint>) {
+    self.state::<ListState>(id).reveal = Some((i, anchor));
   }
 
   /// A scroll container's offset as last set, before the layout clamps it.
@@ -543,7 +547,7 @@ impl<'a> Ui<'a> {
       false => sel.select(key(to), to),
     }
 
-    (st.reveal, out.changed) = (Some(to), true);
+    (st.reveal, out.changed) = (Some((to, None)), true);
   }
 
   /// A press on a row selects it (a click when no frame saw its press: a quick one), as the

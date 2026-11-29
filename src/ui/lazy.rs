@@ -33,7 +33,8 @@ use std::hash::{BuildHasherDefault, Hash};
 use std::ops::Range;
 
 use super::input::{self, ScrollState};
-use super::{Align, Flow, Id, Kind, Style, Ui, grow, px};
+use super::{Align, Flow, Id, Kind, Style, Ui, UnitPoint, grow, px};
+use crate::scene::Rect;
 use crate::text::FxHasher;
 
 /// How far past the viewport items are built, in points: a wheel step and more.
@@ -71,7 +72,9 @@ struct Lazy {
   anchor: Option<(usize, Id, f64)>,
   /// The area's anchor held it at an end then.
   held: bool,
-  reveal: Option<(usize, u8)>,
+  /// An item to reveal, the anchor's height on it and the viewport (`None`: the least scroll),
+  /// and the passes it may still take.
+  reveal: Option<(usize, Option<f32>, u8)>,
 }
 
 impl Lazy {
@@ -258,21 +261,25 @@ impl<'a> Ui<'a> {
       _ => pad[0],
     };
 
-    // An item to reveal is scrolled to until a layout after the request shows it as the scroll
-    // would put it (a tall one from its top): the column may move under it meanwhile, its
-    // items be measured, or it not be laid out yet.
+    // An item to reveal is scrolled to until a layout shows it where the scroll puts it (a tall
+    // one from its top; anchored, at the anchor or as near as the ends let it): the column may
+    // move under it meanwhile, its items be measured, or it not be laid out yet.
     let n = count;
-    if let Some((i, tries)) = lz.reveal.filter(|&(i, t)| i < n && t > 0) {
-      let vp = sc.map(|sc| sc.1);
+    if let Some((i, anchor, tries)) = lz.reveal.filter(|&(i, _, t)| i < n && t > 0) {
+      let max = area_id.and_then(|a| self.st.last.get(a)).map_or(0.0, |a| input::max_scroll(a)[1]);
+      let placed = |vp: Rect, r: Rect, off: f64| match anchor {
+        None => r.y >= vp.y - 0.5 && (r.y + r.h <= vp.y + vp.h + 0.5 || r.y <= vp.y + 0.5),
+        Some(a) => {
+          let d = r.y - (vp.y + a * (vp.h - r.h));
+          d.abs() <= 0.5 || d > 0.0 && off <= 0.5 || d < 0.0 && off >= max - 0.5
+        }
+      };
       let shows = tries < TRIES
-        && (vp.zip(self.rect(item_id(i)))).is_some_and(|(vp, r)| {
-          let (top, end) = (vp.y + 0.5, vp.y + vp.h + 0.5);
-          r.y >= vp.y - 0.5 && (r.y + r.h <= end || r.y <= top)
-        });
-      lz.reveal = (!shows).then_some((i, tries - 1));
-      if let (false, Some((off, _))) = (shows, sc) {
+        && sc.zip(self.rect(item_id(i))).is_some_and(|((off, vp), r)| placed(vp, r, off[1]));
+      lz.reveal = (!shows).then_some((i, anchor, tries - 1));
+      if let (false, Some((off, _)), Some(a)) = (shows, sc, area_id) {
         let (from, to) = (lz.top(i), lz.end(i));
-        self.reveal_exact(area_id.unwrap(), [off[0], top + from, 1.0, to - from]);
+        self.reveal_exact(a, [off[0], top + from, 1.0, to - from], [None, anchor]);
       }
 
       self.st.animating |= !shows;
@@ -374,10 +381,12 @@ impl<'a> Ui<'a> {
     shown
   }
 
-  /// Scrolls item `i` of lazy column `id` into view, the least that shows it, in the column's
-  /// next build; as SwiftUI's `ScrollViewReader.scrollTo(_:)`.
-  pub fn reveal_item(&mut self, id: Id, i: usize) {
-    self.state::<Lazy>(id).reveal = Some((i, TRIES));
+  /// Scrolls item `i` of lazy column `id` into view from its next build, as SwiftUI's
+  /// `ScrollViewProxy.scrollTo(_:anchor:)`: with no `anchor`, the least; with one, the item's
+  /// point at the anchor's height on the viewport's (`UnitPoint::TOP`: its top at the area's
+  /// top), as far as the area's ends let it.
+  pub fn reveal_item(&mut self, id: Id, i: usize, anchor: Option<UnitPoint>) {
+    self.state::<Lazy>(id).reveal = Some((i, anchor.map(|a| a.y), TRIES));
   }
 }
 
@@ -407,7 +416,7 @@ mod tests {
 
   /// A scroll area 300 high over a prefix `pre` high and a column of `n` items keyed `order`, of
   /// mixed heights (`wide`: half as high), in a box of `col`, the item `reveal` asked for in the
-  /// next view; at the bottom anchor when `bottom`. Counts the items it builds.
+  /// next view, at `anchor`; at the bottom anchor when `bottom`. Counts the items it builds.
   struct Mixed {
     n: usize,
     order: Vec<usize>,
@@ -416,6 +425,7 @@ mod tests {
     bottom: bool,
     wide: bool,
     reveal: Option<usize>,
+    anchor: Option<UnitPoint>,
     built: usize,
   }
 
@@ -423,7 +433,8 @@ mod tests {
     fn new(n: usize) -> Self {
       let col = Style::new().w(grow());
       let order = (0..n).collect();
-      Self { n, order, pre: 0.0, col, bottom: false, wide: false, reveal: None, built: 0 }
+      let (pre, reveal, anchor) = (0.0, None, None);
+      Self { n, order, pre, col, bottom: false, wide: false, reveal, anchor, built: 0 }
     }
 
     /// Items 10 apart in a box padded 12 above and 20 below.
@@ -435,7 +446,7 @@ mod tests {
   impl App for Mixed {
     fn view(&mut self, ui: &mut Ui) {
       if let Some(i) = self.reveal.take() {
-        ui.reveal_item(Id::of("col"), i);
+        ui.reveal_item(Id::of("col"), i, self.anchor);
       }
 
       let (wide, order) = (self.wide, &self.order);
@@ -551,6 +562,42 @@ mod tests {
     assert!(top >= 0.0 && end <= 300.0, "{top}..{end}");
   }
 
+  /// Anchored, an item not measured lies at the anchor's place once measured: its top on the
+  /// viewport's top, its middle on the middle, its end on the end; near the column's ends, as
+  /// far as they go. Spaced and padded, the box's padding is the content's.
+  #[test]
+  fn an_item_is_revealed_at_its_anchor() {
+    let (top, center, bottom) = (UnitPoint::TOP, UnitPoint::CENTER, UnitPoint::BOTTOM);
+    // The item, its anchor, the point down the item measured (0 its top, 1 its end) and where.
+    let cases = [
+      (2000, top, 0.0, 0.0),
+      (1500, center, 0.5, 150.0),
+      (2500, bottom, 1.0, 300.0),
+      (2999, top, 1.0, 300.0),
+      (1, bottom, 0.0, height(0)),
+    ];
+    for (i, anchor, k, want) in cases {
+      for spaced in [false, true] {
+        let app = Mixed { anchor: Some(anchor), ..Mixed::new(3000) };
+        let app = if spaced { app.spaced() } else { app };
+        let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
+        h.frame();
+        h.app_mut().reveal = Some(i);
+        settle(&mut h);
+        let s = shown(&h, i).expect("built");
+        // The padding: 20 under the last item, 12 over the first.
+        let pad = match (spaced, i) {
+          (true, 2999) => -20.0,
+          (true, 1) => 12.0 + 10.0,
+          _ => 0.0,
+        };
+
+        let at = s.0 + k * (s.1 - s.0);
+        assert_eq!(at, want + pad, "item {i} at {anchor:?}, spaced {spaced}: {s:?}");
+      }
+    }
+  }
+
   /// An item in view when it is asked for, pushed out by content growing above the column in
   /// the same frame: it still shows.
   #[test]
@@ -571,7 +618,7 @@ mod tests {
     impl App for Tall {
       fn view(&mut self, ui: &mut Ui) {
         if let Some(i) = self.0.take() {
-          ui.reveal_item(Id::of("col"), i);
+          ui.reveal_item(Id::of("col"), i, None);
         }
 
         ui.id("area").scroll_area(Style::new().w(grow()).h(px(300.0)), |ui| {

@@ -56,7 +56,7 @@ impl<'s> Tabs<'s> {
     if b.changed
       && let (Some(r), Some(sc)) = (ui.rect(key(sel, "tab")), ui.scroll(id))
     {
-      ui.reveal(id, Rect::new(r.x - sc.viewport.x + sc.offset.x, 0.0, r.w, r.h));
+      ui.reveal(id, Rect::new(r.x - sc.viewport.x + sc.offset.x, 0.0, r.w, r.h), None);
     }
 
     // The control opaque over the box's edge, dimmed or not: on the ground, its fill over it.

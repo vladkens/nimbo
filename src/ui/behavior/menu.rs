@@ -213,7 +213,7 @@ impl Ui<'_> {
       let item = st.cur.and_then(|i| st.items.get(i)).and_then(|&(i, _)| self.rect(i));
       if let Some(r) = item {
         let y = r.y - sc.viewport.y + sc.offset.y;
-        self.reveal(list, Rect::new(0.0, y, r.w, r.h));
+        self.reveal(list, Rect::new(0.0, y, r.w, r.h), None);
       }
 
       st.reveal = false;
