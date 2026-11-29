@@ -25,7 +25,7 @@ pub type Localizations = &'static [(&'static str, &'static str)];
 
 /// nimbo's own catalogs, for its strings (OK, Cancel, Copy, an icon button's name), each used
 /// with the app's of the same language (`make i18n` updates them from the code).
-const OWN: Localizations = &[
+pub(crate) const OWN: Localizations = &[
   ("de", include_str!("../../locales/de.po")),
   ("es", include_str!("../../locales/es.po")),
   ("fr", include_str!("../../locales/fr.po")),

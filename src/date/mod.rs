@@ -1,19 +1,34 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Calendar dates: a day of the Gregorian calendar ([Date]), always a real one, as a date picker
-//! edits it ([crate::DatePicker]), today's in the user's time zone ([Date::today]); and how the
-//! user's region writes one in numbers ([DateFormat]): the order of day, month and year and the
-//! character between them, read from the system's short date ([DateFormat::system]).
+//! Calendar dates and times: a day of the Gregorian calendar ([Date]), always a real one, as a
+//! date picker edits it ([crate::DatePicker]), today's in the user's time zone ([Date::today]);
+//! a moment on the user's clock ([DateTime]); and how the user's region writes them
+//! ([DateFormat]): a date in numbers, the order of day, month and year and the character between
+//! them, read from the system's short date, and the time of day in the user's 12- or 24-hour
+//! clock ([DateFormat::system]); a moment said from now, "5 minutes ago" ([DateTime::relative]).
 //!
 //! ```ignore
 //! let start = Date::new(2026, 11, 27).unwrap();
-//! assert_eq!(DateFormat::new(DateOrder::DayMonthYear, '.').format(start), "27.11.2026");
+//! let de = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
+//! assert_eq!(de.format(start), "27.11.2026");
 //! assert_eq!(start.to_string(), "2026-11-27");
+//! let t = DateTime::new(start, 9, 41, 5).unwrap();
+//! assert_eq!(de.format_time(t, TimeStyle::Shortened), "09:41");
 //! ```
+
+mod clock;
+mod relative;
+mod time;
 
 use std::fmt;
 use std::ops::{Bound, RangeBounds};
 use std::sync::OnceLock;
+
+use clock::Clock;
+pub use clock::{HourCycle, TimeStyle};
+pub use relative::RelativePresentation;
+pub use time::DateTime;
+use time::{civil_from_days, days_from_civil};
 
 use crate::platform;
 
@@ -42,8 +57,7 @@ impl Date {
 
   /// Today in the user's time zone, by the system's clock.
   pub fn today() -> Self {
-    let (y, m, d) = platform::today();
-    Self::clamped(y, m, d)
+    DateTime::now().date()
   }
 
   pub const fn year(self) -> u32 {
@@ -70,6 +84,17 @@ impl Date {
     let (year, month) = (year.clamp(1, 9999), month.clamp(1, 12));
     let day = day.clamp(1, days_in(year, month));
     Self { year: year as u16, month: month as u8, day: day as u8 }
+  }
+
+  /// The days from 1970-01-01, before it negative.
+  pub(crate) fn days(self) -> i64 {
+    days_from_civil(self.year(), self.month(), self.day())
+  }
+
+  /// The date `days` after 1970-01-01, held to [Date::MIN] and [Date::MAX].
+  pub(crate) fn of_days(days: i64) -> Self {
+    let (y, m, d) = civil_from_days(days.clamp(Self::MIN.days(), Self::MAX.days()));
+    Self::clamped(y as u32, m, d)
   }
 
   /// The day after, itself at [Date::MAX].
@@ -146,37 +171,49 @@ pub(crate) enum Part {
   Year,
 }
 
-/// How a date is written in numbers: the day and the month in two digits, the year in four, in
-/// an [order](DateOrder) with a separator between them. A date picker writes and edits the
-/// environment's ([crate::Ui::environment]): the system's in a window ([DateFormat::system]),
+/// How the user's region writes dates and times: a date in numbers, the day and the month in two
+/// digits, the year in four, in an [order](DateOrder) with a separator between them; and the time
+/// of day, its hours in the region's 12- or 24-hour clock ([HourCycle]) with its separators and
+/// its names of AM and PM. A date picker writes and edits the environment's
+/// ([crate::Ui::environment]): the system's in a window ([DateFormat::system]),
 /// [DateFormat::ISO] in the harness and with no shell, so tests read the same everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DateFormat {
   pub order: DateOrder,
   pub separator: char,
+  clock: Clock,
 }
 
 impl DateFormat {
-  /// ISO 8601's, `2026-11-27`.
-  pub const ISO: Self = Self::new(DateOrder::YearMonthDay, '-');
+  /// ISO 8601's date, `2026-11-27`, and a 24-hour clock, `09:41`.
+  pub const ISO: Self = Self::new(DateOrder::YearMonthDay, '-', HourCycle::ZeroToTwentyThree);
 
-  pub const fn new(order: DateOrder, separator: char) -> Self {
-    Self { order, separator }
+  /// Dates in `order` with `separator`, times on English's clock of `hours`: `9:41 AM`, `09:41`.
+  pub const fn new(order: DateOrder, separator: char, hours: HourCycle) -> Self {
+    Self { order, separator, clock: Clock::of(hours) }
   }
 
-  /// The user's, from the system's short date (macOS: System Settings › General › Language &
-  /// Region; Windows: the regional format; Linux: the C library's `LC_TIME`), read once;
-  /// [DateFormat::ISO] where it has none or one with no order of numbers to read.
+  /// The user's, read once: the system's short date (macOS: System Settings › General › Language
+  /// & Region; Windows: the regional format; Linux: the C library's `LC_TIME`), [DateFormat::ISO]'s
+  /// where it has none or one with no order of numbers to read; and its time of day with the
+  /// user's 12- or 24-hour choice (macOS: System Settings › General › Date & Time; Windows: the
+  /// regional format's short and long time; Linux: `LC_TIME`'s time, in GNOME's 12- or 24-hour
+  /// setting).
   pub fn system() -> Self {
     static SYSTEM: OnceLock<DateFormat> = OnceLock::new();
-    *SYSTEM.get_or_init(|| platform::date_pattern().and_then(|p| Self::of(&p)).unwrap_or(Self::ISO))
+    *SYSTEM.get_or_init(|| {
+      let date = platform::date_pattern().and_then(|p| Self::of(&p));
+      let (order, separator) = date.unwrap_or((Self::ISO.order, Self::ISO.separator));
+      let clock = platform::clock().map_or(Self::ISO.clock, Clock::from_os);
+      Self { order, separator, clock }
+    })
   }
 
   /// A pattern's order and separator: Unicode's date symbols (`dd.MM.yyyy`, `M/d/y`, which
   /// macOS and Windows give) or `strftime`'s (`%d.%m.%Y`, Linux's): where its day, month and
   /// year are, and the first mark between two of them (not a letter, a space, a quote or a
   /// direction mark: Arabic's `d\u{200f}/M\u{200f}/y` is `/`).
-  fn of(pattern: &str) -> Option<Self> {
+  fn of(pattern: &str) -> Option<(DateOrder, char)> {
     let p = pattern.replace("%D", "%m/%d/%y").replace("%F", "%Y-%m-%d");
     let at = |set: &[char]| p.find(set);
     let (d, m, y) = (at(&['d', 'e'])?, at(&['M', 'L', 'm'])?, at(&['y', 'Y'])?);
@@ -194,7 +231,24 @@ impl DateFormat {
     let mark =
       |c: &char| !c.is_alphanumeric() && !c.is_whitespace() && !"%'\"".contains(*c) && !bidi(*c);
     let separator = p[a..b].chars().find(mark)?;
-    Some(Self { order, separator })
+    Some((order, separator))
+  }
+
+  /// The cycle of its clock's hours.
+  pub fn hour_cycle(self) -> HourCycle {
+    self.clock.cycle()
+  }
+
+  /// `t`'s time of day in `style`, as SwiftUI's `.dateTime.hour().minute()`: `9:41 AM`,
+  /// `09:41:05`.
+  pub fn format_time(self, t: DateTime, style: TimeStyle) -> String {
+    self.clock.format(t, style)
+  }
+
+  /// `t`'s date and time of day in `style`, as the region joins them (macOS's, a space
+  /// elsewhere): `11/27/2026, 9:41 AM`, `27.11.2026 09:41`.
+  pub fn format_date_time(self, t: DateTime, style: TimeStyle) -> String {
+    format!("{}{}{}", self.format(t.date()), self.clock.between(), self.format_time(t, style))
   }
 
   /// Its numbers in its order.
@@ -272,7 +326,7 @@ mod tests {
   #[test]
   fn patterns_give_their_order_and_mark() {
     use DateOrder::*;
-    let of = |p| DateFormat::of(p).map(|f| (f.order, f.separator));
+    let of = DateFormat::of;
     assert_eq!(of("dd.MM.yyyy"), Some((DayMonthYear, '.')));
     assert_eq!(of("M/d/y"), Some((MonthDayYear, '/')));
     assert_eq!(of("y-MM-dd"), Some((YearMonthDay, '-')));
@@ -287,8 +341,8 @@ mod tests {
 
   #[test]
   fn a_format_writes_and_reads_its_dates() {
-    let de = DateFormat::new(DateOrder::DayMonthYear, '.');
-    let us = DateFormat::new(DateOrder::MonthDayYear, '/');
+    let de = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
+    let us = DateFormat::new(DateOrder::MonthDayYear, '/', HourCycle::OneToTwelve);
     let day = d(2026, 3, 7);
     assert_eq!((de.format(day), us.format(day)), ("07.03.2026".into(), "03/07/2026".into()));
     assert_eq!(DateFormat::ISO.format(Date::MIN), "0001-01-01");
@@ -296,6 +350,31 @@ mod tests {
     assert_eq!(
       (de.parse("31.4.2026"), de.parse("7.3"), de.parse("7.3.2026.1")),
       (None, None, None)
+    );
+  }
+
+  #[test]
+  fn a_format_writes_times_and_dates_with_them() {
+    let t = DateTime::at(d(2026, 3, 7).days() * 86_400 + 14 * 3600 + 5 * 60 + 9, 0);
+    let us = DateFormat::new(DateOrder::MonthDayYear, '/', HourCycle::OneToTwelve);
+    assert_eq!(us.format_time(t, TimeStyle::Shortened), "2:05 PM");
+    assert_eq!(us.format_date_time(t, TimeStyle::Standard), "03/07/2026 2:05:09 PM");
+    assert_eq!(DateFormat::ISO.format_date_time(t, TimeStyle::Shortened), "2026-03-07 14:05");
+    assert_eq!(
+      (us.hour_cycle(), DateFormat::ISO.hour_cycle()),
+      (HourCycle::OneToTwelve, HourCycle::ZeroToTwentyThree)
+    );
+  }
+
+  /// The system's, printed for a look on each OS.
+  #[test]
+  fn the_systems_format_writes_now() {
+    let (f, now) = (DateFormat::system(), DateTime::now());
+    println!("system: {f:?}");
+    println!(
+      "now: {}, {}",
+      f.format_date_time(now, TimeStyle::Standard),
+      f.format_time(now, TimeStyle::Shortened)
     );
   }
 }

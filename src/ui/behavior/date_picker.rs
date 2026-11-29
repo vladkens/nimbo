@@ -486,7 +486,7 @@ mod tests {
   use super::*;
   use crate::a11y::Action;
   use crate::app::App;
-  use crate::date::DateOrder;
+  use crate::date::{DateOrder, HourCycle};
   use crate::scene::Size;
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -573,7 +573,7 @@ mod tests {
   #[test]
   fn a_day_typed_before_its_month_outlives_the_range() {
     let start = d(2026, 11, 28);
-    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
     let mut h = harness(Day { format, range: (start, Date::MAX), ..Day::new(start) });
     h.key(NamedKey::Tab, NONE);
     h.type_text("01");
@@ -588,7 +588,7 @@ mod tests {
   /// typed in November is the 31st of December.
   #[test]
   fn a_day_typed_past_the_month_it_was_typed_in_is_kept() {
-    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
     let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
     h.key(NamedKey::Tab, NONE);
     h.type_text("31");
@@ -600,7 +600,7 @@ mod tests {
   /// A day typed first in February may be one February lacks: `31.03.2027` is 31 March.
   #[test]
   fn a_day_past_this_months_is_typed_first() {
-    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
     let mut h = harness(Day { format, ..Day::new(d(2027, 2, 10)) });
     h.key(NamedKey::Tab, NONE);
     h.type_text("31.03.2027");
@@ -611,7 +611,7 @@ mod tests {
   /// as it disabled the picker too.
   #[test]
   fn disabled_it_drops_what_was_typed() {
-    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
     for set in [false, true] {
       let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
       h.key(NamedKey::Tab, NONE);
@@ -636,7 +636,7 @@ mod tests {
   /// digits not yet set too, whether a mark or the focus going ends them.
   #[test]
   fn the_apps_date_ends_what_was_typed_before_it() {
-    let format = DateFormat::new(DateOrder::DayMonthYear, '.');
+    let format = DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree);
     for end in [".", "focus"] {
       let mut h = harness(Day { format, ..Day::new(d(2026, 11, 27)) });
       h.key(NamedKey::Tab, NONE);
@@ -673,7 +673,7 @@ mod tests {
   #[test]
   fn arrows_select_and_step_round_the_month_and_the_year() {
     let mut h = harness(Day {
-      format: DateFormat::new(DateOrder::DayMonthYear, '.'),
+      format: DateFormat::new(DateOrder::DayMonthYear, '.', HourCycle::ZeroToTwentyThree),
       ..Day::new(d(2026, 1, 31))
     });
     h.key(NamedKey::Tab, NONE);

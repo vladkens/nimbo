@@ -49,8 +49,8 @@ use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
   AlertAnswer, Appearance, ButtonRole, ColorScheme, Contents, Event, FileDialogKind, Harness, Icon,
-  Id, Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os,
-  paths,
+  Id, Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain,
+  mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -1597,4 +1597,30 @@ fn the_menu_bar_extra_keeps_its_settings() {
 
   let h = gallery(page("Menu bar extra"), true);
   assert_eq!(switch(&h.a11y()), after, "\n{}", h.a11y());
+}
+
+/// The time block, staged at 9:41:05 on its day, writes the harness's ISO date and 24-hour clock
+/// and its relative dates in English, then in Russian from nimbo's own catalog beside the app's;
+/// live, it draws again within a second.
+#[test]
+fn the_time_block_writes_times_and_relative_dates() {
+  let mut h = gallery(page("Time and relative date"), true);
+  stage(&mut h);
+  let texts = ["2026-11-27 09:41:05", "00:05", "18:45", "5 minutes ago", "in 2 hours", "yesterday"];
+  for s in texts.into_iter().chain(["3 days ago", "last week", "next year"]) {
+    assert!(h.find(Role::StaticText, s).is_some(), "no {s:?} in\n{}", h.a11y());
+  }
+
+  h.set_locale(Locale::Tag("ru"), &[("ru", RU)]);
+  h.redraw();
+  h.frame();
+  for s in ["5 минут назад", "через 2 часа", "вчера", "3 дня назад", "в следующем году"]
+  {
+    assert!(h.find(Role::StaticText, s).is_some(), "no {s:?} in\n{}", h.a11y());
+  }
+
+  h.app_mut().now = None;
+  h.redraw();
+  h.frame();
+  assert!(h.wait(Duration::from_millis(1100)) >= 1, "a second on, a frame");
 }

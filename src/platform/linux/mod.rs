@@ -53,7 +53,7 @@ use self::clipboard::Clip;
 pub use self::clipboard::clipboard;
 use self::dl::{Lib, fns};
 use self::input::Input;
-pub use self::settings::{appearance, date_pattern, languages, today};
+pub use self::settings::{appearance, clock, date_pattern, languages, utc_offset};
 use super::points;
 use crate::app::{App, Clock, Event, Runtime};
 use crate::cpu::Renderer;

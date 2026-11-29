@@ -103,6 +103,104 @@ msgid "{n} new notification"
 msgid_plural "{n} new notifications"
 msgstr[0] "새 알림 {n}개"
 
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "지금"
+
+msgid "yesterday"
+msgstr "어제"
+
+msgid "tomorrow"
+msgstr "내일"
+
+msgid "last week"
+msgstr "지난주"
+
+msgid "next week"
+msgstr "다음 주"
+
+msgid "last month"
+msgstr "지난달"
+
+msgid "next month"
+msgstr "다음 달"
+
+msgid "last year"
+msgstr "작년"
+
+msgid "next year"
+msgstr "내년"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n}초 전"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "{n}초 후"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n}분 전"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "{n}분 후"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n}시간 전"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "{n}시간 후"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n}일 전"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "{n}일 후"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n}주 전"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "{n}주 후"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n}개월 전"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "{n}개월 후"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n}년 전"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "{n}년 후"
+
 msgid "Emoji & Symbols"
 msgstr "이모티콘 및 기호"
 

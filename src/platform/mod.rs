@@ -275,8 +275,15 @@
 //!   as a pattern, read for its order of day, month and year and the separator between them (macOS
 //!   `dateFormatFromTemplate:` of `yMd`, `d.M.y`; Windows `LOCALE_SSHORTDATE`, `dd.MM.yyyy`; Linux
 //!   `nl_langinfo(D_FMT)`, `%d.%m.%Y`); `None` where it has none.
-//! - `pub fn today() -> (u32, u32, u32)` ([crate::Date::today]): the year, month and day now in the
-//!   user's time zone.
+//! - `pub fn clock() -> Option<OsClock>` ([crate::DateFormat::system], [OsClock]): the user's time
+//!   of day as patterns of Unicode's date symbols (or Windows' `tt`) without and with the seconds,
+//!   in the user's 12- or 24-hour choice, the names of AM and PM, and what goes between a date and
+//!   its time (macOS `dateFormatFromTemplate:` of `jmm`, `jmmss` and `yMdjmm`; Windows
+//!   `LOCALE_SSHORTTIME`, `LOCALE_STIMEFORMAT`; Linux `nl_langinfo(T_FMT)` and GNOME's
+//!   `clock-format`); `None` where it has none.
+//! - `pub fn utc_offset(secs: i64) -> i32` ([crate::DateTime]): the seconds east of UTC of the
+//!   user's time zone at a moment, `secs` after 1970 UTC, from any thread (macOS and Linux
+//!   `localtime_r`; Windows `SystemTimeToTzSpecificLocalTimeEx`).
 //! - `pub fn character_palette() -> Result<(), String>` ([crate::character_palette]): whether the
 //!   OS has an emoji picker for a field of ours, `Err` with why not (Linux: GTK 3 keeps its own
 //!   private; Windows: below 10 1709). A window shows it after an event or a frame, outside the
@@ -366,9 +373,9 @@ pub(crate) use imp::permissions;
 #[cfg(target_os = "linux")]
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
-  activity, autostart, character_palette, clipboard, date_pattern, desktop, focus, hardware,
+  activity, autostart, character_palette, clipboard, clock, date_pattern, desktop, focus, hardware,
   hotkey, image, input_source, keychain, languages, open, os_version, paste, perf_cores, post,
-  shell, text, today, tray, uninstall,
+  shell, text, tray, uninstall, utc_offset,
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{attach_console, known_folder};
@@ -395,6 +402,19 @@ pub(crate) struct OsVersion {
   pub version: Option<String>,
   /// Both as the user reads them, with the build where the OS shows one.
   pub pretty: String,
+}
+
+/// What the OS says of the user's clock ([clock]): its patterns (Unicode's, Windows' with `tt`,
+/// or `strftime`'s), the short one `None` where the OS has none (Linux); whether the user chose
+/// a 12-hour clock apart from the pattern (GNOME's setting); AM and PM, empty where the region
+/// has none; and the text between a date and its time.
+pub(crate) struct OsClock {
+  pub short: Option<String>,
+  pub standard: String,
+  pub twelve_hour: Option<bool>,
+  pub am: String,
+  pub pm: String,
+  pub between: String,
 }
 
 /// The points of `px` pixels at `scale`: the least that the renderer's pixels (`points × scale`,

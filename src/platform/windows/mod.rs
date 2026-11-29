@@ -38,7 +38,7 @@ pub use app::{
   known_folder, open, os_version, paste, post, shell, tray, uninstall,
 };
 use control::apply_resize;
-pub use settings::{appearance, date_pattern, languages, today};
+pub use settings::{appearance, clock, date_pattern, languages, utc_offset};
 use windows_sys::Win32::Foundation::{
   CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };

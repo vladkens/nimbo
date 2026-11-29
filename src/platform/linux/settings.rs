@@ -7,8 +7,9 @@
 //! as of 2026-10). Without a portal or a preference, GtkSettings: its dark preference (Plasma
 //! sets it with its dark colours, its theme staying `Breeze`) or a dark theme's name
 //! (`Adwaita-dark`, `Breeze-Dark`, from XSETTINGS or GSettings), followed as they change. The
-//! user's languages are gettext's variables; the short date's pattern and today's date are the C
-//! library's, in the locale GTK set up (`setlocale(LC_ALL, "")` as it starts).
+//! user's languages are gettext's variables; the short date's and the time's patterns and the UTC
+//! offset are the C library's, of the environment's `LC_TIME`, the time in GNOME's 12- or 24-hour
+//! setting.
 //!
 //! The text scale ([zoom]) is GtkSettings' too, followed the same way.
 //!
@@ -27,6 +28,7 @@ use super::dbus::{self, Gv, V};
 use super::dl::fns;
 use super::{Fp, P, S, connect, each, lib};
 use crate::app::{Appearance, ColorScheme, Event};
+use crate::platform::OsClock;
 
 thread_local! {
   /// [zoom], read when GTK opened its display and as it changes.
@@ -162,12 +164,35 @@ pub fn languages() -> Vec<String> {
   tags(&var("LANGUAGE").unwrap_or_default(), locale.as_deref())
 }
 
-/// The user's short date as a `strftime` pattern (`%d.%m.%Y`, `%m/%d/%y`): the C library's
-/// `nl_langinfo_l(D_FMT)` for the environment's `LC_TIME`, its own locale, so whether GTK set the
-/// process's yet doesn't matter; `None` in the `C` locale (`%m/%d/%y`, which is no one's).
+/// The user's short date as a `strftime` pattern (`%d.%m.%Y`, `%m/%d/%y`): `D_FMT` ([langinfo]);
+/// `None` in the `C` locale (`%m/%d/%y`, which is no one's).
 pub fn date_pattern() -> Option<String> {
-  // glibc's and musl's `D_FMT` and `LC_TIME_MASK`, <langinfo.h> and <locale.h>.
-  const D_FMT: c_int = 0x20029;
+  let [d] = langinfo([D_FMT]);
+  d.filter(|s| s != "%m/%d/%y")
+}
+
+/// The user's clock: `T_FMT` (`%T`; `%r` is `T_FMT_AMPM`), with no short time (the C library
+/// has none), in GNOME's 12- or 24-hour setting where there is one (`clock-format` of
+/// `org.gnome.desktop.interface`, from the settings portal, which GNOME's own apps take over the
+/// region's); `AM_STR` and `PM_STR`; a space after a date.
+pub fn clock() -> Option<OsClock> {
+  let [t, ampm, am, pm] = langinfo([T_FMT, T_FMT_AMPM, AM_STR, PM_STR]);
+  let standard = t?.replace("%r", &ampm.unwrap_or_default());
+  let (am, pm, twelve_hour) = (am.unwrap_or_default(), pm.unwrap_or_default(), gnome_12_hour());
+  Some(OsClock { short: None, standard, twelve_hour, am, pm, between: " ".into() })
+}
+
+// glibc's and musl's items of `LC_TIME`, <langinfo.h>.
+const AM_STR: c_int = 0x20026;
+const PM_STR: c_int = 0x20027;
+const D_FMT: c_int = 0x20029;
+const T_FMT: c_int = 0x2002A;
+const T_FMT_AMPM: c_int = 0x2002B;
+
+/// The C library's `nl_langinfo_l` of `items` for the environment's `LC_TIME`, its own locale,
+/// so whether GTK set the process's yet doesn't matter; `None` each where it has none.
+fn langinfo<const N: usize>(items: [c_int; N]) -> [Option<String>; N] {
+  // <locale.h>'s.
   const LC_TIME_MASK: c_int = 1 << 2;
   unsafe extern "C" {
     fn newlocale(mask: c_int, locale: *const c_char, base: *mut c_void) -> *mut c_void;
@@ -175,23 +200,40 @@ pub fn date_pattern() -> Option<String> {
     fn freelocale(locale: *mut c_void);
   }
 
-  // SAFETY: a locale from the environment (`""`), read and freed here; the string it keeps is
+  // SAFETY: a locale from the environment (`""`), read and freed here; the strings it keeps are
   // copied before it goes.
   unsafe {
     let loc = newlocale(LC_TIME_MASK, c"".as_ptr(), null_mut());
     if loc.is_null() {
-      return None;
+      return [const { None }; N];
     }
 
-    let p = nl_langinfo_l(D_FMT, loc);
-    let s = (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
+    let out = items.map(|item| {
+      let p = nl_langinfo_l(item, loc);
+      (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
+    });
     freelocale(loc);
-    s.filter(|s| s != "%m/%d/%y")
+    out.map(|s| s.filter(|s| !s.is_empty()))
   }
 }
 
-/// Today in the user's time zone as (year, month, day): the C library's `localtime_r`.
-pub fn today() -> (u32, u32, u32) {
+/// Whether GNOME's `clock-format` is `12h` (or `24h`), through the settings portal; `None`
+/// without one.
+fn gnome_12_hour() -> Option<bool> {
+  const NS: &str = "org.gnome.desktop.interface";
+  let args = V::Tuple(vec![V::Array("s", vec![V::s(NS)])]);
+  let read = |bus| dbus::call(bus, PORTAL, PATH, SETTINGS, "ReadAll", args, TIMEOUT_MS);
+  let ns = dbus::session().and_then(read).ok()?.child(0).get(NS)?;
+  match ns.get("clock-format")?.str().as_str() {
+    "12h" => Some(true),
+    "24h" => Some(false),
+    _ => None,
+  }
+}
+
+/// The seconds east of UTC of the user's time zone at `secs` after 1970 UTC: the C library's
+/// `localtime_r`, its `tm_gmtoff`.
+pub fn utc_offset(secs: i64) -> i32 {
   /// <time.h>'s `struct tm`.
   #[repr(C)]
   struct Tm {
@@ -207,16 +249,15 @@ pub fn today() -> (u32, u32, u32) {
   type TimeT = i64;
 
   unsafe extern "C" {
-    fn time(t: *mut TimeT) -> TimeT;
     fn localtime_r(t: *const TimeT, tm: *mut Tm) -> *mut Tm;
   }
 
   let mut tm = Tm { sec_to_isdst: [0; 9], gmtoff: 0, zone: null() };
-  // SAFETY: a null for `time`'s output, and a `struct tm` to fill.
-  let now = unsafe { time(null_mut()) };
-  unsafe { localtime_r(&now, &mut tm) };
-  let [_, _, _, day, month, year, ..] = tm.sec_to_isdst;
-  ((year + 1900) as u32, (month + 1) as u32, day as u32)
+  // Past a 32-bit `time_t`'s years only where `long` is 32 bits, which nimbo doesn't build for.
+  let t = secs as TimeT;
+  // SAFETY: a time and a `struct tm` to fill; null when it can't, the offset left 0.
+  let ok = !unsafe { localtime_r(&t, &mut tm) }.is_null();
+  if ok { tm.gmtoff as i32 } else { 0 }
 }
 
 /// The tags of a `LANGUAGE` list, or of the locale's name without one; none when the locale is

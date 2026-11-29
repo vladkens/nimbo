@@ -69,6 +69,7 @@ pub const BLOCKS: &[Block] = &[
   b("Layout", "Overlay", ".overlay(alignment: .topTrailing) { … }", "ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot)"),
   b("Text", "Text", "Text(\"Title\").font(.headline).foregroundStyle(.secondary)", "ui.text(\"Title\", TextStyle::new(t.bold(), t.text()))"),
   b("Text", "Localized text", "Text(\"Keep the history\"); String(localized: \"\\(name) is not on disk\")", "ui.text(t!(\"Keep the history\"), …)\nui.text(t!(\"{name} is not on disk\", name), …)"),
+  b("Text", "Time and relative date", "Text(now, format: .dateTime.hour().minute()); Text(then, format: .relative(presentation: .named))", "f.format_time(at, TimeStyle::Shortened)\nthen.relative(now, RelativePresentation::Named)"),
   b("Text", "Line limit", "Text(path).lineLimit(1).truncationMode(.middle)", "ui.text(path, t.body().truncation(TruncationMode::Middle))"),
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
@@ -2359,12 +2360,16 @@ mod pages {
     }
   }
   mod text {
-    //! The text blocks, built live: text styles, localized lines, truncation, underlines, styled
-    //! text, selectable text, a link, icons, a label's content and a photo.
+    //! The text blocks, built live: text styles, localized lines, times and relative dates,
+    //! truncation, underlines, styled text, selectable text, a link, icons, a label's content and
+    //! a photo.
+
+    use std::time::Duration;
 
     use nimbo::{
-      AttributedString, Attributes, Content, ContentMode, Design, Font, Icon, Id, LinePattern,
-      Style, TextStyle, TruncationMode, Ui, Weight, alpha, px, rgb, t, tn,
+      Align, AttributedString, Attributes, Content, ContentMode, DateFormat, DateTime, Design,
+      Font, Icon, Id, LinePattern, RelativePresentation, Style, TextStyle, TimeStyle,
+      TruncationMode, Ui, Weight, alpha, px, rgb, t, tn,
     };
 
     use super::{Gallery, Shown};
@@ -2387,6 +2392,33 @@ mod pages {
               ui.text(t!("Keep the history"), t.label());
               ui.text(t!("{name} is not on disk", name), t.label());
               ui.text(tn!("{n} file", "{n} files", 3), t.muted());
+            });
+          }),
+
+          "Time and relative date" => Self::variants(ui, Shown::Alone, |ui| {
+            let (t, f) = (ui.theme(), ui.environment_value::<DateFormat>());
+            // The clock's, a second at a time; its picture's fixed ([super::super::stage]).
+            let now = self.now.unwrap_or_else(DateTime::now);
+            ui.request_frame_in(Duration::from_secs(1));
+            let col = Style::new().gap(4.0);
+            ui.row(Style::new().gap(32.0).align(Align::Start, Align::Start), |ui| {
+              ui.col(col, |ui| {
+                ui.text(f.format_date_time(now, TimeStyle::Standard), t.label());
+                for (h, m) in [(0, 5), (9, 41), (12, 30), (18, 45)] {
+                  let at = DateTime::new(now.date(), h, m, 0).unwrap();
+                  ui.text(f.format_time(at, TimeStyle::Shortened), t.muted());
+                }
+              });
+
+              let min = Duration::from_secs(60);
+              let (day, named) = (24 * 60 * min, RelativePresentation::Named);
+              ui.col(col, |ui| {
+                ui.text((now - 5 * min).relative(now, RelativePresentation::Numeric), t.label());
+                ui.text((now + 120 * min).relative(now, named), t.label());
+                for then in [now - day, now - 3 * day, now - 10 * day, now + 400 * day] {
+                  ui.text(then.relative(now, named), t.label());
+                }
+              });
             });
           }),
 
@@ -2771,9 +2803,9 @@ use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, Event, Font,
-  Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Selection,
-  Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
+  AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
+  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy,
+  Selection, Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -2838,6 +2870,8 @@ pub struct Gallery {
   pub message: String,
   /// The date pickers' date.
   pub start: Date,
+  /// The time block's now: the clock's, or a moment fixed for its picture.
+  pub now: Option<DateTime>,
   /// The text field blocks' others, empty at first.
   pub notes: String,
   pub city: String,
@@ -2921,6 +2955,9 @@ msgstr[1] "{n} файла"
 msgstr[2] "{n} файлов"
 "#;
 
+/// The date pickers' first date, and the time block's day in its picture.
+pub const START: Date = Date::new(2026, 11, 27).unwrap();
+
 /// A sunset drawn for the photo block, 240 × 160.
 pub const SUNSET: &[u8] = include_bytes!("../tests/images/sunset.jpg");
 /// The sunset as a PNG, 240 × 160, which the clipboard block copies with HTML and its plain text
@@ -2958,7 +2995,8 @@ impl Default for Gallery {
       vault: "Nothing read yet".into(),
       query: "Switches".into(),
       message: "Lunch at noon?".into(),
-      start: Date::new(2026, 11, 27).unwrap(),
+      start: START,
+      now: None,
       notes: String::new(),
       city: String::new(),
       typed: String::new(),
@@ -3273,7 +3311,7 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
 /// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
 /// on its second item; the system changes block with a sleep, a wake, an unlock and the network
-/// back; the context menu block's menu open.
+/// back; the context menu block's menu open; the time block at 9:41:05 on its day.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3397,6 +3435,7 @@ pub fn stage(h: &mut Harness<Gallery>) {
         h.event(Event::System(change));
       }
     }
+    Some("Time and relative date") => h.app_mut().now = DateTime::new(START, 9, 41, 5),
     _ => {}
   }
 

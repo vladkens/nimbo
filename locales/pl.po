@@ -106,6 +106,132 @@ msgstr[0] "{n} nowe powiadomienie"
 msgstr[1] "{n} nowe powiadomienia"
 msgstr[2] "{n} nowych powiadomień"
 
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "teraz"
+
+msgid "yesterday"
+msgstr "wczoraj"
+
+msgid "tomorrow"
+msgstr "jutro"
+
+msgid "last week"
+msgstr "w zeszłym tygodniu"
+
+msgid "next week"
+msgstr "w przyszłym tygodniu"
+
+msgid "last month"
+msgstr "w zeszłym miesiącu"
+
+msgid "next month"
+msgstr "w przyszłym miesiącu"
+
+msgid "last year"
+msgstr "w zeszłym roku"
+
+msgid "next year"
+msgstr "w przyszłym roku"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} sekundę temu"
+msgstr[1] "{n} sekundy temu"
+msgstr[2] "{n} sekund temu"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "za {n} sekundę"
+msgstr[1] "za {n} sekundy"
+msgstr[2] "za {n} sekund"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} minutę temu"
+msgstr[1] "{n} minuty temu"
+msgstr[2] "{n} minut temu"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "za {n} minutę"
+msgstr[1] "za {n} minuty"
+msgstr[2] "za {n} minut"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} godzinę temu"
+msgstr[1] "{n} godziny temu"
+msgstr[2] "{n} godzin temu"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "za {n} godzinę"
+msgstr[1] "za {n} godziny"
+msgstr[2] "za {n} godzin"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} dzień temu"
+msgstr[1] "{n} dni temu"
+msgstr[2] "{n} dni temu"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "za {n} dzień"
+msgstr[1] "za {n} dni"
+msgstr[2] "za {n} dni"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} tydzień temu"
+msgstr[1] "{n} tygodnie temu"
+msgstr[2] "{n} tygodni temu"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "za {n} tydzień"
+msgstr[1] "za {n} tygodnie"
+msgstr[2] "za {n} tygodni"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} miesiąc temu"
+msgstr[1] "{n} miesiące temu"
+msgstr[2] "{n} miesięcy temu"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "za {n} miesiąc"
+msgstr[1] "za {n} miesiące"
+msgstr[2] "za {n} miesięcy"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} rok temu"
+msgstr[1] "{n} lata temu"
+msgstr[2] "{n} lat temu"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "za {n} rok"
+msgstr[1] "za {n} lata"
+msgstr[2] "za {n} lat"
+
 msgid "Emoji & Symbols"
 msgstr "Emoji i symbole"
 

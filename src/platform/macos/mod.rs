@@ -5,9 +5,9 @@
 //! display link in [link]) and its nodes for assistive clients ([a11y]), the keyboard layout
 //! ([keyboard]), overlay panels ([overlay]), alerts ([alert]), tray windows ([panel]), the
 //! clipboard on NSPasteboard ([clipboard]), the CoreText text backend ([text]), the performance
-//! cores, the OS's version, the preferred languages, the short date's pattern and today's date; the
-//! tray, global hotkeys and launch at login in [app]. macOS 11 or later, with the newer APIs behind
-//! run-time checks.
+//! cores, the OS's version, the preferred languages, the short date's and the time's patterns and
+//! the UTC offset; the tray, global hotkeys and launch at login in [app]. macOS 11 or later, with
+//! the newer APIs behind run-time checks.
 
 mod view;
 
@@ -41,7 +41,7 @@ use objc2_app_kit::{
   NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor, NSColorSpace,
 };
 use objc2_foundation::{
-  NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSUserDefaults, ns_string,
+  NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSString, NSUserDefaults, ns_string,
 };
 
 pub use self::app::{
@@ -52,6 +52,7 @@ use self::clipboard::Pasteboard;
 pub use self::clipboard::clipboard;
 use super::OsVersion;
 use crate::app::{Appearance, ColorScheme};
+use crate::platform::OsClock;
 
 /// How long a read of the pasteboard may hold the main thread: an app that promised its data and
 /// doesn't answer (a remote desktop's shared clipboard) holds a read up to NSPasteboard's 60 s.
@@ -133,8 +134,33 @@ pub fn date_pattern() -> Option<String> {
   f.map(|s| s.to_string())
 }
 
-/// Today in the user's time zone as (year, month, day): libSystem's `localtime_r`.
-pub fn today() -> (u32, u32, u32) {
+/// The user's clock: the formats `NSDateFormatter` makes of the templates `jmm` and `jmmss` for
+/// the current locale (`j`, the hour in the region's cycle, follows System Settings › General ›
+/// Date & Time's 24-hour time too), its AM and PM symbols, and what `yMdjmm` puts between the
+/// short date and the time (`, ` in English, a space in Japanese).
+pub fn clock() -> Option<OsClock> {
+  let locale = NSLocale::currentLocale();
+  let pattern = |t: &NSString| {
+    let f = NSDateFormatter::dateFormatFromTemplate_options_locale(t, 0, Some(&locale));
+    f.map(|s| s.to_string())
+  };
+
+  let (short, standard) = (pattern(ns_string!("jmm"))?, pattern(ns_string!("jmmss"))?);
+  let f = NSDateFormatter::new();
+  f.setLocale(Some(&locale));
+  let (am, pm) = (f.AMSymbol().to_string(), f.PMSymbol().to_string());
+  let (date, both) = (pattern(ns_string!("yMd")), pattern(ns_string!("yMdjmm")));
+  let between = date
+    .zip(both)
+    .and_then(|(d, b)| Some(b.strip_prefix(&d)?.strip_suffix(&short)?.replace('\'', "")));
+  let between =
+    between.filter(|s| !s.chars().any(char::is_alphanumeric)).unwrap_or_else(|| " ".into());
+  Some(OsClock { short: Some(short), standard, twelve_hour: None, am, pm, between })
+}
+
+/// The seconds east of UTC of the user's time zone at `secs` after 1970 UTC: libSystem's
+/// `localtime_r`, its `tm_gmtoff`.
+pub fn utc_offset(secs: i64) -> i32 {
   use std::ffi::c_long;
 
   /// <time.h>'s `struct tm`.
@@ -146,16 +172,13 @@ pub fn today() -> (u32, u32, u32) {
   }
 
   unsafe extern "C" {
-    fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
   }
 
   let mut tm = Tm { sec_to_isdst: [0; 9], gmtoff: 0, zone: std::ptr::null() };
-  // SAFETY: a null for `time`'s output, and a `struct tm` to fill.
-  let now = unsafe { time(null_mut()) };
-  unsafe { localtime_r(&now, &mut tm) };
-  let [_, _, _, day, month, year, ..] = tm.sec_to_isdst;
-  ((year + 1900) as u32, (month + 1) as u32, day as u32)
+  // SAFETY: a time and a `struct tm` to fill; null when it can't, the offset left 0.
+  let ok = !unsafe { localtime_r(&secs, &mut tm) }.is_null();
+  if ok { tm.gmtoff as i32 } else { 0 }
 }
 
 // libSystem, <sys/sysctl.h>.

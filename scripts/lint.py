@@ -744,7 +744,7 @@ def tangles(top: Path, since: str | None, scope: dict | None, scans: "Scans") ->
 LAYERS = ("base", "text", "render", "service", "ui", "headless", "styled", "shell", "harness")
 LAYERS += ("root",)
 SERVICES = (
-    *("activity", "autostart", "character_palette", "date", "desktop", "file_dialog", "focus"),
+    *("activity", "autostart", "character_palette", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
     *("input_source", "instance", "keychain", "open", "os", "paste", "paths", "permissions"),
     *("runloop", "system", "uninstall"),
@@ -761,6 +761,7 @@ PLACES = {
     "text": "text",
     **{x: "render" for x in ("bitmap.rs", "cpu", "png.rs", "scene.rs", "svg.rs")},
     **{f"{x}.rs": "service" for x in SERVICES},
+    "date": "service",
     "event.rs": "ui",
     "window.rs": "ui",
     "ui": "ui",

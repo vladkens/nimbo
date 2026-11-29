@@ -205,7 +205,7 @@ pub use app::{App, Appearance, ColorScheme, Cx, Event, Ime, MouseButton, Phase, 
 pub use bitmap::Bitmap;
 pub use clipboard::Contents;
 pub use commands::{CommandGroupPlacement, Commands};
-pub use date::{Date, DateFormat, DateOrder};
+pub use date::{Date, DateFormat, DateOrder, DateTime, HourCycle, RelativePresentation, TimeStyle};
 pub use error::Error;
 pub use file_dialog::{FileDialog, FileDialogKind};
 pub use harness::run::Harness;

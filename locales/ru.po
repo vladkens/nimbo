@@ -106,6 +106,132 @@ msgstr[0] "{n} новое уведомление"
 msgstr[1] "{n} новых уведомления"
 msgstr[2] "{n} новых уведомлений"
 
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "сейчас"
+
+msgid "yesterday"
+msgstr "вчера"
+
+msgid "tomorrow"
+msgstr "завтра"
+
+msgid "last week"
+msgstr "на прошлой неделе"
+
+msgid "next week"
+msgstr "на следующей неделе"
+
+msgid "last month"
+msgstr "в прошлом месяце"
+
+msgid "next month"
+msgstr "в следующем месяце"
+
+msgid "last year"
+msgstr "в прошлом году"
+
+msgid "next year"
+msgstr "в следующем году"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} секунду назад"
+msgstr[1] "{n} секунды назад"
+msgstr[2] "{n} секунд назад"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "через {n} секунду"
+msgstr[1] "через {n} секунды"
+msgstr[2] "через {n} секунд"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} минуту назад"
+msgstr[1] "{n} минуты назад"
+msgstr[2] "{n} минут назад"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "через {n} минуту"
+msgstr[1] "через {n} минуты"
+msgstr[2] "через {n} минут"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} час назад"
+msgstr[1] "{n} часа назад"
+msgstr[2] "{n} часов назад"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "через {n} час"
+msgstr[1] "через {n} часа"
+msgstr[2] "через {n} часов"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} день назад"
+msgstr[1] "{n} дня назад"
+msgstr[2] "{n} дней назад"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "через {n} день"
+msgstr[1] "через {n} дня"
+msgstr[2] "через {n} дней"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} неделю назад"
+msgstr[1] "{n} недели назад"
+msgstr[2] "{n} недель назад"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "через {n} неделю"
+msgstr[1] "через {n} недели"
+msgstr[2] "через {n} недель"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} месяц назад"
+msgstr[1] "{n} месяца назад"
+msgstr[2] "{n} месяцев назад"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "через {n} месяц"
+msgstr[1] "через {n} месяца"
+msgstr[2] "через {n} месяцев"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} год назад"
+msgstr[1] "{n} года назад"
+msgstr[2] "{n} лет назад"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "через {n} год"
+msgstr[1] "через {n} года"
+msgstr[2] "через {n} лет"
+
 msgid "Emoji & Symbols"
 msgstr "Эмодзи и символы"
 

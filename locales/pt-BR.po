@@ -104,6 +104,118 @@ msgid_plural "{n} new notifications"
 msgstr[0] "{n} nova notificação"
 msgstr[1] "{n} novas notificações"
 
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "agora"
+
+msgid "yesterday"
+msgstr "ontem"
+
+msgid "tomorrow"
+msgstr "amanhã"
+
+msgid "last week"
+msgstr "semana passada"
+
+msgid "next week"
+msgstr "próxima semana"
+
+msgid "last month"
+msgstr "mês passado"
+
+msgid "next month"
+msgstr "próximo mês"
+
+msgid "last year"
+msgstr "ano passado"
+
+msgid "next year"
+msgstr "próximo ano"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "há {n} segundo"
+msgstr[1] "há {n} segundos"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "em {n} segundo"
+msgstr[1] "em {n} segundos"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "há {n} minuto"
+msgstr[1] "há {n} minutos"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "em {n} minuto"
+msgstr[1] "em {n} minutos"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "há {n} hora"
+msgstr[1] "há {n} horas"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "em {n} hora"
+msgstr[1] "em {n} horas"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "há {n} dia"
+msgstr[1] "há {n} dias"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "em {n} dia"
+msgstr[1] "em {n} dias"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "há {n} semana"
+msgstr[1] "há {n} semanas"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "em {n} semana"
+msgstr[1] "em {n} semanas"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "há {n} mês"
+msgstr[1] "há {n} meses"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "em {n} mês"
+msgstr[1] "em {n} meses"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "há {n} ano"
+msgstr[1] "há {n} anos"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "em {n} ano"
+msgstr[1] "em {n} anos"
+
 msgid "Emoji & Symbols"
 msgstr "Emojis e Símbolos"
 

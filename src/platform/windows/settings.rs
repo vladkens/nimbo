@@ -11,7 +11,7 @@
 //! [Support Dark and Light themes in Win32 apps](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-windows-themes),
 //! [DWMWINDOWATTRIBUTE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute)
 //! (as of 2026-10). The user's languages come from `GetUserPreferredUILanguages`, the short date's
-//! pattern from `GetLocaleInfoEx` and today from `GetLocalTime`.
+//! and time's patterns from `GetLocaleInfoEx`, the UTC offset from the time zone's rules.
 //!
 //! The app's own light or dark ([set_color_scheme]) takes the app mode's place. Win32 popup menus
 //! (context menus, the tray's) are light unless uxtheme's undocumented dark mode is asked for
@@ -24,16 +24,21 @@ use std::mem::{transmute, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME};
 use windows_sys::Win32::Globalization::{
-  GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_SSHORTDATE, MUI_LANGUAGE_NAME,
+  GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE,
+  LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT, MUI_LANGUAGE_NAME,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::{
   GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows_sys::Win32::System::SystemInformation::{GetLocalTime, OSVERSIONINFOW};
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows_sys::Win32::System::Time::{
+  DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation,
+  SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx, TIME_ZONE_ID_INVALID,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
   SPI_GETMOUSEVANISH, SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
 };
@@ -41,6 +46,7 @@ use windows_sys::core::{BOOL, PCSTR};
 
 use super::wide;
 use crate::app::{Appearance, ColorScheme};
+use crate::platform::OsClock;
 use crate::scene::rgb;
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -201,19 +207,55 @@ pub fn languages() -> Vec<String> {
 /// The user's short date as a pattern (`dd.MM.yyyy`, `M/d/yyyy`): the user's locale's
 /// `LOCALE_SSHORTDATE`, which Settings › Time & language › Region › Regional format sets.
 pub fn date_pattern() -> Option<String> {
-  let mut buf = [0u16; 80];
-  // SAFETY: the user's default locale (a null name), into `buf`, its length in units.
-  let n = unsafe { GetLocaleInfoEx(null(), LOCALE_SSHORTDATE, buf.as_mut_ptr(), buf.len() as i32) };
-  // The length counts the null at the end.
-  (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+  locale_info(LOCALE_SSHORTDATE)
 }
 
-/// Today in the user's time zone as (year, month, day): `GetLocalTime`.
-pub fn today() -> (u32, u32, u32) {
-  // SAFETY: a SYSTEMTIME to fill, all integers.
-  let mut t: SYSTEMTIME = unsafe { zeroed() };
-  unsafe { GetLocalTime(&mut t) };
-  (t.wYear.into(), t.wMonth.into(), t.wDay.into())
+/// The user's clock: the regional format's short and long time (`LOCALE_SSHORTTIME`, `h:mm tt`;
+/// `LOCALE_STIMEFORMAT`, `h:mm:ss tt`) and its AM and PM (`LOCALE_S1159`, `LOCALE_S2359`), which
+/// Settings › Time & language › Language & region › Regional format sets; a space after a date,
+/// as Explorer and the taskbar write them.
+pub fn clock() -> Option<OsClock> {
+  let (short, standard) = (locale_info(LOCALE_SSHORTTIME)?, locale_info(LOCALE_STIMEFORMAT)?);
+  let (am, pm) = (locale_info(LOCALE_S1159), locale_info(LOCALE_S2359));
+  let (am, pm, between) = (am.unwrap_or_default(), pm.unwrap_or_default(), " ".into());
+  Some(OsClock { short: Some(short), standard, twelve_hour: None, am, pm, between })
+}
+
+/// The seconds east of UTC of the user's time zone at `secs` after 1970 UTC, by its rules of
+/// that year (`GetDynamicTimeZoneInformation`, `SystemTimeToTzSpecificLocalTimeEx`); 0 where
+/// Windows can't tell, before 1601.
+pub fn utc_offset(secs: i64) -> i32 {
+  /// Seconds from 1601, FILETIME's start, to 1970.
+  const FROM_1601: i64 = 11_644_473_600;
+  let Some(since) = secs.checked_add(FROM_1601).filter(|s| *s >= 0) else { return 0 };
+  let ticks = since as u64 * 10_000_000;
+  let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+  // SAFETY: plain structs to fill, each call's result checked.
+  unsafe {
+    let (mut utc, mut local, mut tz): (SYSTEMTIME, SYSTEMTIME, DYNAMIC_TIME_ZONE_INFORMATION) =
+      (zeroed(), zeroed(), zeroed());
+    let mut back: FILETIME = zeroed();
+    let ok = FileTimeToSystemTime(&ft, &mut utc) != 0
+      && GetDynamicTimeZoneInformation(&mut tz) != TIME_ZONE_ID_INVALID
+      && SystemTimeToTzSpecificLocalTimeEx(&tz, &utc, &mut local) != 0
+      && SystemTimeToFileTime(&local, &mut back) != 0;
+    if !ok {
+      return 0;
+    }
+
+    let back = u64::from(back.dwHighDateTime) << 32 | u64::from(back.dwLowDateTime);
+    ((back as i64 - ticks as i64) / 10_000_000) as i32
+  }
+}
+
+/// A string of the user's locale (`LOCALE_SSHORTDATE`, `LOCALE_STIMEFORMAT`); `None` where it
+/// has none.
+fn locale_info(kind: u32) -> Option<String> {
+  let mut buf = [0u16; 80];
+  // SAFETY: the user's default locale (a null name), into `buf`, its length in units.
+  let n = unsafe { GetLocaleInfoEx(null(), kind, buf.as_mut_ptr(), buf.len() as i32) };
+  // The length counts the null at the end.
+  (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
 /// The appearance from `AppsUseLightTheme` (0 dark, else light; none, as before 1809, light) and

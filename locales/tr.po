@@ -104,6 +104,118 @@ msgid_plural "{n} new notifications"
 msgstr[0] "{n} yeni bildirim"
 msgstr[1] "{n} yeni bildirim"
 
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "şimdi"
+
+msgid "yesterday"
+msgstr "dün"
+
+msgid "tomorrow"
+msgstr "yarın"
+
+msgid "last week"
+msgstr "geçen hafta"
+
+msgid "next week"
+msgstr "gelecek hafta"
+
+msgid "last month"
+msgstr "geçen ay"
+
+msgid "next month"
+msgstr "gelecek ay"
+
+msgid "last year"
+msgstr "geçen yıl"
+
+msgid "next year"
+msgstr "gelecek yıl"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} saniye önce"
+msgstr[1] "{n} saniye önce"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "{n} saniye sonra"
+msgstr[1] "{n} saniye sonra"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} dakika önce"
+msgstr[1] "{n} dakika önce"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "{n} dakika sonra"
+msgstr[1] "{n} dakika sonra"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} saat önce"
+msgstr[1] "{n} saat önce"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "{n} saat sonra"
+msgstr[1] "{n} saat sonra"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} gün önce"
+msgstr[1] "{n} gün önce"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "{n} gün sonra"
+msgstr[1] "{n} gün sonra"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} hafta önce"
+msgstr[1] "{n} hafta önce"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "{n} hafta sonra"
+msgstr[1] "{n} hafta sonra"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} ay önce"
+msgstr[1] "{n} ay önce"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "{n} ay sonra"
+msgstr[1] "{n} ay sonra"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} yıl önce"
+msgstr[1] "{n} yıl önce"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "{n} yıl sonra"
+msgstr[1] "{n} yıl sonra"
+
 msgid "Emoji & Symbols"
 msgstr "Emoji ve Semboller"
 
