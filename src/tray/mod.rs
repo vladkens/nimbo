@@ -299,7 +299,8 @@ impl<A: Clone + PartialEq + 'static> Tray<A> {
   }
 
   /// The icon as `icon <w>x<h>` and what else the OS keeps of it, then each item as
-  /// `label|key|on or off|enabled or disabled` (`-` a separator), a submenu's items indented.
+  /// `label|key|on or off|enabled or disabled`, `|icon <w>x<h>` after when it has one (`-` a
+  /// separator), a submenu's items indented.
   pub fn describe(&self) -> Vec<String> {
     self.0.describe()
   }

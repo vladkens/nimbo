@@ -404,6 +404,7 @@ impl Tray {
 
   fn call(&self, iface: &str, method: &str, args: &Gv, inv: P) {
     let ints = |v: Gv| (0..v.len()).map(|i| v.child(i).i32()).collect::<Vec<_>>();
+    let tint = icon_tint();
     let out = match (iface, method) {
       // A host shows the menu itself when the item can't do these (Plasma calls `Activate` on
       // a click whatever `ItemIsMenu` says, and opens the menu when it fails).
@@ -426,7 +427,7 @@ impl Tray {
         let Some(id) = self.index(parent, n.len()) else {
           return dbus::fail(inv, "org.freedesktop.DBus.Error.InvalidArgs", "no such item");
         };
-        let layout = menu::layout(&n, id, depth, self.0.base.get());
+        let layout = menu::layout(&n, id, depth, self.0.base.get(), tint);
         V::Tuple(vec![V::U(self.0.revision.get()), layout])
       }
 
@@ -435,7 +436,7 @@ impl Tray {
         let n = nodes(&menu);
         let found = ints(args.child(0)).into_iter().filter_map(|id| {
           let node = &n[self.index(id, n.len())?];
-          Some(V::Tuple(vec![V::I(id), menu::props(node)]))
+          Some(V::Tuple(vec![V::I(id), menu::props(node, tint)]))
         });
         V::Tuple(vec![V::Array("(ia{sv})", found.collect())])
       }
@@ -444,7 +445,7 @@ impl Tray {
         let (id, name) = (args.child(0).i32(), args.child(1).str());
         let menu = self.0.menu.borrow();
         let n = nodes(&menu);
-        let props = self.index(id, n.len()).map(|i| menu::props(&n[i]));
+        let props = self.index(id, n.len()).map(|i| menu::props(&n[i], tint));
         let value = match props {
           Some(V::Array(_, entries)) => entries.into_iter().find_map(|e| match e {
             V::Entry(k, v) if *k == V::S(name.clone()) => Some(*v),
@@ -548,11 +549,25 @@ fn trays() -> Vec<Rc<Inner>> {
   })
 }
 
-/// Paints the icon of each tray again: the appearance changed, and so their pixmaps' tint.
+/// The colour of the menu items' icons: the panels' menus (GNOME Shell's, Plasma's) follow the
+/// appearance, light text on a dark one.
+fn icon_tint() -> [u8; 3] {
+  if appearance().scheme.is_dark() { [255; 3] } else { [0; 3] }
+}
+
+/// Paints the icon of each tray again, and its menu's: the appearance changed, and so their
+/// tint. The menu, the same, goes as a new revision, which a host fetches with its icons anew.
 pub fn repaint() {
   for t in trays().into_iter().map(Tray) {
     let icon = t.0.icon.borrow().clone();
     t.set_icon(icon);
+    let icons =
+      nodes(&t.0.menu.borrow()).iter().any(|n| n.item.is_some_and(|i| i.image().is_some()));
+    if icons {
+      let rev = t.0.revision.get() + 1;
+      t.0.revision.set(rev);
+      t.emit(MENU_PATH, MENU, "LayoutUpdated", V::Tuple(vec![V::U(rev), V::I(0)]));
+    }
   }
 }
 

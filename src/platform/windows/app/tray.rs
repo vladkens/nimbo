@@ -12,13 +12,14 @@ use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 use windows_sys::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::super::{hicon, settings, wide};
 use super::host;
-use super::menu::{build, track};
+use super::menu::{Popup, build, track};
 use super::shell::WM_TRAY;
 use crate::Menu;
 use crate::tray::{Set, State, TrayIcon};
@@ -37,7 +38,7 @@ struct Inner {
   side: Cell<i32>,
   tip: RefCell<String>,
   /// The menu as built.
-  hmenu: Cell<HMENU>,
+  popup: RefCell<Popup>,
   /// Open while the menu shows.
   state: State,
 }
@@ -48,10 +49,7 @@ impl Drop for Inner {
       notify_icon(NIM_DELETE, self);
     }
 
-    unsafe {
-      DestroyIcon(self.hicon.get());
-      DestroyMenu(self.hmenu.get());
-    }
+    unsafe { DestroyIcon(self.hicon.get()) };
   }
 }
 
@@ -97,12 +95,11 @@ impl Tray {
       hicon: Cell::new(null_mut()),
       side: Cell::new(0),
       tip: RefCell::new(tooltip.into()),
-      hmenu: Cell::new(null_mut()),
+      popup: RefCell::new(build(&[], 1.0)),
       state: State::default(),
     };
     let tray = Self(Rc::new(inner));
     tray.draw_icon();
-    tray.build(&Menu::default());
     tray
   }
 
@@ -152,9 +149,14 @@ impl Tray {
     }
   }
 
+  /// The menu built anew, its icons at the system DPI's scale, where the menu shows.
   fn build(&self, menu: &Menu<usize>) {
-    let hmenu = build(&menu.items);
-    unsafe { DestroyMenu(self.0.hmenu.replace(hmenu)) };
+    let scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
+    *self.0.popup.borrow_mut() = build(&menu.items, scale);
+  }
+
+  fn hmenu(&self) -> HMENU {
+    self.0.popup.borrow().menu
   }
 
   pub fn state(&self) -> &State {
@@ -189,7 +191,7 @@ impl Tray {
 
   pub fn choose(&self, path: &[usize]) {
     let Some((last, parents)) = path.split_last() else { return };
-    let mut menu = self.0.hmenu.get();
+    let mut menu = self.hmenu();
     for &i in parents {
       menu = unsafe { GetSubMenu(menu, i as i32) };
     }
@@ -212,7 +214,7 @@ impl Tray {
       SetForegroundWindow(host);
       // Its loop runs the messages: the app's windows keep drawing from their timers.
       super::super::modal(1);
-      let cmd = track(self.0.hmenu.get(), flags, POINT { x, y }, host);
+      let cmd = track(self.hmenu(), flags, POINT { x, y }, host);
       super::super::modal(-1);
       PostMessageW(host, WM_NULL, 0, 0);
       cmd
@@ -226,7 +228,7 @@ impl Tray {
   pub fn describe(&self) -> Vec<String> {
     let side = self.0.side.get();
     let mut out = vec![format!("icon {side}x{side}")];
-    describe(self.0.hmenu.get(), 0, &mut out);
+    describe(self.hmenu(), 0, &mut out);
     out
   }
 }
@@ -305,7 +307,7 @@ fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
     let mut buf = [0u16; 256];
     let mut mi: MENUITEMINFOW = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
-    mi.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU | MIIM_STRING;
+    mi.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP;
     mi.dwTypeData = buf.as_mut_ptr();
     mi.cch = buf.len() as u32 - 1;
     if unsafe { GetMenuItemInfoW(menu, i, 1, &mut mi) } == 0 {
@@ -322,7 +324,15 @@ fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
     let on = if mi.fState & MFS_CHECKED != 0 { "on" } else { "off" };
     let enabled = if mi.fState & MFS_DISABLED != 0 { "disabled" } else { "enabled" };
     let head = if mi.wID == 0 && mi.hSubMenu.is_null() { "|header" } else { "" };
-    out.push(format!("{pad}{label}|{key}|{on}|{enabled}{head}"));
+    let mut bm: BITMAP = unsafe { std::mem::zeroed() };
+    let size = size_of::<BITMAP>() as i32;
+    let icon = match !mi.hbmpItem.is_null()
+      && unsafe { GetObjectW(mi.hbmpItem, size, (&raw mut bm).cast()) } != 0
+    {
+      true => format!("|icon {}x{}", bm.bmWidth, bm.bmHeight),
+      false => String::new(),
+    };
+    out.push(format!("{pad}{label}|{key}|{on}|{enabled}{head}{icon}"));
     if !mi.hSubMenu.is_null() {
       describe(mi.hSubMenu, depth + 1, out);
     }

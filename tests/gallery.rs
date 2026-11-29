@@ -48,8 +48,9 @@ use nimbo::harness::Image;
 use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, Appearance, ButtonRole, Contents, Event, FileDialogKind, Harness, Id, Modifiers,
-  NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
+  AlertAnswer, Appearance, ButtonRole, Contents, Event, FileDialogKind, Harness, Icon, Id,
+  Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os,
+  paths,
 };
 
 type H = Harness<Gallery>;
@@ -1491,4 +1492,57 @@ fn the_draggable_tiles_drag_a_file_a_text_and_an_image() {
   let (item, shot) = drag(&mut h, image);
   assert_eq!(item.png.as_deref(), Some(SUNSET_PNG));
   assert_eq!(shot.size(), Size::new(84.0, 56.0), "the photo");
+}
+
+/// The context menu block's menu as the platform gets it: its items' icons, Paste with none; the
+/// item chosen runs.
+#[test]
+fn the_context_menus_icons_go_to_the_platform() {
+  let mut h = gallery(page("Context menu"), true);
+  h.set_native_menus(true);
+  let (_, r) = node(&h, Role::Button, "Right-click me");
+  h.right_click(r.x + 20.0, r.y + r.h / 2.0);
+  h.frame();
+  let (_, menu) = h.context_menu(Some("Copy")).expect("a menu asked for");
+  let icons: Vec<_> = menu.items().iter().map(|it| it.image()).collect();
+  assert_eq!(icons, [Some(Icon::COPY), None, None, Some(Icon::TRASH)]);
+  h.frame();
+  assert_eq!(h.app().copied, 1);
+}
+
+/// Drawn where the platform shows none, the menu's icons stand before their labels in the
+/// text's colour, on the accent's in the highlight; Paste's label lines up with Copy's.
+#[test]
+fn the_drawn_context_menu_shows_its_icons() {
+  let mut h = Harness::new(Gallery::on(page("Context menu"), true), Size::new(WIDTH, 300.0), 2.0);
+  h.event(Event::Appearance(Appearance::LIGHT));
+  h.frame();
+  let (_, r) = node(&h, Role::Button, "Right-click me");
+  h.right_click(r.x + 20.0, r.y + r.h / 2.0);
+  h.frame();
+
+  let (copy, paste) = (node(&h, Role::MenuItem, "Copy").1, node(&h, Role::MenuItem, "Paste").1);
+  let img = h.render();
+  let dark = |p: [u8; 4]| p.iter().take(3).all(|&c| c < 120);
+  // The first dark point of row `r` from `x0` on, by half points.
+  let ink = |img: &Image, r: Rect, x0: f32| {
+    (0..(r.w * 2.0) as usize)
+      .map(|i| x0 + i as f32 / 2.0)
+      .find(|&x| (-4..=4).any(|dy| dark(img.pixel(x, r.y + r.h / 2.0 + dy as f32))))
+  };
+
+  let icon = ink(&img, copy, copy.x).expect("Copy drawn");
+  assert!(icon < copy.x + 14.0, "Copy's icon at {icon}, the row at {}", copy.x);
+  let label = ink(&img, copy, copy.x + 28.0).unwrap();
+  let pasted = ink(&img, paste, paste.x).unwrap();
+  assert!(pasted > copy.x + 26.0, "Paste has no icon: its ink at {pasted}");
+  assert!((label - pasted).abs() <= 1.0, "labels at {label} and {pasted}");
+
+  // Highlighted, the icon takes the label's colour on the accent: no dark ink left in it.
+  h.move_to(copy.x + copy.w / 2.0, copy.y + copy.h / 2.0);
+  h.frame();
+  let img = h.render();
+  assert_eq!(ink(&img, Rect::new(copy.x, copy.y, 28.0, copy.h), copy.x), None);
+  let light = (0..56).map(|i| img.pixel(copy.x + 8.0 + i as f32 / 4.0, copy.y + copy.h / 2.0));
+  assert!(light.into_iter().any(|p| p.iter().take(3).all(|&c| c > 220)), "a white icon");
 }

@@ -172,6 +172,7 @@ pub(crate) mod geom;
 pub mod hardware;
 pub mod harness;
 pub mod hotkey;
+mod icon;
 mod info;
 pub mod input_source;
 pub mod instance;

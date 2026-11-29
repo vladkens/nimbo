@@ -33,8 +33,8 @@ use messenger::*;
 use nimbo::a11y::Role;
 use nimbo::harness::mac_titlebar;
 use nimbo::{
-  Appearance, CMD, CTRL, Event, FileDialogKind, Harness, Id, Key, Locale, Modifiers, NamedKey,
-  Phase, Point, Rect, Size, Theme, character_palette,
+  Appearance, CMD, CTRL, Event, FileDialogKind, Harness, Icon, Id, Key, Locale, Modifiers,
+  NamedKey, Phase, Point, Rect, Size, Theme, character_palette,
 };
 
 type H = Harness<Messenger>;
@@ -918,6 +918,8 @@ fn the_tray_menu_counts_the_unread() {
   assert_eq!(l[0], ("3 unread".into(), false));
   assert_eq!(l[1], ("Open Messenger".into(), true));
   assert_eq!(tray_menu(0).items()[4].action(), Some(&TrayAction::Quit));
+  let icons: Vec<_> = tray_menu(0).items().iter().map(|i| i.image()).collect();
+  assert_eq!(icons, [None, None, Some(Icon::GEAR), None, None], "Settings' gear");
 }
 
 #[test]

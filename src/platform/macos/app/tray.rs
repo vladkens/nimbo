@@ -259,7 +259,9 @@ impl Tray {
           held.iter().filter(|(m, _)| !key.is_empty() && mods.contains(*m)).map(|m| m.1).collect();
         let on = if item.state() == NSControlStateValueOn { "on" } else { "off" };
         let enabled = if item.isEnabled() { "enabled" } else { "disabled" };
-        out.push(format!("{pad}{}|{held}{key}|{on}|{enabled}", item.title()));
+        let icon = item.image().map(|i| i.size());
+        let icon = icon.map(|s| format!("|icon {}x{}", s.width, s.height)).unwrap_or_default();
+        out.push(format!("{pad}{}|{held}{key}|{on}|{enabled}{icon}", item.title()));
         if let Some(sub) = item.submenu() {
           walk(&sub, depth + 1, out);
         }

@@ -2,23 +2,30 @@
 
 //! Menus on macOS: an NSMenu built from [Menu] ([fill], the tray's and the menu bar's too) and
 //! changed in place ([update]), a context menu popped up over a view ([popup]) outside the window's
-//! borrow, and the key equivalents of shortcuts.
+//! borrow, the key equivalents of shortcuts, and the items' icons: an SF Symbol, or the icon's
+//! path drawn as a template ([image]).
 
 use std::cell::Cell;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Bool};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-  NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem,
-  NSView,
+  NSBezierPath, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+  NSEventModifierFlags, NSImage, NSLineCapStyle, NSLineJoinStyle, NSMenu, NSMenuItem, NSView,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
 use crate::keys::{Key, Shortcut, f_key};
 use crate::menu::{Item, Menu};
+use crate::platform::MENU_STROKE;
 use crate::scene::Point;
-use crate::{Modifiers, NamedKey};
+use crate::svg::flatten;
+use crate::{Icon, IconPaint, Modifiers, NamedKey};
+
+/// An item's icon box, in points: SF Symbols' in a menu's 13 pt text.
+const ICON: f64 = 16.0;
 
 thread_local! {
   /// A context menu is tracking: AppKit tracks one menu at a time.
@@ -144,6 +151,12 @@ pub fn fill(
     item.setEnabled(it.is_enabled());
     let on = it.is_on();
     item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+    // macOS 27 decides itself whether to show it, mostly not, as for SwiftUI's menus: its
+    // `preferredImageVisibility` stays automatic.
+    if let Some(icon) = it.image() {
+      item.setImage(Some(&image(icon)));
+    }
+
     if let Some(&n) = it.action() {
       act(&item, n);
     }
@@ -197,6 +210,50 @@ pub fn update(menu: &NSMenu, items: &[Item<usize>]) {
   }
 }
 
+/// An item's icon, a template that takes the menu's colours: the SF Symbol it names where this
+/// macOS has it, else its path, stroked or filled whenever AppKit draws it, so crisp at any
+/// scale.
+pub fn image(icon: Icon) -> Retained<NSImage> {
+  let name = icon.symbol.map(NSString::from_str);
+  let symbol =
+    name.and_then(|n| NSImage::imageWithSystemSymbolName_accessibilityDescription(&n, None));
+  if let Some(symbol) = symbol {
+    return symbol;
+  }
+
+  let k = ICON / 24.0;
+  let mut polys = Vec::new();
+  _ = flatten(icon.d, (k * 4.0) as f32, &mut polys);
+  let paint = icon.default_stroke(MENU_STROKE).paint;
+  let draw = RcBlock::new(move |_rect: NSRect| {
+    let path = NSBezierPath::bezierPath();
+    for poly in polys.iter().filter(|p| !p.is_empty()) {
+      let p = |i: usize| NSPoint::new(poly[i].x as f64 * k, poly[i].y as f64 * k);
+      path.moveToPoint(p(0));
+      for i in 1..poly.len() {
+        path.lineToPoint(p(i));
+      }
+    }
+
+    NSColor::blackColor().set();
+    match paint {
+      IconPaint::Fill => path.fill(),
+      IconPaint::Stroke(w) => {
+        path.setLineWidth(w.unwrap_or(2.0) as f64 * k);
+        path.setLineCapStyle(NSLineCapStyle::Round);
+        path.setLineJoinStyle(NSLineJoinStyle::Round);
+        path.stroke();
+      }
+    }
+
+    Bool::YES
+  });
+  // Flipped: the path's y grows downward.
+  let image = NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(ICON, ICON), true, &draw);
+  image.setTemplate(true);
+  image
+}
+
 /// A menu item's key equivalent for a shortcut: the character AppKit matches
 /// (`NSF1FunctionKey` and the like for keys that type none) and the modifiers.
 fn key_equivalent(s: Shortcut) -> Option<(String, NSEventModifierFlags)> {
@@ -248,5 +305,25 @@ mod tests {
     let all = NSEventModifierFlags::Control | NSEventModifierFlags::Shift | cmd;
     assert_eq!(key("ctrl+shift+cmd+F2"), Some(("\u{F705}".into(), all)));
     assert_eq!(key("option+left").map(|k| k.0), Some("\u{F702}".into()));
+  }
+
+  /// Each built-in icon names an SF Symbol this macOS has; an icon without one, or naming one it
+  /// lacks, is its path as a 16 point template.
+  #[test]
+  fn icons_are_symbols_or_their_paths() {
+    for (name, icon, _) in Icon::ALL {
+      let symbol = NSString::from_str(icon.symbol.unwrap_or_default());
+      let found = NSImage::imageWithSystemSymbolName_accessibilityDescription(&symbol, None);
+      assert!(found.is_some(), "{name}: no {symbol}");
+      assert!(image(*icon).isTemplate(), "{name}");
+    }
+
+    let unnamed =
+      [Icon::new(Icon::COPY.d), Icon::COPY.symbol("no.such"), Icon::filled(Icon::PLAY.d)];
+    for icon in unnamed {
+      let image = image(icon);
+      assert_eq!((image.size().width, image.size().height), (ICON, ICON));
+      assert!(image.isTemplate());
+    }
   }
 }

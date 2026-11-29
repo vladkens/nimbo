@@ -34,6 +34,7 @@
 //! window's context menus, the menu bar) are its own, not styled.
 
 use super::button::plain_text;
+use crate::icon::Icon;
 use crate::menu::{ButtonRole, Item, Menu};
 use crate::scene::{Point, alpha};
 use crate::ui::behavior::MenuPlacement;
@@ -77,8 +78,8 @@ pub trait MenuStyle: 'static {
   }
 }
 
-/// What a [MenuStyle] draws of an item: its state this frame, its label, its shortcut and its
-/// check mark.
+/// What a [MenuStyle] draws of an item: its state this frame, its label, its shortcut, its check
+/// mark and its icon.
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct MenuItemConfiguration<'s> {
@@ -88,17 +89,25 @@ pub struct MenuItemConfiguration<'s> {
   role: Option<ButtonRole>,
   checks: bool,
   checked: bool,
+  icons: bool,
+  icon: Option<Icon>,
 }
 
 impl<'s> MenuItemConfiguration<'s> {
-  /// Item `b` showing `label`, with no shortcut, role or check mark.
+  /// Item `b` showing `label`, with no shortcut, role, check mark or icon.
   pub(crate) fn new(b: Behavior, label: &'s str) -> Self {
-    Self { b, label, shortcut: "", role: None, checks: false, checked: false }
+    let (checks, checked, icons) = (false, false, false);
+    Self { b, label, shortcut: "", role: None, checks, checked, icons, icon: None }
   }
 
   /// In a menu with a check column, checked or not.
   pub(crate) fn check(self, checked: bool) -> Self {
     Self { checks: true, checked, ..self }
+  }
+
+  /// In a menu with an icon column, showing `icon` in it or none.
+  pub(crate) fn image(self, icon: Option<Icon>) -> Self {
+    Self { icons: true, icon, ..self }
   }
 
   pub(crate) fn with_key(self, shortcut: &'s str, role: Option<ButtonRole>) -> Self {
@@ -144,6 +153,17 @@ impl<'s> MenuItemConfiguration<'s> {
   pub fn is_checked(&self) -> bool {
     self.checked
   }
+
+  /// The menu has a column of icons before the labels, after the check marks: one of its items
+  /// shows one ([crate::Item::icon]).
+  pub fn has_icon_column(&self) -> bool {
+    self.icons
+  }
+
+  /// The item's icon, for the icon column; `None` leaves its place empty.
+  pub fn icon(&self) -> Option<Icon> {
+    self.icon
+  }
 }
 
 /// A box on the colour scheme's ground with a hairline edge, the highlighted item on a grey of
@@ -162,10 +182,18 @@ impl MenuStyle for PlainMenuStyle {
     let text = plain_text(ui, if c.is_enabled() { 0.85 } else { 0.25 }).line_limit(1);
     let bg = if c.is_highlighted() { alpha(text.color, 0.1) } else { [0.0; 4] };
     let s = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
-    let checked = if c.is_checked() { "✓" } else { "" };
+    let (checked, icon) = (if c.is_checked() { "✓" } else { "" }, c.icon());
     ui.row(s.align(Align::Start, Align::Center), |ui| {
       if c.has_check_column() {
         ui.row(Style::new().w(px(14.0)), |ui| ui.text(checked, text));
+      }
+
+      if c.has_icon_column() {
+        ui.canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| {
+          if let Some(icon) = icon {
+            icon.default_stroke(1.6).draw(f, r, text.color);
+          }
+        });
       }
 
       ui.text(c.label(), text);
@@ -284,12 +312,13 @@ impl Ui<'_> {
     menu: impl FnOnce() -> Menu<A>,
   ) -> Option<A> {
     let menu = (at.is_some() || self.menu_open(id)).then(|| menu().tagged());
-    let (check, mut chosen) = (menu.as_ref().is_some_and(|m| checks(&m.0.items)), None);
-    let place = MenuPlacement::At(at.unwrap_or_default());
+    let has = |f: fn(&Item<usize>) -> bool| menu.as_ref().is_some_and(|m| any(&m.0.items, f));
+    let cols = (has(|it| matches!(it, Item::Toggle { .. })), has(|it| it.image().is_some()));
+    let (place, mut chosen) = (MenuPlacement::At(at.unwrap_or_default()), None);
     let panel = self.environment_value::<&dyn MenuStyle>().panel(self).min_w(160.0);
     self.menu_popup(id, at.is_some(), place, panel, |ui| {
       for it in menu.iter().flat_map(|m| &m.0.items) {
-        ui.model_item(id, it, check, true, &mut chosen);
+        ui.model_item(id, it, cols, true, &mut chosen);
       }
     });
     chosen.and_then(|i| menu.and_then(|m| m.1.get(i).cloned()))
@@ -297,16 +326,18 @@ impl Ui<'_> {
 
   /// An item of a drawn context menu from its model: a divider, a section's title, a submenu's
   /// label with its items under it, or a button or toggle `id.key(("item", n))` of action
-  /// number `n` with its check column, its label (red when destructive) and its shortcut;
-  /// `chosen` takes its number when clicked. Under a disabled submenu (`on` false) none is.
+  /// number `n` with its check and icon columns where the menu has them (`cols`), its label (red
+  /// when destructive) and its shortcut; `chosen` takes its number when clicked. Under a disabled
+  /// submenu (`on` false) none is.
   fn model_item(
     &mut self,
     id: Id,
     it: &Item<usize>,
-    check: bool,
+    cols: (bool, bool),
     on: bool,
     chosen: &mut Option<usize>,
   ) {
+    let (check, icons) = cols;
     let style = self.environment_value::<&dyn MenuStyle>();
     if let Item::Divider = it {
       return style.make_divider(self, check);
@@ -317,7 +348,7 @@ impl Ui<'_> {
       style.make_header(self, it.label(), check);
       if let Item::Submenu { menu, enabled, .. } = it {
         for sub in &menu.items {
-          self.model_item(id, sub, check, on && *enabled, chosen);
+          self.model_item(id, sub, cols, on && *enabled, chosen);
         }
       }
 
@@ -331,20 +362,20 @@ impl Ui<'_> {
     self.a11y(item, Role::MenuItem).state(State::Selected, it.is_on());
     let (key, role) = (it.key_label(), it.is_destructive().then_some(ButtonRole::Destructive));
     let c = MenuItemConfiguration::new(b, label).with_key(&key, role);
-    self.menu_item_body(if check { c.check(it.is_on()) } else { c });
+    let c = if check { c.check(it.is_on()) } else { c };
+    self.menu_item_body(if icons { c.image(it.image()) } else { c });
     if b.clicked {
       *chosen = Some(n);
     }
   }
 }
 
-/// Whether any of `items` has a check mark to show, in a submenu too: the menu has a column
-/// for them then.
-fn checks(items: &[Item<usize>]) -> bool {
+/// Whether any of `items` is one `f` says, in a submenu too: the menu has a column for check
+/// marks then, or for icons.
+fn any(items: &[Item<usize>], f: fn(&Item<usize>) -> bool) -> bool {
   items.iter().any(|it| match it {
-    Item::Toggle { .. } => true,
-    Item::Submenu { menu, .. } => checks(&menu.items),
-    _ => false,
+    Item::Submenu { menu, .. } => f(it) || any(&menu.items, f),
+    _ => f(it),
   })
 }
 

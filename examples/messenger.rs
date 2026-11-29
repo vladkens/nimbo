@@ -1318,11 +1318,9 @@ impl Messenger {
           });
 
           let menu = || {
-            let copy = Item::button(MsgAction::Copy, &t!("Copy"));
-            Menu::new(vec![
-              copy,
-              Item::button(MsgAction::Delete, &t!("Delete")).role(ButtonRole::Destructive),
-            ])
+            let copy = Item::button(MsgAction::Copy, &t!("Copy")).icon(Icon::COPY);
+            let delete = Item::button(MsgAction::Delete, &t!("Delete")).icon(Icon::TRASH);
+            Menu::new(vec![copy, delete.role(ButtonRole::Destructive)])
           };
           if let Some(a) = ui.context_menu(id, menu) {
             act = Some((i, a));
@@ -1799,12 +1797,15 @@ pub enum TrayAction {
   Quit,
 }
 
-/// The tray's menu: the unread count, then opening the window and settings, and quitting.
+/// The tray's menu: the unread count, then opening the window and settings (its gear beside it),
+/// and quitting.
 pub fn tray_menu(unread: usize) -> Menu<TrayAction> {
   Menu::new(vec![
     Item::button(TrayAction::None, &tn!("{n} unread", "{n} unread", unread)).enabled(false),
     Item::button(TrayAction::Open, &t!("Open Messenger")),
-    Item::button(TrayAction::Settings, &t!("Settings…")).key(Shortcut::char(',').cmd()),
+    Item::button(TrayAction::Settings, &t!("Settings…"))
+      .key(Shortcut::char(',').cmd())
+      .icon(Icon::GEAR),
     Item::Divider,
     Item::button(TrayAction::Quit, &t!("Quit")).key(Shortcut::char('q').cmd()),
   ])

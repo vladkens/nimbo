@@ -338,8 +338,10 @@ use std::fmt::Write;
 #[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+use std::time::Duration;
 #[cfg(any(test, target_os = "windows"))]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[cfg(target_os = "macos")]
 pub(crate) use imp::permissions;
@@ -354,7 +356,13 @@ pub(crate) use imp::{
 pub(crate) use imp::{attach_console, known_folder};
 
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
-use crate::Code;
+use crate::cpu::Renderer;
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+use crate::scene::{Frame, Images, Rect, Scene, Size};
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+use crate::text::TextSystem;
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+use crate::{Code, Icon};
 
 /// The OS as it names itself ([crate::os]), which each platform's `os_version` reads.
 #[derive(Debug, PartialEq, Eq)]
@@ -378,6 +386,35 @@ pub(crate) fn points(px: u32, scale: f32) -> f32 {
   }
 
   p
+}
+
+/// The stroke of a menu item's icon ([crate::Item::icon]) with no width given, in view box
+/// units: a button's.
+pub(crate) const MENU_STROKE: f32 = 1.6;
+
+/// `icon`'s coverage for a native menu's item ([crate::Item::icon]), drawn as nimbo draws it
+/// ([Icon::draw]) `side` points square at `scale` pixels a point, stroked [MENU_STROKE] wide unless
+/// the app gave a width: its side in pixels, and a byte a pixel, rows top-down.
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+pub(crate) fn icon_alpha(icon: Icon, side: f32, scale: f32) -> (usize, Vec<u8>) {
+  let (mut scene, mut text, mut images) =
+    (Scene::default(), TextSystem::new(scale), Images::default());
+  let size = Size::new(side, side);
+  let mut f = Frame {
+    size,
+    scale,
+    mouse: None,
+    now: Duration::ZERO,
+    scene: &mut scene,
+    text: &mut text,
+    images: &mut images,
+    animate: false,
+  };
+  let r = Rect::new(0.0, 0.0, side, side);
+  icon.default_stroke(MENU_STROKE).draw(&mut f, r, [1.0; 4]);
+  // White over the renderer's opaque black: any channel is the coverage.
+  let px = Renderer::new().snapshot(&scene, size, scale);
+  (px.w, px.data.as_chunks::<4>().0.iter().map(|p| p[1]).collect())
 }
 
 /// The key at a PC keyboard's scan code `scan` (set 1, as Windows reports it without the extended
@@ -539,9 +576,7 @@ impl Pace {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::cpu::Renderer;
   use crate::keys::us_char;
-  use crate::scene::Size;
   use crate::text::edit::from_utf16;
 
   /// Windows' credential names: two pairs never share one, however a `:` falls in them.
@@ -552,6 +587,21 @@ mod tests {
     assert_eq!(t("https://api.example.com", "ann"), r"https\://api.example.com:ann");
     assert_ne!(t("a:b", "c"), t("a", "b:c"));
     assert_ne!(t(r"a\", ":b"), t("a", r"\:b"));
+  }
+
+  /// An icon's coverage for a native menu: its side at the scale, inked where it is drawn and
+  /// clear elsewhere; stroked a button's width unless given one.
+  #[test]
+  fn an_icons_coverage_is_drawn_at_the_scale() {
+    let (side, a) = icon_alpha(Icon::filled("M6 6H18V18H6Z"), 16.0, 2.0);
+    assert_eq!((side, a.len()), (32, 32 * 32));
+    let at = |x: usize, y: usize| a[y * 32 + x];
+    assert_eq!((at(16, 16), at(2, 2), at(30, 16)), (255, 0, 0));
+    let ink = |icon: Icon| icon_alpha(icon, 16.0, 2.0).1.iter().map(|&v| v as u32).sum::<u32>();
+    let x = ink(Icon::X);
+    assert!(x > 0 && x < ink(Icon::X.stroke(3.2)), "thinner than 3.2");
+    assert_eq!(x, ink(Icon::X.stroke(MENU_STROKE)));
+    assert_eq!(icon_alpha(Icon::X, 16.0, 1.5).0, 24);
   }
 
   /// The table gives the byte offsets `from_utf16` does, ASCII or not.

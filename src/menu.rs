@@ -2,10 +2,11 @@
 
 //! The menu model the tray ([crate::tray]) and context menus ([crate::Ui::context_menu]) share,
 //! as SwiftUI's menu content: a [Menu] of [Item]s, buttons and toggles each chosen by an action
-//! of the app's own type, submenus, section titles and dividers; shortcut labels, disabled and
-//! destructive items. Labels longer than [LABEL] are shortened to fit ([Item::button]).
+//! of the app's own type, submenus, section titles and dividers; icons, shortcut labels, disabled
+//! and destructive items. Labels longer than [LABEL] are shortened to fit ([Item::button]).
 
 use crate::keys::Shortcut;
+use crate::ui::Icon;
 
 /// What a button or a menu item does, as SwiftUI's `ButtonRole`: a [crate::Dialog]'s buttons are
 /// told apart by it.
@@ -54,8 +55,8 @@ impl<A> Menu<A> {
     (Menu::new(tag(&self.items, &mut actions)), actions)
   }
 
-  /// Whether `other` has the same items but for their labels, checks and enabled states: what an
-  /// open menu changes in place ([crate::tray::Tray::set_menu]).
+  /// Whether `other` has the same items (their icons too) but for their labels, checks and
+  /// enabled states: what an open menu changes in place ([crate::tray::Tray::set_menu]).
   pub(crate) fn same_items(&self, other: &Menu<A>) -> bool
   where
     A: PartialEq,
@@ -73,13 +74,14 @@ impl<A> Menu<A> {
     };
 
     self.items.len() == other.items.len()
-      && self.items.iter().zip(&other.items).all(|(a, b)| same(a, b))
+      && self.items.iter().zip(&other.items).all(|(a, b)| same(a, b) && a.image() == b.image())
   }
 }
 
 /// A menu item, as SwiftUI's menu content: a button or a toggle chosen by its action
 /// ([crate::tray::Tray::on_item], [crate::Ui::context_menu]), a submenu, a section's title, or a
-/// divider. A label longer than [LABEL] is shortened to fit ([Item::button]).
+/// divider; the first three with an icon before the label ([Item::icon]). A label longer than
+/// [LABEL] is shortened to fit ([Item::button]).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Item<A> {
@@ -92,6 +94,7 @@ pub enum Item<A> {
     enabled: bool,
     /// Shown beside it and, on macOS, working while the menu is open.
     key: Option<Shortcut>,
+    icon: Option<Icon>,
   },
   /// A check mark when on; Linux panels show an empty box while it is off.
   Toggle {
@@ -100,11 +103,13 @@ pub enum Item<A> {
     is_on: bool,
     enabled: bool,
     key: Option<Shortcut>,
+    icon: Option<Icon>,
   },
   Submenu {
     label: String,
     enabled: bool,
     menu: Menu<A>,
+    icon: Option<Icon>,
   },
   /// A section's title over the items after it, never chosen: a section header on macOS 14+, a
   /// disabled item elsewhere.
@@ -121,17 +126,17 @@ impl<A> Item<A> {
   /// A button showing all of `label`, however long.
   pub fn full(action: A, label: &str) -> Self {
     let (label, role, enabled, key) = (label.into(), None, true, None);
-    Item::Button { action, label, role, enabled, key }
+    Item::Button { action, label, role, enabled, key, icon: None }
   }
 
   /// A toggle running `action`, a check mark when `is_on`, as SwiftUI's `Toggle` in a menu.
   pub fn toggle(action: A, label: &str, is_on: bool) -> Self {
     let (label, enabled, key) = (fit(label, LABEL), true, None);
-    Item::Toggle { action, label, is_on, enabled, key }
+    Item::Toggle { action, label, is_on, enabled, key, icon: None }
   }
 
   pub fn submenu(label: &str, menu: Menu<A>) -> Self {
-    Item::Submenu { label: fit(label, LABEL), enabled: true, menu }
+    Item::Submenu { label: fit(label, LABEL), enabled: true, menu, icon: None }
   }
 
   pub fn section(label: &str) -> Self {
@@ -164,6 +169,30 @@ impl<A> Item<A> {
     }
 
     self
+  }
+
+  /// A button's, a toggle's or a submenu's icon before its label, as SwiftUI's
+  /// `Button("Copy", systemImage: "doc.on.doc")` in a menu: 16 points in the menu's text colour.
+  /// macOS shows the SF Symbol it names ([Icon::symbol]) and, from 27, only where the system
+  /// chooses to, mostly not; Windows, Linux and the drawn menus its path, lining the labels of the
+  /// items without one up with theirs. A toggle that is on keeps its check mark, on Windows in the
+  /// icon's place.
+  pub fn icon(mut self, i: Icon) -> Self {
+    if let Item::Button { icon, .. } | Item::Toggle { icon, .. } | Item::Submenu { icon, .. } =
+      &mut self
+    {
+      *icon = Some(i);
+    }
+
+    self
+  }
+
+  /// Its icon ([Item::icon]).
+  pub fn image(&self) -> Option<Icon> {
+    match self {
+      Item::Button { icon, .. } | Item::Toggle { icon, .. } | Item::Submenu { icon, .. } => *icon,
+      Item::Section(_) | Item::Divider => None,
+    }
   }
 
   /// Its label; a divider's is empty.
@@ -231,17 +260,17 @@ pub(crate) fn map<A, B>(items: &[Item<A>], f: &mut impl FnMut(&A) -> B) -> Vec<I
   let mut mapped = Vec::with_capacity(items.len());
   for it in items {
     mapped.push(match it {
-      Item::Button { action, label, role, enabled, key } => {
-        let (label, role, enabled, key) = (label.clone(), *role, *enabled, *key);
-        Item::Button { action: f(action), label, role, enabled, key }
+      Item::Button { action, label, role, enabled, key, icon } => {
+        let (label, role, enabled, key, icon) = (label.clone(), *role, *enabled, *key, *icon);
+        Item::Button { action: f(action), label, role, enabled, key, icon }
       }
-      Item::Toggle { action, label, is_on, enabled, key } => {
-        let (label, is_on, enabled, key) = (label.clone(), *is_on, *enabled, *key);
-        Item::Toggle { action: f(action), label, is_on, enabled, key }
+      Item::Toggle { action, label, is_on, enabled, key, icon } => {
+        let (label, is_on, enabled, key, icon) = (label.clone(), *is_on, *enabled, *key, *icon);
+        Item::Toggle { action: f(action), label, is_on, enabled, key, icon }
       }
-      Item::Submenu { label, enabled, menu } => {
+      Item::Submenu { label, enabled, menu, icon } => {
         let menu = Menu::new(map(&menu.items, f));
-        Item::Submenu { label: label.clone(), enabled: *enabled, menu }
+        Item::Submenu { label: label.clone(), enabled: *enabled, menu, icon: *icon }
       }
       Item::Section(s) => Item::Section(s.clone()),
       Item::Divider => Item::Divider,
@@ -403,11 +432,36 @@ mod tests {
     )));
     assert!(!shown.same_items(&menu("Off", false, vec![Item::button(Act::B, "B")])));
     assert!(!shown.same_items(&menu("Off", false, [a(), a()].concat())));
+
     let mut quit = menu("Off", false, a());
     quit.items.push(Item::button(Act::Quit, "Quit"));
     assert!(!shown.same_items(&quit));
     quit.items.truncate(4);
     quit.items.push(Item::toggle(Act::A, "A", false));
     assert!(!shown.same_items(&quit), "no shortcut");
+    quit.items[4] = Item::toggle(Act::A, "A", true).key(Shortcut::char('a').cmd());
+    assert!(shown.same_items(&quit));
+    quit.items[4] = quit.items[4].clone().icon(Icon::COPY);
+    assert!(!shown.same_items(&quit), "an icon more");
+  }
+
+  /// Buttons, toggles and submenus take an icon, which numbering keeps; a section or a divider
+  /// none.
+  #[test]
+  fn icons_go_with_their_items() {
+    let sub = Menu::new(vec![Item::button(Act::A, "A").icon(Icon::TRASH)]);
+    let menu = Menu::new(vec![
+      Item::button(Act::Top, "Copy").icon(Icon::COPY).key(Shortcut::char('c').cmd()),
+      Item::toggle(Act::B, "Mic", true).icon(Icon::MIC),
+      Item::submenu("Sub", sub).icon(Icon::FOLDER),
+      Item::section("Head").icon(Icon::GEAR),
+      Item::<Act>::Divider.icon(Icon::GEAR),
+    ]);
+    let icons: Vec<_> = menu.items.iter().map(Item::image).collect();
+    assert_eq!(icons, [Some(Icon::COPY), Some(Icon::MIC), Some(Icon::FOLDER), None, None]);
+    let (tags, _) = menu.tagged();
+    assert_eq!(tags.items[0].image(), Some(Icon::COPY));
+    let Item::Submenu { menu: sub, .. } = &tags.items[2] else { panic!() };
+    assert_eq!(sub.items[0].image(), Some(Icon::TRASH));
   }
 }

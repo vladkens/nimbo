@@ -145,8 +145,8 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
-  b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\") { … } }", "let menu = Menu::new(vec![Item::button(Action::Copy, \"Copy\"), …]);\nui.context_menu(r.id, menu)"),
-  b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
+  b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
+  b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
@@ -1931,6 +1931,7 @@ mod pages {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Action {
       Copy,
+      Paste,
       Delete,
     }
 
@@ -1938,6 +1939,7 @@ mod pages {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Track {
       Play,
+      Stop,
       New,
     }
 
@@ -1945,9 +1947,11 @@ mod pages {
       /// The gallery's menu bar, as SwiftUI's `.commands`: the standard menus with a Track menu
       /// after View, and New Track in place of File's first group.
       pub fn menu_bar() -> Commands<Track> {
-        let play = Item::button(Track::Play, "Play").key(Shortcut::char('p').cmd());
+        let play = Item::button(Track::Play, "Play").icon(Icon::PLAY);
+        let play = play.key(Shortcut::char('p').cmd());
+        let stop = Item::button(Track::Stop, "Stop").icon(Icon::STOP);
         let new = Item::button(Track::New, "New Track").key(Shortcut::char('n').cmd());
-        let bar = Commands::new().menu("Track", Menu::new(vec![play]));
+        let bar = Commands::new().menu("Track", Menu::new(vec![play, stop]));
         bar.replacing(CommandGroupPlacement::NewItem, vec![new])
       }
 
@@ -1965,6 +1969,7 @@ mod pages {
       pub fn chose(&mut self, a: Track) {
         match a {
           Track::Play => self.plays += 1,
+          Track::Stop => {}
           Track::New => self.tracks += 1,
         }
       }
@@ -2033,15 +2038,22 @@ mod pages {
               picked => picked.iter().for_each(|p| ui.text(&*p.to_string_lossy(), path)),
             });
           }),
-          "Context menu" => Self::variants(ui, Shown::Plain, |ui| {
-            let r = ui.button("Right-click me");
-            let menu = || {
-              let delete = Item::button(Action::Delete, "Delete").role(ButtonRole::Destructive);
-              Menu::new(vec![Item::button(Action::Copy, "Copy"), Item::Divider, delete])
-            };
-            if ui.context_menu(r.id, menu) == Some(Action::Copy) {
-              self.copied += 1;
-            }
+          "Context menu" => Self::variants(ui, Shown::Alone, |ui| {
+            // Room under the button for its menu, open in the picture.
+            ui.col(Style::new().h(px(120.0)), |ui| {
+              let r = ui.button("Right-click me");
+              // Icons as SwiftUI's `systemImage`; Paste's label lines up with theirs.
+              let menu = || {
+                let copy = Item::button(Action::Copy, "Copy").icon(Icon::COPY);
+                let delete = Item::button(Action::Delete, "Delete").icon(Icon::TRASH);
+                let delete = delete.role(ButtonRole::Destructive);
+                let paste = Item::button(Action::Paste, "Paste");
+                Menu::new(vec![copy, paste, Item::Divider, delete])
+              };
+              if ui.context_menu(r.id, menu) == Some(Action::Copy) {
+                self.copied += 1;
+              }
+            });
           }),
 
           // The menu bar is the app's, not a view's: what its items ran, counted.
@@ -3145,7 +3157,7 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
 /// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
 /// on its second item; the system changes block with a sleep, a wake, an unlock and the network
-/// back.
+/// back; the context menu block's menu open.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3220,6 +3232,13 @@ pub fn stage(h: &mut Harness<Gallery>) {
       let note = Opened::File("/Users/me/Notes/Ideas.nimbo".into());
       h.app_mut().open(&[note, Opened::Url("nimbo-gallery://block/switch".into())]);
       h.redraw();
+    }
+
+    // Its menu open, as drawn where the OS shows none.
+    Some("Context menu") => {
+      let Some(b) = h.find(Role::Button, "Right-click me") else { return };
+      h.right_click(b.rect.x + 24.0, b.rect.y + b.rect.h / 2.0);
+      h.frame();
     }
 
     Some("Scroll indicators") => {

@@ -4,15 +4,15 @@
 //! notify icon or D-Bus item): built from a [Menu] (a header, labels, shortcuts, check marks,
 //! disabled and destructive items, separators, a submenu), rebuilt as it opens, kept while open
 //! (a new one waits for it to close, the app told as it closes), and items chosen through the OS's
-//! own path, reaching the app by id; icons from RGBA and from path data, and the title beside them
-//! where the OS has one. A plain test on Windows and Linux (`tests/tray.rs`); on macOS the NSMenu
-//! and NSImage are main thread only, which the test harness isn't.
+//! own path, reaching the app by id; icons from RGBA and from path data, an item's icon, and the
+//! title beside them where the OS has one. A plain test on Windows and Linux (`tests/tray.rs`); on
+//! macOS the NSMenu and NSImage are main thread only, which the test harness isn't.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use nimbo::tray::{Tray, TrayIcon};
-use nimbo::{ButtonRole, Item, Menu, Shortcut};
+use nimbo::{ButtonRole, Icon, Item, Menu, Shortcut};
 
 fn menu(n: u32) -> Menu<&'static str> {
   let sizes = Menu::new(vec![Item::toggle("small", "Small", true), Item::button("large", "Large")]);
@@ -20,7 +20,7 @@ fn menu(n: u32) -> Menu<&'static str> {
     Item::section(&format!("Status {n}")),
     Item::Divider,
     Item::submenu("Size", sizes),
-    Item::button("settings", "Settings…").key(Shortcut::char(',').cmd()),
+    Item::button("settings", "Settings…").key(Shortcut::char(',').cmd()).icon(Icon::GEAR),
     Item::button("reset", "Reset").role(ButtonRole::Destructive),
     Item::button("quit", "Quit").key(Shortcut::char('q').cmd()),
   ])
@@ -46,8 +46,17 @@ pub fn run() {
     "Reset||off|enabled".into(),
     format!("Quit|{q}|off|enabled"),
   ];
-  let items = |t: &Tray<&'static str>| t.describe()[1..].to_vec();
+  // Each item as the OS has it, but for its icon's size, which is the OS's.
+  let items = |t: &Tray<&'static str>| {
+    let lines = t.describe().split_off(1);
+    lines
+      .iter()
+      .map(|l| l.split("|icon ").next().unwrap_or_default().to_owned())
+      .collect::<Vec<_>>()
+  };
   assert_eq!(items(&tray), want);
+  let icons: Vec<_> = tray.describe().iter().map(|l| l.contains("|icon ")).collect();
+  assert_eq!(icons, [false, false, false, false, false, false, true, false, false], "Settings'");
   assert!(tray.describe()[0].starts_with("icon "), "{:?}", tray.describe()[0]);
 
   // Opening refreshes it; the callbacks get the tray.

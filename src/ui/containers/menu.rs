@@ -10,9 +10,9 @@ use crate::scene::alpha;
 use crate::ui::{Align, MenuItemConfiguration, MenuStyle, Style, Ui, grow, px};
 
 /// The theme's menu, macOS 26's: [crate::Theme::popup]'s box, the highlighted item in the accent
-/// 5 in from its sides, its corners concentric with the box's; a column of check marks when the
-/// menu has one, the shortcut at the right in secondary text, a destructive item's label red, a
-/// disabled item dimmed. The shell's.
+/// 5 in from its sides, its corners concentric with the box's; a column of check marks and one of
+/// icons when the menu has them, the shortcut at the right in secondary text, a destructive item's
+/// label red, a disabled item dimmed. The shell's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DefaultMenuStyle;
 
@@ -57,12 +57,20 @@ impl MenuStyle for DefaultMenuStyle {
       .radius((t.sizes.menu_radius - 5.0).max(t.radius))
       .bg(bg)
       .opacity(if c.is_enabled() { 1.0 } else { t.disabled });
-    let (checked, key) = (c.is_checked(), c.shortcut());
+    let (checked, key, icon) = (c.is_checked(), c.shortcut(), c.icon());
     ui.row(s, |ui| {
       if c.has_check_column() {
         ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
           if checked {
             check(f, r, ink);
+          }
+        });
+      }
+
+      if c.has_icon_column() {
+        ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
+          if let Some(icon) = icon {
+            icon.default_stroke(1.6).draw(f, r, ink);
           }
         });
       }
