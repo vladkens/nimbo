@@ -47,11 +47,12 @@ pub use behavior::{
   PickerStyle, PlainButtonStyle, PlainDatePickerStyle, PlainHelpStyle, PlainListStyle,
   PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Row, ScrollBar, ScrollBehavior,
   ScrollerKnob, SectionHeader, Selection, Slider, SliderConfiguration, SliderStyle, SplitBehavior,
-  Tag, TextField, TextFieldConfiguration, TextFieldStyle, ToggleConfiguration, ToggleStyle,
-  TypeSelect,
+  SplitConfiguration, SplitStyle, Tag, TextField, TextFieldConfiguration, TextFieldStyle,
+  ToggleConfiguration, ToggleStyle, TypeSelect,
 };
 pub use containers::{
-  InsetGroupedListStyle, InsetListStyle, MenuPickerStyle, Split, Tabs, ToolbarItemPlacement,
+  InsetGroupedListStyle, InsetListStyle, MenuPickerStyle, Split, Tabs, ThinSplitStyle,
+  ToolbarItemPlacement,
 };
 pub use dialog::{Answer, Dialog};
 pub use environment::{Enabled, EnvironmentValue};

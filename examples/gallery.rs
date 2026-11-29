@@ -125,6 +125,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Tabs", "TabView { … }", "Tabs::new(&mut self.tab, &[\"General\", \"Advanced\"]).show(ui, |ui, i| { … })"),
   b("Containers", "Split", "HSplitView { … }", "Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| { … })"),
   b("Containers", "Navigation split", "NavigationSplitView { Sidebar().navigationSplitViewColumnWidth(min: 80, ideal: 104, max: 180) } detail: { … }", "let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);\nsplit.max(180.0, f32::INFINITY).show(ui, |ui, pane| { … })"),
+  b("Containers", "Custom split style", "struct Groove: SplitStyle (SwiftUI's split views have no style; AppKit's NSSplitView.dividerStyle)", "impl SplitStyle for Groove {\n  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) { … }\n}"),
   b("Containers", "Toolbar", "Detail().toolbar { ToolbarItem(placement: .principal) { … }; ToolbarItem(placement: .primaryAction) { … } } in a NavigationSplitView", "ui.toolbar(|ui| …)\nui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label(\"Notes\"))\nui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })"),
   b("Containers", "Unified toolbar", ".windowToolbarStyle(.unified)", "ui.window_toolbar_style(WindowToolbarStyle::Unified)"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
@@ -315,12 +316,13 @@ mod pages {
   //! variants.
 
   mod containers {
-    //! The container blocks, built live: tabs, splits, toolbars, a menu, a lazy column, scrolling
-    //! of the app's own and stack queries.
+    //! The container blocks, built live: tabs, splits and a split style of the gallery's, toolbars,
+    //! a menu, a lazy column, scrolling of the app's own and stack queries.
 
     use nimbo::{
-      Align, Axes, Axis, Float, Icon, Id, ScrollBar, ScrollerKnob, Split, Style, Tabs,
-      ToolbarItemPlacement, Ui, UnitPoint, WindowToolbarStyle, alpha, grow, px,
+      Align, Axes, Axis, Float, Icon, Id, ScrollBar, ScrollerKnob, Split, SplitConfiguration,
+      SplitStyle, Style, Tabs, ToolbarItemPlacement, Ui, UnitPoint, WindowToolbarStyle, alpha,
+      grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -371,6 +373,37 @@ mod pages {
                 };
 
                 ui.col(ground.grow().pad(10.0), |ui| ui.label(["Sidebar", "Detail"][pane]));
+              });
+            });
+          }),
+
+          "Custom split style" => Self::variants(ui, Shown::Plain, |ui| {
+            /// A line in the theme's colour with a capsule on it to grab, both in the accent
+            /// while dragged or under the pointer; faint when disabled.
+            struct Groove;
+
+            impl SplitStyle for Groove {
+              fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
+                let t = ui.theme();
+                let on = c.is_enabled() && (c.is_held() || c.is_hovered());
+                let ink = if on { t.accent() } else { t.line() };
+                let ink = if c.is_enabled() { ink } else { alpha(ink, 0.4) };
+                ui.row(Style::new().grow().bg(ink), |ui| {
+                  let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
+                  let grip = Style::new().w(px(11.0)).h(grow()).center();
+                  c.grip(ui).float(at).col(grip, |ui| {
+                    ui.el(Style::new().w(px(5.0)).h(px(24.0)).radius(2.5).bg(ink));
+                  });
+                });
+              }
+            }
+
+            let t = ui.theme();
+            let frame = Style::new().w(px(300.0)).h(px(72.0)).radius(8.0).pad(1.0).clip();
+            ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
+              let split = Split::new(Axis::Horizontal).ratio(&mut self.side);
+              split.show(ui.split_style(&Groove), |ui, pane| {
+                ui.col(Style::new().grow().pad(10.0), |ui| ui.label(["Sidebar", "Content"][pane]));
               });
             });
           }),

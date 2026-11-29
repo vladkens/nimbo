@@ -1,10 +1,83 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A split's behaviour ([Ui::split_behavior]): its divider dragged within both panes'
-//! minimums and maximums, fitted to the split's size; `Split` draws it.
+//! minimums and maximums, fitted to the split's size; and how a `Split` over it draws its
+//! divider, the environment's [SplitStyle] ([Ui::split_style]) from a [SplitConfiguration], as
+//! AppKit's `NSSplitView.dividerStyle` (SwiftUI's split views have no style).
+//!
+//! ```ignore
+//! struct Rule;
+//!
+//! impl SplitStyle for Rule {
+//!   fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
+//!     let ink = if c.is_held() { ACCENT } else { EDGE };
+//!     ui.row(Style::new().grow().bg(ink), |ui| {
+//!       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
+//!       c.grip(ui).float(at).el(Style::new().w(px(9.0)).h(grow()));
+//!     });
+//!   }
+//! }
+//!
+//! Split::new(Axis::Horizontal).show(ui.split_style(&Rule), |ui, pane| { .. });
+//! ```
 
 use crate::scene::Point;
-use crate::ui::{Axis, Behavior, Id, Role, Ui, Value};
+use crate::ui::{Axis, Behavior, Cursor, Id, Role, Ui, Value};
+
+/// How a split's divider looks, as AppKit's `NSSplitView.dividerStyle`: [SplitStyle::make_body]
+/// fills the divider's place between the panes, 1 point thick (wider draws over the panes), and
+/// builds in it the grip to drag ([SplitConfiguration::grip]), floating as wide as it likes.
+/// Chosen with [Ui::split_style] as `&'static`, a unit struct's `&MyStyle`.
+pub trait SplitStyle: 'static {
+  /// Builds the divider `config` describes.
+  fn make_body(&self, ui: &mut Ui<'_>, config: SplitConfiguration);
+}
+
+/// What a [SplitStyle] draws: the divider's axis and its grip's state this frame.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug)]
+pub struct SplitConfiguration {
+  pub(crate) b: Behavior,
+  pub(crate) axis: Axis,
+}
+
+impl SplitConfiguration {
+  /// The grip's id, the split's `id.key("handle")`: for the style's hover fade.
+  pub fn id(&self) -> Id {
+    self.b.id
+  }
+
+  /// The split's: [Axis::Horizontal], panes side by side and the divider upright.
+  pub fn axis(&self) -> Axis {
+    self.axis
+  }
+
+  pub fn is_hovered(&self) -> bool {
+    self.b.hovered
+  }
+
+  /// A button went down on the grip and is held, wherever the pointer is: a drag.
+  pub fn is_held(&self) -> bool {
+    self.b.held
+  }
+
+  /// Not disabled ([Ui::disabled]): the grip drags, and is drawn so.
+  pub fn is_enabled(&self) -> bool {
+    !self.b.disabled
+  }
+
+  /// Makes the next element the divider's grip: under its id, the resize pointer across the
+  /// split over it while enabled, pressed and dragged along. Built once, in what the style builds.
+  pub fn grip<'u, 'a>(&self, ui: &'u mut Ui<'a>) -> &'u mut Ui<'a> {
+    let cursor = match (self.b.disabled, self.axis) {
+      (true, _) => Cursor::Inherit,
+      (false, Axis::Horizontal) => Cursor::ResizeX,
+      (false, Axis::Vertical) => Cursor::ResizeY,
+    };
+
+    ui.with_id(self.b.id).pointer_style(cursor)
+  }
+}
 
 /// A split's divider ([Ui::split_behavior]): its handle's input, and the first pane's share
 /// to show and the panes' minimums, both fitted to the split's size.
@@ -79,5 +152,11 @@ impl Ui<'_> {
     let share = Value::Number { now: shown.into(), min: 0.0, max: 1.0 };
     self.a11y(handle.id, Role::Splitter).value(share);
     SplitBehavior { handle, shown, min }
+  }
+
+  /// Draws the next split, or every split built in the next container, in `style`:
+  /// `ui.split_style(&ThinSplitStyle).col(..)`.
+  pub fn split_style(&mut self, style: &'static dyn SplitStyle) -> &mut Self {
+    self.environment(style)
   }
 }

@@ -17,6 +17,6 @@ pub(crate) mod toolbar;
 
 pub use list::{InsetGroupedListStyle, InsetListStyle};
 pub use popup::MenuPickerStyle;
-pub use split::Split;
+pub use split::{Split, ThinSplitStyle};
 pub use tabs::Tabs;
 pub use toolbar::ToolbarItemPlacement;

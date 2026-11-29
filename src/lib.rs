@@ -223,10 +223,11 @@ pub use ui::{
   PlainTextFieldStyle, PlainToggleStyle, Press, Response, RoundedBorderTextFieldStyle, Row, Scroll,
   ScrollBar, ScrollBehavior, ScrollerKnob, Section, SectionHeader, SegmentedPickerStyle,
   Selectable, Selection, Shadow, Sizes, Slider, SliderConfiguration, SliderStyle, Split,
-  SplitBehavior, StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag,
-  TextField, TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme,
-  ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement, TooltipHelpStyle, Transition,
-  TruncationMode, TypeSelect, Ui, UnitPoint, grow, pct, px, rigid,
+  SplitBehavior, SplitConfiguration, SplitStyle, StepperFieldDatePickerStyle, Style, SwitchSize,
+  SwitchToggleStyle, Tabs, Tag, TextField, TextFieldConfiguration, TextFieldStyle, TextInput,
+  TextLines, TextStyle, Theme, ThinSplitStyle, ToggleConfiguration, ToggleStyle, Tone,
+  ToolbarItemPlacement, TooltipHelpStyle, Transition, TruncationMode, TypeSelect, Ui, UnitPoint,
+  grow, pct, px, rigid,
 };
 pub use window::{Config, TitleBar, WindowToolbarStyle};
 

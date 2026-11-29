@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The split: two panes with a divider to drag between them, or a sidebar and its detail
-//! ([Split::navigation]).
+//! ([Split::navigation]), the divider drawn by the environment's [SplitStyle]
+//! ([Ui::split_style]): the theme's hairline, [ThinSplitStyle], unless the app put its own.
 //!
 //! ```ignore
 //! Split::new(Axis::Horizontal).ratio(&mut self.side).min(160.0, 320.0).show(ui.id("split"), |ui, pane| match pane {
@@ -15,7 +16,40 @@
 
 use super::toolbar::Sidebar;
 use crate::scene::mix;
-use crate::ui::{Axis, Cursor, Float, Response, Style, Ui, UnitPoint, grow, pct, px};
+use crate::ui::{
+  Axis, EnvironmentValue, Float, Response, SplitConfiguration, SplitStyle, Style, Ui, UnitPoint,
+  grow, pct, px,
+};
+
+/// The theme's divider, as AppKit's `NSSplitView.DividerStyle.thin`: a hairline in the theme's
+/// line colour that takes the accent while dragged or under the pointer, fading in and out, its
+/// grip 7 points wide; dimmed when disabled. The default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ThinSplitStyle;
+
+impl SplitStyle for ThinSplitStyle {
+  fn make_body(&self, ui: &mut Ui<'_>, c: SplitConfiguration) {
+    let t = ui.theme();
+    let hot = ui.hot(c.id(), c.is_enabled() && (c.is_held() || c.is_hovered()));
+    let line = ui.dim(mix(t.line, t.accent, hot), !c.is_enabled());
+    let grip = match c.axis() {
+      Axis::Horizontal => Style::new().w(px(7.0)).h(grow()),
+      Axis::Vertical => Style::new().h(px(7.0)).w(grow()),
+    };
+
+    ui.row(Style::new().grow().bg(line), |ui| {
+      let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
+      c.grip(ui).float(at).el(grip);
+    });
+  }
+}
+
+/// [ThinSplitStyle] where neither a container nor the window put one.
+impl EnvironmentValue for &'static dyn SplitStyle {
+  fn default_value(_: &Ui) -> Self {
+    &ThinSplitStyle
+  }
+}
 
 /// Two panes side by side or stacked ([Split::new]) with a divider to drag
 /// (`id.key("handle")`), as SwiftUI's `HSplitView` and `VSplitView`; or a sidebar beside its
@@ -67,20 +101,20 @@ impl<'s> Split<'s> {
     Self { max: [first, second], ..self }
   }
 
-  /// Builds the panes with `pane(ui, 0)` and `pane(ui, 1)`; `changed` when a drag moved the
-  /// divider.
+  /// Builds the panes with `pane(ui, 0)` and `pane(ui, 1)` and the divider between them in the
+  /// environment's [SplitStyle]; `changed` when a drag moved the divider.
   pub fn show<'a>(self, ui: &mut Ui<'a>, mut pane: impl FnMut(&mut Ui<'a>, usize)) -> Response {
     /// The ratio, when the app doesn't hold it.
     #[derive(Default)]
     struct Own(Option<f32>);
 
-    let t = ui.theme();
+    let style = ui.environment_value::<&dyn SplitStyle>();
     let (id, ax) = (ui.take_id(), self.axis.index());
     let handle = id.key("handle");
     let own = ui.state::<Own>(id).0;
     let mut r = self.ratio.as_deref().copied().unwrap_or(own.unwrap_or(self.init));
     let b = ui.split_behavior(id, handle, self.axis, &mut r, [self.min, self.max]);
-    let (held, min) = (b.handle.held, b.min);
+    let min = b.min;
     match self.ratio {
       Some(x) => *x = r,
       None => ui.state::<Own>(id).0 = Some(r),
@@ -89,25 +123,20 @@ impl<'s> Split<'s> {
     // Shown within the minimums; the ratio kept is the one asked, for when there is room again.
     // The split clips, so a window narrower than both minimums shrinks it, and them next frame.
     let p = pct(b.shown * 100.0);
-    let (first, second, divider, grip) = match ax {
+    let (first, second, place) = match ax {
       0 => (
         Style::new().w(p).min_w(min[0]).h(grow()),
         Style::new().grow().min_w(min[1]),
         Style::new().w(px(1.0)).h(grow()),
-        Style::new().w(px(7.0)).h(grow()).cursor(Cursor::ResizeX),
       ),
       _ => (
         Style::new().h(p).min_h(min[0]).w(grow()),
         Style::new().grow().min_h(min[1]),
         Style::new().h(px(1.0)).w(grow()),
-        Style::new().h(px(7.0)).w(grow()).cursor(Cursor::ResizeY),
       ),
     };
 
-    // The line takes the accent while dragged, fading in and out.
-    let hot = ui.hot(handle, held || b.handle.hovered);
-    let line = mix(t.line, t.accent, hot);
-    let sidebar = self.sidebar;
+    let (sidebar, config) = (self.sidebar, SplitConfiguration { b: b.handle, axis: self.axis });
     let panes = |ui: &mut Ui<'a>| {
       // A navigation split's leading pane is the sidebar column, the other the detail: a
       // toolbar in each is that column's ([Ui::toolbar]).
@@ -120,10 +149,8 @@ impl<'s> Split<'s> {
       };
 
       column(ui, 0, first);
-      ui.row(divider.bg(line), |ui| {
-        let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
-        ui.with_id(handle).float(at).el(grip);
-      });
+      // The divider's place, as thick as the panes' bounds leave it, whatever the style builds.
+      ui.row(place, |ui| style.make_body(ui, config));
       column(ui, 1, second);
     };
     let (ui, fill) = (ui.with_id(id), Style::new().grow().clip());
@@ -138,8 +165,109 @@ mod tests {
   use super::*;
   use crate::Harness;
   use crate::app::App;
-  use crate::scene::{Rect, Size};
-  use crate::ui::Id;
+  use crate::scene::{Color, Rect, Size};
+  use crate::ui::{Cursor, Id, Theme};
+
+  const REST: Color = [1.0, 0.0, 0.0, 1.0];
+  const OVER: Color = [0.0, 1.0, 0.0, 1.0];
+  const HELD: Color = [0.0, 0.0, 1.0, 1.0];
+  const OFF: Color = [0.5, 0.5, 0.5, 1.0];
+
+  /// A divider of the app's: red, green under the pointer, blue while dragged, grey when
+  /// disabled; its grip 21 wide, wider than the theme's.
+  struct Bar;
+
+  impl SplitStyle for Bar {
+    fn make_body(&self, ui: &mut Ui<'_>, c: SplitConfiguration) {
+      let fill = match (c.is_enabled(), c.is_held(), c.is_hovered()) {
+        (false, ..) => OFF,
+        (_, true, _) => HELD,
+        (_, _, true) => OVER,
+        _ => REST,
+      };
+
+      // Wider than its place: the panes keep theirs.
+      ui.row(Style::new().w(px(5.0)).h(grow()).bg(fill), |ui| {
+        let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
+        c.grip(ui).float(at).el(Style::new().w(px(21.0)).h(grow()));
+      });
+    }
+  }
+
+  /// Splits on a white ground: one in [Bar] when `.1`, then one stacked in the theme's look; the
+  /// first's share in `.0`, disabled when `.2`.
+  struct Styled(f32, bool, bool);
+
+  impl App for Styled {
+    fn view(&mut self, ui: &mut Ui) {
+      let white = |ui: &mut Ui, _| _ = ui.el(Style::new().grow().bg([1.0; 4]));
+      let s = Style::new().w(grow()).h(px(100.0));
+      let ui = ui.disabled(self.2);
+      let ui = if self.1 { ui.split_style(&Bar) } else { ui };
+      ui.col(s, |ui| Split::new(Axis::Horizontal).ratio(&mut self.0).show(ui.id("a"), white));
+      ui.col(s, |ui| Split::new(Axis::Vertical).show(ui.id("b"), white));
+    }
+  }
+
+  #[test]
+  fn a_style_draws_over_the_behaviour() {
+    let mut h = Harness::new(Styled(0.5, true, false), Size::new(200.0, 200.0), 1.0);
+    h.frame();
+    let rgb = |c: Color| c.map(|v| (v * 255.0).round() as u8);
+    let px = |h: &mut Harness<Styled>| h.render().pixel(100.0, 50.0);
+    assert_eq!(px(&mut h), rgb(REST));
+    // Its bar wider than its place: the panes keep their sizes, 1 apart.
+    let t = &h.rt.ui.last;
+    let a = t.find(Id::of("a")).unwrap();
+    let kids: Vec<f32> = t.nodes.iter().filter(|n| n.parent == a).map(|n| n.rect.w).collect();
+    assert_eq!(kids[..3], [100.0, 1.0, 99.0]);
+
+    // Its grip under the resize pointer 10 out, past the theme's 3.5; hovered, then held.
+    h.move_to(110.0, 50.0);
+    h.frame();
+    assert_eq!((h.cursor(), px(&mut h)), (Cursor::ResizeX, rgb(OVER)));
+    h.press(110.0, 50.0);
+    h.move_to(130.0, 50.0);
+    h.frame();
+    assert_eq!(px(&mut h), [255; 4], "the line moved on");
+    assert_eq!(h.render().pixel(120.0, 50.0), rgb(HELD));
+    h.release(130.0, 50.0);
+    h.frame();
+    assert!((h.app().0 - 0.6).abs() < 0.01, "{}", h.app().0);
+
+    // Disabled: grey, no resize pointer, no drag.
+    h.app_mut().2 = true;
+    h.redraw();
+    h.move_to(125.0, 50.0);
+    h.frame();
+    assert_eq!((h.cursor(), h.render().pixel(120.0, 50.0)), (Cursor::Arrow, rgb(OFF)));
+    h.press(125.0, 50.0);
+    h.move_to(60.0, 50.0);
+    h.frame();
+    h.release(60.0, 50.0);
+    assert!((h.app().0 - 0.6).abs() < 0.01, "{}", h.app().0);
+  }
+
+  /// The style reaches the splits built in the container it was put on; the theme's hairline
+  /// elsewhere, its grip 7 wide, the pointer across the split.
+  #[test]
+  fn a_containers_style_reaches_its_splits_only() {
+    for styled in [true, false] {
+      let mut h = Harness::new(Styled(0.5, styled, false), Size::new(200.0, 200.0), 1.0);
+      h.frame();
+      let line = Theme::system(h.rt.ui.appearance()).line;
+      let theirs = h.render().pixel(100.0, 50.0);
+      let ours = [REST, line].map(|c| c.map(|v| (v * 255.0).round() as u8));
+      assert!(theirs[..3] == ours[usize::from(!styled)][..3], "{styled}: {theirs:?}");
+
+      let b = h.rect(Id::of("b").key("handle")).unwrap();
+      assert_eq!(b.h, 7.0);
+      h.move_to(100.0, b.y + 3.0);
+      assert_eq!(h.cursor(), Cursor::ResizeY);
+      h.move_to(100.0, b.y + b.h + 1.0);
+      assert_eq!(h.cursor(), Cursor::Arrow);
+    }
+  }
 
   /// A split with minimums wider than the window.
   struct Narrow;

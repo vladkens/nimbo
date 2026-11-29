@@ -36,7 +36,8 @@
 //! - [Ui::date_picker_behavior]: a date in segments, one selected and edited by its digits or the
 //!   arrows, within a range; the [DatePicker] over it, drawn by a [DatePickerStyle]
 //!   ([Ui::date_picker_style]);
-//! - [Ui::split_behavior]: a divider's drag within both panes' minimums;
+//! - [Ui::split_behavior]: a divider's drag within both panes' minimums; the `Split` over it draws
+//!   its divider by a [SplitStyle] ([Ui::split_style]);
 //! - [Ui::scroll_behavior]: a scroll area's bars, a thumb dragged and a track clicked, shown while
 //!   the content moves or the pointer comes in ([ScrollBehavior]); [Ui::scroll_area] draws them
 //!   here, as the environment says ([ScrollerKnob]), since menus and lists scroll in it;
@@ -98,7 +99,7 @@ pub use menu::{MenuPlacement, TypeSelect};
 pub use picker::{InlinePickerStyle, Picker, PickerConfiguration, PickerStyle, Tag};
 pub use scroll::{ContentMarginPlacement, ScrollBar, ScrollBehavior, ScrollerKnob};
 pub use slider::{PlainSliderStyle, Slider, SliderConfiguration, SliderStyle};
-pub use split::SplitBehavior;
+pub use split::{SplitBehavior, SplitConfiguration, SplitStyle};
 pub use text_field::{PlainTextFieldStyle, TextField, TextFieldConfiguration, TextFieldStyle};
 pub use toggle::{PlainToggleStyle, ToggleConfiguration, ToggleStyle};
 

@@ -27,12 +27,12 @@ use std::time::Duration;
 
 use nimbo::{
   Align, App, AttributedString, Attributes, Axis, Binding, ButtonConfiguration, ButtonStyle, Color,
-  Command, Config, Cursor, Cx, EnvironmentValue, Event, FieldStyle, Float, FocusRing, Font, Frame,
+  Command, Config, Cx, EnvironmentValue, Event, FieldStyle, Float, FocusRing, Font, Frame,
   HelpConfiguration, HelpStyle, Icon, Id, LinePattern, List, ListConfiguration, ListLayout,
   ListStyle, Modifiers, Phase, PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob,
-  Selection, Shortcut, Style, Tag, TextFieldConfiguration, TextFieldStyle, TextStyle,
-  ToggleConfiguration, ToggleStyle, Transition, Ui, UnitPoint, Weight, alpha, grow, mix, pct, px,
-  rgb,
+  Selection, Shortcut, Split, SplitConfiguration, SplitStyle, Style, Tag, TextFieldConfiguration,
+  TextFieldStyle, TextStyle, ToggleConfiguration, ToggleStyle, Transition, Ui, UnitPoint, Weight,
+  alpha, grow, mix, px, rgb,
 };
 
 // MARK: The look
@@ -355,29 +355,19 @@ impl HelpStyle for Slip {
   }
 }
 
-/// Two panes side by side over the split's behaviour, a hairline between them that takes the
-/// accent while dragged or under the pointer, a wider grip over it.
-fn split<'a>(
-  ui: &mut Ui<'a>,
-  id: Id,
-  ratio: &mut f32,
-  min: [f32; 2],
-  mut pane: impl FnMut(&mut Ui<'a>, usize),
-) {
-  let p = ui.environment_value::<Palette>();
-  let handle = id.key("handle");
-  let b = ui.split_behavior(id, handle, Axis::Horizontal, ratio, [min, [f32::INFINITY; 2]]);
-  let h = hot(ui, handle, b.handle.hovered || b.handle.held);
-  ui.with_id(id).row(Style::new().grow().clip(), |ui| {
-    let first = Style::new().w(pct(b.shown * 100.0)).min_w(b.min[0]).h(grow()).clip();
-    ui.col(first, |ui| pane(ui, 0));
-    ui.row(Style::new().w(px(1.0)).h(grow()).bg(mix(p.edge, p.accent, h)), |ui| {
+/// The dividers between panes: a hairline that takes the accent while dragged or under the
+/// pointer, a wider grip over it.
+pub struct Hairline;
+
+impl SplitStyle for Hairline {
+  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
+    let p = ui.environment_value::<Palette>();
+    let h = hot(ui, c.id(), c.is_hovered() || c.is_held());
+    ui.row(Style::new().grow().bg(mix(p.edge, p.accent, h)), |ui| {
       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
-      let grip = Style::new().w(px(7.0)).h(grow()).cursor(Cursor::ResizeX);
-      ui.with_id(handle).float(at).el(grip);
+      c.grip(ui).float(at).el(Style::new().w(px(7.0)).h(grow()));
     });
-    ui.col(Style::new().grow().min_w(b.min[1]).clip(), |ui| pane(ui, 1));
-  });
+  }
 }
 
 pub const REPO: Icon = Icon::new("M5 4.5h11.5v15H5zM8.5 4.5v15M11 9h3");
@@ -1821,17 +1811,21 @@ impl App for Rill {
 
     // The look, window-wide: on the root, so every control built in it reads it.
     let ui = ui.button_style(&Tool).toggle_style(&Disclosure).picker_style(&Tabs);
-    let ui = ui.text_field_style(&Find).list_style(&Rows);
+    let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline);
     ui.col(Style::new().grow().bg(p.view), |ui| {
       self.tabs(ui, p);
       self.toolbar(ui, p);
       let (mut side, mut mid) = (self.side, self.split);
-      split(ui, Id::of(SIDE), &mut side, [150.0, 560.0], |ui, i| match i {
+      let outer = Split::new(Axis::Horizontal).ratio(&mut side).min(150.0, 560.0);
+      outer.show(ui.id(SIDE), |ui, i| match i {
         0 => self.sidebar(ui, p),
-        _ => split(ui, Id::of(SPLIT), &mut mid, [300.0, 300.0], |ui, i| match i {
-          0 => self.history(ui, p),
-          _ => self.detail(ui, p),
-        }),
+        _ => {
+          let inner = Split::new(Axis::Horizontal).ratio(&mut mid).min(300.0, 300.0);
+          inner.show(ui.id(SPLIT), |ui, i| match i {
+            0 => self.history(ui, p),
+            _ => self.detail(ui, p),
+          });
+        }
       });
       (self.side, self.split) = (side, mid);
     });
