@@ -149,8 +149,9 @@
 //!   Sync`, another app's window by identity.
 //! - `shell::alert(title: &str, message: &str)` ([crate::Main::alert]): a modal alert on the main
 //!   thread, returning once dismissed.
-//! - Windows only, `downloads() -> Option<PathBuf>` (the Known Folder, [crate::paths::downloads])
-//!   and `attach_console()` ([crate::attach_console]), in `app/`.
+//! - Windows only, `known_folder(paths::Folder) -> Option<PathBuf>` (the user's Documents,
+//!   Downloads and the others by their Known Folder ids, [crate::paths::documents]) and
+//!   `attach_console()` ([crate::attach_console]), in `app/`.
 //! - Linux only, `startup_complete(token: &str)`: the launcher's busy cursor stops for a launch
 //!   whose command ([crate::Main::serve]) brought no window forward.
 //! - macOS only, `pub mod permissions` ([crate::permissions]): `accessibility(prompt: bool) ->
@@ -206,6 +207,9 @@
 //!   focused, for the view's text input (macOS `orderFrontCharacterPalette:`, anchored at
 //!   `firstRectForCharacterRange:` of the selection; Windows Win+. through `SendInput` while the
 //!   window is in front, the IME's windows at the caret first); the pick comes as typed text.
+//! - `pub fn os_version() -> OsVersion` ([crate::os]), from any thread: the OS's name, its version
+//!   where it has one and the two as the user reads them (macOS `NSProcessInfo` and
+//!   `kern.osversion`, Windows `RtlGetVersion` and the registry, Linux `os-release`).
 //! - `pub fn perf_cores() -> Option<usize>`: the performance cores, to size the CPU renderer's
 //!   threads (`cpu::pool`); `None` falls back to `available_parallelism` capped at 4.
 //! - `pub mod text`, the text backend under [crate::text] (its atlas and line cache are portable):
@@ -270,14 +274,25 @@ pub(crate) use imp::permissions;
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
   activity, autostart, character_palette, clipboard, date_pattern, desktop, focus, hardware,
-  hotkey, image, input_source, languages, open, paste, perf_cores, post, shell, text, today, tray,
-  uninstall,
+  hotkey, image, input_source, languages, open, os_version, paste, perf_cores, post, shell, text,
+  today, tray, uninstall,
 };
 #[cfg(target_os = "windows")]
-pub(crate) use imp::{attach_console, downloads};
+pub(crate) use imp::{attach_console, known_folder};
 
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
 use crate::Code;
+
+/// The OS as it names itself ([crate::os]), which each platform's `os_version` reads.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OsVersion {
+  /// `macOS`, `Windows`, the distribution's.
+  pub name: String,
+  /// As the OS writes it; none on a rolling distribution.
+  pub version: Option<String>,
+  /// Both as the user reads them, with the build where the OS shows one.
+  pub pretty: String,
+}
 
 /// The points of `px` pixels at `scale`: the least that the renderer's pixels (`points × scale`,
 /// cut down: [crate::cpu::Renderer::pixel_size]) give back whole at a fractional scale, where

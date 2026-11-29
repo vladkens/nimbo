@@ -215,8 +215,7 @@ mod tests {
 
     // What an earlier run wrote goes; once gone, that's no error.
     let data = std::env::temp_dir().join(format!("nimbo-unlist-{}", std::process::id()));
-    let app =
-      AppInfo { id: "com.example.unlist", name: "Unlist", presence: crate::Presence::Regular };
+    let app = AppInfo::new("com.example.unlist", "Unlist");
     std::fs::create_dir_all(data.join("applications")).unwrap();
     std::fs::write(entry(&data, &app), "").unwrap();
     assert_eq!(unlist(&data, &app), Ok(()));
@@ -230,8 +229,7 @@ mod tests {
   #[test]
   fn installs_once_and_again_when_moved() {
     use super::*;
-    const APP: AppInfo =
-      AppInfo { id: "com.example.app", name: "Example", presence: crate::Presence::Regular };
+    const APP: AppInfo = AppInfo::new("com.example.app", "Example");
     // A folder of its own under the system's temp one, emptied first.
     let data = std::env::temp_dir().join(format!("nimbo-desktop-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&data);

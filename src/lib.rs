@@ -24,7 +24,8 @@
 //! ([Main::set_commands]), work from other threads ([Proxy]), and what a tray app needs besides:
 //! an icon with a menu ([tray]), global hotkeys ([hotkey]), one instance that takes messages from
 //! a second launch ([instance], [Main::serve]), its folders and
-//! the user's Downloads ([paths]), launch at login ([autostart]), its launcher entry on Linux
+//! the user's Documents, Downloads and the rest ([paths]), its version ([AppInfo::version]) and
+//! the OS's ([os]), launch at login ([autostart]), its launcher entry on Linux
 //! ([desktop]), alerts ([Main::alert]), its command line's console on Windows
 //! ([attach_console]) and an uninstall that undoes what nimbo set up ([uninstall]); and to reach
 //! other apps: links and files opened or shown ([open]), the OS's permissions ([permissions]),
@@ -174,6 +175,7 @@ mod keys;
 mod locale;
 mod menu;
 pub mod open;
+pub mod os;
 pub mod paste;
 pub mod paths;
 pub mod permissions;

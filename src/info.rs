@@ -1,20 +1,29 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The app as the OS knows it: its id and name, and where it shows besides its windows; what
-//! the services (files, launch at login, the launcher entry) name it by.
+//! The app as the OS knows it: its id, name and version, and where it shows besides its windows;
+//! what the services (files, launch at login, the launcher entry) name it by.
 
-/// The app as the OS knows it: `AppInfo::new("com.example.app", "App")`.
+/// The app as the OS knows it:
+/// `AppInfo::new("com.example.app", "App").version(env!("CARGO_PKG_VERSION"))`.
 #[derive(Clone, Copy, Debug)]
 pub struct AppInfo {
   pub(crate) id: &'static str,
   pub(crate) name: &'static str,
+  pub(crate) version: Option<&'static str>,
   pub(crate) presence: Presence,
 }
 
 impl AppInfo {
-  /// A [Presence::Regular] app.
+  /// A [Presence::Regular] app with no version.
   pub const fn new(id: &'static str, name: &'static str) -> Self {
-    Self { id, name, presence: Presence::Regular }
+    Self { id, name, version: None, presence: Presence::Regular }
+  }
+
+  /// Its version as the user reads it (`1.4.2`), for an About pane or a bug report: its crate's,
+  /// `env!("CARGO_PKG_VERSION")`. Given by the app, not read from a macOS bundle's
+  /// `CFBundleShortVersionString`, it is the same on every OS, in `cargo run` and in tests.
+  pub const fn version(self, version: &'static str) -> Self {
+    Self { version: Some(version), ..self }
   }
 
   pub const fn presence(self, presence: Presence) -> Self {
@@ -30,6 +39,11 @@ impl AppInfo {
   /// What the user reads: the app menu's "Quit {name}", the login item.
   pub const fn name(&self) -> &'static str {
     self.name
+  }
+
+  /// The version [AppInfo::version] gave, `None` without one.
+  pub const fn get_version(&self) -> Option<&'static str> {
+    self.version
   }
 
   pub const fn get_presence(&self) -> Presence {

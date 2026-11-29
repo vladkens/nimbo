@@ -746,8 +746,8 @@ LAYERS += ("root",)
 SERVICES = (
     *("activity", "autostart", "character_palette", "date", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
-    *("input_source", "instance", "open", "paste", "paths", "permissions", "runloop", "system"),
-    "uninstall",
+    *("input_source", "instance", "open", "os", "paste", "paths", "permissions", "runloop"),
+    *("system", "uninstall"),
 )
 PLACES = {
     **{x: "base" for x in ("clipboard", "geom.rs", "info.rs", "keys.rs", "locale", "menu.rs")},

@@ -101,7 +101,7 @@ mod tests {
 
   #[test]
   fn desktop_entries_quote_the_path() {
-    let app = AppInfo { id: "com.example.app", name: "Example", presence: Default::default() };
+    let app = AppInfo::new("com.example.app", "Example");
     let e = desktop_entry(
       &app,
       "/opt/My App/run$1 \"x\" 100% a\\b",

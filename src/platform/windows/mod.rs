@@ -30,8 +30,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use app::paste::Open;
 pub use app::post::character_palette;
 pub use app::{
-  activity, attach_console, autostart, desktop, downloads, focus, hardware, hotkey, input_source,
-  open, paste, post, shell, tray, uninstall,
+  activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source,
+  known_folder, open, os_version, paste, post, shell, tray, uninstall,
 };
 pub use settings::{appearance, date_pattern, languages, today};
 use windows_sys::Win32::Foundation::{

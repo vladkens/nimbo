@@ -119,6 +119,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
   b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
+  b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\"))\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
   b("List", "List sections", "Section(header:) in a List; .listStyle(…)", "let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);\nlist.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })"),
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
@@ -906,11 +907,14 @@ mod pages {
   }
   mod form {
     //! The form blocks, built live in the form's look on its ground: a section, rows (a composed
-    //! label, a tile, a footer), a disclosure, a pane's footer and the toolbar's tabs.
+    //! label, a tile, a footer), a disclosure, a pane's footer, the toolbar's tabs and an About
+    //! pane of the app's version, the OS's and the folders.
+
+    use std::path::PathBuf;
 
     use nimbo::{
-      ControlSize, FormRow, FormStyle, Icon, LinePattern, Section, Slider, Style, Tag, TextStyle,
-      Tone, Ui, grow,
+      AppInfo, ControlSize, FormRow, FormStyle, Icon, LinePattern, Section, Slider, Style, Tag,
+      TextStyle, Tone, TruncationMode, Ui, grow, os, paths,
     };
 
     use super::{Gallery, Shown};
@@ -1026,6 +1030,51 @@ mod pages {
                 ui.form_row(&fs, FormRow::new("Keep the history"), |ui| ui.toggle(&mut self.on, ()))
               });
               ui.help("Help on these settings").form_footer(&fs, |ui| _ = ui.button("Reset All…"));
+            });
+          }),
+
+          // The app's version and the OS's, then the user's folders and the app's as the user
+          // reads them; a folder not on disk is "None".
+          "About" => Self::variants(ui, Shown::Alone, |ui| {
+            const APP: AppInfo =
+              AppInfo::new("com.example.gallery", "Gallery").version(env!("CARGO_PKG_VERSION"));
+            let fs = FormStyle::plates(&ui.theme());
+            let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
+            let value = fs.note().truncation(TruncationMode::Middle);
+
+            let shown = |p: Option<PathBuf>| p.map_or("None".into(), |p| paths::display(&p));
+            let user = [
+              ("Documents", shown(paths::documents())),
+              ("Desktop", shown(paths::desktop())),
+              ("Downloads", shown(paths::downloads())),
+              ("Pictures", shown(paths::pictures())),
+              ("Music", shown(paths::music())),
+              ("Videos", shown(paths::videos())),
+            ];
+
+            let id = APP.id();
+            let own = [
+              ("Data", paths::data_dir(id)),
+              ("Settings", paths::config_dir(id)),
+              ("Cache", paths::cache_dir(id)),
+              ("Logs", paths::logs_dir(id)),
+              ("Temporary", paths::temp_dir()),
+            ];
+            let own = own.map(|(name, p)| (name, paths::display(&p)));
+
+            ui.col(form, |ui| {
+              ui.form_section(&fs, APP.name(), |ui| {
+                let version = APP.get_version().unwrap_or("None");
+                ui.form_row(&fs, FormRow::new("Version"), |ui| ui.text(version, value));
+                ui.form_row(&fs, FormRow::new("System"), |ui| ui.text(os::pretty_name(), value));
+                let os_version = os::version().unwrap_or("None");
+                ui.form_row(&fs, FormRow::new(os::name()), |ui| ui.text(os_version, value));
+              });
+              ui.form_section(&fs, "Folders", |ui| {
+                for (name, path) in user.iter().chain(&own) {
+                  ui.form_row(&fs, FormRow::new(*name), |ui| ui.text(path, value));
+                }
+              });
             });
           }),
           _ => unreachable!("{name} is not a form block"),

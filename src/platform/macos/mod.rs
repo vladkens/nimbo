@@ -4,8 +4,8 @@
 //! window's content our NSView ([view]: input, cursors, timers, occlusion, present through
 //! [surface]; its display link in [link]) and its nodes for assistive clients ([a11y]), the
 //! keyboard layout ([keyboard]), overlay panels ([overlay]), the clipboard on NSPasteboard, the
-//! CoreText text backend ([text]), the performance cores, the preferred languages, the short date's
-//! pattern and today's date; the tray,
+//! CoreText text backend ([text]), the performance cores, the OS's version, the preferred
+//! languages, the short date's pattern and today's date; the tray,
 //! global hotkeys and launch at login in [app]. macOS 11 or later, with the newer APIs behind
 //! run-time checks.
 
@@ -26,6 +26,8 @@ pub mod text;
 mod titlebar;
 
 use std::cell::Cell;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ptr::null_mut;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -36,12 +38,15 @@ use objc2_app_kit::{
   NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor, NSColorSpace,
   NSPasteboard, NSPasteboardTypeString,
 };
-use objc2_foundation::{NSArray, NSDateFormatter, NSLocale, NSString, NSUserDefaults, ns_string};
+use objc2_foundation::{
+  NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSString, NSUserDefaults, ns_string,
+};
 
 pub use self::app::{
   activity, autostart, desktop, focus, hardware, hotkey, input_source, open, paste, permissions,
   post, tray, uninstall,
 };
+use super::OsVersion;
 use crate::app::{Appearance, Clipboard, ColorScheme};
 use crate::clipboard::Sealed;
 
@@ -158,7 +163,7 @@ pub fn date_pattern() -> Option<String> {
 
 /// Today in the user's time zone as (year, month, day): libSystem's `localtime_r`.
 pub fn today() -> (u32, u32, u32) {
-  use std::ffi::{c_char, c_int, c_long};
+  use std::ffi::c_long;
 
   /// <time.h>'s `struct tm`.
   #[repr(C)]
@@ -175,28 +180,26 @@ pub fn today() -> (u32, u32, u32) {
 
   let mut tm = Tm { sec_to_isdst: [0; 9], gmtoff: 0, zone: std::ptr::null() };
   // SAFETY: a null for `time`'s output, and a `struct tm` to fill.
-  let now = unsafe { time(std::ptr::null_mut()) };
+  let now = unsafe { time(null_mut()) };
   unsafe { localtime_r(&now, &mut tm) };
   let [_, _, _, day, month, year, ..] = tm.sec_to_isdst;
   ((year + 1900) as u32, (month + 1) as u32, day as u32)
 }
 
+// libSystem, <sys/sysctl.h>.
+unsafe extern "C" {
+  fn sysctlbyname(
+    name: *const c_char,
+    old: *mut c_void,
+    old_len: *mut usize,
+    new: *mut c_void,
+    new_len: usize,
+  ) -> c_int;
+}
+
 /// The performance cores of an Apple Silicon Mac (`hw.perflevel0.physicalcpu`); `None` on macOS
 /// 11, which has no such sysctl (it came in 12), so the renderer counts the cores itself.
 pub fn perf_cores() -> Option<usize> {
-  use std::ffi::{c_char, c_int, c_void};
-
-  // libSystem, <sys/sysctl.h>.
-  unsafe extern "C" {
-    fn sysctlbyname(
-      name: *const c_char,
-      old: *mut c_void,
-      old_len: *mut usize,
-      new: *mut c_void,
-      new_len: usize,
-    ) -> c_int;
-  }
-
   let (mut n, mut len) = (0i32, size_of::<i32>());
   // SAFETY: a NUL-terminated name and an int-sized output buffer with its length.
   let rc = unsafe {
@@ -204,11 +207,37 @@ pub fn perf_cores() -> Option<usize> {
       c"hw.perflevel0.physicalcpu".as_ptr(),
       (&raw mut n).cast(),
       &mut len,
-      std::ptr::null_mut(),
+      null_mut(),
       0,
     )
   };
   (rc == 0 && n > 0).then_some(n as usize)
+}
+
+/// The OS's name, version and the two as the user reads them ([crate::os]): macOS,
+/// `NSProcessInfo.operatingSystemVersion` as `sw_vers` writes it (`27.0`, `27.0.1`), and its
+/// build from `kern.osversion` (`macOS 27.0 (25A354)`).
+pub fn os_version() -> OsVersion {
+  let v = NSProcessInfo::processInfo().operatingSystemVersion();
+  let version = match v.patchVersion {
+    0 => format!("{}.{}", v.majorVersion, v.minorVersion),
+    p => format!("{}.{}.{p}", v.majorVersion, v.minorVersion),
+  };
+
+  let (mut buf, mut len) = ([0u8; 32], 32);
+  // SAFETY: a NUL-terminated name and a buffer with its length, which the call sets to the
+  // string's, its NUL included.
+  let rc = unsafe {
+    sysctlbyname(c"kern.osversion".as_ptr(), buf.as_mut_ptr().cast(), &mut len, null_mut(), 0)
+  };
+  let build = (rc == 0).then(|| CStr::from_bytes_until_nul(&buf).ok()).flatten();
+  let build = build.and_then(|b| b.to_str().ok()).filter(|b| !b.is_empty());
+  let pretty = match build {
+    Some(b) => format!("macOS {version} ({b})"),
+    None => format!("macOS {version}"),
+  };
+
+  OsVersion { name: "macOS".into(), version: Some(version), pretty }
 }
 
 #[cfg(test)]
@@ -218,6 +247,16 @@ mod tests {
   #[test]
   fn perf_cores_are_found() {
     assert!(perf_cores().is_some_and(|n| n >= 1));
+  }
+
+  /// The version as `sw_vers` writes it, the build after it.
+  #[test]
+  fn the_os_is_macos() {
+    let OsVersion { name, version, pretty } = os_version();
+    let version = version.unwrap();
+    assert_eq!(name, "macOS");
+    assert!(version.split('.').all(|n| n.parse::<u32>().is_ok()), "{version}");
+    assert!(pretty.starts_with(&format!("macOS {version} (")) && pretty.ends_with(')'), "{pretty}");
   }
 
   /// A read that doesn't answer leaves the caller within the wait.

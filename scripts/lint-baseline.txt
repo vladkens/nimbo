@@ -15,7 +15,7 @@ os src/keys.rs windows 2
 os src/open.rs unix 1
 os src/paste.rs target_os 1
 os src/paths.rs target_os 1
-os src/paths.rs windows 6
+os src/paths.rs windows 4
 os src/permissions.rs target_os 12
 os src/shell.rs target_os 2
 os src/shell.rs windows 2

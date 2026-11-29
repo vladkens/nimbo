@@ -46,7 +46,7 @@ use nimbo::a11y::{Action, Role};
 use nimbo::harness::Image;
 use nimbo::{
   Appearance, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey, Rect, Size, Theme, alpha,
-  character_palette, mix,
+  character_palette, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -684,6 +684,29 @@ fn the_api_doc_is_the_gallerys() {
   }
 
   _ = std::fs::remove_dir_all(&fresh);
+}
+
+/// The About block reads the app's version, the OS's name and version and each folder as the
+/// user reads it, `None` for a folder not on disk.
+#[test]
+fn the_about_block_shows_the_versions_and_folders() {
+  let h = gallery(page("About"), true);
+  let shown = |p: Option<std::path::PathBuf>| p.map_or("None".into(), |p| paths::display(&p));
+  let id = "com.example.gallery";
+  let values = [
+    env!("CARGO_PKG_VERSION").to_string(),
+    os::pretty_name().into(),
+    os::version().unwrap_or("None").into(),
+    shown(paths::documents()),
+    shown(paths::videos()),
+    paths::display(&paths::logs_dir(id)),
+    paths::display(&paths::temp_dir()),
+  ];
+  let lines: Vec<String> = values.iter().map(|v| format!("static text {v:?}")).collect();
+  let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+  reads(&h.a11y(), &lines);
+  reads(&h.a11y(), &[&format!("static text {:?}", os::name()), "static text \"Temporary\""]);
+  assert!(paths::logs_dir(id).ends_with(if cfg!(target_os = "macos") { id } else { "logs" }));
 }
 
 /// End in the custom list style shows its last row whole, inside the box's padding.

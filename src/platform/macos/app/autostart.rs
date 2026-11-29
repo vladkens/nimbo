@@ -86,7 +86,7 @@ mod tests {
   /// The test binary is no bundle.
   #[test]
   fn unavailable_unbundled() {
-    let app = AppInfo { id: "com.example.app", name: "Example", presence: Default::default() };
+    let app = AppInfo::new("com.example.app", "Example");
     assert!(available().is_err());
     assert!(autostart::state(&app).is_err() && autostart::set(&app, true).is_err());
   }
