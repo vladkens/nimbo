@@ -1118,6 +1118,33 @@ fn focus_and_pointer_take_tab_and_the_hand() {
   assert_eq!(h.cursor(), nimbo::Cursor::Pointer);
 }
 
+/// The pointer visibility block: a key typed into its field hides the pointer until the mouse
+/// moves, the I-beam back after; its area hides it; its button hides it until a move.
+#[test]
+fn the_pointer_hides_as_typed_over_the_area_and_by_the_button() {
+  use nimbo::Cursor;
+  let mut h = gallery(page("Pointer visibility"), true);
+  let (field, r) = node(&h, Role::TextField, "Type here");
+  let (x, y) = mid(r);
+  h.click(x, y);
+  assert_eq!(h.cursor(), Cursor::Text);
+  h.type_text("hi");
+  assert_eq!((h.app().typed.as_str(), h.cursor()), ("hi", Cursor::Hidden));
+  h.move_to(x + 1.0, y);
+  assert_eq!((h.focus_id(), h.cursor()), (Some(field), Cursor::Text));
+
+  let area = h.find(Role::StaticText, "Hidden over this").unwrap().rect;
+  let (x, y) = mid(area);
+  h.move_to(x, y);
+  assert_eq!(h.cursor(), Cursor::Hidden);
+
+  let (x, y) = mid(node(&h, Role::Button, "Hide pointer").1);
+  h.click(x, y);
+  assert_eq!(h.cursor(), Cursor::Hidden);
+  h.move_to(x + 1.0, y);
+  assert_eq!(h.cursor(), Cursor::Pointer);
+}
+
 /// The frame request block asks for every frame and draws the time of each.
 #[test]
 fn frame_request_draws_every_frame() {

@@ -7,7 +7,7 @@
 //! composition drawn in the field as marked text, the candidate window under the caret), and
 //! cursors.
 
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::{Window, keyboard, post, with};
+use super::{Window, keyboard, post, settings, with};
 use crate::app::{Event, Ime, MouseButton, Phase, WHEEL_LINE};
 use crate::keys::{KeyEvent, Os, printable};
 use crate::scene::{Point, Rect};
@@ -72,6 +72,10 @@ impl Window {
   /// Feeds an event to the runtime, then shows its cursor, turns the input method on or off
   /// with the field's focus and opens the emoji panel the app asked for.
   pub(super) fn send(&mut self, ev: Event) -> bool {
+    if matches!(ev, Event::KeyDown(_) | Event::Text(_) | Event::Ime(_)) {
+      self.rt.set_hide_pointer_while_typing(settings::mouse_vanish());
+    }
+
     let used = self.rt.event(ev);
     self.sync_cursor(false);
     self.sync_ime();
@@ -94,7 +98,8 @@ impl Window {
   }
 
   /// Sets the runtime's cursor when it changed and the pointer is in the window, or when
-  /// `force`d (WM_SETCURSOR: the pointer is over the client area, maybe before its first move).
+  /// `force`d (WM_SETCURSOR: the pointer is over the client area, maybe before its first move):
+  /// none while it is hidden, with no `ShowCursor` count to balance.
   pub(super) fn sync_cursor(&mut self, force: bool) {
     let c = self.rt.cursor();
     let changed = c != std::mem::replace(&mut self.cursor, c);
@@ -108,9 +113,11 @@ impl Window {
         Cursor::Crosshair => IDC_CROSS,
         Cursor::Grabbing => IDC_SIZEALL,
         Cursor::NotAllowed => IDC_NO,
+        Cursor::Hidden => null(),
       };
 
-      unsafe { SetCursor(LoadCursorW(null_mut(), id)) };
+      let cursor = if id.is_null() { null_mut() } else { unsafe { LoadCursorW(null_mut(), id) } };
+      unsafe { SetCursor(cursor) };
     }
   }
 

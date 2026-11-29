@@ -5,10 +5,13 @@
 
 use std::ops::Range;
 
+use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase};
-use objc2_foundation::{NSAttributedString, NSNotFound, NSRange, NSRangePointer, NSString};
+use objc2_app_kit::{NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSImage};
+use objc2_foundation::{
+  NSAttributedString, NSNotFound, NSPoint, NSRange, NSRangePointer, NSSize, NSString,
+};
 
 use super::keyboard;
 use crate::app::{MouseButton, Phase};
@@ -123,7 +126,17 @@ pub fn ns_cursor(c: Cursor) -> Retained<NSCursor> {
     Cursor::Grab => NSCursor::openHandCursor(),
     Cursor::Grabbing => NSCursor::closedHandCursor(),
     Cursor::NotAllowed => NSCursor::operationNotAllowedCursor(),
+    Cursor::Hidden => BLANK.with(Clone::clone),
   }
+}
+
+thread_local! {
+  /// A cursor of an empty image: set like any other, so the view's cursor updates show it and
+  /// end it, with no `NSCursor.hide` to balance.
+  static BLANK: Retained<NSCursor> = {
+    let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(16.0, 16.0));
+    NSCursor::initWithImage_hotSpot(NSCursor::alloc(), &image, NSPoint::new(0.0, 0.0))
+  };
 }
 
 /// AppKit's button `number` (`buttonNumber`, a bit of `pressedMouseButtons`).

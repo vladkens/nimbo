@@ -208,6 +208,12 @@ impl Cx<'_> {
     self.ui.ask_size(Size::new(w, h), self.size);
   }
 
+  /// Hides the pointer until the mouse moves ([Ui::hide_pointer_until_mouse_moves]): an editor
+  /// that takes its keys here.
+  pub fn hide_pointer_until_mouse_moves(&mut self) {
+    self.ui.hide_pointer(false);
+  }
+
   /// Asks for a frame `dt` from now: a timer, which the app's view checks the time on.
   pub fn after(&mut self, dt: Duration) {
     let at = self.now + dt;
@@ -307,9 +313,22 @@ impl<A: App> Runtime<A> {
     &mut *self.ui.clipboard
   }
 
-  /// The pointer's cursor: the pressed or hovered element's.
+  /// The pointer's cursor: the pressed or hovered element's, [Cursor::Hidden] while it is hidden
+  /// until the mouse moves.
   pub fn cursor(&self) -> Cursor {
     self.ui.cursor()
+  }
+
+  /// Whether the pointer was hidden until the mouse moves since the last call: macOS hands that
+  /// to AppKit (`setHiddenUntilMouseMoves`), which hides it outside the view too.
+  pub fn take_pointer_hidden(&mut self) -> bool {
+    std::mem::take(&mut self.ui.input.hid)
+  }
+
+  /// Whether a key typed into a text field hides the pointer until the mouse moves, as the OS's
+  /// setting says (Windows' "Hide pointer while typing"); on by default.
+  pub fn set_hide_pointer_while_typing(&mut self, on: bool) {
+    self.ui.input.typing_shows = !on;
   }
 
   pub fn quit_requested(&self) -> bool {
@@ -528,6 +547,15 @@ impl<A: App> Runtime<A> {
   /// may come after the pointer left (macOS momentum goes on to the view it started in).
   fn pointer(&mut self, ev: Event) -> bool {
     let ev = self.ui.secondary(ev);
+    // The pointer hidden until the mouse moves shows at a move (a window's move to where the
+    // pointer already is is none), a press or the pointer leaving.
+    let shows = match ev {
+      Event::MouseMove { pos, .. } => self.mouse != Some(pos),
+      Event::MouseDown { .. } | Event::MouseExit | Event::DragOver { .. } => true,
+      _ => false,
+    };
+
+    self.ui.input.hidden &= !shows;
     match ev {
       Event::MouseMove { pos, .. } | Event::MouseDown { pos, .. } | Event::MouseUp { pos, .. } => {
         self.mouse = Some(pos)
@@ -846,6 +874,11 @@ mod tests {
       {
         cx.clipboard().write("copied");
       }
+      if let Event::KeyDown(k) = ev
+        && k.is(Shortcut::char('h'))
+      {
+        cx.hide_pointer_until_mouse_moves();
+      }
       matches!(ev, Event::KeyDown { .. })
     }
 
@@ -1019,6 +1052,40 @@ mod tests {
       self.seen.push((t.scheme, t.accent));
       ui.el(Style::new().grow().bg(t.bg));
     }
+  }
+
+  /// The app hides the pointer until the mouse moves: hidden whatever the OS's setting for
+  /// typing, handed to the platform once, shown again by a move elsewhere, a press or the
+  /// pointer leaving.
+  #[test]
+  fn a_hidden_pointer_shows_at_a_move_a_press_or_leaving() {
+    let mut rt = runtime();
+    let at = |x| Point::new(x, 10.0);
+    let mods = Modifiers::empty();
+    rt.event(Event::MouseMove { pos: at(10.0), mods });
+    rt.set_hide_pointer_while_typing(false);
+    let key = KeyEvent { key: Key::Char('h'), text: None, code: Code::KeyH, mods, repeat: false };
+    let hide = |rt: &mut Runtime<Probe>| {
+      rt.event(Event::KeyDown(key));
+      assert_eq!(rt.cursor(), Cursor::Hidden);
+    };
+
+    hide(&mut rt);
+    assert!(rt.take_pointer_hidden() && !rt.take_pointer_hidden(), "handed over once");
+    rt.event(Event::MouseMove { pos: at(10.0), mods });
+    assert_eq!(rt.cursor(), Cursor::Hidden, "a move to where it is");
+    rt.event(Event::MouseMove { pos: at(11.0), mods });
+    assert_eq!(rt.cursor(), Cursor::Arrow);
+
+    hide(&mut rt);
+    let (button, clicks) = (MouseButton::Left, 1);
+    rt.event(Event::MouseDown { pos: at(11.0), button, clicks, mods });
+    assert_eq!(rt.cursor(), Cursor::Arrow, "a press");
+    rt.event(Event::MouseUp { pos: at(11.0), button, mods });
+
+    hide(&mut rt);
+    rt.event(Event::MouseExit);
+    assert_eq!(rt.cursor(), Cursor::Arrow, "left");
   }
 
   #[test]

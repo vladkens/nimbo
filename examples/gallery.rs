@@ -156,6 +156,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Group", "Group { Button(\"Save\"); Toggle(…) }.disabled(true)", "ui.disabled(true).group(|ui| { … })"),
   b("Modifiers", "Identity", "Box().id(item.id); .allowsHitTesting(false)", "ui.with_id(id).row(tile, |ui| { … })"),
   b("Modifiers", "Focus and pointer", ".focusable(); .pointerStyle(.link)", "ui.focusable(true).pointer_style(Cursor::Pointer).row(tile, |ui| { … })"),
+  b("Modifiers", "Pointer visibility", ".pointerVisibility(.hidden); NSCursor.setHiddenUntilMouseMoves(true)", "ui.pointer_style(Cursor::Hidden).row(area, |ui| …)\nui.hide_pointer_until_mouse_moves()"),
   b("Modifiers", "Widget parts", ".environment(\\.isEnabled, true); .help(tip) on a part", "ui.environment(Enabled(true)).button(\"Undo\")\nlet tip = ui.help(\"Always enabled\").take_help();"),
   b("Modifiers", "Frame request", "TimelineView(.animation) { context in … }", "ui.request_frame();\nlet now = ui.now().as_secs_f32();"),
   b("Modifiers", "Accessibility pair", ".accessibilityLabeledPair(role: .label, id: \"volume\", in: ns)", "ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label(\"Volume\"))\nui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })"),
@@ -1621,6 +1622,19 @@ mod pages {
               .row(tile.focusable(), |ui| ui.text("Tab passes by", t.label()));
           }),
 
+          // A field that hides the pointer as a key types into it, as the OS's fields do, an area
+          // it hides over and a button that hides it until the mouse moves.
+          "Pointer visibility" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().w(px(150.0)), |ui| ui.text_field(&mut self.typed, "Type here"));
+            let area = Style::new().h(px(28.0)).pad_xy(10.0, 0.0).center().radius(6.0);
+            let area = area.border(1.0, t.line()).bg(t.bg());
+            ui.pointer_style(Cursor::Hidden).row(area, |ui| ui.text("Hidden over this", t.label()));
+            if ui.button("Hide pointer").clicked {
+              ui.hide_pointer_until_mouse_moves();
+            }
+          }),
+
           // A part enabled in a disabled container, with the tip the widget was given.
           "Widget parts" => Self::variants(ui, Shown::Plain, |ui| {
             ui.button("Save");
@@ -2327,6 +2341,8 @@ pub struct Gallery {
   /// The field accessories' amount and port.
   pub amount: String,
   pub port: String,
+  /// The pointer visibility block's field.
+  pub typed: String,
   pub hotkey: Option<Hotkey>,
   pub tab: usize,
   /// The identity block's tiles, in their order.
@@ -2417,6 +2433,7 @@ impl Default for Gallery {
       start: Date::new(2026, 11, 27).unwrap(),
       notes: String::new(),
       city: String::new(),
+      typed: String::new(),
       email: String::new(),
       amount: "42.00".into(),
       port: "3000".into(),
@@ -2634,10 +2651,11 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 }
 
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
-/// would: on the Canvas page a few presses, a drag across the pad and a key; a critical request for
-/// attention asked; the identity block's tiles clicked and rotated; the focus on the focus block's
-/// tile; the scroll indicators block scrolled, the pointer in it; the frame request block 1.25
-/// seconds on; the custom menu style's menu open, the pointer on its second item.
+/// would: on the Canvas page presses, a drag across the pad and a key; a critical request for
+/// attention asked; the identity tiles clicked and rotated; the focus block's tile focused; the
+/// pointer block's field typed into; the scroll indicators block scrolled, the pointer in it; the
+/// frame request block 1.25 seconds on; the custom menu style's menu open, the pointer on its
+/// second item.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2685,6 +2703,11 @@ pub fn stage(h: &mut Harness<Gallery>) {
       h.leave();
     }
 
+    Some("Pointer visibility") => {
+      let Some(field) = h.find(Role::TextField, "Type here") else { return };
+      h.click_id(field.id);
+      h.type_text("Hidden");
+    }
     Some("Scroll indicators") => {
       let Some(line) = h.find(Role::StaticText, "Line 1") else { return };
       let pos = Point::new(line.rect.x + 40.0, line.rect.y + 10.0);

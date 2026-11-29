@@ -63,6 +63,12 @@ impl<A: App> Harness<A> {
     self.rt.ui.os = os;
   }
 
+  /// Plays the OS's setting for hiding the pointer while typing (Windows' "Hide pointer while
+  /// typing"), on by default: off, a key typed into a field leaves [Harness::cursor] as it is.
+  pub fn set_hide_pointer_while_typing(&mut self, on: bool) {
+    self.rt.set_hide_pointer_while_typing(on);
+  }
+
   /// Plays the window's title bar over the content ([crate::Config::unified]), which
   /// [crate::Ui::titlebar] reports; the next frame shows it. One played as macOS's
   /// ([mac_titlebar]) gets a toolbar's height as the view builds one, as a window does.
@@ -382,9 +388,16 @@ impl<A: App> Harness<A> {
     self.rt.ui.hover()
   }
 
-  /// The pointer's cursor: the pressed or hovered element's.
+  /// The pointer's cursor: the pressed or hovered element's, [Cursor::Hidden] while it is hidden
+  /// until the mouse moves.
   pub fn cursor(&self) -> Cursor {
     self.rt.cursor()
+  }
+
+  /// Whether the pointer was hidden until the mouse moves since the last call, as a window hands
+  /// it to the OS (macOS).
+  pub fn take_pointer_hidden(&mut self) -> bool {
+    self.rt.take_pointer_hidden()
   }
 
   /// A scroll area's offset, viewport and content as of the last frame and the input since

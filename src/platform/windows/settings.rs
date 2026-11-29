@@ -24,7 +24,7 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWin
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-  WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
+  SPI_GETMOUSEVANISH, SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
 };
 use windows_sys::core::BOOL;
 
@@ -122,6 +122,14 @@ pub(super) fn changed(msg: u32, lp: LPARAM) -> bool {
     }
     _ => false,
   }
+}
+
+/// Whether typing hides the pointer: "Hide pointer while typing" in the mouse's pointer options
+/// (`SPI_GETMOUSEVANISH`); on when it can't be read, as it is by default.
+pub(super) fn mouse_vanish() -> bool {
+  let mut on: BOOL = 1;
+  unsafe { SystemParametersInfoW(SPI_GETMOUSEVANISH, 0, (&raw mut on).cast(), 0) };
+  on != 0
 }
 
 /// Asks DWM for a dark or a light title bar; it redraws the frame itself.

@@ -80,7 +80,13 @@
 //!   - text input: a key nobody used (`Runtime::event` returns false) goes to the OS's text input
 //!     and comes back as [crate::Event::Text] (typed) or [crate::Event::Command] (editing keys:
 //!     macOS's from AppKit, Windows' and Linux's from [crate::keys::Os::command]);
-//!   - cursors: show `Runtime::cursor` (a [crate::Cursor]) while the pointer is in the view;
+//!   - cursors: show `Runtime::cursor` (a [crate::Cursor]) while the pointer is in the view, none
+//!     for [crate::Cursor::Hidden] (macOS: a blank `NSCursor`, Windows: `SetCursor(NULL)`, GTK: the
+//!     `none` cursor), also while the pointer is hidden until the mouse moves; after an event or a
+//!     frame, `Runtime::take_pointer_hidden` hides it until the mouse moves over every window where
+//!     the OS can (macOS: `NSCursor.setHiddenUntilMouseMoves`). Before a key, the OS's setting for
+//!     hiding it while typing goes to `Runtime::set_hide_pointer_while_typing` (Windows:
+//!     `SPI_GETMOUSEVANISH`; macOS and GTK hide it always, as their fields do);
 //!   - clipboard: plain text, an [crate::Clipboard]; a reader of ours never blocks the loop;
 //!   - frames: draw only while `Runtime::needs_frame`, paced by the display (≤ 120 Hz); idle, sleep
 //!     until the next timer (`Runtime::due_in`) or a wake: set `rt.waker().set_notify(f)`, `f`

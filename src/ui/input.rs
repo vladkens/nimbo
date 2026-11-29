@@ -162,6 +162,14 @@ pub(crate) struct Input {
   pub ended: Option<(Press, Point)>,
   /// The view asked for every pointer move ([super::Ui::track_moves]).
   pub moves: bool,
+  /// The pointer is hidden until the mouse moves ([UiState::hide_pointer]): the runtime shows it
+  /// again at a move, a press or the pointer leaving.
+  pub hidden: bool,
+  /// It was hidden since the platform last asked ([crate::Runtime::take_pointer_hidden]).
+  pub hid: bool,
+  /// Typing into a field leaves the pointer as it is: the OS's setting says so
+  /// ([crate::Runtime::set_hide_pointer_while_typing]).
+  pub typing_shows: bool,
   /// A Control-click is down on the Mac: the right button's until it is let go.
   control: bool,
   scratch: Vec<Id>,
@@ -377,6 +385,14 @@ impl Ui<'_> {
     self.st.input.moves = true;
   }
 
+  /// Hides the pointer until the mouse moves, a press or it leaving, as AppKit's
+  /// `NSCursor.setHiddenUntilMouseMoves` (a video in full screen after a while with no moves):
+  /// over every window on macOS, over this one elsewhere. A text field hides it as a key types
+  /// into it, as the OS's fields do (on Windows as "Hide pointer while typing" says).
+  pub fn hide_pointer_until_mouse_moves(&mut self) {
+    self.st.hide_pointer(false);
+  }
+
   /// Where a secondary press (the right button) on `id` or inside it opens `id`'s context menu,
   /// once a press: as it goes down, or as it is let go when no view saw it down, as AppKit and
   /// GTK open one; on Windows as it is let go (`WM_CONTEXTMENU` follows `WM_RBUTTONUP`, as in
@@ -418,6 +434,14 @@ impl Ui<'_> {
 // MARK: Routing
 
 impl UiState {
+  /// Hides the pointer until the mouse moves; for a key `typing` into a text field, unless the
+  /// OS's setting keeps it then.
+  pub(crate) fn hide_pointer(&mut self, typing: bool) {
+    if !(typing && self.input.typing_shows) {
+      (self.input.hidden, self.input.hid) = (true, true);
+    }
+  }
+
   /// Ends the press without a click: the OS took the pointer mid-press, and the release that
   /// follows isn't the user's. Returns whether there was one.
   pub(crate) fn cancel_press(&mut self) -> bool {
@@ -1025,6 +1049,26 @@ mod tests {
     assert_eq!(over(5.0), Cursor::Pointer);
     assert_eq!(over(25.0), Cursor::Text, "the parent's");
     assert_eq!(over(45.0), Cursor::Grab, "the next element's only");
+  }
+
+  /// An area with the pointer hidden hides it over what inherits, and an element inside it that
+  /// sets a shape shows that, as CSS's `cursor: none` does.
+  #[test]
+  fn a_hidden_pointer_is_inherited_and_overridden() {
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
+    let mut st = frame(UiState::default(), |ui| {
+      ui.pointer_style(Cursor::Hidden).row(Style::new(), |ui| {
+        ui.id("plain").el(sq);
+        ui.pointer_style(Cursor::Pointer).el(sq);
+      });
+    });
+    let mut over = |x: f32| {
+      ev(&mut st, Event::MouseMove { pos: Point::new(x, 5.0), mods: Modifiers::empty() });
+      st.cursor()
+    };
+    assert_eq!(over(5.0), Cursor::Hidden);
+    assert_eq!(over(25.0), Cursor::Pointer);
+    assert_eq!(over(60.0), Cursor::Arrow, "outside");
   }
 
   #[test]

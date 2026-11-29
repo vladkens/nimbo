@@ -880,6 +880,8 @@ fn name(c: Cursor) -> S {
     Cursor::Grab => c"grab",
     Cursor::Grabbing => c"grabbing",
     Cursor::NotAllowed => c"not-allowed",
+    // GDK's blank cursor, on X11 and Wayland alike.
+    Cursor::Hidden => c"none",
   };
 
   n.as_ptr()

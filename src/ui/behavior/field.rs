@@ -444,7 +444,7 @@ impl Ui<'_> {
     };
 
     let multiline = st.ed.multiline;
-    let (mut submitted, mut cancelled) = (false, false);
+    let (mut submitted, mut cancelled, mut typing) = (false, false, false);
     if let Some(c) = self.command(id).or(st.queued.take()) {
       let c = if st.secure() { by_lines(c) } else { c };
       let used = match c {
@@ -493,14 +493,19 @@ impl Ui<'_> {
       if !used {
         self.pass(id);
       }
+
+      let key = matches!(c, Command::Move(..) | Command::Delete(_) | Command::InsertNewline);
+      typing |= used && st.editable() && key;
     }
 
     if st.editable() {
       if let Some(t) = self.typed(id) {
         st.ed.insert(t);
+        typing = true;
       }
 
       if let Some(ime) = self.ime(id) {
+        typing |= *ime != Ime::Unmark;
         apply_ime(st, ime);
       }
     }
@@ -538,6 +543,12 @@ impl Ui<'_> {
       let emoji = editable && !st.secure() && character_palette::available().is_ok();
       let cut = copy && editable;
       st.menu = EditMenu { at: Some(pos), editable, cut, copy, paste, select_all, emoji };
+    }
+
+    // A key typing into it or moving its caret hides the pointer until the mouse moves, as
+    // AppKit's fields do (Windows' as its setting says); the menu bar's commands don't.
+    if typing {
+      self.st.hide_pointer(true);
     }
 
     (submitted, cancelled)
@@ -976,7 +987,7 @@ impl FieldStyle {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::app::App;
+  use crate::app::{App, Event};
   use crate::scene::Size;
   use crate::text::Weight;
   use crate::ui::{AttributedString, Attributes, Theme, px};
@@ -1055,6 +1066,42 @@ mod tests {
     assert_eq!(h.app().0.runs().iter().map(|r| r.end).collect::<Vec<_>>(), [3, 5]);
     h.frame();
     assert_eq!(h.editor(Id::of("t")).unwrap().text(), "a\né");
+  }
+
+  /// A key typing into a field hides the pointer until the mouse moves, as AppKit's fields do:
+  /// text, a caret move, a deletion, a composition; a menu bar's command leaves it, and so does
+  /// typing with the OS's setting off (Windows' "Hide pointer while typing").
+  #[test]
+  fn typing_hides_the_pointer_until_the_mouse_moves() {
+    let mut h = Harness::new(Own::default(), Size::new(200.0, 100.0), 1.0);
+    h.frame();
+    h.click(10.0, 10.0);
+    h.type_text("hi");
+    assert_eq!(h.cursor(), Cursor::Hidden);
+    h.move_to(10.0, 10.0);
+    assert_eq!(h.cursor(), Cursor::Hidden, "a move to where it is");
+    h.move_to(11.0, 10.0);
+    assert_eq!(h.cursor(), Cursor::Text);
+
+    assert!(h.event(Event::Command(Command::SelectAll)));
+    assert_eq!(h.cursor(), Cursor::Text, "the menu bar's");
+    h.key(NamedKey::ArrowRight, Modifiers::empty());
+    assert_eq!(h.cursor(), Cursor::Hidden, "the caret moved");
+    h.move_to(11.0, 11.0);
+    h.key(NamedKey::Backspace, Modifiers::empty());
+    assert_eq!((h.app().text.as_str(), h.cursor()), ("h", Cursor::Hidden));
+    h.move_to(12.0, 10.0);
+    h.ime_mark("に");
+    assert_eq!(h.cursor(), Cursor::Hidden, "composing");
+    h.ime_commit("に");
+
+    // A press shows it as a move does; with the setting off typing leaves it.
+    h.press(12.0, 10.0);
+    h.release(12.0, 10.0);
+    assert_eq!(h.cursor(), Cursor::Text);
+    h.set_hide_pointer_while_typing(false);
+    h.type_text("!");
+    assert_eq!((h.app().text.as_str(), h.cursor()), ("h!に", Cursor::Text));
   }
 
   #[test]

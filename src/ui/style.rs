@@ -74,6 +74,9 @@ pub enum Cursor {
   /// A closed hand, while dragging.
   Grabbing,
   NotAllowed,
+  /// None: the pointer hides over it (a game's view that draws its own), as SwiftUI's
+  /// `pointerVisibility(.hidden)`; an element inside it that sets a shape of its own shows it.
+  Hidden,
 }
 
 /// What an element clips its children to ([Style::clip], [Style::clip_content]).

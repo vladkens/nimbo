@@ -364,8 +364,13 @@ impl UiState {
   }
 
   /// The pointer's shape: from the element a button is held on, else the innermost one under
-  /// the pointer, or the nearest ancestor that sets one; the arrow when none does.
+  /// the pointer, or the nearest ancestor that sets one; the arrow when none does; hidden until
+  /// the mouse moves ([Ui::hide_pointer_until_mouse_moves]), [Cursor::Hidden].
   pub fn cursor(&self) -> Cursor {
+    if self.input.hidden {
+      return Cursor::Hidden;
+    }
+
     let from = self.input.press.map(|p| p.id).or_else(|| self.input.hover.first().copied());
     let mut at = from.and_then(|id| self.last.find(id));
     while let Some(i) = at {

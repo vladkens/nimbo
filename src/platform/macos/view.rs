@@ -29,10 +29,10 @@ use objc2::{
   sel,
 };
 use objc2_app_kit::{
-  NSApplication, NSDragOperation, NSDraggingInfo, NSEvent, NSEventModifierFlags, NSEventType,
-  NSMenuItem, NSPasteboardTypeFileURL, NSResponder, NSTextInputClient, NSTextInputContext,
-  NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowOcclusionState,
-  NSWindowStyleMask,
+  NSApplication, NSCursor, NSDragOperation, NSDraggingInfo, NSEvent, NSEventModifierFlags,
+  NSEventType, NSMenuItem, NSPasteboardTypeFileURL, NSResponder, NSTextInputClient,
+  NSTextInputContext, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
+  NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
   NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObject, NSObjectProtocol,
@@ -821,8 +821,13 @@ impl View {
   }
 
   /// Shows the runtime's cursor when the pointer is in the view and it isn't the one shown: one
-  /// asked for while the pointer was outside shows as it comes in.
-  fn sync_cursor(&self, st: &State) {
+  /// asked for while the pointer was outside shows as it comes in. A pointer hidden until the
+  /// mouse moves goes to AppKit, which hides it outside the view too.
+  fn sync_cursor(&self, st: &mut State) {
+    if st.rt.take_pointer_hidden() {
+      NSCursor::setHiddenUntilMouseMoves(true);
+    }
+
     let want = st.rt.mouse.map(|_| st.rt.cursor());
     if let Some(c) = cursor_change(self.ivars().cursor.replace(want), want) {
       ns_cursor(c).set();
