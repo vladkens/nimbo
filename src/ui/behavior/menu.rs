@@ -1,9 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A drawn menu's behaviour: its open state, placement in the window, keys and type-select
-//! ([Ui::menu_popup]), and its items' ([Ui::menu_item_behavior]); the menus over them, the items'
-//! looks and the context menus are [crate::ui::containers::menu]'s. Keys come as the platform's
-//! commands and text: Up and Down, Enter or Space, Escape, letters typed ([TypeSelect]).
+//! ([Ui::menu_popup]), and its items' ([Ui::menu_item_behavior]); the menus over them and the
+//! context menus are [super::menu_style]'s, drawn by a [super::MenuStyle]. Keys come as the
+//! platform's commands and text: Up and Down, Enter or Space, Escape, letters typed ([TypeSelect]).
 
 use std::time::Duration;
 

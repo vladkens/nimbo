@@ -135,6 +135,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Disclosure group", "DisclosureGroup(\"Remotes\", isExpanded: $open) { … }", "DisclosureGroup::new(\"Remotes\").expanded(&mut self.remotes).show(ui, |ui| { … })"),
   b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
+  b("Containers", "Custom menu style", "struct Flat: MenuStyle { func makeBody(configuration: Configuration) -> some View { Menu(configuration) } } (SwiftUI's styles the button; the menu is the system's)", "impl MenuStyle for Flat { fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) { … } }\nui.menu_style(&Flat).menu(\"Actions\", |ui| { … })"),
   b("Containers", "Lazy column", "ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }", "ui.lazy_col(Style::new(), 1000, |i| i, row)"),
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),
   b("Containers", "Scroll indicators", "NSScroller.knobStyle = .light (AppKit; SwiftUI has none)", "let red = ScrollerKnob::DARK.color(alpha(t.danger(), 0.6));\nui.set_environment(Some(red))"),
@@ -329,8 +330,9 @@ mod pages {
 
     use nimbo::{
       Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
-      Float, Icon, Id, ScrollBar, ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs,
-      TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, WindowToolbarStyle, alpha, grow, px,
+      Float, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar, ScrollerKnob, Split,
+      SplitConfiguration, SplitStyle, Style, Tabs, TextStyle, ToolbarItemPlacement, Ui, UnitPoint,
+      Weight, WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -521,6 +523,43 @@ mod pages {
             ui.menu("Actions", |ui| {
               ui.menu_item("Copy");
               ui.menu_item("Paste");
+            });
+          }),
+          "Custom menu style" => Self::variants(ui, Shown::Alone, |ui| {
+            /// A flat box with a hairline edge, its items 22 high, the highlighted one barred
+            /// and tinted in the accent.
+            struct Flat;
+
+            impl MenuStyle for Flat {
+              fn panel(&self, ui: &Ui) -> Style {
+                let t = ui.theme();
+                Style::new().pad_xy(0.0, 3.0).radius(4.0).bg(t.raised()).border(1.0, t.line())
+              }
+
+              fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) {
+                let t = ui.theme();
+                let on = c.is_highlighted();
+                let (bar, bg) = match on {
+                  true => (t.accent(), alpha(t.accent(), 0.16)),
+                  false => ([0.0; 4], [0.0; 4]),
+                };
+
+                let s = Style::new().w(grow()).h(px(22.0)).pads([0.0, 12.0, 0.0, 9.0]);
+                let s = s.borders([0.0, 0.0, 0.0, 3.0], bar).bg(bg);
+                let s = s.align(Align::Start, Align::Center);
+                ui.row(s.opacity(if c.is_enabled() { 1.0 } else { 0.4 }), |ui| {
+                  ui.text(c.label(), t.label())
+                });
+              }
+            }
+
+            // Room under the button for its menu, open in the picture.
+            ui.col(Style::new().h(px(104.0)), |ui| {
+              ui.menu_style(&Flat).id("flat menu").menu("Actions", |ui| {
+                ui.menu_item("Copy");
+                ui.menu_item("Paste");
+                ui.menu_item("Delete");
+              });
             });
           }),
 
@@ -2578,10 +2617,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 }
 
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
-/// would: on the Canvas page a few presses, a drag across the pad and a key; a critical request
-/// for attention asked; the identity block's tiles clicked and rotated; the focus on the focus
-/// block's tile; the scroll indicators block scrolled, the pointer in it; the frame request block
-/// 1.25 seconds on.
+/// would: on the Canvas page a few presses, a drag across the pad and a key; a critical request for
+/// attention asked; the identity block's tiles clicked and rotated; the focus on the focus block's
+/// tile; the scroll indicators block scrolled, the pointer in it; the frame request block 1.25
+/// seconds on; the custom menu style's menu open, the pointer on its second item.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2647,6 +2686,15 @@ pub fn stage(h: &mut Harness<Gallery>) {
       }
 
       h.leave();
+    }
+
+    Some("Custom menu style") => {
+      h.click_id(Id::of("flat menu"));
+      h.frame();
+      h.frame();
+      if let Some(paste) = h.find(Role::MenuItem, "Paste") {
+        h.move_to(paste.rect.x + 30.0, paste.rect.y + paste.rect.h / 2.0);
+      }
     }
 
     _ => {}

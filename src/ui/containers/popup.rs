@@ -9,13 +9,15 @@
 //! ```
 
 use crate::scene::{Color, Frame, Point, Rect, alpha, mix};
-use crate::ui::{Align, PickerConfiguration, PickerStyle, Style, Ui, grow, px, rigid};
+use crate::ui::{Align, MenuStyle, PickerConfiguration, PickerStyle, Style, Ui, grow, px, rigid};
 
 /// macOS 26 System Settings' pop-up button, as SwiftUI's `.menu`, the shell's default: the label
 /// 13 in and a chevron capsule after it, no box; hovered or open, the frame fills with the
 /// capsule's colour. As wide as the label, up to [crate::Picker::max_width], or
 /// [crate::Picker::width]; its menu at least [crate::Sizes::menu_w], the selected option checked.
 /// Disabled, [crate::Theme::tertiary] ink and the capsule at half, as System Settings dims one.
+/// Its menu is drawn by the environment's [MenuStyle], each option checked under it when
+/// selected.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MenuPickerStyle;
 
@@ -63,42 +65,14 @@ impl PickerStyle for MenuPickerStyle {
       ui.canvas(cap, move |f, r| chevrons(f, r, ink));
     });
 
-    // At least as wide as the button, or wider.
+    // At least as wide as the button, or wider; in the environment's menu style.
+    let style = ui.environment_value::<&dyn MenuStyle>();
     let pop_w = ui.rect(id).map_or(0.0, |r| r.w).max(t.sizes.menu_w);
-    c.menu(ui, t.popup().min_w(pop_w), |ui, c| {
+    c.menu(ui, style.panel(ui).min_w(pop_w), |ui, c| {
       for i in 0..c.len() {
-        let item = c.item_id(i);
-        let ib = c.menu_item(ui, i);
-        let (bg, text) = match ib.on {
-          true => (t.accent, t.label().color(t.on_accent)),
-          false => (alpha(t.accent, 0.0), t.label()),
-        };
-
-        // The highlight 5 in from the menu's sides (its padding), its corners concentric.
-        let row = Style::new()
-          .w(grow())
-          .h(px(t.sizes.item_h))
-          .pads([0.0, 12.0, 0.0, 6.0])
-          .gap(4.0)
-          .align(Align::Start, Align::Center)
-          .radius((t.sizes.menu_radius - 5.0).max(t.radius))
-          .bg(bg);
-        let (mark, label) = (Some(i) == at, c.label(i));
-        ui.with_id(item).row(ib.pointer(row), |ui| {
-          let ink = text.color;
-          ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
-            if mark {
-              check(f, r, ink);
-            }
-          });
-          ui.text(label, text);
-        });
-
-        // 11 high, from the text column to 16 from the menu's right.
+        c.menu_item(ui, i);
         if c.divider_after(i) {
-          ui.row(Style::new().w(grow()).pads([5.0, 11.0, 5.0, 25.0]), |ui| {
-            ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line));
-          });
+          style.make_divider(ui, true);
         }
       }
     });

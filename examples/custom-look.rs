@@ -2,15 +2,15 @@
 
 //! A look entirely the app's own over the headless layer: Rill, a small git client in the layout
 //! and density of a desktop merge tool. Repository tabs over a toolbar (the branch, a search,
-//! fetch, pull and push); a sidebar of branches, remotes, tags and stashes in sections that fold;
-//! the history as a graph of lanes beside each commit's labels, message, author and date; the
-//! commit picked, its files and a unified diff, syntax-coloured, its lines tinted and the changed
-//! words stronger. The panes part at dividers that drag. Every control is drawn by a style of
-//! the app's (button, toggle, picker, text field, list, tooltip, split) from a palette of its own,
-//! dark first and light beside it; focus, the pointing hand, keys, selection and what assistive
-//! technology reads are the behaviours', as under nimbo's look. The history and its diffs are
-//! made up from a seed, the same each run. On macOS the tabs are in the title bar, right of the
-//! window's buttons, as a merge tool's are.
+//! fetch, pull, push and a menu that copies the commit's hash or subject); a sidebar of branches,
+//! remotes, tags and stashes in sections that fold; the history as a graph of lanes beside each
+//! commit's labels, message, author and date; the commit picked, its files and a unified diff,
+//! syntax-coloured, its lines tinted and the changed words stronger. The panes part at dividers
+//! that drag. Every control is drawn by a style of the app's (button, toggle, picker, text field,
+//! list, menu, tooltip, split) from a palette of its own, dark first and light beside it; focus,
+//! the pointing hand, keys, selection and what assistive technology reads are the behaviours', as
+//! under nimbo's look. The history and its diffs are made up from a seed, the same each run. On
+//! macOS the tabs are in the title bar, right of the window's buttons, as a merge tool's are.
 //!
 //! `cargo run --release --example custom-look [-- big|file|search] [--shot <file.png>]`: `big`
 //! shows a commit of a 2,400-line diff scrolled, `file` one file of a commit, `search` a search.
@@ -29,10 +29,11 @@ use nimbo::{
   Align, App, AttributedString, Attributes, Axis, Binding, ButtonConfiguration, ButtonStyle, Color,
   Command, Config, Cx, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
   EnvironmentValue, Event, FieldStyle, Float, FocusRing, Font, Frame, HelpConfiguration, HelpStyle,
-  Icon, Id, LinePattern, List, ListConfiguration, ListLayout, ListStyle, Modifiers, Phase,
-  PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob, Selection, Shortcut, Split,
-  SplitConfiguration, SplitStyle, Style, Tag, TextFieldConfiguration, TextFieldStyle, TextStyle,
-  Transition, Ui, UnitPoint, Weight, alpha, grow, mix, px, rgb, t,
+  Icon, Id, LinePattern, List, ListConfiguration, ListLayout, ListStyle, MenuItemConfiguration,
+  MenuStyle, Modifiers, Phase, PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob,
+  Selection, Shadow, Shortcut, Split, SplitConfiguration, SplitStyle, Style, Tag,
+  TextFieldConfiguration, TextFieldStyle, TextStyle, Transition, Ui, UnitPoint, Weight, alpha,
+  grow, mix, px, rgb, t,
 };
 
 // MARK: The look
@@ -349,6 +350,26 @@ impl HelpStyle for Slip {
     let p = ui.environment_value::<Palette>();
     let s = Style::new().pad_xy(7.0, 4.0).radius(3.0).bg(p.raised).border(1.0, p.edge);
     ui.row(s.max_w(260.0).opacity(c.opacity()), |ui| ui.text(c.text(), text(11.0, p.ink)));
+  }
+}
+
+/// A menu: a raised slip with a hairline edge and a shadow, the highlighted item on the accent
+/// as the history's selected row.
+pub struct Pop;
+
+impl MenuStyle for Pop {
+  fn panel(&self, ui: &Ui) -> Style {
+    let p = ui.environment_value::<Palette>();
+    let s = Style::new().pad(4.0).radius(5.0).bg(p.raised).border(1.0, p.edge);
+    s.shadow(Shadow::new(3.0, 14.0, [0.0, 0.0, 0.0, 0.3]))
+  }
+
+  fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) {
+    let p = ui.environment_value::<Palette>();
+    let bg = if c.is_highlighted() { alpha(p.accent, 0.42) } else { [0.0; 4] };
+    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0).radius(3.0).bg(bg);
+    let s = s.align(Align::Start, Align::Center).opacity(if c.is_enabled() { 1.0 } else { 0.4 });
+    ui.row(s, |ui| ui.text(c.label(), text(12.0, p.ink)));
   }
 }
 
@@ -1252,6 +1273,10 @@ pub const FETCH_BUTTON: &str = "fetch";
 pub const PULL_BUTTON: &str = "pull";
 pub const PUSH_BUTTON: &str = "push";
 pub const STATUS: &str = "status";
+/// The toolbar's menu of what copies the commit selected, and its items.
+pub const MORE_BUTTON: &str = "more";
+pub const COPY_HASH: &str = "copy hash";
+pub const COPY_SUBJECT: &str = "copy subject";
 pub const SIDE: &str = "side";
 pub const SIDEBAR: &str = "sidebar";
 pub const SPLIT: &str = "split";
@@ -1467,6 +1492,23 @@ impl Rill {
         let repo = &mut self.repos[self.repo];
         repo.refs[1][0].commit = repo.refs[0][0].commit;
         self.status = format!("Pushed {ahead} commits to origin/main");
+      }
+
+      let commit = self.selected().map(|c| &self.repo().commits[c]);
+      let (hash, subject) = commit.map(|c| (c.hash.clone(), c.subject.clone())).unzip();
+      let mut copied = None;
+      ui.disabled(commit.is_none()).a11y_label("More").id(MORE_BUTTON).menu("⋯", |ui| {
+        if ui.id(COPY_HASH).menu_item("Copy Hash").clicked {
+          copied = hash.map(|h| ("hash", h));
+        }
+
+        if ui.id(COPY_SUBJECT).menu_item("Copy Subject").clicked {
+          copied = subject.map(|s| ("subject", s));
+        }
+      });
+      if let Some((what, s)) = copied {
+        ui.clipboard().write(&s);
+        self.status = format!("Copied the {what}");
       }
     });
     rule(ui, p.edge, Axis::Horizontal);
@@ -1813,7 +1855,7 @@ impl App for Rill {
 
     // The look, window-wide: on the root, so every control built in it reads it.
     let ui = ui.button_style(&Tool).disclosure_group_style(&Disclosure).picker_style(&Tabs);
-    let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline);
+    let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline).menu_style(&Pop);
     ui.col(Style::new().grow().bg(p.view), |ui| {
       self.tabs(ui, p);
       self.toolbar(ui, p);

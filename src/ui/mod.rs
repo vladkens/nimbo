@@ -44,16 +44,16 @@ pub use behavior::{
   DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle, EditMenu, Editing,
   FieldBehavior, FieldKind, FieldStyle, HelpConfiguration, HelpStyle, InlinePickerStyle, List,
   ListBehavior, ListConfiguration, ListLayout, ListResponse, ListRowConfiguration, ListRows,
-  ListStyle, MenuPlacement, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
-  PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle,
-  PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Row, ScrollBar, ScrollBehavior,
-  ScrollerKnob, SectionHeader, Selection, Slider, SliderConfiguration, SliderStyle, SplitBehavior,
-  SplitConfiguration, SplitStyle, Tag, TextField, TextFieldConfiguration, TextFieldStyle,
-  ToggleConfiguration, ToggleStyle, TypeSelect,
+  ListStyle, MenuItemConfiguration, MenuPlacement, MenuStyle, Picker, PickerConfiguration,
+  PickerStyle, PlainButtonStyle, PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle,
+  PlainListStyle, PlainMenuStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Row,
+  ScrollBar, ScrollBehavior, ScrollerKnob, SectionHeader, Selection, Slider, SliderConfiguration,
+  SliderStyle, SplitBehavior, SplitConfiguration, SplitStyle, Tag, TextField,
+  TextFieldConfiguration, TextFieldStyle, ToggleConfiguration, ToggleStyle, TypeSelect,
 };
 pub use containers::{
-  AutomaticDisclosureGroupStyle, InsetGroupedListStyle, InsetListStyle, MenuPickerStyle, Split,
-  Tabs, ThinSplitStyle, ToolbarItemPlacement,
+  AutomaticDisclosureGroupStyle, DefaultMenuStyle, InsetGroupedListStyle, InsetListStyle,
+  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement,
 };
 pub use dialog::{Answer, Dialog};
 pub use environment::{Enabled, EnvironmentValue};

@@ -25,6 +25,7 @@
 //! ```
 
 use super::button::plain_text;
+use super::menu_style::MenuItemConfiguration;
 use super::{Behavior, MenuPlacement};
 use crate::ui::{
   Enabled, EnvironmentValue, Icon, Id, LinePattern, Response, Role, State, Style, Ui, Value, px,
@@ -204,7 +205,8 @@ impl<'s> PickerConfiguration<'s> {
 
   /// The pop-up button's menu ([Ui::menu_popup]) in a `style` box, toggled by its click, the
   /// selected option over it ([MenuPlacement::Over]), closed when disabled: `items` builds its
-  /// items ([Self::menu_item]). Whether it is open.
+  /// items ([Self::menu_item]) and the lines between them ([crate::MenuStyle::make_divider]).
+  /// Whether it is open.
   pub fn menu(
     &mut self,
     ui: &mut Ui,
@@ -218,13 +220,15 @@ impl<'s> PickerConfiguration<'s> {
     ui.menu_popup(self.id, toggle, place, style, |ui| items(ui, self))
   }
 
-  /// Option `i` as an item of the menu ([Ui::menu_item_behavior]), selected to assistive
-  /// technology when it is the selected option: picked when clicked or run. Its element is
+  /// Option `i` as an item of the menu ([Ui::menu_item_behavior]), drawn by the environment's
+  /// [crate::MenuStyle] in a column of check marks, checked and selected to assistive technology
+  /// when it is the selected option: picked when clicked or run. Its element is
   /// [Self::item_id].
   pub fn menu_item(&mut self, ui: &mut Ui, i: usize) -> Behavior {
-    let item = self.item_id(i);
+    let (item, on) = (self.item_id(i), self.picked.at == Some(i));
     let b = ui.menu_item_behavior(item, self.label(i));
-    ui.a11y(item, Role::MenuItem).state(State::Selected, self.picked.at == Some(i));
+    ui.a11y(item, Role::MenuItem).state(State::Selected, on);
+    ui.menu_item_body(MenuItemConfiguration::new(b, self.label(i)).check(on));
     if b.clicked {
       self.picked.item = Some(i);
     }

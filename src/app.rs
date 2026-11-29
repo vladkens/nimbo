@@ -18,10 +18,11 @@ use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::text::TextSystem;
 use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
-  DatePickerStyle, DisclosureGroupStyle, DrawnEditMenu, FocusDirection, FrameStats, HelpStyle, Id,
-  InsetListStyle, LinearSliderStyle, ListStyle, MenuPickerStyle, PickerStyle, Role,
-  RoundedBorderTextFieldStyle, SliderStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, Sys,
-  TextFieldStyle, TextInput, ToggleStyle, TooltipHelpStyle, Ui, UiState, drags_window,
+  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DrawnEditMenu, FocusDirection,
+  FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle, MenuPickerStyle,
+  MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
+  StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
+  TooltipHelpStyle, Ui, UiState, drags_window,
 };
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
@@ -782,9 +783,10 @@ fn styled_defaults(ui: &mut UiState) {
   ui.set_environment_default::<&dyn TextFieldStyle>(&RoundedBorderTextFieldStyle);
   ui.set_environment_default::<&dyn PickerStyle>(&MenuPickerStyle);
   ui.set_environment_default::<&dyn ListStyle>(&InsetListStyle);
+  ui.set_environment_default::<&dyn MenuStyle>(&DefaultMenuStyle);
   ui.set_environment_default::<&dyn HelpStyle>(&TooltipHelpStyle);
   ui.set_environment_default::<&dyn DatePickerStyle>(&StepperFieldDatePickerStyle);
-  // The edit menu drawn where the platform shows none (the harness), in the theme's look.
+  // The edit menu drawn where the platform shows none (the harness), in the window's menu style.
   ui.set_environment_default(DrawnEditMenu(|ui, id, at, m| {
     ui.drawn_context_menu(id, at, || m.items())
   }));

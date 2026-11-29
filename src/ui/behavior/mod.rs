@@ -44,6 +44,7 @@
 //!   the content moves or the pointer comes in ([ScrollBehavior]); [Ui::scroll_area] draws them
 //!   here, as the environment says ([ScrollerKnob]), since menus and lists scroll in it;
 //! - [Ui::menu_popup] and [Ui::menu_item_behavior]: a menu's open state, placement, keys and items;
+//!   [Ui::menu] and the context menus over them, drawn by a [MenuStyle] ([Ui::menu_style]);
 //! - [Ui::pop_up_behavior]: a pop-up button, opened by a click, Space, Enter or the arrows, letters
 //!   typed choosing an option ([TypeSelect]);
 //! - the [Picker] over one of them, drawn by a [PickerStyle] ([Ui::picker_style]) that chooses its
@@ -73,6 +74,7 @@ mod hotkey_recorder;
 mod list;
 mod list_style;
 mod menu;
+mod menu_style;
 mod pick;
 mod picker;
 mod pop_up;
@@ -102,6 +104,7 @@ pub use list_style::{
   PlainListStyle, Row,
 };
 pub use menu::{MenuPlacement, TypeSelect};
+pub use menu_style::{MenuItemConfiguration, MenuStyle, PlainMenuStyle};
 pub use picker::{InlinePickerStyle, Picker, PickerConfiguration, PickerStyle, Tag};
 pub use scroll::{ContentMarginPlacement, ScrollBar, ScrollBehavior, ScrollerKnob};
 pub use slider::{PlainSliderStyle, Slider, SliderConfiguration, SliderStyle};

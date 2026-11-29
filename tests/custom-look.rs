@@ -482,6 +482,34 @@ fn push_sends_the_commits_ahead_then_waits() {
   assert_eq!(h.app().status, "Fetched origin: nothing new");
 }
 
+/// The toolbar's menu opens in the look's own slip; the item under the pointer takes the accent,
+/// and the one clicked copies the commit's hash.
+#[test]
+fn the_menu_is_drawn_in_the_look_and_copies_the_hash() {
+  let mut h = rill(Appearance::DARK);
+  click(&mut h, Id::of(MORE_BUTTON));
+  h.frame();
+  let p = Palette::DARK;
+  let menu = rect(&h, Id::of(MORE_BUTTON).key("menu"));
+  assert_eq!(h.render().pixel(menu.x + 2.0, menu.y + menu.h / 2.0), px(p.raised));
+
+  let item = rect(&h, Id::of(COPY_HASH));
+  assert_eq!(item.h, 24.0);
+  h.move_to(item.x + item.w - 8.0, item.y + item.h / 2.0);
+  h.frame();
+  let lit = h.render().pixel(item.x + item.w - 8.0, item.y + item.h / 2.0);
+  assert!(diff(lit, px(p.raised)) > 30, "the accent under the pointer: {lit:?}");
+  assert_eq!(h.cursor(), Cursor::Pointer);
+  if let Ok(dir) = std::env::var("NIMBO_SHOT_DIR") {
+    _ = h.render().save_png(&std::path::Path::new(&dir).join("custom-look-menu.png"));
+  }
+
+  click(&mut h, Id::of(COPY_HASH));
+  let hash = h.app().repo().commits[h.app().selected().unwrap()].hash.clone();
+  assert_eq!((h.clipboard().read(), h.app().status.as_str()), (Some(hash), "Copied the hash"));
+  assert!(h.rect(Id::of(MORE_BUTTON).key("menu")).is_none());
+}
+
 #[test]
 fn a_tab_opens_the_other_repository() {
   let mut h = rill(Appearance::DARK);
