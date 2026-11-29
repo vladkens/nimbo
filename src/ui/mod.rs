@@ -9,6 +9,7 @@
 
 pub(crate) mod a11y;
 mod alerts;
+mod app_storage;
 mod attributed;
 pub(crate) mod behavior;
 pub(crate) mod containers;

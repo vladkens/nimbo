@@ -157,6 +157,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Accessibility label", ".accessibilityLabel(\"Reset\")", "ui.a11y_label(\"Reset\").icon_button(Icon::RESET)"),
   b("Modifiers", "Keyboard shortcut", "Button(\"Count\") { … }.keyboardShortcut(\"k\", modifiers: .command)", "Binding::new(Shortcut::char('k').cmd(), Command::Action(\"count\"))\nui.keymap(KEYS).with_id(id).row(…)\nif ui.command(id) == Some(Command::Action(\"count\")) { … }"),
   b("Modifiers", "Environment", ".environment(\\.tint, .green) { … }; @Environment(\\.tint) var tint", "impl EnvironmentValue for Tint { … }\nui.environment(Tint(t.success())).row(row, |ui| …)\nui.environment_value::<Tint>().0"),
+  b("Modifiers", "App storage", "@AppStorage(\"wrap\") var wrap = true; Toggle(\"Wrap lines\", isOn: $wrap)", "const WRAP: AppStorage<bool> = AppStorage::new(\"wrap\", true);\nui.app_storage(&WRAP, |ui, on| ui.toggle(on, \"Wrap lines\"))"),
   b("Modifiers", "Group", "Group { Button(\"Save\"); Toggle(…) }.disabled(true)", "ui.disabled(true).group(|ui| { … })"),
   b("Modifiers", "Identity", "Box().id(item.id); .allowsHitTesting(false)", "ui.with_id(id).row(tile, |ui| { … })"),
   b("Modifiers", "Focus and pointer", ".focusable(); .pointerStyle(.link)", "ui.focusable(true).pointer_style(Cursor::Pointer).row(tile, |ui| { … })"),
@@ -1542,15 +1543,16 @@ mod pages {
   }
   mod modifiers {
     //! The modifier blocks, built live: disabled, control size, accessibility, keymaps, the
-    //! environment, groups, identity, focus and the pointer, widget parts, frame requests and the
-    //! theme.
+    //! environment, a setting kept between launches, groups, identity, focus and the pointer,
+    //! widget parts, frame requests and the theme.
 
     use std::f32::consts::TAU;
 
     use nimbo::a11y::LabeledPairRole;
+    use nimbo::defaults::AppStorage;
     use nimbo::{
-      Align, Binding, Color, Command, Cursor, Enabled, EnvironmentValue, Icon, Id, Point, Shortcut,
-      Style, Tone, Ui, px,
+      Align, Binding, CheckboxToggleStyle, Color, Command, Cursor, Enabled, EnvironmentValue, Icon,
+      Id, Point, Shortcut, Style, Tone, Ui, px,
     };
 
     use super::{Gallery, Shown};
@@ -1610,6 +1612,16 @@ mod pages {
             tile(ui);
             let row = Style::new().gap(10.0).align(Align::Start, Align::Center);
             ui.environment(Tint(t.success())).row(row, |ui| (0..2).for_each(|_| tile(ui)));
+          }),
+
+          // A switch and a check box bound to one setting, kept between launches: a click on one
+          // flips both.
+          "App storage" => Self::variants(ui, Shown::Alone, |ui| {
+            const WRAP: AppStorage<bool> = AppStorage::new("wrap", true);
+            ui.app_storage(&WRAP, |ui, on| ui.toggle(on, "Wrap lines"));
+            ui.app_storage(&WRAP, |ui, on| {
+              ui.toggle_style(&CheckboxToggleStyle).toggle(on, "The same setting")
+            });
           }),
 
           // Two widgets side by side disabled as one, the button after them enabled.

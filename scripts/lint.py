@@ -755,6 +755,7 @@ PLACES = {
     "error.rs": "base",
     "commands.rs": "base",
     "clipboard/system.rs": "service",
+    "defaults": "service",
     "text": "text",
     **{x: "render" for x in ("bitmap.rs", "cpu", "png.rs", "scene.rs", "svg.rs")},
     **{f"{x}.rs": "service" for x in SERVICES},

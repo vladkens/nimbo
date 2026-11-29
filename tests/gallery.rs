@@ -43,6 +43,7 @@ use gallery::canvas::{BAR_W, RUN, WORK};
 use gallery::code::Kind;
 use gallery::*;
 use nimbo::a11y::{Action, Role};
+use nimbo::defaults::{AppStorage, UserDefaults};
 use nimbo::harness::Image;
 use nimbo::{
   AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
@@ -749,6 +750,22 @@ fn the_about_block_shows_the_versions_and_folders() {
   reads(&h.a11y(), &lines);
   reads(&h.a11y(), &[&format!("static text {:?}", os::name()), "static text \"Temporary\""]);
   assert!(paths::logs_dir(id).ends_with(if cfg!(target_os = "macos") { id } else { "logs" }));
+}
+
+/// The app storage block's switch and check box show one setting: a click on either sets it in
+/// the app's store (in memory here, as in every test) and flips both.
+#[test]
+fn app_storage_binds_both_to_one_setting() {
+  const WRAP: AppStorage<bool> = AppStorage::new("wrap", true);
+  let mut h = gallery(page("App storage"), true);
+  reads(&h.a11y(), &["switch \"Wrap lines\" on", "check box \"The same setting\" on"]);
+  h.click_id(find(&h, Role::CheckBox, "The same setting"));
+  h.frame();
+  assert!(!UserDefaults::standard().get(&WRAP));
+  reads(&h.a11y(), &["switch \"Wrap lines\" off", "check box \"The same setting\" off"]);
+  h.click_id(find(&h, Role::Switch, "Wrap lines"));
+  h.frame();
+  assert!(UserDefaults::standard().get(&WRAP));
 }
 
 /// End in the custom list style shows its last row whole, inside the box's padding.

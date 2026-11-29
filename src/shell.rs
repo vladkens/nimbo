@@ -30,7 +30,9 @@ pub use crate::window::Anchor;
 #[cfg(doc)]
 use crate::window::WindowControl;
 use crate::window::{Control, WindowState};
-use crate::{Alert, AlertAnswer, App, Commands, Config, Error, Event, paste, runloop};
+use crate::{
+  Alert, AlertAnswer, App, Commands, Config, Error, Event, defaults, paste, paths, runloop,
+};
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
 /// [crate::tray::Tray], [crate::hotkey::Hotkeys]), then the loop runs until [Main::quit].
@@ -42,6 +44,7 @@ use crate::{Alert, AlertAnswer, App, Commands, Config, Error, Event, paste, runl
 /// from the loop and the process exits after it, so `app` does not return. After [Main::quit]
 /// the hook runs once the loop has stopped, then `app` returns.
 pub fn app(info: AppInfo, start: impl FnOnce(&mut Main)) {
+  defaults::start(paths::config_dir(info.id).join("settings.json"));
   running(|| imp::run(&info, start));
 }
 
@@ -51,6 +54,7 @@ fn running(run: impl FnOnce()) {
     HOOKS.take();
     run();
     system::unwatch();
+    defaults::finish();
     HOOKS.take();
   });
 }
@@ -270,14 +274,15 @@ fn set_badge(count: Option<u32>, apply: fn(Option<u32>)) {
   }
 }
 
-/// The app ends: its quit hook runs (once), a paste's clipboard comes back ([crate::paste]),
-/// then the platform's `close` closes each window.
+/// The app ends: its quit hook runs (once), a paste's clipboard comes back ([crate::paste]), the
+/// settings are written ([crate::defaults]), then the platform's `close` closes each window.
 pub(crate) fn finish(close: impl Fn(u64)) {
   if let Some(f) = hooks(|h| h.quit.take()) {
     f(&mut Main::here());
   }
 
   paste::finish();
+  defaults::finish();
 
   for id in windows() {
     close(id);
