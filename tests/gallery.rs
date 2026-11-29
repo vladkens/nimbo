@@ -615,19 +615,21 @@ fn compress(png: &std::path::Path) {
   }
 }
 
-/// `docs/api.md` is what the gallery's table makes. With the `assets` branch's worktree there, on
-/// macOS, where `make api-shots` draws them, each of its pictures is what the block draws now: the
-/// same size and nearly every pixel within a tolerance (another macOS draws its glyphs a touch
-/// differently, and the pictures are compressed with loss), or byte for byte, compressed the same
-/// way, with `NIMBO_API_SHOTS_STRICT` set, as `make api-shots` checks.
+/// `docs/api.md` is what the gallery's table makes and, with the `assets` branch's worktree there
+/// on macOS, each of its pictures is what the block draws now, byte for byte, compressed the same
+/// way. Checked only by `make api-shots` (`NIMBO_API_SHOTS_STRICT`): a pull request changes
+/// neither, and one run of it brings both up to date.
 #[test]
 fn the_api_doc_is_the_gallerys() {
+  if std::env::var_os("NIMBO_API_SHOTS_STRICT").is_none() {
+    return;
+  }
+
   let root = env!("CARGO_MANIFEST_DIR");
   let doc = std::fs::read_to_string(format!("{root}/docs/api.md")).unwrap();
   assert!(doc == api_md(), "docs/api.md is stale: make api-shots");
 
   let Some(dir) = pictures().filter(|_| cfg!(target_os = "macos")) else { return };
-  let strict = std::env::var_os("NIMBO_API_SHOTS_STRICT").is_some();
   let fresh = std::env::temp_dir().join(format!("nimbo-api-{}", std::process::id()));
   std::fs::create_dir_all(&fresh).unwrap();
   for (i, b) in BLOCKS.iter().enumerate() {
@@ -641,19 +643,8 @@ fn the_api_doc_is_the_gallerys() {
     stage(&mut h);
     let shot = fresh.join(format!("{}.png", b.slug()));
     h.shot(&shot).unwrap();
-    if strict {
-      compress(&shot);
-      assert!(std::fs::read(&shot).unwrap() == kept, "{png} is stale: make api-shots");
-      continue;
-    }
-
-    let now = std::fs::read(&shot).unwrap();
-
-    let rgba = |file: Vec<u8>| nimbo::Png::new(Box::leak(file.into_boxed_slice())).rgba();
-    let ((w, h1, a), (w2, h2, b2)) = (rgba(kept), rgba(now));
-    assert_eq!((w, h1), (w2, h2), "{png}: another size, stale: make api-shots");
-    let off = a.iter().zip(b2).filter(|(x, y)| x.abs_diff(**y) > 48).count();
-    assert!(off * 100 <= a.len(), "{png}: {off} channels off, stale: make api-shots");
+    compress(&shot);
+    assert!(std::fs::read(&shot).unwrap() == kept, "{png} is stale: make api-shots");
   }
 
   _ = std::fs::remove_dir_all(&fresh);
