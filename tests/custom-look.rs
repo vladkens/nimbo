@@ -250,7 +250,7 @@ fn the_tabs_sit_in_the_title_bar_right_of_its_buttons() {
   let mut h = rill(Appearance::DARK);
   let bar = mac_titlebar("Rill", false);
   let lights = bar.buttons.unwrap();
-  h.set_titlebar(Some(bar));
+  h.set_titlebar(Some(bar.clone()));
   h.frame();
   let (band, tab) = (rect(&h, Id::of(BAND)), rect(&h, Id::of(TABS).key(("item", 0usize))));
   assert_eq!((band.y, band.h), (0.0, bar.height));

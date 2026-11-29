@@ -562,7 +562,7 @@ mod tests {
     let lights = bar.buttons.unwrap();
     for place in [MenuPlacement::Below, MenuPlacement::Over { start: Some(0) }] {
       let mut h = Harness::new(Low(place), Size::new(300.0, 240.0), 1.0);
-      h.rt.set_titlebar(Some(bar));
+      h.rt.set_titlebar(Some(bar.clone()));
       h.frame();
       h.click_id(Id::of("open"));
       for _ in 0..3 {

@@ -36,6 +36,7 @@ use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
+use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -373,6 +374,24 @@ pub fn send(id: u64, ev: Event) -> Option<bool> {
     w.sync_modal();
     used
   })
+}
+
+/// Asks window `id` for `c` as its app would ([crate::Runtime::control]), done at once; while it
+/// is busy up the stack, tried again a moment later from the loop.
+pub fn control(id: u64, c: Control) {
+  let Some(hwnd) = hwnd(id) else { return };
+  let mut c = Some(c);
+  with_window(hwnd, |w| c.take().map(|c| w.rt.control(c)));
+  match c {
+    Some(c) => post(Duration::from_millis(16), Box::new(move || control(id, c))),
+    None => _ = super::super::control::apply(hwnd),
+  }
+}
+
+/// Window `id` as the OS last told its app ([crate::WindowControl::state]); `None` while it is
+/// busy up the stack or gone.
+pub fn state(id: u64) -> Option<WindowState> {
+  with_window(hwnd(id)?, |w| w.rt.window_state())
 }
 
 /// Runs `f` on window `id`'s app if it is not busy, then redraws the window.

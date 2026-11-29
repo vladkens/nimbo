@@ -24,6 +24,7 @@ use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
+use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
 /// The thread GTK runs on.
@@ -85,6 +86,26 @@ pub fn send(id: u64, ev: Event) -> Option<bool> {
     w.sync();
     Some(used)
   })
+}
+
+/// Asks window `id` for `c` as its app would ([crate::Runtime::control]), done at once (GTK asks
+/// the window manager); while it is busy up the stack, tried again a moment later.
+pub fn control(id: u64, c: Control) {
+  let Some(win) = slot(id, |s| s.win.clone()) else { return };
+  as_window(id, || match win.try_borrow_mut() {
+    Ok(mut w) => {
+      w.rt.control(c);
+      w.sync();
+    }
+    Err(_) => post(Duration::from_millis(16), Box::new(move || control(id, c))),
+  });
+}
+
+/// Window `id` as the OS last told its app ([crate::WindowControl::state]); `None` while it is
+/// busy up the stack or gone.
+pub fn state(id: u64) -> Option<WindowState> {
+  let win = slot(id, |s| s.win.clone())?;
+  win.try_borrow().ok().map(|w| w.rt.window_state())
 }
 
 /// Runs `f` on window `id`'s app if it is not busy, then redraws the window.

@@ -22,10 +22,15 @@ use crate::text::edit::utf16_len;
 use crate::text::{Font, Metrics};
 use crate::ui::a11y::A11yTree;
 use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput};
+use crate::window::{Control, WindowState};
 use crate::{Error, Modifiers, TitleBar, cpu};
 
 /// A display refresh at 120 Hz, the step of [Harness::wait].
 pub(crate) const TICK: Duration = Duration::from_nanos(8_333_333);
+
+/// The work area of the screen the harness plays its window on: where it centres, zooms and
+/// goes full screen ([Harness::window]).
+pub(crate) const SCREEN: Size = Size::new(1440.0, 900.0);
 
 /// Runs an app headless: scripted input in, app state, the last frame's elements and rendered
 /// pixels out, all from the public API, so the frame's internals can change under the tests.
@@ -34,6 +39,10 @@ pub struct Harness<A> {
   pub(crate) cpu: cpu::Renderer,
   /// The system alerts taken from the runtime, not answered yet, in the order asked.
   alerts: VecDeque<(Id, Alert<usize>)>,
+  /// The window's title as the app last asked ([crate::WindowControl::set_title]), and its place
+  /// and size before it zoomed or went full screen.
+  title: String,
+  before: Option<(Option<Point>, Size)>,
 }
 
 impl<A: App> Harness<A> {
@@ -42,8 +51,11 @@ impl<A: App> Harness<A> {
   pub fn new(app: A, size: Size, scale: f32) -> Self {
     locale::set_thread(Locale::Tag("en"), &[]);
     let clock = Clock::Virtual(Duration::ZERO);
-    let rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
-    Self { rt, cpu: cpu::Renderer::new(), alerts: VecDeque::new() }
+    let mut rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
+    // Centred on the screen, as a window opens.
+    rt.ui.window.state = WindowState { position: Some(center(size)), size, ..Default::default() };
+    let cpu = cpu::Renderer::new();
+    Self { rt, cpu, alerts: VecDeque::new(), title: String::new(), before: None }
   }
 
   /// The app, to read its state.
@@ -109,9 +121,18 @@ impl<A: App> Harness<A> {
   }
 
   /// Resizes the view to `size` points at `scale`, as a window resized or moved to another
-  /// screen does.
+  /// screen does, and tells the app ([Event::Window]).
   pub fn resize(&mut self, size: Size, scale: f32) {
     self.rt.resize(size, scale);
+    let s = self.rt.window_state();
+    self.rt.event(Event::Window(WindowState { size, ..s }));
+  }
+
+  /// The window as the harness plays it, on a 1440 × 900 screen after each event and frame: its
+  /// state ([crate::WindowControl::state]) and the title the app asked last (empty before any).
+  /// Zoomed and in full screen it fills the screen, then goes back as it was.
+  pub fn window(&self) -> (WindowState, &str) {
+    (self.rt.window_state(), &self.title)
   }
 
   /// Asks for a frame though nothing changed, as a window's expose does.
@@ -127,7 +148,9 @@ impl<A: App> Harness<A> {
   /// Sends `ev` as the window would; returns whether it was used. The other inputs are made of
   /// it.
   pub fn event(&mut self, ev: Event) -> bool {
-    self.rt.event(ev)
+    let used = self.rt.event(ev);
+    self.apply_controls();
+    used
   }
 
   /// Answers the file panel the app asked for ([crate::Ui::file_dialog]) as the person would,
@@ -473,6 +496,7 @@ impl<A: App> Harness<A> {
   /// again after a frame that asked for one, which is then built again at the new size.
   pub fn frame(&mut self) -> bool {
     self.apply_resize();
+    self.apply_controls();
     if !self.rt.needs_frame() {
       return false;
     }
@@ -486,7 +510,7 @@ impl<A: App> Harness<A> {
   fn build(&mut self) -> bool {
     let mut again = self.rt.frame();
     self.cpu.sync(&mut self.rt.text, &mut self.rt.images);
-    if self.apply_resize() | self.apply_toolbar() {
+    if self.apply_resize() | self.apply_toolbar() | self.apply_controls() {
       again = self.rt.frame();
       self.cpu.sync(&mut self.rt.text, &mut self.rt.images);
     }
@@ -498,7 +522,7 @@ impl<A: App> Harness<A> {
   fn apply_resize(&mut self) -> bool {
     let Some(size) = self.rt.take_resize() else { return false };
     let scale = self.rt.scale;
-    self.rt.resize(size, scale);
+    self.resize(size, scale);
     true
   }
 
@@ -506,14 +530,67 @@ impl<A: App> Harness<A> {
   /// back without one, as a window does; returns whether it changed.
   fn apply_toolbar(&mut self) -> bool {
     let Some(bar) = self.rt.titlebar() else { return false };
-    let mac = mac_titlebar(bar.title, self.rt.toolbar());
-    let played = [false, true].map(|t| mac_titlebar(bar.title, t)).contains(&bar);
-    if !played || bar == mac {
+    let mac = mac_titlebar(&bar.title, self.rt.toolbar());
+    let played = [false, true].map(|t| mac_titlebar(&bar.title, t)).contains(bar);
+    if !played || *bar == mac {
       return false;
     }
 
     self.rt.set_titlebar(Some(mac));
     true
+  }
+
+  /// Plays what the app asked of its window ([Harness::window]) and tells it the window's new
+  /// state; returns whether the window resized.
+  fn apply_controls(&mut self) -> bool {
+    let asked = self.rt.take_controls();
+    if asked.is_empty() {
+      return false;
+    }
+
+    let mut s = self.rt.window_state();
+    for c in asked {
+      let placed = !(s.minimized || s.zoomed || s.full_screen);
+      match c {
+        Control::Title(t) => {
+          if let Some(bar) = &self.rt.titlebar() {
+            self.rt.set_titlebar(Some(TitleBar::new(bar.height, t.clone(), bar.buttons)));
+          }
+
+          self.title = t;
+        }
+        Control::Center if placed => s.position = Some(center(s.size)),
+        Control::Position(at) if placed => s.position = Some(at),
+        Control::Minimize => s.minimized = true,
+        Control::Zoom if !s.minimized && !s.full_screen => {
+          s.zoomed = !s.zoomed;
+          self.fill(s.zoomed, &mut s);
+        }
+        Control::FullScreen if !s.minimized => {
+          // Out of full screen it is as before it zoomed.
+          (s.full_screen, s.zoomed) = (!s.full_screen, false);
+          self.fill(s.full_screen, &mut s);
+        }
+        _ => {}
+      }
+    }
+
+    let resized = s.size != self.rt.size;
+    let scale = self.rt.scale;
+    self.rt.resize(s.size, scale);
+    self.rt.event(Event::Window(s));
+    resized
+  }
+
+  /// Fills the screen with window `s` (`on`), keeping its place and size before unless kept
+  /// already, or gives them back.
+  fn fill(&mut self, on: bool, s: &mut WindowState) {
+    if on {
+      self.before.get_or_insert((s.position, s.size));
+      (s.position, s.size) = (Some(Point::new(0.0, 0.0)), SCREEN);
+    } else if let Some((at, size)) = self.before.take() {
+      (s.position, s.size) = (at, size);
+    }
   }
 
   /// Renders the current state offscreen and reads the pixels back. A frame that dropped glyphs
@@ -534,6 +611,11 @@ impl<A: App> Harness<A> {
   pub fn shot(&mut self, path: &Path) -> Result<(), Error> {
     self.render().save_png(path)
   }
+}
+
+/// Where a window of `size` sits centred on the [SCREEN].
+fn center(size: Size) -> Point {
+  Point::new(((SCREEN.w - size.w) / 2.0).round(), ((SCREEN.h - size.h) / 2.0).round())
 }
 
 #[cfg(test)]

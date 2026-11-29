@@ -23,6 +23,7 @@
 
 mod alert;
 mod app;
+mod control;
 mod dbus;
 mod display;
 mod dl;
@@ -238,10 +239,14 @@ struct Win {
   next_tick: i64,
   /// The GLib timeout for the runtime's next timer, and when it fires.
   timer: Option<(c_uint, Instant)>,
-  /// The user can resize it ([Config::resizable]) down to `min`, which a size the app asks for
-  /// lowers.
+  /// The user can resize it ([Config::resizable]) between `min` and `max`, which a size the app
+  /// asks for widens ([control]).
   resizable: bool,
   min: Size,
+  max: Option<Size>,
+  /// What GTK draws around the area, in its pixels: its title bar and, on Wayland, the shadow,
+  /// which GTK's largest size takes in ([Win::limit]).
+  edge: [c_int; 2],
   /// The zoom its points are at ([settings::zoom]): the desktop's, from the next [Win::fit]
   /// after it changed.
   zoom: f32,
@@ -459,7 +464,9 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     (g.gtk_container_add)(window, area);
     (g.gtk_widget_grab_focus)(area);
     connect_id(window, c"delete-event", on_delete as Fp, 0, id);
-    connect_id(window, c"window-state-event", on_state as Fp, 0, id);
+    connect_id(window, c"window-state-event", control::on_changed as Fp, 0, id);
+    connect_id(window, c"configure-event", control::on_changed as Fp, 0, id);
+    connect_id(area, c"size-allocate", control::on_changed as Fp, 0, id);
     connect_id(area, c"draw", on_draw as Fp, 0, id);
     connect_id(area, c"event", on_event as Fp, 0, id);
     files::dest(area, id);
@@ -493,6 +500,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     timer: None,
     resizable: cfg.resizable,
     min,
+    max: cfg.max(),
+    edge: [0, 0],
     zoom,
     overlay: cfg.overlay,
     input: Input::new(id),
@@ -506,6 +515,13 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   let win = Rc::new(RefCell::new(win));
   WINS.with_borrow_mut(|ws| {
     ws.push(Slot { id, window, area, win, surface, shown: false, overlay: cfg.overlay })
+  });
+  // Its largest size, and its state before it shows.
+  as_window(id, || {
+    with((), |w| {
+      w.limit();
+      w.tell();
+    })
   });
   if !cfg.hidden {
     front(id);
@@ -678,6 +694,7 @@ impl Win {
     self.drain_ime();
     self.sync_ime();
     self.apply_resize();
+    self.apply_controls();
     if let Some(d) = self.rt.take_file_dialog()
       && let Err(e) = files::show(self.id, self.window, &d)
     {
@@ -780,62 +797,6 @@ impl Win {
     }
 
     self.apply_resize();
-  }
-
-  /// Takes the size the app asked for ([Runtime::take_resize]): a resizable window is resized
-  /// to it (GTK leaves its own title bar out of the size), its least size lowered with it; a
-  /// fixed one gets it as the area's size, which GTK fits the window to.
-  fn apply_resize(&mut self) {
-    let Some(size) = self.rt.take_resize() else { return };
-    if self.resizable && (self.min.w > size.w || self.min.h > size.h) {
-      self.min = Size::new(self.min.w.min(size.w), self.min.h.min(size.h));
-      let [w, h] = gtk_px(self.min, self.zoom);
-      unsafe { (gtk().gtk_widget_set_size_request)(self.area, w, h) };
-    }
-
-    self.set_size(size);
-  }
-
-  /// Takes the desktop's zoom ([settings::zoom]) if it changed: the window keeps its size in
-  /// points, and its least size and an overlay's margin.
-  fn fit(&mut self) {
-    let zoom = settings::zoom();
-    if std::mem::replace(&mut self.zoom, zoom) == zoom {
-      return;
-    }
-
-    if self.resizable {
-      let [w, h] = gtk_px(self.min, zoom);
-      unsafe { (gtk().gtk_widget_set_size_request)(self.area, w, h) };
-    }
-
-    if let Some(anchor) = self.overlay {
-      overlay::margin(self.window, anchor, zoom);
-    }
-
-    self.set_size(self.rt.size);
-  }
-
-  /// Sizes the window, or a fixed one's area, to `size` points; a hidden one's runtime takes
-  /// them at once ([Win::size]).
-  fn set_size(&mut self, size: Size) {
-    let g = gtk();
-    let [w, h] = gtk_px(size, self.zoom);
-    match self.resizable {
-      true => unsafe { (g.gtk_window_resize)(self.window, w, h) },
-      false => unsafe { (g.gtk_widget_set_size_request)(self.area, w, h) },
-    }
-
-    if !self.mapped() {
-      let scale = self.device_scale() as f32 * self.zoom;
-      self.rt.resize(size, scale);
-    }
-
-    if let Some(anchor) = self.overlay {
-      overlay::place(self.window, size, anchor, false, self.zoom);
-    }
-
-    self.rt.redraw();
   }
 
   /// Shows the runtime's cursor over the area: the theme's, by its CSS name.
@@ -1018,12 +979,6 @@ unsafe extern "C" fn on_timer(data: P) -> c_int {
 /// A wake from another thread; while the window is busy, the sync after the call that holds it
 /// sees the wake.
 unsafe extern "C" fn on_wake(data: P) -> c_int {
-  with_data(data, (), |_| {});
-  FALSE
-}
-
-/// Minimized or shown again: frames stop or go on.
-unsafe extern "C" fn on_state(_: P, _: P, data: P) -> c_int {
   with_data(data, (), |_| {});
   FALSE
 }

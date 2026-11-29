@@ -20,7 +20,10 @@
 //!     again), `close(id)` (its runtime dropped, then its close callback from
 //!     `crate::shell::closed(id)`), `with_app(id, f: &mut dyn FnMut(&mut dyn App)) -> bool` (not
 //!     while the window is busy up the stack; redraws), `send(id, ev: Event) -> Option<bool>` (the
-//!     event to its runtime, as input is; `None` while it is busy up the stack or gone);
+//!     event to its runtime, as input is; `None` while it is busy up the stack or gone),
+//!     `control(id, c: Control)` ([crate::Window::zoom] and the rest: `Runtime::control`, then done
+//!     as the window's own asks are, below; busy up the stack, tried again a moment later) and
+//!     `state(id) -> Option<WindowState>` (the runtime's `window_state`; `None` while busy);
 //!   - an overlay (`cfg.overlay`, [crate::Config::overlay]): no frame, transparent (the renderer's
 //!     `transparent`, the buffer's alpha composited), click-through, never key or active, above
 //!     full-screen apps on every Space or workspace, not in the Dock, taskbar or window cycling;
@@ -67,9 +70,22 @@
 //!     double-click as `AppleActionOnDoubleClick` says) and never reaches the app;
 //!   - window size from the app: after each event and frame, `Runtime::take_resize` is a content
 //!     size the app asked for ([crate::Ui::set_window_size]); resize the window to it, resizable or
-//!     not, lowering the least size with it (macOS: `setFrame:display:` keeping the top edge;
-//!     Windows: `SetWindowPos` keeping the top-left corner; Linux: `gtk_window_resize`, a fixed
-//!     window's area's size request);
+//!     not, lowering the least size and raising the largest with it (macOS: `setFrame:display:`
+//!     keeping the top edge; Windows: `SetWindowPos` keeping the top-left corner; Linux:
+//!     `gtk_window_resize`, a fixed window's area's size request); the largest content size
+//!     `cfg.max()` (macOS `contentMaxSize`, Windows `WM_GETMINMAXINFO`'s track and maximized sizes,
+//!     Linux GDK's geometry hints);
+//!   - window control from the app ([crate::WindowControl]): after each event and frame, outside
+//!     the runtime's borrow, `Runtime::take_controls` in order: the title (a unified window's
+//!     [crate::TitleBar] reads it back), centring and moving the frame's top-left in points from
+//!     the main screen's (not while minimized, zoomed or in full screen, nor on Wayland),
+//!     minimizing, zooming (maximizing) and full screen toggled (neither for a fixed window); an
+//!     overlay takes the title only (macOS `NSWindow`'s `center`, `setFrameTopLeftPoint:`,
+//!     `miniaturize:`, `zoom:`, `toggleFullScreen:`; Windows `SetWindowPos`, `ShowWindow` and a
+//!     borderless window over the monitor; GTK's `gtk_window_*`); the window's state as
+//!     `Event::Window` once as it opens and on each move, resize, minimize, zoom or full screen
+//!     (macOS the window delegate's `windowDidMove:` and the rest; Windows `WM_MOVE`, `WM_SIZE`;
+//!     GTK `configure-event`, `window-state-event`), the runtime dropping repeats;
 //!   - input: OS events to [crate::Event] in points, y down from the view's top left: mouse (moves,
 //!     buttons with click counts, exit), scroll (`precise` and phases for trackpads, wheel lines ×
 //!     [crate::WHEEL_LINE]), pinch, modifiers (none once the focus goes: their changes then go to

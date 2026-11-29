@@ -46,7 +46,7 @@ use nimbo::a11y::{Action, Role};
 use nimbo::harness::Image;
 use nimbo::{
   AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
-  Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
+  Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -1300,4 +1300,63 @@ fn the_keychain_block_stores_reads_and_deletes() {
   assert_eq!(keychain::get("com.example.gallery", "ann"), Ok(Some(b"secret".to_vec())));
   says(&mut h, "Delete", "Deleted");
   says(&mut h, "Read", "Nothing stored");
+}
+
+/// The window control block's buttons ask the gallery's window, which the harness plays on a
+/// 1440 × 900 screen: it moves while placed, zooms and goes full screen over the screen and back
+/// as it was, and minimizes; the line under them follows.
+#[test]
+fn the_window_block_moves_zooms_and_minimizes_the_window() {
+  let mut h = gallery(page("Window control"), false);
+  let press = |h: &mut H, name: &str| {
+    let id = find(h, Role::Button, name);
+    h.click_id(id);
+    h.frame();
+    h.window().0
+  };
+  let (size, corner) = (Size::new(720.0, 600.0), Some(Point::new(0.0, 0.0)));
+  let s = press(&mut h, "Top Left");
+  assert_eq!((s.position, s.size), (Some(Point::new(40.0, 40.0)), size));
+  assert_eq!(press(&mut h, "Center").position, Some(Point::new(360.0, 150.0)));
+
+  let s = press(&mut h, "Zoom");
+  assert_eq!((s.zoomed, s.size, s.position), (true, Size::new(1440.0, 900.0), corner));
+  let line = "At 0, 0 · 1440 × 900 · zoomed";
+  assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
+  assert_eq!(press(&mut h, "Top Left").position, corner, "zoomed, it stays");
+  let s = press(&mut h, "Zoom");
+  assert_eq!((s.zoomed, s.size, s.position), (false, size, Some(Point::new(360.0, 150.0))));
+
+  let s = press(&mut h, "Full Screen");
+  assert_eq!((s.full_screen, s.size), (true, Size::new(1440.0, 900.0)));
+  assert!(!press(&mut h, "Zoom").zoomed, "no zoom in full screen");
+  let s = press(&mut h, "Full Screen");
+  assert_eq!((s.full_screen, s.size), (false, size));
+  assert!(press(&mut h, "Minimize").minimized);
+}
+
+/// The block's field titles the gallery's window as it is typed in.
+#[test]
+fn the_window_block_titles_the_window() {
+  let mut h = gallery(page("Window control"), false);
+  assert_eq!(h.window().1, "Gallery");
+  let (_, r) = node(&h, Role::TextField, "Title");
+  h.click(r.x + r.w - 4.0, r.y + r.h / 2.0);
+  h.type_text(" 2");
+  h.frame();
+  assert_eq!(h.window().1, "Gallery 2");
+}
+
+/// What the OS tells of the window shows in the block's line: the view read it, so a move
+/// redraws it.
+#[test]
+fn the_window_block_shows_the_window_as_told() {
+  let mut h = gallery(page("Window control"), false);
+  let mut s = h.window().0;
+  s.position = Some(Point::new(12.0, 34.0));
+  assert!(h.event(Event::Window(s)));
+  assert!(h.needs_frame());
+  h.frame();
+  let line = "At 12, 34 · 720 × 600";
+  assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
 }

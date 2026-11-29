@@ -14,6 +14,7 @@
 
 mod alert;
 mod app;
+mod control;
 mod files;
 pub mod image;
 mod input;
@@ -34,6 +35,7 @@ pub use app::{
   activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source, keychain,
   known_folder, open, os_version, paste, post, shell, tray, uninstall,
 };
+use control::apply_resize;
 pub use settings::{appearance, date_pattern, languages, today};
 use windows_sys::Win32::Foundation::{
   CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
@@ -216,10 +218,13 @@ struct Window {
   ime_at: Option<Rect>,
   /// The cursor last set.
   cursor: Cursor,
-  /// The least content size in points ([Config::min]) and the window's style, for
-  /// WM_GETMINMAXINFO.
+  /// The least and largest content size in points ([Config::min], [Config::max]) and the
+  /// window's style, for WM_GETMINMAXINFO ([control::limits]).
   min: Size,
+  max: Option<Size>,
   style: WINDOW_STYLE,
+  /// In full screen: the style and placement to go back to ([control]).
+  full: Option<control::Full>,
   /// The system's light or dark mode and accent last sent.
   look: Appearance,
   /// Takes the files dragged onto the window while held.
@@ -509,6 +514,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     // So are a file dialog, an alert and a context menu asked for, which run the messages until
     // closed.
     apply_resize(hwnd);
+    control::apply(hwnd);
     files::apply(hwnd);
     alert::apply(hwnd);
     app::menu::apply(hwnd);
@@ -554,20 +560,13 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       0
     }
     WM_ERASEBKGND => 1,
+
     WM_GETMINMAXINFO => {
-      // The least window size: the content's at the window's DPI, plus the frame. Sent before
-      // the window is stored too, when it has none yet.
-      let Some((min, style)) = with(|w| (w.min, w.style)) else { return def() };
-      let dpi = unsafe { GetDpiForWindow(hwnd) };
-      let k = dpi as f32 / 96.0;
-      let (w, h) = ((min.w * k).ceil() as i32, (min.h * k).ceil() as i32);
-      let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-      unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
       // SAFETY: lParam points to the MINMAXINFO to fill.
-      let info = unsafe { &mut *(lp as *mut MINMAXINFO) };
-      info.ptMinTrackSize.x = rc.right - rc.left;
-      info.ptMinTrackSize.y = rc.bottom - rc.top;
-      0
+      match control::limits(hwnd, unsafe { &mut *(lp as *mut MINMAXINFO) }) {
+        true => 0,
+        false => def(),
+      }
     }
     WM_SIZE => {
       // Minimized, or resized while hidden ([crate::Window::hide]): no frames until it shows.
@@ -584,6 +583,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
           false => w.render(),
           true => _ = w.sync_size(),
         }
+
+        w.tell();
       });
       0
     }
@@ -621,6 +622,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if monitor != w.monitor {
           w.retime();
         }
+
+        w.tell();
       });
       0
     }
@@ -810,40 +813,18 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     ime_at: None,
     cursor: Cursor::Arrow,
     min: cfg.min(),
+    max: cfg.max(),
     style,
+    full: None,
     look,
     drops,
     armed: None,
     target,
   };
   WINDOWS.with_borrow_mut(|ws| ws.push((hwnd, Rc::new(RefCell::new(window)))));
+  // Its place on the screen, before the first frame.
+  with_window(hwnd, |w| w.tell());
   hwnd
-}
-
-/// Resizes the client area to the size the app asked for ([Runtime::take_resize]) at the
-/// window's DPI, keeping its top-left corner; the least size comes down with it first, as
-/// WM_GETMINMAXINFO holds SetWindowPos to it too. Outside the window's borrow: WM_SIZE draws.
-fn apply_resize(hwnd: HWND) -> bool {
-  let want = with(|w| {
-    let size = w.rt.take_resize()?;
-    w.min = Size::new(w.min.w.min(size.w), w.min.h.min(size.h));
-    Some((size, w.style))
-  });
-  let Some((size, style)) = want.flatten() else { return false };
-
-  let dpi = unsafe { GetDpiForWindow(hwnd) };
-  let k = dpi as f32 / 96.0;
-  let (w, h) = ((size.w * k).round() as i32, (size.h * k).round() as i32);
-  let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-  unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
-  let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
-  let (cx, cy) = (rc.right - rc.left, rc.bottom - rc.top);
-  unsafe { SetWindowPos(hwnd, null_mut(), 0, 0, cx, cy, flags) };
-  if let Some(anchor) = with(|w| w.overlay).flatten() {
-    place(hwnd, anchor, false);
-  }
-
-  true
 }
 
 /// Shows overlay `hwnd` at `anchor` on the monitor with the pointer, over other windows,
@@ -891,15 +872,15 @@ fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
   unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, px(size.w), px(size.h), SWP_NOACTIVATE) };
 }
 
-/// Draws the frame due and applies a size the app asked for, before it and in it, then a file
-/// dialog, alerts or a context menu; returns how long the loop may sleep (`None`: until a message).
-/// A size asked for in the frame draws another through WM_SIZE, as a dialog's answer wants one, and
-/// the sleep follows that: what it wants (an animation, a timer) would otherwise wait for the next
-/// message.
+/// Draws the frame due and applies what the app asked for before and in it (a size, window
+/// controls, a file dialog, alerts, a context menu); returns how long the loop may sleep (`None`:
+/// until a message), which follows the frame a size asked in the frame draws through WM_SIZE.
 fn settle(hwnd: HWND) -> Option<Duration> {
   apply_resize(hwnd);
+  control::apply(hwnd);
   let wait = with(|w| w.tick()).flatten();
-  match apply_resize(hwnd) | files::apply(hwnd) | alert::apply(hwnd) | app::menu::apply(hwnd) {
+  let asked = apply_resize(hwnd) | control::apply(hwnd) | files::apply(hwnd) | alert::apply(hwnd);
+  match asked | app::menu::apply(hwnd) {
     true => with(|w| w.wait()).flatten(),
     false => wait,
   }

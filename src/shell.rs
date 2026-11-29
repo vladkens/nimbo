@@ -18,6 +18,7 @@ use std::marker::PhantomData;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::geom::Point;
 pub use crate::info::{AppInfo, Presence};
 use crate::instance::{Instance, Message, OPEN, QUIT};
 use crate::locale::{self, Locale, Localizations};
@@ -26,6 +27,9 @@ use crate::platform;
 use crate::platform::shell as imp;
 use crate::system::{self, Change};
 pub use crate::window::Anchor;
+#[cfg(doc)]
+use crate::window::WindowControl;
+use crate::window::{Control, WindowState};
 use crate::{Alert, AlertAnswer, App, Commands, Config, Error, Event, paste, runloop};
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
@@ -551,6 +555,43 @@ impl<A: App + 'static> Window<A> {
   /// [Window::front] shows it again. How an overlay goes away.
   pub fn hide(&self) {
     imp::hide(self.id.0);
+  }
+
+  /// The window as the OS last told it ([WindowState]); `None` when it is closed, or busy further
+  /// up the stack (from inside its own event or view, where [crate::Ui::window] has it).
+  pub fn state(&self) -> Option<WindowState> {
+    imp::state(self.id.0)
+  }
+
+  /// The window's title from now on ([WindowControl::set_title]), until its view asks for
+  /// another.
+  pub fn set_title(&self, title: impl Into<String>) {
+    imp::control(self.id.0, Control::Title(title.into()));
+  }
+
+  /// Centres the window on its screen ([WindowControl::center]).
+  pub fn center(&self) {
+    imp::control(self.id.0, Control::Center);
+  }
+
+  /// Moves the window's top-left corner to `at` ([WindowControl::set_position]).
+  pub fn set_position(&self, at: Point) {
+    imp::control(self.id.0, Control::Position(at));
+  }
+
+  /// Minimizes the window ([WindowControl::minimize]); [Window::front] brings it back.
+  pub fn minimize(&self) {
+    imp::control(self.id.0, Control::Minimize);
+  }
+
+  /// Zooms the window to fill the screen, or back ([WindowControl::zoom]).
+  pub fn zoom(&self) {
+    imp::control(self.id.0, Control::Zoom);
+  }
+
+  /// Takes the window into full screen, or out of it ([WindowControl::toggle_full_screen]).
+  pub fn toggle_full_screen(&self) {
+    imp::control(self.id.0, Control::FullScreen);
   }
 
   /// Closes the window: its runtime and app are dropped, its close callback runs.

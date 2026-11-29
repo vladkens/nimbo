@@ -149,6 +149,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
+  b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1732,15 +1733,15 @@ mod pages {
   }
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
-    //! bar, a request for the user's attention, the count on the app's icon, tooltips and a help
-    //! style of the gallery's own.
+    //! bar, a request for the user's attention, the count on the app's icon, the gallery's window
+    //! controlled from its page, tooltips and a help style of the gallery's own.
 
     use std::time::Duration;
 
     use nimbo::{
       Alert, AlertAnswer, Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands,
-      Dialog, FileDialog, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Shortcut, Style,
-      TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, px,
+      Dialog, FileDialog, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, Shortcut,
+      Style, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, px,
     };
 
     use super::{ALERT, DIALOG, Gallery, Shown, line};
@@ -1954,6 +1955,46 @@ mod pages {
             }
 
             ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
+          }),
+
+          // The gallery's own window: its title follows the field, the buttons ask the OS, and
+          // the line under them is the window as the OS last told it.
+          "Window control" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.title, "Title"));
+              ui.window().set_title(&self.title);
+              ui.row(Style::new().gap(8.0), |ui| {
+                if ui.button("Center").clicked {
+                  ui.window().center();
+                }
+
+                if ui.button("Top Left").clicked {
+                  ui.window().set_position(Point::new(40.0, 40.0));
+                }
+
+                if ui.button("Minimize").clicked {
+                  ui.window().minimize();
+                }
+
+                if ui.button("Zoom").clicked {
+                  ui.window().zoom();
+                }
+
+                if ui.button("Full Screen").clicked {
+                  ui.window().toggle_full_screen();
+                }
+              });
+
+              let s = ui.window().state();
+              let at = s.position.map_or("Where: not told".into(), |p| {
+                format!("At {}, {}", p.x.round(), p.y.round())
+              });
+              let (w, h) = (s.size.w.round(), s.size.h.round());
+              let how = [(s.zoomed, " · zoomed"), (s.full_screen, " · full screen")];
+              let how: String = how.iter().filter(|h| h.0).map(|h| h.1).collect();
+              ui.text(format_args!("{at} · {w} × {h}{how}"), t.muted().nowrap());
+            });
           }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
             ui.help("Saves it").button("Save");
@@ -2447,6 +2488,8 @@ pub struct Gallery {
   pub size: Size,
   pub view: u8,
   pub name: String,
+  /// The window control block's title for the gallery's window.
+  pub title: String,
   pub key: String,
   /// The keychain block's last answer.
   pub vault: String,
@@ -2555,6 +2598,7 @@ impl Default for Gallery {
       size: Size::Medium,
       view: 0,
       name: "Alex".into(),
+      title: "Gallery".into(),
       key: "secret".into(),
       vault: "Nothing read yet".into(),
       query: "Switches".into(),

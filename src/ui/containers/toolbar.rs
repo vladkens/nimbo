@@ -261,11 +261,11 @@ mod tests {
   #[test]
   fn the_items_follow_the_lights_where_the_platform_puts_them() {
     let lights = Rect::new(20.0, 12.0, 52.0, 12.0);
-    let h = bar(Some(TitleBar { height: 40.0, title: "", buttons: Some(lights) }));
+    let h = bar(Some(TitleBar::new(40.0, "", Some(lights))));
     let toggle = h.rect(Id::of("toggle")).unwrap();
     assert_eq!((toggle.x, mid(toggle).y), (72.0 + AFTER_BUTTONS, 18.0));
     // In full screen there are none over the content: the items from the band's end.
-    let mut h = bar(Some(TitleBar { height: 0.0, title: "", buttons: None }));
+    let mut h = bar(Some(TitleBar::new(0.0, "", None)));
     let toggle = h.rect(Id::of("toggle")).unwrap();
     assert_eq!((toggle.x, mid(toggle).y), (LEAD, TOOLBAR_HEIGHT / 2.0));
     // Nor does the band move a window in full screen, or take the presses of the content under it.

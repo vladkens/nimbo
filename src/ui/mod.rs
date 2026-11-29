@@ -88,7 +88,7 @@ use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
 use crate::text::{Font, Metrics, TextSystem};
-use crate::{Alert, FileDialog, TitleBar, WindowToolbarStyle, character_palette};
+use crate::{Alert, FileDialog, TitleBar, WindowControl, WindowToolbarStyle, character_palette};
 
 /// Which way focus moves among the focusable elements ([Ui::focus_next]): Tab and Shift-Tab,
 /// as SwiftUI's `FocusDirection`.
@@ -180,6 +180,8 @@ pub(crate) struct UiState {
   pub(crate) selecting: Vec<(Id, EndSelection)>,
   /// The title bar over the content ([Ui::titlebar]).
   pub(crate) titlebar: Option<TitleBar>,
+  /// The window as the OS told and what the app asked of it ([Ui::window]).
+  pub(crate) window: WindowControl,
   /// The view asked for a toolbar's title bar ([Ui::window_toolbar_style]): the platform gives
   /// the title bar a toolbar's height.
   pub(crate) toolbar: bool,
@@ -254,6 +256,7 @@ impl Default for UiState {
       lent: Vec::new(),
       selecting: Vec::new(),
       titlebar: None,
+      window: WindowControl::default(),
       toolbar: false,
       pictures: Vec::new(),
       grab: None,
@@ -598,7 +601,12 @@ impl<'a> Ui<'a> {
   /// ([crate::Config::unified]): its height, the window's title and where the window's buttons
   /// are; `None` for any other.
   pub fn titlebar(&self) -> Option<TitleBar> {
-    self.st.titlebar
+    self.st.titlebar.clone()
+  }
+
+  /// The window the view runs in ([WindowControl]): its state, and what the app asks of it.
+  pub fn window(&mut self) -> &mut WindowControl {
+    &mut self.st.window
   }
 
   /// How the title bar shows a toolbar this frame ([WindowToolbarStyle]), as SwiftUI's

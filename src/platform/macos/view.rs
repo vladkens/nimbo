@@ -717,9 +717,7 @@ impl View {
       super::shell::quit();
     }
 
-    self.apply_resize();
-    self.apply_panels();
-    self.show_menu();
+    self.apply_asks();
     if self.ivars().rewake.take() {
       self.wake();
     }
@@ -928,9 +926,7 @@ impl View {
 
     a11y::sync(self);
     self.sync_ime();
-    self.apply_resize();
-    self.apply_panels();
-    self.show_menu();
+    self.apply_asks();
     if self.ivars().rewake.take() {
       self.wake();
     }
@@ -1052,8 +1048,8 @@ impl View {
     st.wake.disarm();
     // The title bar as AppKit lays it out now: the traffic lights move with a toolbar and go in
     // full screen.
-    if let (Some(bar), Some(window)) = (st.rt.titlebar(), self.window()) {
-      st.rt.set_titlebar(Some(titlebar::read(self, &window, bar.title)));
+    if let (Some(_), Some(window)) = (st.rt.titlebar(), self.window()) {
+      st.rt.set_titlebar(Some(titlebar::read(self, &window)));
     }
 
     st.rt.resize(size, scale);

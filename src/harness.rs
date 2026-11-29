@@ -18,9 +18,9 @@ use crate::{Code, Error, Modifiers, TitleBar, png};
 /// macOS's title bar over a unified window's content, measured on macOS 27: 32 high with the
 /// traffic lights (three of 14, 9 apart) 9 from the top-left corner; with a toolbar
 /// ([crate::Ui::toolbar]) 52 high, the lights 19 in, centred on it.
-pub fn mac_titlebar(title: &'static str, toolbar: bool) -> TitleBar {
+pub fn mac_titlebar(title: &str, toolbar: bool) -> TitleBar {
   let (height, at) = if toolbar { (52.0, 19.0) } else { (32.0, 9.0) };
-  TitleBar { height, title, buttons: Some(Rect::new(at, at, 60.0, 14.0)) }
+  TitleBar::new(height, title, Some(Rect::new(at, at, 60.0, 14.0)))
 }
 
 /// A node of the last frame as assistive technology reads it ([crate::Harness::find]).

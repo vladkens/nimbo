@@ -12,6 +12,7 @@ use crate::geom::{Color, Point};
 use crate::keys::{Command, KeyEvent};
 use crate::system::Change;
 use crate::ui::{Action, Id, Role};
+use crate::window::WindowState;
 use crate::{Code, Modifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +98,10 @@ pub enum Event {
   },
   /// The window became or stopped being the key window.
   Focus(bool),
+  /// The window moved or resized, was minimized, zoomed or taken into full screen, or back: its
+  /// state now ([crate::WindowControl::state]), also once as it opens. The runtime drops
+  /// repeats; a view that read the state is drawn again, as is one whose app used the event.
+  Window(WindowState),
   /// An input method composing or committing text, for the focused text field.
   Ime(Ime),
   /// The OS's light or dark setting or accent colour changed, or is first known (before the

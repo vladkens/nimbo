@@ -19,6 +19,7 @@ use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::mem::replace;
+use std::time::Duration;
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::Retained;
@@ -43,6 +44,7 @@ use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};
 use crate::app::{App, Clock, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::shell::{Anchor, AppInfo, Main, OnChosen, Presence};
+use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
 struct Win {
@@ -371,6 +373,32 @@ define_class!(
     #[unsafe(method(windowDidExitFullScreen:))]
     fn did_exit_full_screen(&self, _note: &NSNotification) {
       self.wake();
+      self.changed();
+    }
+
+    #[unsafe(method(windowDidEnterFullScreen:))]
+    fn did_enter_full_screen(&self, _note: &NSNotification) {
+      self.changed();
+    }
+
+    #[unsafe(method(windowDidMove:))]
+    fn did_move(&self, _note: &NSNotification) {
+      self.changed();
+    }
+
+    #[unsafe(method(windowDidResize:))]
+    fn did_resize(&self, _note: &NSNotification) {
+      self.changed();
+    }
+
+    #[unsafe(method(windowDidMiniaturize:))]
+    fn did_miniaturize(&self, _note: &NSNotification) {
+      self.changed();
+    }
+
+    #[unsafe(method(windowDidDeminiaturize:))]
+    fn did_deminiaturize(&self, _note: &NSNotification) {
+      self.changed();
     }
 
     #[unsafe(method(windowDidFailToEnterFullScreen:))]
@@ -405,6 +433,13 @@ impl WindowDelegate {
   fn wake(&self) {
     if let Some(view) = view(self.ivars().id.get()) {
       view.wake();
+    }
+  }
+
+  /// The window's state changed: the app hears of it ([crate::Event::Window]).
+  fn changed(&self) {
+    if let Some(view) = view(self.ivars().id.get()) {
+      view.window_changed();
     }
   }
 }
@@ -454,6 +489,9 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
 
   let min = cfg.min();
   window.setContentMinSize(NSSize::new(min.w as f64, min.h as f64));
+  if let Some(max) = cfg.max() {
+    window.setContentMaxSize(NSSize::new(max.w as f64, max.h as f64));
+  }
 
   let scale = window.backingScaleFactor() as f32;
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(Pasteboard));
@@ -463,7 +501,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   window.setContentView(Some(&view));
   // The title bar over the content, read again before each frame.
   if cfg.unified {
-    let bar = titlebar::read(&view, &window, cfg.title);
+    let bar = titlebar::read(&view, &window);
     view.try_runtime(|rt| rt.set_titlebar(Some(bar)));
   }
 
@@ -479,6 +517,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
 
   view.prepare();
   window.center();
+  view.window_changed();
   window.makeFirstResponder(Some(&view));
   let win = Win { id, window, view, _delegate: delegate, shown: false, overlay: cfg.overlay };
   shell(|s| s.windows.push(win));
@@ -563,6 +602,24 @@ fn closed(id: u64) {
 pub fn with_app(id: u64, f: &mut dyn FnMut(&mut dyn App)) -> bool {
   let Some(view) = view(id) else { return false };
   view.try_runtime(|rt| f(&mut *rt.app)).is_some()
+}
+
+/// Asks window `id` for `c` as its app would ([Runtime::control]), done at once; while its
+/// runtime is busy up the stack, tried again a moment later from the main queue.
+pub fn control(id: u64, c: Control) {
+  let Some(view) = view(id) else { return };
+  let mut c = Some(c);
+  view.try_runtime(|rt| c.take().map(|c| rt.control(c)));
+  match c {
+    Some(c) => post(Duration::from_millis(16), Box::new(move || control(id, c))),
+    None => view.apply_asks(),
+  }
+}
+
+/// Window `id` as the OS last told its app ([crate::WindowControl::state]); `None` while it is
+/// busy up the stack or gone.
+pub fn state(id: u64) -> Option<WindowState> {
+  view(id)?.with_ui(|ui| ui.window.state)
 }
 
 /// Lets go of the closed windows, their views and runtimes (the apps drop): from the main queue

@@ -25,6 +25,7 @@ use crate::ui::{
   StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
   TooltipHelpStyle, Ui, UiState, drags_window,
 };
+use crate::window::{Control, WindowControl, WindowState};
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
 /// tree (`view`), by hand (`paint`), or both. A frame is built only when something changed.
@@ -215,6 +216,11 @@ impl Cx<'_> {
     self.ui.hide_pointer(false);
   }
 
+  /// The window the app runs in ([Ui::window]).
+  pub fn window(&mut self) -> &mut WindowControl {
+    &mut self.ui.window
+  }
+
   /// Asks for a frame `dt` from now: a timer, which the app's view checks the time on.
   pub fn after(&mut self, dt: Duration) {
     let at = self.now + dt;
@@ -373,8 +379,8 @@ impl<A: App> Runtime<A> {
     self.ask(changed);
   }
 
-  pub fn titlebar(&self) -> Option<TitleBar> {
-    self.ui.titlebar
+  pub fn titlebar(&self) -> Option<&TitleBar> {
+    self.ui.titlebar.as_ref()
   }
 
   /// Whether the last frame built a toolbar ([Ui::toolbar]): under a title bar, the platform
@@ -450,6 +456,10 @@ impl<A: App> Runtime<A> {
       return self.act(id, role, action);
     }
 
+    if let Event::Window(s) = ev {
+      return self.told(s);
+    }
+
     let keys = matches!(ev, Event::KeyDown(_) | Event::Text(_) | Event::Command(_) | Event::Ime(_));
     let keys =
       keys || matches!(ev, Event::Modifier { .. } | Event::Menu { .. } | Event::Alert { .. });
@@ -494,6 +504,37 @@ impl<A: App> Runtime<A> {
     self.app_event(&Event::Appearance(a));
     self.redraw();
     true
+  }
+
+  /// The window's new state, as the OS tells it: the app hears of it and it redraws when the app
+  /// used it or the view read the state; nothing when it is the one told last.
+  fn told(&mut self, s: WindowState) -> bool {
+    if !self.ui.window.told(s) {
+      return false;
+    }
+
+    let used = self.app_event(&Event::Window(s)) | self.ui.window.read.get();
+    self.ask(used);
+    self.stale |= used;
+    used
+  }
+
+  /// Asks the window for `c` from outside it ([crate::Window]), as the app asks from inside
+  /// ([Ui::window]).
+  pub fn control(&mut self, c: Control) {
+    self.ui.window.ask(c);
+  }
+
+  /// What the app asked of its window since the last call ([Ui::window]), in order, for the
+  /// platform to do after an event or a frame, outside the runtime's borrow; a title shows in a
+  /// unified window's title bar as the platform reads it back ([Runtime::set_titlebar]).
+  pub fn take_controls(&mut self) -> Vec<Control> {
+    std::mem::take(&mut self.ui.window.asked)
+  }
+
+  /// The window as the OS last told it ([Event::Window]).
+  pub fn window_state(&self) -> WindowState {
+    self.ui.window.state
   }
 
   /// An action of assistive technology on `id`, through the input paths, so it runs what a
@@ -743,8 +784,9 @@ impl<A: App> Runtime<A> {
   pub fn frame(&mut self) -> bool {
     self.scene.clear();
     let (size, scale, now) = (self.size, self.scale, self.clock.now());
-    // The view asks again for the timers it still needs.
+    // The view asks again for the timers it still needs, and reads the window's state again.
     self.ui.due = None;
+    self.ui.window.read.set(false);
     if self.ui.after.is_some_and(|d| d <= now) {
       self.ui.after = None;
     }
@@ -868,10 +910,11 @@ mod tests {
 
   use super::*;
   use crate::clipboard::MemClipboard;
+  use crate::harness::mac_titlebar;
   use crate::keys::{CMD, Key, Shortcut};
   use crate::scene::Rect;
   use crate::ui::{Float, Kind, Style, TextStyle, Theme, Transition, grow, px};
-  use crate::{Code, Modifiers};
+  use crate::{Code, Harness, Modifiers};
 
   #[derive(Default)]
   struct Probe {
@@ -1177,6 +1220,63 @@ mod tests {
         assert_eq!(img.pixel(x as f32, y as f32), [0, 0, 0, 255], "at {x},{y}");
       }
     }
+  }
+
+  /// The window's state the OS tells reaches the app once per change, and redraws only a view
+  /// that read it.
+  #[test]
+  fn the_window_state_redraws_who_reads_it() {
+    /// A view that reads the window's state or not, and the states its app heard.
+    struct Reads(bool, usize);
+    impl App for Reads {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
+        self.1 += matches!(ev, Event::Window(_)) as usize;
+        false
+      }
+
+      fn view(&mut self, ui: &mut Ui) {
+        if self.0 {
+          ui.window().state();
+        }
+      }
+    }
+
+    for read in [false, true] {
+      let mut h = Harness::new(Reads(read, 0), Size::new(100.0, 100.0), 1.0);
+      h.frame();
+      let mut s = h.window().0;
+      s.position = Some(Point::new(5.0, 5.0));
+      assert_eq!((h.event(Event::Window(s)), h.needs_frame()), (read, read));
+      h.frame();
+      assert!(!h.event(Event::Window(s)), "a repeat");
+      assert_eq!((h.app().1, h.window().0.position), (1, s.position));
+    }
+  }
+
+  /// A title the app asks for, from the view or from outside it, shows in a unified window's
+  /// title bar as the platform reads it back.
+  #[test]
+  fn a_title_reaches_the_title_bar() {
+    /// A view that asks for its title, unless it is empty.
+    struct Titled(&'static str);
+    impl App for Titled {
+      fn view(&mut self, ui: &mut Ui) {
+        if !self.0.is_empty() {
+          ui.window().set_title(self.0);
+        }
+      }
+    }
+
+    let mut h = Harness::new(Titled("Notes"), Size::new(200.0, 100.0), 1.0);
+    h.set_titlebar(Some(mac_titlebar("", false)));
+    h.frame();
+    let title = |h: &Harness<Titled>| h.rt.titlebar().map(|b| b.title.clone());
+    assert_eq!((h.window().1, title(&h)), ("Notes", Some("Notes".into())));
+
+    h.app_mut().0 = "";
+    h.rt.control(Control::Title("Drafts".into()));
+    h.frame();
+    assert_eq!(title(&h).as_deref(), Some("Drafts"));
   }
 
   #[test]

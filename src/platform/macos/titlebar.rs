@@ -27,9 +27,9 @@ use objc2_foundation::{NSNotificationCenter, NSString};
 use crate::TitleBar;
 use crate::scene::Rect;
 
-/// The title bar over `view`, the content of `window`, titled `title`: its height and the
+/// The title bar over `view`, the content of `window`: its height, the window's title and the
 /// traffic lights in the view's points, those that show over it.
-pub(super) fn read(view: &NSView, window: &NSWindow, title: &'static str) -> TitleBar {
+pub(super) fn read(view: &NSView, window: &NSWindow) -> TitleBar {
   // The frame's height over the layout rect's.
   let height = (window.frame().size.height - window.contentLayoutRect().size.height) as f32;
   let lights =
@@ -46,7 +46,7 @@ pub(super) fn read(view: &NSView, window: &NSWindow, title: &'static str) -> Tit
     })
     .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
   let buttons = buttons.map(|[x0, y0, x1, y1]| Rect::new(x0, y0, x1 - x0, y1 - y0));
-  TitleBar { height, title, buttons }
+  TitleBar::new(height, window.title().to_string(), buttons)
 }
 
 /// Tells `observer` by `sel` (taking a notification) whenever AppKit moves the traffic lights:

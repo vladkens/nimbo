@@ -239,7 +239,7 @@ pub use ui::{
   ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement, TooltipHelpStyle, Transition,
   TruncationMode, TypeSelect, Ui, UnitPoint, grow, pct, px, rigid,
 };
-pub use window::{Config, TitleBar, WindowToolbarStyle};
+pub use window::{Config, TitleBar, WindowControl, WindowState, WindowToolbarStyle};
 
 /// What an element is to assistive technology: its role, value, states and actions, which a
 /// behaviour records for its control and a look of the app's own refines ([Ui::a11y]).
