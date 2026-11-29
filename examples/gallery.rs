@@ -139,6 +139,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\") { … } }", "let menu = Menu::new(vec![Item::button(Action::Copy, \"Copy\"), …]);\nui.context_menu(r.id, menu)"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
+  b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1525,14 +1526,21 @@ mod pages {
   }
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
-    //! bar, tooltips and a help style of the gallery's own.
+    //! bar, a request for the user's attention, tooltips and a help style of the gallery's own.
+
+    use std::time::Duration;
 
     use nimbo::{
-      Answer, ButtonRole, CommandGroupPlacement, Commands, Dialog, FileDialog, HelpConfiguration,
-      HelpStyle, Icon, Item, Menu, Shortcut, Style, TextStyle, TruncationMode, Ui, px,
+      Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands, Dialog, FileDialog,
+      HelpConfiguration, HelpStyle, Icon, Item, Menu, Shortcut, Style, TextStyle, TruncationMode,
+      Ui, UserAttentionType, px,
     };
 
-    use super::{DIALOG, Gallery, Shown};
+    use super::{DIALOG, Gallery, Shown, line};
+
+    /// The attention block asks this long after a click, time to switch to another app, and
+    /// cancels this long after it asked.
+    const LATER: Duration = Duration::from_secs(3);
 
     /// What the context menu does.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1620,6 +1628,46 @@ mod pages {
             let t = ui.theme();
             let (plays, tracks) = (self.plays, self.tracks);
             ui.text(format_args!("Track ▸ Play: {plays} · File ▸ New Track: {tracks}"), t.label());
+          }),
+
+          // Attention is the app's, not a view's: asked from the main thread [LATER] after a
+          // click, on time while no frame draws (a window out of sight gets none), and cancelled
+          // [LATER] after that while the box is ticked.
+          "App attention" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let mut clicked = None;
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.row(line(10.0), |ui| {
+                let kinds = [
+                  (UserAttentionType::Critical, "Critical"),
+                  (UserAttentionType::Informational, "Informational"),
+                ];
+                for (kind, label) in kinds {
+                  if ui.button(label).clicked {
+                    (clicked, self.asked) = (Some(kind), Some(kind));
+                  }
+                }
+
+                let cancel = &mut self.cancel_attention;
+                ui.toggle_style(&CheckboxToggleStyle).toggle(cancel, "Cancel 3 s later");
+              });
+
+              let said = match self.asked {
+                Some(kind) => format!("{kind:?}: asks 3 s after the click"),
+                None => "Asks 3 s after a click: time to switch to another app".into(),
+              };
+
+              ui.text(said, t.label());
+            });
+
+            let (Some(kind), Some(p)) = (clicked, &self.proxy) else { return };
+            let cancel = self.cancel_attention;
+            p.after(LATER, move |main| {
+              let Some(r) = main.request_attention(kind) else { return };
+              if cancel {
+                main.proxy().after(LATER, move |main| main.cancel_attention_request(r));
+              }
+            });
           }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
             ui.help("Saves it").button("Save");
@@ -2056,7 +2104,8 @@ use std::time::Duration;
 use nimbo::a11y::Role;
 use nimbo::{
   App, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle, Hotkey, Id, Key, List,
-  Main, Modifiers, Phase, Point, Selection, Style, Tag, TextStyle, Ui, WindowId, grow, px,
+  Main, Modifiers, Phase, Point, Proxy, Selection, Style, Tag, TextStyle, Ui, UserAttentionType,
+  WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -2138,6 +2187,11 @@ pub struct Gallery {
   /// The menu bar's Track ▸ Play and File ▸ New Track, run so many times.
   pub plays: usize,
   pub tracks: usize,
+  /// The attention block's: whether it cancels its request later, and the kind it asked last.
+  pub cancel_attention: bool,
+  pub asked: Option<UserAttentionType>,
+  /// The way to the main thread in a window; none in the harness.
+  pub proxy: Option<Proxy>,
   pub ask: bool,
   pub deleted: usize,
   /// The file importer's last answer.
@@ -2216,6 +2270,9 @@ impl Default for Gallery {
       styled_rows: [second(), second()],
       plays: 0,
       tracks: 0,
+      cancel_attention: false,
+      asked: None,
+      proxy: None,
       ask: false,
       deleted: 0,
       picked: Vec::new(),
@@ -2399,6 +2456,8 @@ fn main() {
   example::run_with(cfg, app, rest, stage, |main, w| {
     let id = w.id();
     main.set_commands(&Gallery::menu_bar(), move |main, a| chosen(main, id, a));
+    let proxy = main.proxy();
+    w.with(|g| g.proxy = Some(proxy));
   });
 }
 
@@ -2412,9 +2471,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 }
 
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
-/// would: on the Canvas page a few presses, a drag across the pad and a key; the identity block's
-/// tiles clicked and rotated; the focus on the focus block's tile; the scroll indicators block
-/// scrolled, the pointer in it; the frame request block 1.25 seconds on.
+/// would: on the Canvas page a few presses, a drag across the pad and a key; a critical request
+/// for attention asked; the identity block's tiles clicked and rotated; the focus on the focus
+/// block's tile; the scroll indicators block scrolled, the pointer in it; the frame request block
+/// 1.25 seconds on.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2444,6 +2504,12 @@ pub fn stage(h: &mut Harness<Gallery>) {
         h.click_id(rotate.id);
       }
 
+      h.leave();
+    }
+
+    Some("App attention") => {
+      let Some(b) = h.find(Role::Button, "Critical") else { return };
+      h.click_id(b.id);
       h.leave();
     }
 

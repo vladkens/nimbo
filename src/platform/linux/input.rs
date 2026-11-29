@@ -636,8 +636,10 @@ impl Win {
       }
     }
 
-    if !on {
-      self.input.held.clear();
+    match on {
+      // The app came to the front: its requests for attention end.
+      true => super::app::shell::activated(),
+      false => self.input.held.clear(),
     }
 
     self.mods(if on { keys::mods(state) } else { Modifiers::empty() });

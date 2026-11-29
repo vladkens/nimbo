@@ -4,7 +4,8 @@
 //! window layer is the parent module), and work posted from other threads as GLib sources on
 //! the default main context, which GLib makes safe to add from any thread and wakes for.
 //!
-//! Linux has no Dock: [Presence] changes nothing, the panel's task list shows the windows. A
+//! Linux has no Dock: [Presence] changes nothing, the panel's task list shows the windows, and
+//! marks them for a request for attention ([request_attention]) as docks mark the app's icon. A
 //! second launch is a second process (the reopen hook runs for its "open" to the instance
 //! [Main::serve] keeps), and the session's end (SIGTERM) is not caught: the quit hook runs after
 //! [quit] only.
@@ -16,12 +17,13 @@ use std::sync::OnceLock;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use super::super::dbus::cstr;
-use super::super::{FALSE, Fp, P, as_window, lib, load, slot};
+use super::super::dbus::{self, V, cstr};
+use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, lib, load, slot};
 use super::running;
 use crate::app::{App, Event};
 use crate::commands::Bar;
-use crate::shell::{AppInfo, Main, OnChosen, Presence};
+use crate::platform::attention;
+use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
 use crate::{Config, shell};
 
 /// The thread GTK runs on.
@@ -99,6 +101,75 @@ pub fn with_app(id: u64, f: &mut dyn FnMut(&mut dyn App)) -> bool {
 
 pub fn set_presence(_: Presence) {}
 
+/// The windows marked urgent and the app's launcher entry with them ([mark]); on Wayland, where
+/// GTK 3 marks nothing, each window asks to come to the front with no valid token, which the
+/// compositor shows as a request for attention (GNOME's "… is ready"). `None` while a window of
+/// the app's is active.
+pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
+  let g = gtk();
+  if windows().iter().any(|&w| unsafe { (g.gtk_window_is_active)(w) } != 0) {
+    return None;
+  }
+
+  let id = attention::request(kind, mark);
+  if display::wayland() {
+    for w in windows() {
+      unsafe { (g.gtk_window_present)(w) };
+    }
+  }
+
+  Some(id)
+}
+
+pub fn cancel_attention_request(id: i64) {
+  attention::cancel(id, mark);
+}
+
+/// A window of the app's took the focus: its requests for attention end.
+pub(in super::super) fn activated() {
+  attention::activated(mark);
+}
+
+/// The windows shown, not overlays: those a request for attention marks.
+fn windows() -> Vec<P> {
+  let shown = |s: &&Slot| s.shown && s.overlay.is_none();
+  WINS.with_borrow(|ws| ws.iter().filter(shown).map(|s| s.window).collect())
+}
+
+/// What the requests open show, both kinds alike: the windows' urgency hint (X11's; set anew, so
+/// the panel marks them again for a new request) and the launcher entry's `urgent`.
+fn mark(kind: Option<UserAttentionType>) {
+  let g = gtk();
+  for w in windows() {
+    unsafe { (g.gtk_window_set_urgency_hint)(w, FALSE) };
+    if kind.is_some() {
+      unsafe { (g.gtk_window_set_urgency_hint)(w, 1) };
+    }
+  }
+
+  let id = super::info().id;
+  match dbus::session() {
+    Ok(bus) => dbus::emit(bus, &launcher_path(id), LAUNCHER, "Update", urgent(id, kind.is_some())),
+    Err(e) => eprintln!("nimbo: the request for attention: {e}"),
+  }
+}
+
+/// Unity's launcher API's `Update` arguments for the app's launcher entry: its URI, then `urgent`
+/// alone, which leaves the entry's other properties (its count) as they are.
+fn urgent(id: &str, on: bool) -> V {
+  let props = V::dict(vec![("urgent", V::B(on))]);
+  V::Tuple(vec![V::S(format!("application://{id}.desktop")), props])
+}
+
+const LAUNCHER: &str = "com.canonical.Unity.LauncherEntry";
+
+/// The object the signal comes from, the app's own as libunity names it; the docks take it from
+/// any.
+fn launcher_path(id: &str) -> String {
+  let id: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+  format!("/com/canonical/unity/launcherentry/{id}")
+}
+
 /// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).
 pub fn set_commands(_: &dyn Fn(&str) -> Bar, _: OnChosen) {}
 
@@ -162,4 +233,23 @@ unsafe extern "C" fn on_post(data: P) -> c_int {
   let f = unsafe { Box::from_raw(data as *mut Posted) };
   f();
   FALSE
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// The signal names the app's launcher entry and its `urgent` alone, from the app's own path.
+  #[test]
+  fn the_launcher_entry_is_urgent_or_not() {
+    let entry = |on| urgent("com.example.chat", on);
+    assert_eq!(entry(true).ty(), "(sa{sv})");
+    let want = |on| {
+      let props = V::dict(vec![("urgent", V::B(on))]);
+      V::Tuple(vec![V::s("application://com.example.chat.desktop"), props])
+    };
+    assert_eq!((entry(true), entry(false)), (want(true), want(false)));
+    let path = launcher_path("com.example-chat");
+    assert_eq!(path, "/com/canonical/unity/launcherentry/com_example_chat");
+  }
 }

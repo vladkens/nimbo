@@ -33,6 +33,12 @@
 //!     standard bar (`Commands::new().bar(name)`); Edit's items run the command their key would in
 //!     the key window (`Event::Command`, enabled while `Runtime::can`); the window is offered a key
 //!     first, so the menu runs only what nobody used. Windows and Linux have no menu bar: nothing;
+//!   - `request_attention(UserAttentionType) -> Option<i64>` ([crate::Main::request_attention]),
+//!     `None` while the app is active (or nothing could show it), else the request's id for
+//!     `cancel_attention_request(id)`: AppKit's request (macOS); where the OS keeps no request,
+//!     `attention`'s, shown on the windows open as the strongest request open (Windows the taskbar
+//!     buttons flashing, Linux the urgency hint or `xdg-activation` and Unity's launcher entry),
+//!     all ended as the app comes to the front (`attention::activated`);
 //!   - `set_presence(Presence)`, `terminating() -> bool`, `quit()`; a second launch, where the OS
 //!     tells (macOS), runs `crate::shell::reopened`, and the OS's own reopen goes on (a minimized
 //!     window comes back when none is on screen); a window shown or brought to the front comes with
@@ -252,6 +258,10 @@ use linux as imp;
 #[cfg_attr(unix, path = "linux/app/instance.rs")]
 #[cfg_attr(windows, path = "windows/app/instance.rs")]
 pub(crate) mod instance;
+
+/// The attention requests open where the OS keeps none (Windows, Linux): on every OS for its tests.
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+pub(crate) mod attention;
 
 /// Linux's, for its files in the user's folders: on every Unix for [crate::desktop]'s tests.
 #[cfg(any(all(test, unix), target_os = "linux"))]

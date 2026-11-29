@@ -3,11 +3,12 @@
 //! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and its
 //! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
 //! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
-//! on the main queue ([post()]), and the Dock ([Presence]); links and files opened ([open]),
-//! Accessibility, Secure Input and the microphone ([permissions]), shortcuts posted to the app in
-//! focus ([post]), where the user types ([focus]) and with which input source ([input_source]), the
-//! pasteboard for a paste ([paste]), alerts ([alert]), what an uninstall resets ([uninstall]), and
-//! a microphone's transport and the lid and their changes ([hardware]).
+//! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention); links
+//! and files opened ([open]), Accessibility, Secure Input and the microphone ([permissions]),
+//! shortcuts posted to the app in focus ([post]), where the user types ([focus]) and with which
+//! input source ([input_source]), the pasteboard for a paste ([paste]), alerts ([alert]), what an
+//! uninstall resets ([uninstall]), and a microphone's transport and the lid and their changes
+//! ([hardware]).
 
 pub mod activity;
 pub mod autostart;
@@ -29,11 +30,13 @@ use std::time::Duration;
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::{
+  NSAlert, NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType,
+};
 use objc2_core_graphics::CGEventFlags;
 use objc2_foundation::NSString;
 
-use crate::shell::Presence;
+use crate::shell::{Presence, UserAttentionType};
 use crate::{Event, Modifiers};
 
 thread_local! {
@@ -57,6 +60,26 @@ pub(super) fn sync_presence() {
   if ns_app.activationPolicy() != policy {
     ns_app.setActivationPolicy(policy);
   }
+}
+
+/// The Dock icon bounces, AppKit's request's number to cancel it by; `None` while the app is
+/// active, where AppKit asks nothing.
+pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
+  let ns_app = NSApplication::sharedApplication(super::mtm());
+  if ns_app.isActive() {
+    return None;
+  }
+
+  let kind = match kind {
+    UserAttentionType::Critical => NSRequestUserAttentionType::CriticalRequest,
+    UserAttentionType::Informational => NSRequestUserAttentionType::InformationalRequest,
+  };
+
+  Some(ns_app.requestUserAttention(kind) as i64)
+}
+
+pub fn cancel_attention_request(id: i64) {
+  NSApplication::sharedApplication(super::mtm()).cancelUserAttentionRequest(id as isize);
 }
 
 /// Sends `ev` to window `id`'s runtime; `None` when it is busy up the stack or gone.

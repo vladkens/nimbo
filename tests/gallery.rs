@@ -1151,3 +1151,23 @@ fn disabled_pickers_keep_the_accent_dimmed() {
     }
   }
 }
+
+/// The attention block's buttons ask for the kind clicked, as the block says; on the main thread
+/// in a window (its proxy posts it), nowhere in the harness.
+#[test]
+fn the_attention_block_asks_for_the_kind_clicked() {
+  use nimbo::UserAttentionType::{Critical, Informational};
+
+  let mut h = gallery(page("App attention"), true);
+  let says = |h: &H, line: &str| {
+    assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
+  };
+  says(&h, "Asks 3 s after a click: time to switch to another app");
+  h.click_id(find(&h, Role::Button, "Informational"));
+  h.frame();
+  assert_eq!(h.app().asked, Some(Informational));
+  says(&h, "Informational: asks 3 s after the click");
+  h.click_id(find(&h, Role::Button, "Critical"));
+  h.frame();
+  assert_eq!(h.app().asked, Some(Critical));
+}

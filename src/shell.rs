@@ -298,6 +298,31 @@ impl Main {
     imp::set_presence(p);
   }
 
+  /// Asks for the user's attention while the app is in the background, as AppKit's
+  /// `requestUserAttention(_:)`: a call coming in, a long job done. `None`, nothing asked, while
+  /// the app is active or where nothing could show it. It ends as the user comes to the app, or
+  /// with [Main::cancel_attention_request]. As each OS shows it:
+  ///
+  /// - macOS: the Dock icon bounces, once for [UserAttentionType::Informational], until the app is
+  ///   active for [UserAttentionType::Critical].
+  /// - Windows: the taskbar buttons of the windows open flash (`FlashWindowEx`), a few times or
+  ///   until a window comes to the front, and stay lit till then. A tray app with no window:
+  ///   `None`.
+  /// - Linux, both kinds alike: GNOME shows "… is ready" for the windows open, from X11's urgency
+  ///   hint, or on Wayland from a request to come to the front (`xdg-activation`), which a cancel
+  ///   can't take back; Unity's launcher entry for `<id>.desktop` ([AppInfo::id]) turns urgent for
+  ///   the docks that read it.
+  pub fn request_attention(&mut self, kind: UserAttentionType) -> Option<AttentionRequest> {
+    imp::request_attention(kind).map(AttentionRequest)
+  }
+
+  /// Ends `request` ([Main::request_attention]) before the user comes to the app: the bouncing,
+  /// flashing and marks stop, unless another request still open keeps them. Nothing for one that
+  /// ended already.
+  pub fn cancel_attention_request(&mut self, request: AttentionRequest) {
+    imp::cancel_attention_request(request.0);
+  }
+
   /// The language of the app's strings from now on ([crate::t!]), as SwiftUI's
   /// `.environment(\.locale, …)` on every window: each redraws in it, one busy up the stack (the
   /// caller's own) a moment later. [Locale::System] by default. Menus and dialogs the OS draws
@@ -413,6 +438,21 @@ impl Main {
     Proxy(())
   }
 }
+
+/// How strongly [Main::request_attention] asks, as AppKit's
+/// `NSApplication.RequestUserAttentionType` (Tauri's `UserAttentionType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UserAttentionType {
+  /// Until the user comes to the app: a call, an alarm, a question the app waits on.
+  Critical,
+  /// Once: a download or an export done.
+  Informational,
+}
+
+/// An attention request open ([Main::request_attention]), for [Main::cancel_attention_request]:
+/// `Send`, so a thread that asked can cancel it through a [Proxy].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AttentionRequest(pub(crate) i64);
 
 /// A window's id: `Send`, for a [Proxy] closure to find the window again ([Main::window]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

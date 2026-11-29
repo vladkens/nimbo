@@ -138,6 +138,7 @@ fns!(Gtk {
   fn gdk_notify_startup_complete();
   fn gdk_notify_startup_complete_with_id(id: S);
   fn gtk_window_is_active(w: P) -> c_int;
+  fn gtk_window_set_urgency_hint(w: P, on: c_int);
   fn gtk_widget_destroy(w: P);
   fn gtk_dialog_run(d: P) -> c_int;
   fn gtk_widget_hide(w: P);

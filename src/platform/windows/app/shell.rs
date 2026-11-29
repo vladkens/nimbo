@@ -9,8 +9,9 @@
 //! and the lid's power setting while it is watched ([hardware]). Modal loops (a menu, a live
 //! resize) dispatch its messages too, so posts run under them.
 //!
-//! Windows has no Dock: the taskbar shows the windows only, so [set_presence] changes nothing; a
-//! second launch starts a second process (the reopen hook never runs yet).
+//! Windows has no Dock: the taskbar shows the windows only, so [set_presence] changes nothing and
+//! a request for attention flashes the windows' buttons ([request_attention]); a second launch
+//! starts a second process (the reopen hook never runs yet).
 
 use std::any::TypeId;
 use std::cell::RefCell;
@@ -31,7 +32,8 @@ use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_w
 use super::{hardware, host, paste, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
-use crate::shell::{AppInfo, Main, OnChosen, Presence};
+use crate::platform::attention;
+use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
 use crate::{Config, shell};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -146,6 +148,42 @@ pub fn quit() {
 /// Windows has no Dock: the taskbar follows the windows (see the module docs).
 pub fn set_presence(_: Presence) {}
 
+/// The windows' taskbar buttons flash ([flash]); `None` while a window of the app's is in front,
+/// or with none to flash.
+pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
+  let mut pid = 0;
+  unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+  if pid == std::process::id() || shell(|s| s.windows.is_empty()) {
+    return None;
+  }
+
+  Some(attention::request(kind, flash))
+}
+
+pub fn cancel_attention_request(id: i64) {
+  attention::cancel(id, flash);
+}
+
+/// What the requests open show on every window's taskbar button: it flashes until the window
+/// comes to the front, only a few times for an informational request, and is lit after. None
+/// stops it, flashing again first: Windows 11 leaves a button lit once its flashes ended, which
+/// `FLASHW_STOP` alone keeps. Overlays have no button.
+fn flash(kind: Option<UserAttentionType>) {
+  let steps: &[(u32, u32)] = match kind {
+    Some(UserAttentionType::Critical) => &[(FLASHW_TRAY | FLASHW_TIMERNOFG, 0)],
+    Some(UserAttentionType::Informational) => &[(FLASHW_TRAY | FLASHW_TIMERNOFG, 3)],
+    None => &[(FLASHW_TRAY | FLASHW_TIMERNOFG, 0), (FLASHW_STOP, 0)],
+  };
+
+  for hwnd in shell(|s| s.windows.iter().map(|w| w.1).collect::<Vec<_>>()) {
+    for &(flags, count) in steps {
+      let size = size_of::<FLASHWINFO>() as u32;
+      let info = FLASHWINFO { cbSize: size, hwnd, dwFlags: flags, uCount: count, dwTimeout: 0 };
+      unsafe { FlashWindowEx(&info) };
+    }
+  }
+}
+
 /// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).
 pub fn set_commands(_: &dyn Fn(&str) -> Bar, _: OnChosen) {}
 
@@ -187,7 +225,8 @@ fn later(delay: Duration, f: Job) {
   unsafe { SetTimer(host(), id, ms, None) };
 }
 
-/// The shell's window: posted work, delays, the tray, the session's end, colour changes.
+/// The shell's window: posted work, delays, the tray, the app coming to the front, the session's
+/// end, colour changes.
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
   match msg {
     WM_POST => {
@@ -228,6 +267,13 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
     WM_DESTROYCLIPBOARD => {
       paste::destroyed();
+      0
+    }
+
+    // Sent to every top-level window of the app as it comes to the front: the requests end, their
+    // flashing with them (the system's own).
+    WM_ACTIVATEAPP if wp != 0 => {
+      attention::activated(|_| {});
       0
     }
 

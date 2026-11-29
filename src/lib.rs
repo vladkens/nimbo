@@ -205,7 +205,10 @@ pub use locale::{Locale, Localizations, Localized};
 pub use menu::{ButtonRole, Item, Menu};
 pub use png::Png;
 pub use scene::{Color, Frame, ImageId, Images, Point, Quad, Rect, Size, alpha, mix, rgb};
-pub use shell::{Anchor, AppInfo, Main, Presence, Proxy, Window, WindowId, app, attach_console};
+pub use shell::{
+  Anchor, AppInfo, AttentionRequest, Main, Presence, Proxy, UserAttentionType, Window, WindowId,
+  app, attach_console,
+};
 pub use text::{Design, Font, Metrics, Weight};
 pub use ui::{
   Align, Answer, AttributedString, Attributes, Axes, Axis, Behavior, BorderedButtonStyle,
