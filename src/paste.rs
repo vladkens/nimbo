@@ -185,7 +185,7 @@ const SYSTEM: Sys = Sys {
   // or where the OS keeps none (Linux) the text reads back.
   write: |text| {
     let before = SystemClipboard.change_count();
-    SystemClipboard.write(text);
+    SystemClipboard.write(text.into());
     match before {
       Some(before) => SystemClipboard.change_count() != Some(before),
       None => SystemClipboard.read().as_deref() == Some(text),

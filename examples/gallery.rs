@@ -151,6 +151,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
+  b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1838,20 +1839,22 @@ mod pages {
     }
   }
   mod presentation {
-    //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
-    //! bar, a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page, what the OS opened the gallery with, tooltips and a help style of
-    //! the gallery's own.
+    //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
+    //! a request for the user's attention, the count on the app's icon, the gallery's window
+    //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips and a
+    //! help style of the gallery's own.
 
     use std::time::Duration;
 
     use nimbo::open::Opened;
     use nimbo::{
-      Alert, AlertAnswer, Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands,
-      Dialog, FileDialog, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, Shortcut,
-      Style, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, grow, px,
+      Alert, AlertAnswer, Answer, Bitmap, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement,
+      Commands, ContentMode, Contents, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle,
+      Icon, Item, Main, Menu, Point, Shortcut, Style, TextStyle, TruncationMode, Ui,
+      UserAttentionType, WindowId, grow, px,
     };
 
+    use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
     use super::{ALERT, DIALOG, Gallery, Shown, line};
 
     /// The attention block asks this long after a click, time to switch to another app, and
@@ -2141,6 +2144,37 @@ mod pages {
                   ui.text(item, t.label().truncation(TruncationMode::Middle));
                 });
               }
+            });
+          }),
+          // Copy puts an image, HTML and its text in one write; Paste shows the image and the
+          // markup the clipboard holds, from this app or another.
+          "Clipboard" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().gap(8.0), |ui| {
+              ui.row(line(8.0), |ui| {
+                if ui.button("Copy").clicked {
+                  ui.clipboard()
+                    .write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));
+                }
+
+                if ui.button("Paste").clicked {
+                  let cb = ui.clipboard();
+                  let (image, html) = (cb.read_image(), cb.read_html());
+                  self.pasted = image.and_then(|file| Bitmap::decode(&file, 240).ok());
+                  self.pasted_html = html;
+                }
+              });
+              ui.row(line(10.0), |ui| {
+                let well = Style::new().w(px(120.0)).h(px(80.0)).bg(t.panel()).radius(6.0);
+                match &self.pasted {
+                  Some(image) => _ = ui.aspect_ratio(ContentMode::Fit).image(image, well),
+                  None => _ = ui.row(well, |_| {}),
+                }
+
+                let markup = self.pasted_html.as_deref().unwrap_or("No HTML pasted yet");
+                let mono = TextStyle::new(Font::mono(11.0), t.secondary()).line_limit(4);
+                ui.col(Style::new().w(px(200.0)), |ui| ui.text(markup, mono));
+              });
             });
           }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
@@ -2703,6 +2737,9 @@ pub struct Gallery {
   pub awake: Option<Activity>,
   /// The photo block's, decoded by the OS at twice its size in points.
   pub photo: Option<Bitmap>,
+  /// The clipboard block's paste: the image decoded, and the HTML.
+  pub pasted: Option<Bitmap>,
+  pub pasted_html: Option<String>,
   /// The Canvas page's raw input.
   pub pad: Pad,
   /// The system changes block's.
@@ -2729,6 +2766,10 @@ msgstr[2] "{n} файлов"
 
 /// A sunset drawn for the photo block, 240 × 160.
 pub const SUNSET: &[u8] = include_bytes!("../tests/images/sunset.jpg");
+/// The sunset as a PNG, which the clipboard block copies with HTML and its plain text.
+pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
+pub const COPIED_HTML: &str = "<p>A <b>sunset</b> from <i>nimbo</i></p>";
+pub const COPIED_TEXT: &str = "A sunset from nimbo";
 
 /// A selection of the second row.
 fn second() -> Selection {
@@ -2794,6 +2835,8 @@ impl Default for Gallery {
       playing: false,
       awake: None,
       photo: Bitmap::decode(SUNSET, 240).ok(),
+      pasted: None,
+      pasted_html: None,
       pad: Pad::default(),
       system: Watched::default(),
     }

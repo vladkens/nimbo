@@ -9,11 +9,12 @@
 //! minimized; one when it shows again. The windows are kept by handle; a message's handler finds
 //! its own through [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard],
 //! light or dark, the accent and the languages in [settings], the app shell, tray, hotkeys and
-//! launch at login in [app], file dialogs and drops in [files], alerts in [alert]; then the
-//! clipboard, the performance cores, and the DirectWrite text backend ([text]).
+//! launch at login in [app], file dialogs and drops in [files], alerts in [alert], the clipboard
+//! in [clipboard]; then the performance cores, and the DirectWrite text backend ([text]).
 
 mod alert;
 mod app;
+mod clipboard;
 mod control;
 mod files;
 pub mod image;
@@ -29,7 +30,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use app::paste::Open;
 pub use app::post::character_palette;
 pub use app::{
   activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source, keychain,
@@ -41,7 +41,6 @@ use windows_sys::Win32::Foundation::{
   CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::DataExchange::{EmptyClipboard, IsClipboardFormatAvailable};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Ole::RevokeDragDrop;
 use windows_sys::Win32::System::SystemInformation::{
@@ -59,8 +58,9 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::app::{App, Appearance, Clipboard, Clock, Event, MouseButton, Runtime};
-use crate::clipboard::Sealed;
+use self::clipboard::WinClipboard;
+pub use self::clipboard::clipboard;
+use crate::app::{App, Appearance, Clock, Event, MouseButton, Runtime};
 use crate::cpu::Renderer;
 use crate::cpu::raster::IRect;
 use crate::platform::{Pace, points};
@@ -934,57 +934,6 @@ fn run_loop(timer: &Timer) {
   }
 }
 
-// MARK: Clipboard
-
-/// The system clipboard, plain text (`CF_UNICODETEXT`), opened for the window: one opened for
-/// no window has no owner once emptied, and `SetClipboardData` fails then (its docs).
-pub struct WinClipboard {
-  /// The window's handle, as a number (it never leaves the thread).
-  owner: isize,
-}
-
-impl WinClipboard {
-  fn new(owner: HWND) -> Self {
-    Self { owner: owner as isize }
-  }
-}
-
-impl Sealed for WinClipboard {}
-
-impl Clipboard for WinClipboard {
-  fn read(&self) -> Option<String> {
-    let _open = Open::by(self.owner as HWND)?;
-    let bytes = paste::bytes(CF_TEXT_UTF16)?;
-    // Another process wrote it: the NUL that ends CF_UNICODETEXT is looked for only within it.
-    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|u| u16::from_ne_bytes(*u)).collect();
-    Some(utf16_text(&units))
-  }
-
-  fn write(&mut self, s: &str) {
-    if let Some(_open) = Open::by(self.owner as HWND) {
-      unsafe { EmptyClipboard() };
-      paste::set(CF_TEXT_UTF16, &paste::utf16_bytes(&wide(s)));
-    }
-  }
-
-  fn has_text(&self) -> bool {
-    unsafe { IsClipboardFormatAvailable(CF_TEXT_UTF16) != 0 }
-  }
-}
-
-/// The system clipboard outside a window, through the app's hidden window; `None` while no app
-/// runs: a clipboard opened for no window can't be written.
-pub fn clipboard() -> Option<impl Clipboard> {
-  let host = app::host();
-  (!host.is_null()).then(|| WinClipboard::new(host))
-}
-
-/// The text of UTF-16 `units` up to the first NUL, or all of them without one.
-fn utf16_text(units: &[u16]) -> String {
-  let n = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-  String::from_utf16_lossy(&units[..n])
-}
-
 /// The cores of the highest efficiency class (a hybrid CPU's performance cores, every core of
 /// another), at most 4: past that, more threads cost CPU time for little wall time
 /// (as measured on a hybrid CPU).
@@ -1056,8 +1005,6 @@ pub(crate) fn hicon(side: i32, px: &[u8]) -> HICON {
 
 #[cfg(test)]
 mod tests {
-  use windows_sys::Win32::System::DataExchange::GetClipboardOwner;
-
   use super::*;
   use crate::app::Cx;
 
@@ -1114,45 +1061,6 @@ mod tests {
   #[test]
   fn perf_cores_are_found() {
     assert!(perf_cores().is_some_and(|n| (1..=4).contains(&n)));
-  }
-
-  /// It empties the user's clipboard (every format, not only text), so it runs only when asked:
-  /// `cargo test -- --ignored clipboard_round_trips` on a machine whose clipboard can go.
-  #[test]
-  #[ignore = "empties the system clipboard"]
-  fn clipboard_round_trips() {
-    // A message-only window owns it, as the app's window does: never shown.
-    let class = wide("STATIC");
-    let hwnd = unsafe {
-      CreateWindowExW(
-        0,
-        class.as_ptr(),
-        null(),
-        0,
-        0,
-        0,
-        0,
-        0,
-        HWND_MESSAGE,
-        null_mut(),
-        null_mut(),
-        null(),
-      )
-    };
-    assert!(!hwnd.is_null());
-    let mut c = WinClipboard::new(hwnd);
-    c.write("nimbo ✓ 👍");
-    assert_eq!(c.read().as_deref(), Some("nimbo ✓ 👍"));
-    assert_eq!(unsafe { GetClipboardOwner() }, hwnd, "the window owns what it wrote");
-    unsafe { DestroyWindow(hwnd) };
-  }
-
-  #[test]
-  fn clipboard_text_ends_within_its_memory() {
-    let ab: Vec<u16> = "ab".encode_utf16().collect();
-    assert_eq!(utf16_text(&ab), "ab", "no NUL: the allocation's end");
-    assert_eq!(utf16_text(&[0x61, 0, 0x62]), "a");
-    assert_eq!(utf16_text(&[]), "");
   }
 
   #[test]

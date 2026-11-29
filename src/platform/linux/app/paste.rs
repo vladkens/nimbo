@@ -38,6 +38,7 @@ fns!(Selection {
   fn gtk_selection_data_set(d: P, kind: P, format: c_int, data: *const u8, len: c_int);
   fn gtk_selection_data_free(d: P);
   fn gdk_atom_name(atom: P) -> *mut c_char;
+  fn gdk_atom_intern(name: *const c_char, only_if_exists: c_int) -> P;
   fn gdk_window_add_filter(w: P, f: Fp, data: P);
   fn gdk_window_remove_filter(w: P, f: Fp, data: P);
 });
@@ -50,9 +51,10 @@ struct Target {
   info: c_uint,
 }
 
-/// The targets an offer's text goes as (UTF-8 each), then KDE's marker that clipboard managers
-/// skip.
-const TEXT: [&str; 3] = ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
+/// The targets an offer's text goes as (UTF-8 each), a typed write's too, then KDE's marker that
+/// clipboard managers skip.
+pub(in super::super) const TEXT: [&str; 3] =
+  ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 const MARKER: (&str, &[u8]) = ("x-kde-passwordManagerHint", b"secret");
 /// How long the compositor may take to ask for XWayland's selection, and how long after it asked
 /// the Wayland app in focus may take to get it.
@@ -76,6 +78,8 @@ struct Request {
 pub(super) const META: [&str; 5] = ["TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "DELETE"];
 
 type OnRead = Box<dyn FnMut()>;
+/// Targets with their bytes.
+type Types = Vec<(String, Vec<u8>)>;
 
 /// What the app serves: its number, the types, and who hears the text read (an offer's).
 struct Served {
@@ -86,6 +90,8 @@ struct Served {
 
 thread_local! {
   static SERVED: RefCell<Option<Served>> = const { RefCell::new(None) };
+  /// A window's typed write ([write]): its number and types.
+  static WRITTEN: RefCell<Option<(u64, Types)>> = const { RefCell::new(None) };
   static NEXT: Cell<u64> = const { Cell::new(1) };
   /// A snapshot reads: the app's own reads of its offer are not the paste's.
   static SNAPSHOT: Cell<bool> = const { Cell::new(false) };
@@ -99,8 +105,7 @@ thread_local! {
 /// The functions and the CLIPBOARD selection, while the app runs: XWayland's on Wayland, where
 /// GTK's own reaches no other app without the focus.
 fn clip() -> Option<(&'static Selection, &'static Gtk, P)> {
-  static SELECTION: OnceLock<Option<Selection>> = OnceLock::new();
-  let s = SELECTION.get_or_init(|| Selection::load(&lib()?)).as_ref().filter(|_| running())?;
+  let s = selection()?;
   let g = load()?;
   let display = match display::wayland() {
     true => display::xdisplay()?,
@@ -108,6 +113,12 @@ fn clip() -> Option<(&'static Selection, &'static Gtk, P)> {
   };
 
   Some((s, g, unsafe { (s.gtk_clipboard_get_for_display)(display, CLIPBOARD) }))
+}
+
+/// The functions, while the app runs.
+fn selection() -> Option<&'static Selection> {
+  static SELECTION: OnceLock<Option<Selection>> = OnceLock::new();
+  SELECTION.get_or_init(|| Selection::load(&lib()?)).as_ref().filter(|_| running())
 }
 
 pub fn change_count() -> Option<u64> {
@@ -131,25 +142,16 @@ pub fn snapshot() -> Option<Snapshot> {
     return Some(remote::snapshot(&r));
   }
 
-  let (s, g, c) = clip()?;
-  let (mut atoms, mut n) = (null_mut(), 0);
+  let (s, _, c) = clip()?;
   let mut snapshot = Snapshot::default();
   // No targets: empty, or an owner that did not answer, which a restore must not empty.
-  if unsafe { (s.gtk_clipboard_wait_for_targets)(c, &mut atoms, &mut n) } == 0 {
+  let Some(targets) = targets_of(s, c) else {
     snapshot.missing = 1;
     return Some(snapshot);
-  }
+  };
 
   let mut types = Vec::new();
-  // SAFETY: GTK filled `n` atoms, freed below.
-  for &atom in unsafe { std::slice::from_raw_parts(atoms, n.max(0) as usize) } {
-    let name = unsafe { (s.gdk_atom_name)(atom) };
-    let kind = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
-    unsafe { (g.g_free)(name.cast()) };
-    if META.contains(&kind.as_str()) {
-      continue;
-    }
-
+  for (kind, atom) in targets {
     SNAPSHOT.set(true);
     let data = contents(s, c, atom);
     SNAPSHOT.set(false);
@@ -159,12 +161,76 @@ pub fn snapshot() -> Option<Snapshot> {
     }
   }
 
-  unsafe { (g.g_free)(atoms.cast()) };
   if !types.is_empty() {
     snapshot.items.push(types);
   }
 
   Some(snapshot)
+}
+
+/// The targets of clipboard `c` but [META]'s, by name and atom, waited for; `None` when the
+/// owner gave none (empty, or it did not answer).
+fn targets_of(s: &Selection, c: P) -> Option<Vec<(String, P)>> {
+  let g = load()?;
+  let (mut atoms, mut n) = (null_mut(), 0);
+  if unsafe { (s.gtk_clipboard_wait_for_targets)(c, &mut atoms, &mut n) } == 0 {
+    return None;
+  }
+
+  let mut targets = Vec::new();
+  // SAFETY: GTK filled `n` atoms, freed below.
+  for &atom in unsafe { std::slice::from_raw_parts(atoms, n.max(0) as usize) } {
+    let name = unsafe { (s.gdk_atom_name)(atom) };
+    let kind = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+    unsafe { (g.g_free)(name.cast()) };
+    if !META.contains(&kind.as_str()) {
+      targets.push((kind, atom));
+    }
+  }
+
+  unsafe { (g.g_free)(atoms.cast()) };
+  Some(targets)
+}
+
+/// The targets of clipboard `c` (a window's), waited for: a typed read's choice.
+pub(in super::super) fn targets(c: P) -> Option<Vec<String>> {
+  Some(targets_of(selection()?, c)?.into_iter().map(|t| t.0).collect())
+}
+
+/// The bytes of clipboard `c`'s target `name`, waited for.
+pub(in super::super) fn contents_of(c: P, name: &str) -> Option<Vec<u8>> {
+  let s = selection()?;
+  let name = CString::new(name).ok()?;
+  contents(s, c, unsafe { (s.gdk_atom_intern)(name.as_ptr(), 0) })
+}
+
+/// Clipboard `c` (a window's) serves `types` (targets with their bytes; none empties it), kept
+/// after the app quits where a clipboard manager stores it. Apart from what a paste serves
+/// ([SERVED]), which the portal's clipboard drops when the app's own GTK takes the clipboard.
+pub(in super::super) fn write(c: P, types: Types) {
+  let Some(s) = selection() else { return };
+  let id = NEXT.replace(NEXT.get() + 1);
+  let names: Vec<&str> = types.iter().map(|t| t.0.as_str()).collect();
+  if take(s, c, &names, (give as Fp, forget as Fp), id) {
+    WRITTEN.set(Some((id, types)));
+    unsafe { (s.gtk_clipboard_set_can_store)(c, null(), 0) };
+  }
+}
+
+/// `GtkClipboardGetFunc` of a window's write: target number `info` of what `data` (an id) holds.
+unsafe extern "C" fn give(_c: P, out: P, info: c_uint, data: P) {
+  let bytes = WRITTEN.with_borrow(|w| {
+    let (_, types) = w.as_ref().filter(|w| w.0 == data as u64)?;
+    Some(types.get(info as usize)?.1.clone())
+  });
+  if let (Some(s), Some(bytes)) = (selection(), bytes) {
+    unsafe { set(s, out, &bytes) };
+  }
+}
+
+/// `GtkClipboardClearFunc` of a window's write: another owner took the selection.
+unsafe extern "C" fn forget(_c: P, data: P) {
+  WRITTEN.with_borrow_mut(|w| _ = w.take_if(|w| w.0 == data as u64));
 }
 
 /// The owner's data for `target`, waited for: bytes of the target's own type, which a restore
@@ -291,14 +357,8 @@ fn serve(types: Vec<(String, Vec<u8>)>, on_read: Option<OnRead>) -> Option<u64> 
   }
 
   let (s, _, c) = clip()?;
-  let names: Vec<CString> =
-    types.iter().map(|(t, _)| CString::new(t.as_str()).unwrap_or_default()).collect();
-  let targets: Vec<Target> = (names.iter().enumerate())
-    .map(|(i, n)| Target { target: n.as_ptr(), flags: 0, info: i as c_uint })
-    .collect();
-  // GTK copies the targets, and clears what the app served before (its `clear`).
-  let (get, clear, n) = (get as Fp, clear as Fp, targets.len() as c_uint);
-  if unsafe { (s.gtk_clipboard_set_with_data)(c, targets.as_ptr(), n, get, clear, id as P) } == 0 {
+  let names: Vec<&str> = types.iter().map(|t| t.0.as_str()).collect();
+  if !take(s, c, &names, (get as Fp, clear as Fp), id) {
     return None;
   }
 
@@ -306,14 +366,31 @@ fn serve(types: Vec<(String, Vec<u8>)>, on_read: Option<OnRead>) -> Option<u64> 
   Some(id)
 }
 
-/// `GtkClipboardGetFunc`: a reader wants target number `info` of what `data` (an id) serves.
-unsafe extern "C" fn get(_c: P, selection: P, info: c_uint, data: P) {
-  let Some((s, _, _)) = clip() else { return };
-  let Some(bytes) = read(Some(data as u64), |i, _| i == info as usize) else { return };
+/// Takes clipboard `c` with targets `names`, numbered in order, which `callbacks` (GTK's get and
+/// clear functions) serve as `id`; GTK copies the targets, and clears what was served before.
+fn take(s: &Selection, c: P, names: &[&str], callbacks: (Fp, Fp), id: u64) -> bool {
+  let names: Vec<CString> = names.iter().map(|&t| CString::new(t).unwrap_or_default()).collect();
+  let targets: Vec<Target> = (names.iter().enumerate())
+    .map(|(i, n)| Target { target: n.as_ptr(), flags: 0, info: i as c_uint })
+    .collect();
+  let ((get, clear), n) = (callbacks, targets.len() as c_uint);
+  unsafe { (s.gtk_clipboard_set_with_data)(c, targets.as_ptr(), n, get, clear, id as P) != 0 }
+}
+
+/// `bytes` as the selection data `out` of the target asked for.
+unsafe fn set(s: &Selection, out: P, bytes: &[u8]) {
   let len = bytes.len().min(c_int::MAX as usize) as c_int;
   unsafe {
-    let target = (s.gtk_selection_data_get_target)(selection);
-    (s.gtk_selection_data_set)(selection, target, 8, bytes.as_ptr(), len);
+    let target = (s.gtk_selection_data_get_target)(out);
+    (s.gtk_selection_data_set)(out, target, 8, bytes.as_ptr(), len);
+  }
+}
+
+/// `GtkClipboardGetFunc`: a reader wants target number `info` of what `data` (an id) serves.
+unsafe extern "C" fn get(_c: P, out: P, info: c_uint, data: P) {
+  let Some(s) = selection() else { return };
+  if let Some(bytes) = read(Some(data as u64), |i, _| i == info as usize) {
+    unsafe { set(s, out, &bytes) };
   }
 }
 

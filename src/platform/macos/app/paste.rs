@@ -134,6 +134,13 @@ pub fn restore(snapshot: Snapshot) -> bool {
   put(&general(), &snapshot)
 }
 
+/// Replaces the general pasteboard's contents with one item of `types` (UTIs with their bytes),
+/// empty for none: a window's typed write ([super::super::clipboard]).
+pub(crate) fn write(types: Vec<(String, Vec<u8>)>) {
+  let items = if types.is_empty() { Vec::new() } else { vec![types] };
+  put(&general(), &Snapshot { items, missing: 0 });
+}
+
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
   Some(offer_on(&general(), text, on_read))
 }

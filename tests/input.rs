@@ -104,7 +104,7 @@ mod app {
         }
         Event::Command(Command::Copy) => {
           let text = format!("{},{}", self.pos.x.round(), self.pos.y.round());
-          cx.clipboard().write(&text);
+          cx.clipboard().write(text.into());
         }
         Event::Command(Command::Paste) => {
           let Some(text) = cx.clipboard().read() else { return false };
@@ -385,11 +385,11 @@ fn the_hover_follows_the_square_under_a_still_pointer() {
   h.frame();
   assert!(h.app().hover && h.cursor() == Cursor::Grab, "back under the pointer");
 
-  h.clipboard().write("300,200");
+  h.clipboard().write("300,200".into());
   assert!(h.key(Key::Char('v'), CMD));
   h.frame();
   assert!(!h.app().hover && h.cursor() == Cursor::Arrow, "pasted away");
-  h.clipboard().write(&format!("{},{}", START.x, START.y));
+  h.clipboard().write(format!("{},{}", START.x, START.y).into());
   assert!(h.key(Key::Char('v'), CMD));
   assert!(h.app().hover);
 
@@ -421,18 +421,18 @@ fn cmd_c_and_cmd_v_copy_and_paste_the_position() {
   let copied = h.clipboard().read();
   assert_eq!(copied, Some(format!("{},{}", START.x, START.y)));
 
-  h.clipboard().write(" 200, 120 ");
+  h.clipboard().write(" 200, 120 ".into());
   assert!(h.key(Key::Char('v'), CMD));
   assert_eq!(h.app().pos, Point::new(200.0, 120.0));
   check_square(&h.render(), h.app(), BLUE);
 
-  h.clipboard().write("hello");
+  h.clipboard().write("hello".into());
   assert!(!h.key(Key::Char('v'), CMD));
   assert_eq!(h.app().pos, Point::new(200.0, 120.0));
 
   // A binding's command reaches the app as a command, not as the key.
   let k = us_key(Key::Char('v'), CMD);
-  h.clipboard().write("10,50");
+  h.clipboard().write("10,50".into());
   assert!(h.event(Event::KeyDown(k)));
   assert_eq!(h.app().pos, Point::new(10.0, 50.0));
   assert!(h.event(Event::Command(Command::Paste)));

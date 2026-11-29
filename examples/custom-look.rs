@@ -1507,7 +1507,7 @@ impl Rill {
         }
       });
       if let Some((what, s)) = copied {
-        ui.clipboard().write(&s);
+        ui.clipboard().write(s.into());
         self.status = format!("Copied the {what}");
       }
     });

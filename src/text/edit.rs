@@ -642,7 +642,7 @@ impl Editor {
       return false;
     }
 
-    cb.write(self.selected());
+    cb.write(self.selected().into());
     true
   }
 
@@ -1264,7 +1264,7 @@ mod tests {
     assert!(!e.apply(Command::Copy, &l, &mut cb));
     assert!(e.apply(Command::SelectAll, &l, &mut cb));
     assert!(e.apply(Command::Copy, &l, &mut cb));
-    assert_eq!(cb.0.as_deref(), Some("Hello"));
+    assert_eq!(cb.0.text.as_deref(), Some("Hello"));
     assert!(e.apply(Command::Cut, &l, &mut cb));
     assert_eq!(e.text(), "");
     e.apply(Command::Paste, &l, &mut cb);
@@ -1394,7 +1394,7 @@ mod tests {
     let mut e = Editor::new("");
     e.set_marked("abc", 0..2, None);
     assert!(e.cut(&mut cb));
-    assert_eq!((e.text(), cb.0.as_deref()), ("c", Some("ab")));
+    assert_eq!((e.text(), cb.0.text.as_deref()), ("c", Some("ab")));
   }
 
   #[test]

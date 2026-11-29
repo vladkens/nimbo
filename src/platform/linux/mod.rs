@@ -8,11 +8,11 @@
 //! (`queue_draw_area`), which paints them in its frame.
 //!
 //! Frames follow the GdkFrameClock: while the runtime wants frames a tick callback asks for the
-//! layout phase, and the frame is built after GTK's layout, at the size it just gave the area,
-//! so a live resize never stretches. Nothing runs while idle or minimized: timers are GLib
-//! timeouts, a wake from another thread an idle source. Input is in [input] (keys in [keys]),
-//! light or dark and the languages in [settings], the text stack in [text] (fontconfig, FreeType,
-//! HarfBuzz), overlays in [overlay], file panels and drops in [files], alerts in [alert],
+//! layout phase, and the frame is built after GTK's layout, at the size it just gave the area, so a
+//! live resize never stretches. Nothing runs while idle or minimized: timers are GLib timeouts, a
+//! wake from another thread an idle source. Input is in [input] (keys in [keys]), light or dark and
+//! the languages in [settings], the text stack in [text] (fontconfig, FreeType, HarfBuzz), overlays
+//! in [overlay], file panels and drops in [files], alerts in [alert], the clipboard in [clipboard],
 //! context menus in [app::gtk_menu]. GTK 3 scales by whole numbers only; the desktop's text scale
 //! zooms all we draw on top of that, fractionally ([settings::zoom]): points are GTK's units over
 //! it.
@@ -23,6 +23,7 @@
 
 mod alert;
 mod app;
+mod clipboard;
 mod control;
 mod dbus;
 mod display;
@@ -46,12 +47,13 @@ pub use self::app::{
   activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, os_version,
   paste, post, shell, tray, uninstall,
 };
+use self::clipboard::Clip;
+pub use self::clipboard::clipboard;
 use self::dl::{Lib, fns};
 use self::input::Input;
 pub use self::settings::{appearance, date_pattern, languages, today};
 use super::points;
-use crate::app::{App, Clipboard, Clock, Event, Runtime};
-use crate::clipboard::Sealed;
+use crate::app::{App, Clock, Event, Runtime};
 use crate::cpu::Renderer;
 use crate::scene::{Point, Size};
 use crate::shell::token as activation_token;
@@ -1020,48 +1022,6 @@ unsafe extern "C" fn on_destroy(_: P) -> c_int {
   }
 
   FALSE
-}
-
-// MARK: Clipboard
-
-/// The CLIPBOARD selection as GTK keeps it: GTK serves our text to readers; a paste waits for
-/// the owner in a nested main loop, whose callbacks find the window busy.
-struct Clip(P);
-
-impl Sealed for Clip {}
-
-impl Clipboard for Clip {
-  fn read(&self) -> Option<String> {
-    let g = gtk();
-    let s = unsafe { (g.gtk_clipboard_wait_for_text)(self.0) };
-    if s.is_null() {
-      return None;
-    }
-
-    let text = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
-    unsafe { (g.g_free)(s.cast()) };
-    Some(text)
-  }
-
-  fn write(&mut self, s: &str) {
-    let len = s.len().min(c_int::MAX as usize) as c_int;
-    unsafe { (gtk().gtk_clipboard_set_text)(self.0, s.as_ptr().cast(), len) };
-  }
-
-  /// The owner asked for its targets only, not its text (a shorter nested wait).
-  fn has_text(&self) -> bool {
-    unsafe { (gtk().gtk_clipboard_wait_is_text_available)(self.0) != 0 }
-  }
-}
-
-/// The system clipboard outside a window, GTK's CLIPBOARD selection: on the main thread while
-/// the app runs (GTK initialized), `None` elsewhere.
-pub fn clipboard() -> Option<impl Clipboard> {
-  if !app::running() {
-    return None;
-  }
-
-  Some(Clip(unsafe { (load()?.gtk_clipboard_get)(CLIPBOARD) }))
 }
 
 #[cfg(test)]

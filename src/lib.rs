@@ -200,6 +200,7 @@ mod window;
 pub use alert::{Alert, AlertAnswer, AlertButton};
 pub use app::{App, Appearance, ColorScheme, Cx, Event, Ime, MouseButton, Phase, Waker};
 pub use bitmap::Bitmap;
+pub use clipboard::Contents;
 pub use commands::{CommandGroupPlacement, Commands};
 pub use date::{Date, DateFormat, DateOrder};
 pub use error::Error;

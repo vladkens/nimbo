@@ -929,7 +929,7 @@ mod tests {
       if let Event::KeyDown(k) = ev
         && k.is(Shortcut::char('c'))
       {
-        cx.clipboard().write("copied");
+        cx.clipboard().write("copied".into());
       }
       if let Event::KeyDown(k) = ev
         && k.is(Shortcut::char('h'))

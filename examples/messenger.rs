@@ -1334,7 +1334,7 @@ impl Messenger {
     match act {
       Some((i, MsgAction::Copy)) => {
         let text = self.chats[self.open].msgs[i].text.clone();
-        ui.clipboard().write(&text);
+        ui.clipboard().write(text.into());
       }
       Some((i, MsgAction::Delete)) => {
         let c = &mut self.chats[self.open];

@@ -776,6 +776,7 @@ PLACES = {
     **{f"platform/{x}": "base" for x in ("macos/keyboard.rs", "windows/keyboard.rs")},
     **{f"platform/{x}/text.rs": "text" for x in ("linux", "macos", "windows")},
     **{f"platform/{x}/image.rs": "render" for x in ("linux", "macos", "windows")},
+    **{f"platform/{x}/clipboard.rs": "service" for x in ("linux", "macos", "windows")},
     **{
         f"platform/{os}/app/{x}": "service"
         for os, names in (

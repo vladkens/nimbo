@@ -3,10 +3,10 @@
 //! The macOS platform: NSApplication and its windows ([shell]), its menu bar ([bar]), each window's
 //! content our NSView ([view]: input, cursors, timers, occlusion, present through [surface]; its
 //! display link in [link]) and its nodes for assistive clients ([a11y]), the keyboard layout
-//! ([keyboard]), overlay panels ([overlay]), alerts ([alert]), the clipboard on NSPasteboard, the
-//! CoreText text backend ([text]), the performance cores, the OS's version, the preferred
-//! languages, the short date's pattern and today's date; the tray, global hotkeys and launch at
-//! login in [app]. macOS 11 or later, with the newer APIs behind run-time checks.
+//! ([keyboard]), overlay panels ([overlay]), alerts ([alert]), the clipboard on NSPasteboard
+//! ([clipboard]), the CoreText text backend ([text]), the performance cores, the OS's version, the
+//! preferred languages, the short date's pattern and today's date; the tray, global hotkeys and
+//! launch at login in [app]. macOS 11 or later, with the newer APIs behind run-time checks.
 
 mod view;
 
@@ -14,6 +14,7 @@ mod a11y;
 mod alert;
 mod app;
 mod bar;
+mod clipboard;
 mod files;
 pub mod image;
 mod input;
@@ -36,45 +37,19 @@ use block2::StackBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
   NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor, NSColorSpace,
-  NSPasteboard, NSPasteboardTypeString,
 };
 use objc2_foundation::{
-  NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSString, NSUserDefaults, ns_string,
+  NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSUserDefaults, ns_string,
 };
 
 pub use self::app::{
   activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, paste,
   permissions, post, tray, uninstall,
 };
+use self::clipboard::Pasteboard;
+pub use self::clipboard::clipboard;
 use super::OsVersion;
-use crate::app::{Appearance, Clipboard, ColorScheme};
-use crate::clipboard::Sealed;
-
-/// The system clipboard, plain text only.
-pub struct Pasteboard;
-
-impl Sealed for Pasteboard {}
-
-impl Clipboard for Pasteboard {
-  fn read(&self) -> Option<String> {
-    paste::read(|| {
-      let pb = NSPasteboard::generalPasteboard();
-      pb.stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string())
-    })
-    .flatten()
-  }
-
-  fn write(&mut self, s: &str) {
-    let pb = NSPasteboard::generalPasteboard();
-    pb.clearContents();
-    pb.setString_forType(&NSString::from_str(s), unsafe { NSPasteboardTypeString });
-  }
-
-  fn has_text(&self) -> bool {
-    let types = NSArray::from_slice(&[unsafe { NSPasteboardTypeString }]);
-    NSPasteboard::generalPasteboard().availableTypeFromArray(&types).is_some()
-  }
-}
+use crate::app::{Appearance, ColorScheme};
 
 /// How long a read of the pasteboard may hold the main thread: an app that promised its data and
 /// doesn't answer (a remote desktop's shared clipboard) holds a read up to NSPasteboard's 60 s.
@@ -89,11 +64,6 @@ pub(crate) fn within<T: Send + 'static>(
   let (tx, rx) = mpsc::channel();
   thread::spawn(move || _ = tx.send(f()));
   rx.recv_timeout(wait).ok()
-}
-
-/// The system clipboard outside a window: the general pasteboard.
-pub fn clipboard() -> Option<impl Clipboard> {
-  Some(Pasteboard)
 }
 
 /// The main thread's marker: AppKit, the app's windows and its tray are main thread only.

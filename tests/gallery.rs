@@ -48,8 +48,8 @@ use nimbo::harness::Image;
 use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
-  Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
+  AlertAnswer, Appearance, ButtonRole, Contents, Event, FileDialogKind, Harness, Id, Modifiers,
+  NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -672,6 +672,35 @@ fn the_alert_asks_the_system_and_shows_its_answer() {
   h.click_id(find(&h, Role::Button, "Close…"));
   h.alert(None, false).expect("asked again");
   assert_eq!(h.app().closed.as_ref().and_then(|a| a.action), Some(Close::Keep), "Escape");
+}
+
+/// The clipboard block's Copy puts the sunset's PNG, its HTML and plain text in one write; Paste
+/// takes back the image and HTML another app put, the image decoded and fitted in the well (red at
+/// its top left, green at its top right).
+#[test]
+fn the_clipboard_block_copies_and_pastes_its_types() {
+  let mut h = gallery(page("Clipboard"), true);
+  let (copy, paste) = (node(&h, Role::Button, "Copy"), node(&h, Role::Button, "Paste"));
+  assert!(h.act(copy.0, Action::Press));
+  h.frame();
+  let cb = h.clipboard();
+  assert_eq!(cb.read_image().as_deref(), Some(SUNSET_PNG));
+  assert_eq!(
+    (cb.read_html().as_deref(), cb.read().as_deref()),
+    (Some(COPIED_HTML), Some(COPIED_TEXT))
+  );
+
+  let quadrants = include_bytes!("images/quadrants.png");
+  h.clipboard().write(Contents::new().png(&quadrants[..]).html("<i>theirs</i>"));
+  assert!(h.act(paste.0, Action::Press));
+  h.frame();
+  assert_eq!(h.app().pasted.as_ref().map(|b| (b.width(), b.height())), Some((64, 48)));
+  assert_eq!(h.app().pasted_html.as_deref(), Some("<i>theirs</i>"));
+  let img = h.render();
+  let (x, y) = (copy.1.x, paste.1.y + paste.1.h + 8.0);
+  let (red, green) = (img.pixel(x + 30.0, y + 20.0), img.pixel(x + 90.0, y + 20.0));
+  assert!(diff(red, [220, 40, 40, 255]) < 24, "red {red:?}");
+  assert!(diff(green, [40, 180, 60, 255]) < 24, "green {green:?}");
 }
 
 /// The `assets` branch's pictures (`api/`), when its worktree is there: `.worktrees/assets` of the

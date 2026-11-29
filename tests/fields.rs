@@ -165,7 +165,7 @@ fn fields() -> Harness<Fields> {
 fn fields_on(os: Os, text: &str, clip: &str) -> Harness<Fields> {
   let mut h = fields();
   h.set_os(os);
-  h.clipboard().write(clip);
+  h.clipboard().write(clip.into());
   h.click_id(Id::of(NAME));
   h.type_text(text);
   h
@@ -725,7 +725,7 @@ fn a_native_edit_menu_is_asked_for_and_answered() {
   assert_eq!(clipboard(h).as_deref(), Some("hello"));
 
   // Open until it answers: the field keeps its focus look, then its focus.
-  h.clipboard().write("");
+  h.clipboard().write("".into());
   h.key(NamedKey::ArrowRight, NONE);
   right_click(h, NAME);
   assert!(h.menu_open(Id::of(NAME).key("edit")));
@@ -770,7 +770,7 @@ fn the_edit_menus_paste_pastes() {
   assert_eq!(h.app().name, "moon");
   assert_eq!(h.focus_id(), Some(Id::of(NAME)));
 
-  h.clipboard().write("");
+  h.clipboard().write("".into());
   right_click(h, NAME);
   let want = field_menu(&["Cut disabled", "Copy disabled", "Paste disabled", "Select All"]);
   assert_eq!(menu(h), want);

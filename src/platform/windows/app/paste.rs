@@ -5,7 +5,7 @@
 //! the rest as `#<n>`; GDI handles (bitmaps, metafiles, palettes) and private formats aren't
 //! memory and count as missing, and the ones the system makes from another (ANSI text from
 //! Unicode, `CF_DIB` from `CF_DIBV5`) are left for it to make again. The window's plain text
-//! ([super::super::WinClipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
+//! ([super::super::clipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
 //! with a callback is delayed rendering: the text set as null and rendered at `WM_RENDERFORMAT`
 //! (the first read: the system keeps it then), or at `WM_RENDERALLFORMATS` as the app quits;
 //! `WM_DESTROYCLIPBOARD` (anyone emptying the clipboard) ends the offer.
@@ -228,7 +228,7 @@ fn name(format: u32) -> String {
 }
 
 /// The format [name] gave.
-fn format(name: &str) -> u32 {
+pub(in super::super) fn format(name: &str) -> u32 {
   match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
     Some(n) => n,
     None => unsafe { RegisterClipboardFormatW(wide(name).as_ptr()) },

@@ -189,7 +189,7 @@ mod tests {
   #[test]
   fn a_field_disabled_drops_its_edit_menu() {
     let (mut h, first, _) = two();
-    h.rt.clipboard().write("moon");
+    h.rt.clipboard().write("moon".into());
     right_click(&mut h, first);
     h.app_mut().off = true;
     h.frame();
@@ -534,7 +534,7 @@ mod tests {
     assert_eq!(h.clipboard().read().as_deref(), Some("hello"));
 
     // A button after it taking the focus as it shows.
-    h.clipboard().write("");
+    h.clipboard().write("".into());
     h.click_id(f);
     h.key('a', CMD);
     h.app_mut().ok = true;

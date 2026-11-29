@@ -110,7 +110,8 @@
 //!     the OS can (macOS: `NSCursor.setHiddenUntilMouseMoves`). Before a key, the OS's setting for
 //!     hiding it while typing goes to `Runtime::set_hide_pointer_while_typing` (Windows:
 //!     `SPI_GETMOUSEVANISH`; macOS and GTK hide it always, as their fields do);
-//!   - clipboard: plain text, an [crate::Clipboard]; a reader of ours never blocks the loop;
+//!   - clipboard: an [crate::Clipboard] of plain text, HTML and an image as [crate::clipboard]'s
+//!     docs list the types, a write's types in one write; a reader of ours never blocks the loop;
 //!   - frames: draw only while `Runtime::needs_frame`, paced by the display (≤ 120 Hz); idle, sleep
 //!     until the next timer (`Runtime::due_in`) or a wake: set `rt.waker().set_notify(f)`, `f`
 //!     called from any thread to wake the loop; no frames while the window is hidden (minimized,

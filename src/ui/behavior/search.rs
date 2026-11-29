@@ -138,7 +138,7 @@ mod tests {
   fn ctrl_v_pastes_on_windows() {
     let mut h = find("");
     h.set_os(crate::Os::Windows);
-    h.rt.clipboard().write("moon");
+    h.rt.clipboard().write("moon".into());
     h.click_id(Id::of("s"));
     h.key('v', Modifiers::CONTROL);
     assert_eq!(h.app().text, "moon");
@@ -150,7 +150,7 @@ mod tests {
   #[test]
   fn a_right_click_pastes_into_a_search() {
     let mut h = find("");
-    h.rt.clipboard().write("moon");
+    h.rt.clipboard().write("moon".into());
     let r = h.rect(Id::of("s")).unwrap();
     h.right_click(r.x + 40.0, r.y + 10.0);
     h.frame();
