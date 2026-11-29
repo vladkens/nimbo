@@ -138,8 +138,9 @@
 //!   for the app besides launch at login, undone (macOS its permissions and defaults, Linux the
 //!   launcher entry and the portal's token), and `busy(&io::Error) -> bool`, an error a removal may
 //!   pass when tried again.
-//! - `pub mod activity` ([crate::activity]), from any thread: `Token: Send`, `begin(&str) ->
-//!   Token`, `end(Token)`.
+//! - `pub mod activity` ([crate::activity]), from any thread: `Token: Send`,
+//!   `begin(ActivityOptions, &str) -> Token`, `end(Token)`; the screen kept on keeps the system
+//!   awake too, as on macOS.
 //! - `pub mod post` ([crate::keys::post]): `post(Shortcut) -> Result<(), String>`, the shortcut as
 //!   key events to the app in focus, its character (lowercase) found on the layout in use.
 //! - `pub fn clipboard() -> Option<impl Clipboard>`: the system clipboard outside a window

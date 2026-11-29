@@ -107,6 +107,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Text field style", "VStack { TextField(\"Name\", text: $name); TextField(\"City\", text: $city) }.textFieldStyle(.plain)", "ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })"),
   b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
   b("Controls", "Progress", "ProgressView(value: 0.42)", "ui.progress(Some(0.42))"),
+  b("Controls", "Activity", "ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: \"Playing a video\") (Foundation; SwiftUI has none)", "let display = ActivityOptions::IDLE_DISPLAY_SLEEP_DISABLED;\nself.awake = self.playing.then(|| activity::begin(display, \"Playing a video\"))"),
   b("Controls", "Spinner", "ProgressView()", "ui.spinner()"),
   b("Controls", "Badge", ".badge(\"New\")", "ui.badge(\"New\", Tone::Accent)"),
   b("Controls", "Hotkey recorder", "KeyboardShortcut (SwiftUI has no recorder)", "ui.hotkey_recorder(&mut self.hotkey)"),
@@ -624,9 +625,10 @@ mod pages {
   }
   mod controls {
     //! The control blocks, built live: buttons, toggles, sliders, pickers, text fields and dates in
-    //! the system's styles and in the gallery's own, progress, a badge, a hotkey recorder, a
-    //! control drawn on a button's behaviour and help marks.
+    //! the system's styles and in the gallery's own, progress, the screen kept on, a badge, a
+    //! hotkey recorder, a control drawn on a button's behaviour and help marks.
 
+    use nimbo::activity::ActivityOptions;
     use nimbo::{
       Align, Axis, BorderedProminentButtonStyle, BorderlessButtonStyle, Button,
       ButtonConfiguration, ButtonRole, ButtonStyle, ButtonToggleStyle, CheckboxToggleStyle, Date,
@@ -634,7 +636,7 @@ mod pages {
       PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
       Quad, Rect, SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag,
       TextField, TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration,
-      ToggleStyle, Tone, Ui, alpha, character_palette, grow, mix, px, t,
+      ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow, mix, px, t,
     };
 
     use super::{Gallery, SIZES, Shown};
@@ -945,6 +947,15 @@ mod pages {
             ui.col(Style::new().w(px(150.0)), |ui| ui.progress(Some(0.42)));
             ui.col(Style::new().w(px(150.0)), |ui| ui.progress(None));
           }),
+
+          // The screen kept on while the switch is, as a video player keeps it.
+          "Activity" => Self::variants(ui, Shown::Plain, |ui| {
+            if ui.toggle(&mut self.playing, "Keep the display on").changed {
+              let display = ActivityOptions::IDLE_DISPLAY_SLEEP_DISABLED;
+              self.awake = self.playing.then(|| activity::begin(display, "Playing a video"));
+            }
+          }),
+
           "Spinner" => Self::variants(ui, Shown::Sized, |ui| {
             ui.spinner();
           }),
@@ -2245,6 +2256,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use nimbo::a11y::Role;
+use nimbo::activity::Activity;
 use nimbo::{
   App, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle, Hotkey, Id, Key, List,
   Main, Modifiers, Phase, Point, Proxy, Selection, Style, Tag, TextStyle, Ui, UserAttentionType,
@@ -2345,6 +2357,9 @@ pub struct Gallery {
   /// The keyboard shortcut block's ⌘K presses.
   pub counted: usize,
   pub on: bool,
+  /// The activity block's switch and the activity it holds while on.
+  pub playing: bool,
+  pub awake: Option<Activity>,
   /// The photo block's, decoded by the OS at twice its size in points.
   pub photo: Option<Bitmap>,
   /// The Canvas page's raw input.
@@ -2425,6 +2440,8 @@ impl Default for Gallery {
       copied: 0,
       counted: 0,
       on: true,
+      playing: false,
+      awake: None,
       photo: Bitmap::decode(SUNSET, 240).ok(),
       pad: Pad::default(),
     }

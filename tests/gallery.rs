@@ -629,6 +629,18 @@ fn the_file_importer_shows_what_its_panel_picked() {
   reads(&h.a11y(), &["static text \"Nothing picked\""]);
 }
 
+/// The activity block's switch holds an activity while on, and lets it go when turned off.
+#[test]
+fn the_activity_block_holds_the_display_while_on() {
+  let mut h = gallery(page("Activity"), false);
+  for on in [true, false] {
+    let (x, y) = mid(node(&h, Role::Switch, "Keep the display on").1);
+    h.click(x, y);
+    h.frame();
+    assert_eq!((h.app().playing, h.app().awake.is_some()), (on, on));
+  }
+}
+
 /// The `assets` branch's pictures (`api/`), when its worktree is there: `.worktrees/assets` of the
 /// repo's main checkout.
 fn pictures() -> Option<std::path::PathBuf> {
