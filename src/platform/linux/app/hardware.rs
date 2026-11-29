@@ -4,8 +4,8 @@
 //! tells none); the lid from UPower over the system bus (`LidIsPresent`, `LidIsClosed`, their
 //! `PropertiesChanged`); the audio inputs and the default input from PulseAudio's subscription
 //! (`libpulse.so.0`, loaded at run time, on its threaded main loop), which PipeWire serves too
-//! through `pipewire-pulse`. Constants from PulseAudio's `pulse/def.h` and `introspect.h`
-//! (master, read 2026-10-30).
+//! through `pipewire-pulse`; the session's in [session] and the network's in [network]. Constants
+//! from PulseAudio's `pulse/def.h` and `introspect.h` (master, read 2026-10-30).
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_int, c_long, c_uint};
@@ -17,7 +17,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::super::dbus::{self, Gv};
 use super::super::dl::{Lib, fns};
 use super::super::{Fp, P, S};
-use super::input_source;
+pub use super::network::online;
+pub use super::session::screen_locked;
+use super::{input_source, network, session};
 use crate::hardware::Transport;
 use crate::system::{Change, notice, refused};
 
@@ -45,6 +47,8 @@ pub fn watch(kind: Change) -> Result<(), String> {
     Change::AudioInputs | Change::DefaultInput => watch_audio(),
     Change::Lid => watch_lid(),
     Change::InputSource => input_source::watch(),
+    Change::Sleep | Change::Wake | Change::ScreenLock => session::watch(kind),
+    Change::Network => network::watch(),
   }
 }
 
@@ -58,6 +62,7 @@ pub fn unwatch() {
 
   unwatch_audio();
   input_source::unwatch();
+  session::unwatch();
 }
 
 // MARK: Lid

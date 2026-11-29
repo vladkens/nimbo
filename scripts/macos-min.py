@@ -49,6 +49,7 @@ FRAMEWORKS = (
   "IOKit/IOKitLib.h",
   "ApplicationServices/ApplicationServices.h",
   "CoreServices/CoreServices.h",
+  "Network/Network.h",
 )
 HEADERS = (
   "dispatch/dispatch.h",

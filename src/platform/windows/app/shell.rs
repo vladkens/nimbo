@@ -6,7 +6,8 @@
 //! timer for a delay), takes the tray's callbacks and the broadcasts only top-level windows get:
 //! the session ending (`WM_ENDSESSION`, which runs the quit hook and exits), `TaskbarCreated`
 //! (Explorer restarted: the tray icons are added again) and colour changes (the icons retinted);
-//! and the lid's power setting while it is watched ([hardware]). Modal loops (a menu, a live
+//! the lid's power setting while it is watched ([hardware]), sleep and wake, and the session's
+//! lock once it is watched ([session]). Modal loops (a menu, a live
 //! resize) dispatch its messages too, so posts run under them.
 //!
 //! Windows has no Dock: the taskbar shows the windows only, so [set_presence] changes nothing, a
@@ -31,7 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub use super::super::alert::alert;
 use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_window};
-use super::{badge, hardware, host, paste, tray};
+use super::{badge, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
@@ -228,8 +229,8 @@ fn later(delay: Duration, f: Job) {
   unsafe { SetTimer(host(), id, ms, None) };
 }
 
-/// The shell's window: posted work, delays, the tray, the app coming to the front, the session's
-/// end, colour changes.
+/// The shell's window: posted work, delays, the tray, the app coming to the front, power and the
+/// session, colour changes.
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
   match msg {
     WM_POST => {
@@ -261,6 +262,16 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
       // SAFETY: the message's setting, a header and its data.
       hardware::power(unsafe { &*(lp as *const POWERBROADCAST_SETTING) });
       1
+    }
+
+    WM_POWERBROADCAST => {
+      session::power(wp as u32);
+      1
+    }
+
+    WM_WTSSESSION_CHANGE => {
+      session::session(wp as u32);
+      0
     }
 
     WM_RENDERFORMAT | WM_RENDERALLFORMATS => {

@@ -36,7 +36,8 @@
 //! which gives the clipboard back ([paste]); photos decoded by the OS at the size they show
 //! ([Bitmap]); the system's emoji picker for a field ([character_palette]); and the hardware: how a
 //! microphone is attached and the laptop's lid ([hardware]), and the system's changes, such as a
-//! microphone plugged or the lid closed, as they come ([system], [Main::watch]).
+//! microphone plugged, the lid closed, a sleep, the screen locked or the network gone, as they come
+//! ([system], [Main::watch]).
 //!
 //! macOS 11 is the least it runs on, rustc's default deployment target, so an app sets none;
 //! newer APIs are used where the system has them (the activation, the display link and menu

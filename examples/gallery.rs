@@ -168,6 +168,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Accessibility pair", ".accessibilityLabeledPair(role: .label, id: \"volume\", in: ns)", "ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label(\"Volume\"))\nui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })"),
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
+  b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
 ];
 }
 pub mod code {
@@ -1548,15 +1549,88 @@ mod pages {
     //! widget parts, frame requests and the theme.
 
     use std::f32::consts::TAU;
+    use std::time::Duration;
 
     use nimbo::a11y::LabeledPairRole;
     use nimbo::defaults::AppStorage;
+    use nimbo::system::{self, Change};
     use nimbo::{
       Align, Binding, CheckboxToggleStyle, Color, Command, Cursor, Enabled, EnvironmentValue, Icon,
       Id, Point, Shortcut, Style, Tone, Ui, px,
     };
 
     use super::{Gallery, Shown};
+
+    /// The system's changes the gallery watches, which its block shows.
+    pub const WATCHED: [Change; 4] =
+      [Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network];
+    /// The changes the block lists, the last ones.
+    pub const LOG: usize = 8;
+
+    /// What the system's changes told: the states read again after each, and the last few with
+    /// when they came, by the window's clock.
+    pub struct Watched {
+      pub locked: Option<bool>,
+      pub online: Option<bool>,
+      /// When each came, and what it said: the kind, or its state read again.
+      pub log: Vec<(Duration, &'static str)>,
+      /// How a state is read again: [system::screen_locked] and [system::online]; a fake in tests.
+      pub read: fn(Change) -> Option<bool>,
+    }
+
+    impl Default for Watched {
+      fn default() -> Self {
+        Self { locked: None, online: None, log: Vec::new(), read }
+      }
+    }
+
+    impl Watched {
+      /// Both states read, as watching starts.
+      pub fn read_all(&mut self) {
+        self.locked = (self.read)(Change::ScreenLock);
+        self.online = (self.read)(Change::Network);
+      }
+
+      /// `change` came `at`: its state read again, and it logged.
+      pub fn saw(&mut self, change: Change, at: Duration) {
+        let said = match change {
+          Change::ScreenLock => {
+            self.locked = (self.read)(change);
+            if self.locked == Some(true) { "Locked" } else { "Unlocked" }
+          }
+
+          Change::Network => {
+            self.online = (self.read)(change);
+            if self.online == Some(false) { "Offline" } else { "Online" }
+          }
+          Change::Sleep => "Sleep",
+          Change::Wake => "Wake",
+          _ => "Other",
+        };
+
+        self.log.push((at, said));
+        let over = self.log.len().saturating_sub(LOG);
+        self.log.drain(..over);
+      }
+    }
+
+    /// The system's own answer for a state's kind.
+    fn read(change: Change) -> Option<bool> {
+      match change {
+        Change::ScreenLock => Some(system::screen_locked()),
+        Change::Network => Some(system::online()),
+        _ => None,
+      }
+    }
+
+    /// A state as the block says it.
+    fn yes(v: Option<bool>) -> &'static str {
+      match v {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "not read",
+      }
+    }
 
     impl Gallery {
       /// The live modifier block `name`.
@@ -1738,6 +1812,25 @@ mod pages {
             let t = ui.theme();
             let name = if ui.color_scheme().is_dark() { "Dark" } else { "Light" };
             ui.text(name, t.label());
+          }),
+
+          // The changes listed as they came, each state read again.
+          "System changes" => Self::variants(ui, Shown::Alone, |ui| {
+            // Watched as the gallery starts: `main.watch(&[Change::Sleep, Change::Wake,
+            // Change::ScreenLock, Change::Network], …)`; then in `Gallery::event`, on
+            // `Event::System(Change::Network) => self.online = system::online()`.
+            let (t, s) = (ui.theme(), &self.system);
+            ui.col(Style::new().gap(4.0), |ui| {
+              let (locked, online) = (yes(s.locked), yes(s.online));
+              ui.text(format_args!("Screen locked: {locked} · Online: {online}"), t.label());
+              if s.log.is_empty() {
+                ui.text("No change yet: sleep, lock or cut the network", t.muted());
+              }
+
+              for (at, said) in &s.log {
+                ui.text(format_args!("{:.1} s · {said}", at.as_secs_f32()), t.muted());
+              }
+            });
           }),
           _ => unreachable!("{name} is not a modifier block"),
         }
@@ -2218,6 +2311,7 @@ mod pages {
 
   use nimbo::{Align, ControlSize, Style, Ui, grow, px};
 
+  pub use self::modifiers::{LOG, WATCHED, Watched};
   pub use self::presentation::{Close, Track};
   use super::{ALERT, Block, DIALOG, Gallery, SIZES};
 
@@ -2487,6 +2581,7 @@ use nimbo::activity::Activity;
 use nimbo::desktop::{self, DocumentType, Launcher};
 use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
+use nimbo::system::Change;
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle,
   Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Selection, Style, Tag,
@@ -2495,7 +2590,7 @@ use nimbo::{
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
 pub use self::canvas::{PACE_SIZE, PAD, Pace, Pad};
-pub use self::pages::{Close, Track};
+pub use self::pages::{Close, LOG, Track, WATCHED, Watched};
 
 /// The Canvas page's index, after the table's blocks: out of the table and `docs/api.md`.
 pub const CANVAS: usize = BLOCKS.len();
@@ -2610,6 +2705,8 @@ pub struct Gallery {
   pub photo: Option<Bitmap>,
   /// The Canvas page's raw input.
   pub pad: Pad,
+  /// The system changes block's.
+  pub system: Watched,
 }
 
 /// The localized text block's Russian (`--locale ru`).
@@ -2698,6 +2795,7 @@ impl Default for Gallery {
       awake: None,
       photo: Bitmap::decode(SUNSET, 240).ok(),
       pad: Pad::default(),
+      system: Watched::default(),
     }
   }
 }
@@ -2773,6 +2871,11 @@ impl App for Gallery {
   fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
     if let Event::FileDialog(paths) = ev {
       self.picked = paths.clone();
+      return true;
+    }
+
+    if let Event::System(change) = ev {
+      self.system.saw(*change, cx.now());
       return true;
     }
 
@@ -2913,6 +3016,12 @@ fn main() {
     {
       eprintln!("instance: {e}");
     }
+    // The windows hear each change: the hook has nothing outside them to update.
+    if let Err(e) = main.watch(&WATCHED, |_, _| {}) {
+      eprintln!("gallery: {e}");
+    }
+
+    w.with(|g| g.system.read_all());
   });
 }
 
@@ -2959,7 +3068,8 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// clicked and rotated; the Open URL block opened with a note and a link; the focus block's tile
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
 /// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
-/// on its second item.
+/// on its second item; the system changes block with a sleep, a wake, an unlock and the network
+/// back.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3065,6 +3175,17 @@ pub fn stage(h: &mut Harness<Gallery>) {
       }
     }
 
+    // The harness has no system to read: a laptop put to sleep, woken, unlocked, then back on
+    // its network.
+    Some("System changes") => {
+      h.app_mut().system.read = |c| Some(c == Change::Network);
+      h.app_mut().system.read_all();
+      let changes = [(Change::Sleep, 2.0), (Change::Wake, 9.5), (Change::ScreenLock, 3.0)];
+      for (change, after) in changes.into_iter().chain([(Change::Network, 4.5)]) {
+        h.wait(Duration::from_secs_f32(after));
+        h.event(Event::System(change));
+      }
+    }
     _ => {}
   }
 

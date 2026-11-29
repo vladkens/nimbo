@@ -8,8 +8,8 @@
 //! clipboard for a paste ([paste]), both through the RemoteDesktop portal on Wayland ([remote]);
 //! the tray, the portals and the file manager speak D-Bus through GIO ([super::dbus]); what an
 //! uninstall removes ([uninstall]); secrets in the Secret Service ([keychain]); the lid and the
-//! audio inputs' changes ([hardware]); the OS's name and version from its `os-release`
-//! ([os_version]).
+//! audio inputs' changes ([hardware]), with the session's sleep and lock ([session]) and the
+//! network ([network]); the OS's name and version from its `os-release` ([os_version]).
 
 pub mod activity;
 pub mod autostart;
@@ -22,10 +22,12 @@ pub mod hotkey;
 pub mod input_source;
 pub mod keychain;
 mod menu;
+mod network;
 pub mod open;
 pub mod paste;
 pub mod post;
 mod remote;
+mod session;
 pub mod shell;
 pub mod tray;
 pub mod uninstall;

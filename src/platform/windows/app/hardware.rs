@@ -4,7 +4,7 @@
 //! from its property store (the COM interfaces called by vtable slot as in [super::super::text],
 //! the order of `mmdeviceapi.h` and `propsys.h`), the lid while it is watched, and their changes
 //! ([crate::system]): an `IMMNotificationClient` of our own and `GUID_LIDSWITCH_STATE_CHANGE`
-//! to the shell's window.
+//! to the shell's window; the session's in [session] and the network's in [network].
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -26,7 +26,9 @@ use windows_sys::core::{GUID, HRESULT, PCWSTR};
 
 use super::super::text::{Com, call, iid, out};
 use super::super::wide;
-use super::input_source;
+pub use super::network::online;
+pub use super::session::screen_locked;
+use super::{input_source, network, session};
 use crate::hardware;
 use crate::hardware::Transport;
 use crate::system::{Change, notice};
@@ -204,6 +206,8 @@ pub fn watch(kind: Change) -> Result<(), String> {
     Change::AudioInputs | Change::DefaultInput => watch_audio(),
     Change::Lid => watch_lid(),
     Change::InputSource => input_source::watch(),
+    Change::Sleep | Change::Wake | Change::ScreenLock => session::watch(kind),
+    Change::Network => network::watch(),
   }
 }
 
@@ -260,6 +264,8 @@ pub fn unwatch() {
 
   LID.store(UNKNOWN, Ordering::Release);
   input_source::unwatch();
+  session::unwatch();
+  network::unwatch();
 }
 
 /// `WM_POWERBROADCAST`'s `PBT_POWERSETTINGCHANGE` to the shell's window: the lid's state kept,

@@ -783,11 +783,11 @@ PLACES = {
                 "linux",
                 "activity autostart desktop focus grab hardware hotkey input_source instance",
             ),
-            ("linux", "keychain open paste post remote uninstall write"),
+            ("linux", "keychain network open paste post remote session uninstall write"),
             ("macos", "activity autostart desktop focus hardware hotkey hotkey/carbon"),
-            ("macos", "input_source keychain open paste permissions post uninstall"),
+            ("macos", "input_source keychain network open paste permissions post session uninstall"),
             ("windows", "activity autostart desktop focus hardware hotkey input_source instance"),
-            ("windows", "keychain open paste post uninstall"),
+            ("windows", "keychain network open paste post session uninstall"),
         )
         for x in (f"{n}.rs" for n in names.split())
     },

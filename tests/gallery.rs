@@ -46,6 +46,7 @@ use nimbo::a11y::{Action, Role};
 use nimbo::defaults::{AppStorage, UserDefaults};
 use nimbo::harness::Image;
 use nimbo::open::Opened;
+use nimbo::system::Change;
 use nimbo::{
   AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
   Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
@@ -1403,4 +1404,33 @@ fn what_the_gallery_is_opened_with_shows_in_its_block() {
   h.frame();
   assert_eq!(h.app().page, page("Open URL"));
   assert!(h.find(Role::StaticText, "nimbo-gallery://x").is_some(), "{}", h.a11y());
+}
+
+/// The system changes block reads the lock and the network again as their changes come, lists
+/// each change with what it said and when, and keeps the last [LOG]; every window hears them, on
+/// any page.
+#[test]
+fn the_system_block_lists_each_change() {
+  let mut h = gallery(page("System changes"), true);
+  let line = |h: &H, text: &str| h.find(Role::StaticText, text).is_some();
+  assert!(line(&h, "Screen locked: not read · Online: not read"), "{}", h.a11y());
+  h.app_mut().system.read = |c| Some(c == Change::ScreenLock);
+  h.wait(Duration::from_millis(1500));
+  assert!(h.event(Event::System(Change::ScreenLock)));
+  assert!(h.event(Event::System(Change::Network)));
+  h.frame();
+  assert!(line(&h, "Screen locked: yes · Online: no"), "{}", h.a11y());
+  assert!(line(&h, "1.5 s · Locked") && line(&h, "1.5 s · Offline"), "{}", h.a11y());
+
+  for _ in 0..LOG {
+    h.event(Event::System(Change::Sleep));
+  }
+
+  h.frame();
+  assert_eq!(h.app().system.log.len(), LOG);
+  assert!(!line(&h, "1.5 s · Locked"), "the oldest dropped: {}", h.a11y());
+
+  let mut other = gallery(page("Button"), false);
+  assert!(other.event(Event::System(Change::Wake)), "redrawn on another page");
+  assert_eq!(other.app().system.log.last().map(|l| l.1), Some("Wake"));
 }

@@ -8,7 +8,8 @@
 //! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
 //! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
 //! pasteboard for a paste ([paste]), what an uninstall resets ([uninstall]), and a microphone's
-//! transport and the lid and their changes ([hardware]).
+//! transport and the lid and their changes ([hardware]), with the session's sleep and lock
+//! ([session]) and the network ([network]).
 
 pub mod activity;
 pub mod autostart;
@@ -19,10 +20,12 @@ pub mod hotkey;
 pub mod input_source;
 pub mod keychain;
 pub mod menu;
+mod network;
 pub mod open;
 pub mod paste;
 pub mod permissions;
 pub mod post;
+mod session;
 pub mod tray;
 pub mod uninstall;
 

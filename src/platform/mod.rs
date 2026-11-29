@@ -218,14 +218,18 @@
 //! - `pub mod hardware` ([crate::hardware]), from any thread: `transport(id: &str) -> Transport`,
 //!   an audio device's by the id cpal gives (macOS the CoreAudio UID, its transport type to
 //!   `hardware::core_audio`; Windows the IMMDevice endpoint id, its PnP enumerator to
-//!   `hardware::pnp`; Linux `Unknown`), and `lid_closed() -> Option<bool>` (macOS IOPMrootDomain's
+//!   `hardware::pnp`; Linux `Unknown`), `lid_closed() -> Option<bool>` (macOS IOPMrootDomain's
 //!   `AppleClamshellState`; Windows the last `GUID_LIDSWITCH_STATE_CHANGE` while the lid is
-//!   watched; Linux UPower's `LidIsPresent` and `LidIsClosed`; `None` without a lid). On the main
-//!   thread, `watch(kind: system::Change) -> Result<(), String>` starts telling the kind's changes,
-//!   each to `crate::system::notice(kind)` from any thread, which must never block (macOS
-//!   CoreAudio's listeners on the system object and IOPMrootDomain's clamshell message; Windows an
-//!   `IMMNotificationClient` and the power setting to the shell's window; Linux PulseAudio's
-//!   subscription and UPower's `PropertiesChanged`), and `unwatch()` stops them all.
+//!   watched; Linux UPower's `LidIsPresent` and `LidIsClosed`; `None` without a lid),
+//!   `screen_locked() -> bool` and `online() -> bool` ([crate::system::screen_locked],
+//!   [crate::system::online]). On the main thread, `watch(kind: system::Change) -> Result<(),
+//!   String>` starts telling the kind's changes, each to `crate::system::notice(kind)` from any
+//!   thread, which must never block (macOS CoreAudio's listeners on the system object and
+//!   IOPMrootDomain's clamshell message; Windows an `IMMNotificationClient` and the power setting
+//!   to the shell's window; Linux PulseAudio's subscription and UPower's `PropertiesChanged`), or a
+//!   state's new value to `crate::system::told(state, on)`, which notices only a flip (sleep, the
+//!   lock, the network: `app/session.rs` and `app/network.rs` on each OS), and `unwatch()` stops
+//!   them all. Either sleep kind watches both, as a sleep is over once its wake came.
 //!
 //!   `activity`, `hardware`, `keychain`, `open`, `post`, `paste`, `focus`, `permissions` and
 //!   `uninstall` live in `app/` on each OS too.

@@ -8,7 +8,8 @@
 //! types ([focus]) and the clipboard for a paste ([paste]); the user's folders ([known_folder]),
 //! the OS's version ([os_version]), the console of the command line ([attach_console]), secrets in
 //! Credential Manager ([keychain]), the uninstall's retries ([uninstall]) and a microphone's
-//! transport, the lid and their changes ([hardware]).
+//! transport, the lid and their changes ([hardware]), with the session's sleep and lock ([session])
+//! and the network ([network]).
 
 pub mod activity;
 pub mod autostart;
@@ -20,9 +21,11 @@ pub mod hotkey;
 pub mod input_source;
 pub mod keychain;
 pub mod menu;
+mod network;
 pub mod open;
 pub mod paste;
 pub mod post;
+mod session;
 pub mod shell;
 pub mod tray;
 pub mod uninstall;

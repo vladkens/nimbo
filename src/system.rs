@@ -5,12 +5,15 @@
 //! thread to the app's hook, then to every open window as [Event::System].
 //!
 //! A change says what to read again (the audio devices through the app's audio library,
-//! [crate::hardware::transport], [crate::hardware::lid_closed]), not the new value; it can come
-//! when nothing the app shows changed (an output came, a monitor source), so it is read again,
-//! never trusted to differ. A burst of one kind (a headset connecting) comes as one change, 250 ms
-//! after its last notice or 1 s after its first; kinds due together come one by one, in
-//! [Change]'s order. The OS's light or dark look is not here: it is a value the runtime keeps
-//! itself ([Event::Appearance]).
+//! [crate::hardware::transport], [crate::hardware::lid_closed], [screen_locked], [online]), not
+//! the new value; a device's can come when nothing the app shows changed (an output came, a
+//! monitor source), so it is read again, never trusted to differ. A burst of one kind (a headset
+//! connecting) comes as one change, 250 ms after its last notice or 1 s after its first; kinds due
+//! together come one by one, in [Change]'s order. The screen's lock and the network come only when
+//! their state differs from the one delivered last: a burst that ends where it began (a cable out
+//! and back) gives none. Sleep and wake are moments, not states: each comes at once, once per
+//! sleep, on the main thread before the OS goes on where it waits. The OS's light or dark look is
+//! not here: it is a value the runtime keeps itself ([Event::Appearance]).
 //!
 //! An app with a tray and windows: the hook updates what lives outside the windows (the tray's
 //! menu, a model the windows read), then each window's [App::event] reads its own data again on
@@ -54,6 +57,12 @@
 //! | macOS | CoreAudio's property listeners on the system object | IOPMrootDomain's clamshell message | TIS's distributed notifications |
 //! | Windows | `IMMNotificationClient` | `GUID_LIDSWITCH_STATE_CHANGE` | a poll of the layout |
 //! | Linux | PulseAudio's subscription (PipeWire through `pipewire-pulse`) | UPower's `LidIsClosed` | GNOME's GSettings, Plasma's D-Bus |
+//!
+//! | | sleep, wake | screen lock | network |
+//! |---|---|---|---|
+//! | macOS | `NSWorkspace`'s `willSleep`, `didWake` | `com.apple.screenIsLocked`, `NSWorkspace`'s session resigned; `CGSessionCopyCurrentDictionary` | `NWPathMonitor` |
+//! | Windows | `WM_POWERBROADCAST`'s `PBT_APMSUSPEND`, `PBT_APMRESUME*` | `WTSRegisterSessionNotification`; `WTSSessionInfoEx` | `INetworkListManagerEvents` |
+//! | Linux | logind's `PrepareForSleep`, a delay inhibitor held | logind's `LockedHint`, else the screensaver's `ActiveChanged` | GIO's `GNetworkMonitor` (netlink, NetworkManager or the portal) |
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -64,8 +73,8 @@ use crate::platform::hardware as imp;
 use crate::{App, Event, Main};
 use crate::{platform, runloop};
 
-/// A kind of change in the system: what to read again. More kinds come (displays, power), so a
-/// `match` on it keeps a `_` arm.
+/// A kind of change in the system: what to read again, or a moment (sleep, wake). More kinds come
+/// (displays), so a `match` on it keeps a `_` arm.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Change {
@@ -79,17 +88,73 @@ pub enum Change {
   /// The keyboard input source in use changed, or the ones the user can switch to
   /// ([crate::input_source]).
   InputSource,
+  /// The system is going to sleep: told at once, the app's hook and windows run before the OS
+  /// goes on where it waits (Windows about 2 s; Linux while logind's delay lasts, 5 s by default;
+  /// macOS doesn't wait, the app may run on after the notice or only once awake). [Change::Wake]
+  /// follows, once.
+  Sleep,
+  /// The system woke from sleep, once after each [Change::Sleep].
+  Wake,
+  /// The screen locked or unlocked, or the session went to another user and back
+  /// ([screen_locked]).
+  ScreenLock,
+  /// The network went down or came back ([online]).
+  Network,
+}
+
+/// A state the OS tells, kept to notice only when it flips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+  /// Going to sleep, or awake: [Change::Sleep] or [Change::Wake].
+  Asleep,
+  /// [Change::ScreenLock].
+  Locked,
+  /// [Change::Network].
+  Online,
+}
+
+impl State {
+  /// The kind whose bit keeps the state.
+  fn kind(self) -> Change {
+    match self {
+      State::Asleep => Change::Sleep,
+      State::Locked => Change::ScreenLock,
+      State::Online => Change::Network,
+    }
+  }
 }
 
 const KINDS: usize = Change::ALL.len();
 
 impl Change {
   /// Every kind, in the enum's order: a new kind goes here too.
-  const ALL: &[Change] =
-    &[Change::AudioInputs, Change::DefaultInput, Change::Lid, Change::InputSource];
+  const ALL: &[Change] = &[
+    Change::AudioInputs,
+    Change::DefaultInput,
+    Change::Lid,
+    Change::InputSource,
+    Change::Sleep,
+    Change::Wake,
+    Change::ScreenLock,
+    Change::Network,
+  ];
 
   fn bit(self) -> u32 {
     1 << self as u32
+  }
+
+  /// A moment, delivered at once: never coalesced with a later notice.
+  fn at_once(self) -> bool {
+    matches!(self, Change::Sleep | Change::Wake)
+  }
+
+  /// A state delivered only when it differs from the one delivered last.
+  fn stateful(self) -> bool {
+    matches!(self, Change::ScreenLock | Change::Network)
+  }
+
+  fn settle(self) -> Duration {
+    if self.at_once() { Duration::ZERO } else { SETTLE }
   }
 }
 
@@ -99,9 +164,9 @@ const SETTLE: Duration = Duration::from_millis(250);
 const CAP: Duration = Duration::from_secs(1);
 
 /// Whether a burst that began at `first` and was last told at `last` is delivered at `now`
-/// (nanoseconds), else how long it waits.
-fn due(first: u64, last: u64, now: u64) -> Result<(), Duration> {
-  let at = (last + SETTLE.as_nanos() as u64).min(first + CAP.as_nanos() as u64);
+/// (nanoseconds) when its kind settles after `settle`, else how long it waits.
+fn due(first: u64, last: u64, now: u64, settle: Duration) -> Result<(), Duration> {
+  let at = (last + settle.as_nanos() as u64).min(first + CAP.as_nanos() as u64);
   match now >= at {
     true => Ok(()),
     false => Err(Duration::from_nanos(at - now)),
@@ -114,6 +179,9 @@ fn due(first: u64, last: u64, now: u64) -> Result<(), Duration> {
 pub(crate) struct Watcher {
   watched: AtomicU32,
   pending: AtomicU32,
+  /// Each [State] as last told, on its kind's bit, and as last delivered (stateful kinds).
+  told: AtomicU32,
+  shown: AtomicU32,
   /// A job to deliver them is posted.
   scheduled: AtomicBool,
   first: [AtomicU64; KINDS],
@@ -125,6 +193,8 @@ impl Watcher {
     Self {
       watched: AtomicU32::new(0),
       pending: AtomicU32::new(0),
+      told: AtomicU32::new(0),
+      shown: AtomicU32::new(0),
       scheduled: AtomicBool::new(false),
       first: [const { AtomicU64::new(0) }; KINDS],
       last: [const { AtomicU64::new(0) }; KINDS],
@@ -149,6 +219,49 @@ impl Watcher {
     !self.scheduled.swap(true, Ordering::AcqRel)
   }
 
+  /// `state` is `on` now: the kind to notice when it flipped (from what [Watcher::keep] or the
+  /// last tell set), else `None`. Asleep's flips are [Change::Sleep] and [Change::Wake].
+  fn flip(&self, state: State, on: bool) -> Option<Change> {
+    let bit = state.kind().bit();
+    let was = match on {
+      true => self.told.fetch_or(bit, Ordering::AcqRel),
+      false => self.told.fetch_and(!bit, Ordering::AcqRel),
+    };
+
+    if (was & bit != 0) == on {
+      return None;
+    }
+
+    Some(match (state, on) {
+      (State::Asleep, false) => Change::Wake,
+      _ => state.kind(),
+    })
+  }
+
+  /// `state` is `on` as watching starts: told and delivered, so only a flip from it comes.
+  fn keep(&self, state: State, on: bool) {
+    let bit = state.kind().bit();
+    for v in [&self.told, &self.shown] {
+      match on {
+        true => v.fetch_or(bit, Ordering::AcqRel),
+        false => v.fetch_and(!bit, Ordering::AcqRel),
+      };
+    }
+  }
+
+  /// Whether a due `kind` is delivered: a stateful one only when its state differs from the one
+  /// delivered last, which it becomes (on the main thread alone).
+  fn shows(&self, kind: Change) -> bool {
+    let bit = kind.bit();
+    if !kind.stateful() {
+      return true;
+    }
+
+    let differs = (self.told.load(Ordering::Acquire) ^ self.shown.load(Ordering::Acquire)) & bit;
+    self.shown.fetch_xor(differs, Ordering::AcqRel);
+    differs != 0
+  }
+
   /// The job at `now`: the kinds due, in order, their bits cleared first (a notice during their
   /// delivery starts a new burst), and how long until the next job when the caller posts one.
   /// `scheduled` is cleared by a read-modify-write, as [Watcher::notice] sets it: the two are
@@ -163,10 +276,12 @@ impl Watcher {
       let i = kind as usize;
       let (first, last) =
         (self.first[i].load(Ordering::Acquire), self.last[i].load(Ordering::Acquire));
-      match due(first, last, now) {
+      match due(first, last, now, kind.settle()) {
         Ok(()) => {
           self.pending.fetch_and(!kind.bit(), Ordering::AcqRel);
-          ready.push(kind);
+          if self.shows(kind) {
+            ready.push(kind);
+          }
         }
         Err(d) => wait = Some(wait.map_or(d, |w| w.min(d))),
       }
@@ -206,16 +321,37 @@ fn now() -> u64 {
   EPOCH.get().map_or(0, |e| e.elapsed().as_nanos() as u64)
 }
 
-/// The OS told `kind`, from any thread: atomics and, once a burst, a post to the main thread.
+/// The OS told `kind`, from any thread: atomics and, once a burst, a post to the main thread. A
+/// moment ([Change::Sleep], [Change::Wake]) is delivered at once: right here on the main thread,
+/// where the OS waits for its callback to return, else posted with no delay.
 pub(crate) fn notice(kind: Change) {
+  let main = platform::shell::is_main();
   if TRACE.load(Ordering::Relaxed) && WATCHER.watching(kind) {
-    let main = platform::shell::is_main();
     eprintln!("nimbo: system raw {kind:?}{}", if main { " (main thread)" } else { "" });
   }
 
-  if WATCHER.notice(kind, now()) {
-    runloop::after(SETTLE, job);
+  let post = WATCHER.notice(kind, now());
+  match kind.at_once() && WATCHER.watching(kind) {
+    true if main => job(),
+    true => runloop::after(Duration::ZERO, job),
+    false if post => runloop::after(SETTLE, job),
+    false => {}
   }
+}
+
+/// The OS told that `state` is `on`, from any thread: its kind noticed when it flipped, as the OS
+/// tells some twice (macOS a lock as the screen's and the session's, Windows a wake for the
+/// system and for the user).
+pub(crate) fn told(state: State, on: bool) {
+  if let Some(kind) = WATCHER.flip(state, on) {
+    notice(kind);
+  }
+}
+
+/// Whether the OS last told `state` on, for tests of what tells it.
+#[cfg(test)]
+pub(crate) fn is(state: State) -> bool {
+  WATCHER.told.load(Ordering::Acquire) & state.kind().bit() != 0
 }
 
 /// Delivers the kinds due, then posts itself again for the rest.
@@ -227,8 +363,29 @@ fn job() {
 
   let Some(deliver) = DELIVER.get() else { return };
   for kind in ready {
+    if TRACE.load(Ordering::Relaxed) {
+      eprintln!("nimbo: system delivered {kind:?}");
+    }
+
     deliver(kind);
   }
+}
+
+/// Whether the screen is locked now, or the session is another user's (fast user switching):
+/// macOS `CGSessionCopyCurrentDictionary`'s lock and console, Windows the session's
+/// `WTSSessionInfoEx`, Linux logind's `LockedHint` of the graphical session (false without
+/// logind). From any thread; [Change::ScreenLock] tells its changes.
+pub fn screen_locked() -> bool {
+  imp::screen_locked()
+}
+
+/// Whether the system has a network with a route out now, as Electron's `net.isOnline`: false is
+/// sure, true is no promise that a server answers (a captive portal, a firewall). macOS
+/// `NWPathMonitor`'s path satisfied (its first answer waited for, a few milliseconds); Windows the
+/// Network List Manager's connectivity beyond its own subnet; Linux GIO's `GNetworkMonitor`, a
+/// default route. From any thread; [Change::Network] tells its changes.
+pub fn online() -> bool {
+  imp::online()
 }
 
 /// Watches each of `kinds` not watched yet, on the main thread; `Err` names those the OS
@@ -239,6 +396,18 @@ pub(crate) fn watch(kinds: &[Change], deliver: fn(Change)) -> Result<(), String>
   TRACE.store(std::env::var_os("NIMBO_TRACE").is_some(), Ordering::Relaxed);
   let mut errors = Vec::new();
   for &kind in kinds.iter().filter(|k| !WATCHER.watching(**k)) {
+    // The state as it is, which only a flip from comes as a change.
+    match kind {
+      Change::Sleep | Change::Wake
+        if !WATCHER.watching(Change::Sleep) && !WATCHER.watching(Change::Wake) =>
+      {
+        WATCHER.keep(State::Asleep, false)
+      }
+      Change::ScreenLock => WATCHER.keep(State::Locked, imp::screen_locked()),
+      Change::Network => WATCHER.keep(State::Online, imp::online()),
+      _ => {}
+    }
+
     // Watched first: the OS may tell as it registers.
     WATCHER.watch(kind);
     let at = Instant::now();
@@ -302,10 +471,11 @@ mod tests {
 
   #[test]
   fn a_burst_ends_quiet_or_capped() {
-    assert_eq!(due(0, 0, 250 * MS), Ok(()));
-    assert_eq!(due(0, 0, 100 * MS), Err(Duration::from_millis(150)));
-    assert_eq!(due(0, 900 * MS, 1000 * MS), Ok(()), "1 s after its first");
-    assert_eq!(due(0, 700 * MS, 900 * MS), Err(Duration::from_millis(50)));
+    assert_eq!(due(0, 0, 250 * MS, SETTLE), Ok(()));
+    assert_eq!(due(0, 0, 100 * MS, SETTLE), Err(Duration::from_millis(150)));
+    assert_eq!(due(0, 900 * MS, 1000 * MS, SETTLE), Ok(()), "1 s after its first");
+    assert_eq!(due(0, 700 * MS, 900 * MS, SETTLE), Err(Duration::from_millis(50)));
+    assert_eq!(due(0, 0, 0, Change::Sleep.settle()), Ok(()), "a moment at once");
   }
 
   /// Ten notices within 250 ms post one job and give one change after the last is quiet.
@@ -360,5 +530,64 @@ mod tests {
     assert_eq!(w.take(250 * MS).0, [Change::Lid]);
     assert!(w.notice(Change::Lid, 260 * MS));
     assert_eq!(w.take(510 * MS).0, [Change::Lid]);
+  }
+
+  /// A sleep and its wake come at once, each once however often the OS tells them, in order when
+  /// both are due; the wake alone is still kept when only the sleep is watched.
+  #[test]
+  fn sleep_and_wake_come_once_each() {
+    let w = watcher(&[Change::Sleep, Change::Wake]);
+    let tell = |on: bool, at: u64| w.flip(State::Asleep, on).map(|k| (k, w.notice(k, at)));
+    assert_eq!(tell(false, 0), None, "awake as it starts");
+    assert_eq!(tell(true, 0), Some((Change::Sleep, true)));
+    assert_eq!(tell(true, MS), None, "told twice");
+    assert_eq!(tell(false, 2 * MS), Some((Change::Wake, false)), "one job for both");
+    assert_eq!(tell(false, 3 * MS), None, "the system's wake and the user's");
+    assert_eq!(w.take(3 * MS), (vec![Change::Sleep, Change::Wake], None));
+
+    let w = watcher(&[Change::Sleep]);
+    assert_eq!(w.flip(State::Asleep, true), Some(Change::Sleep));
+    assert_eq!(w.flip(State::Asleep, false), Some(Change::Wake), "noticed, then ignored");
+    assert!(!w.notice(Change::Wake, 0));
+    assert_eq!(w.flip(State::Asleep, true), Some(Change::Sleep), "the next sleep");
+  }
+
+  /// The lock comes when it flips from the state delivered last: a lock and an unlock within one
+  /// burst give nothing, a lock told twice gives one change.
+  #[test]
+  fn only_a_real_lock_change_comes() {
+    let w = watcher(&[Change::ScreenLock, Change::Network]);
+    w.keep(State::Locked, false);
+    w.keep(State::Online, true);
+    let tell = |s: State, on: bool, at: u64| {
+      if let Some(k) = w.flip(s, on) {
+        w.notice(k, at);
+      }
+    };
+    tell(State::Locked, true, 0);
+    tell(State::Locked, true, 10 * MS);
+    assert_eq!(w.take(260 * MS).0, [Change::ScreenLock]);
+
+    tell(State::Locked, false, 300 * MS);
+    tell(State::Locked, true, 350 * MS);
+    assert_eq!(w.take(600 * MS).0, [], "locked as delivered");
+    tell(State::Locked, false, 700 * MS);
+    assert_eq!(w.take(950 * MS).0, [Change::ScreenLock]);
+
+    tell(State::Online, true, 0);
+    assert_eq!(w.pending.load(Ordering::Acquire) & Change::Network.bit(), 0, "online as kept");
+    tell(State::Online, false, 1000 * MS);
+    tell(State::Online, true, 1100 * MS);
+    tell(State::Online, false, 1200 * MS);
+    assert_eq!(w.take(1450 * MS).0, [Change::Network]);
+  }
+
+  /// What the OS tells is kept, watched or not, so watching starts from it.
+  #[test]
+  fn a_state_told_is_kept() {
+    told(State::Locked, true);
+    assert!(is(State::Locked));
+    told(State::Locked, false);
+    assert!(!is(State::Locked));
   }
 }
