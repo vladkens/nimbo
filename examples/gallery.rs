@@ -689,22 +689,20 @@ mod pages {
             ui.a11y_label("Size").picker(&mut self.size, &SIZES);
           }),
           "Custom picker style" => Self::variants(ui, Shown::Plain, |ui| {
-            /// The options as capsules, the selected one filled with the accent; disabled, grey,
-            /// as AppKit's disabled controls lose the accent.
+            /// The options as capsules, the selected one filled with the accent; disabled, dimmed
+            /// whole, the accent kept, as AppKit's segments and the theme's keep it.
             struct Chips;
 
             impl PickerStyle for Chips {
               fn make_body(&self, ui: &mut Ui, mut c: PickerConfiguration) {
                 let t = ui.theme();
                 let b = c.segments(ui);
-                ui.row(Style::new().gap(4.0), |ui| {
+                let dim = if c.is_enabled() { 1.0 } else { t.disabled() };
+                ui.row(Style::new().gap(4.0).opacity(dim), |ui| {
                   for i in 0..c.len() {
-                    let on = c.selection() == Some(i);
-                    let (bg, ink) = match (c.is_enabled(), on) {
-                      (true, true) => (t.accent(), t.on_accent()),
-                      (true, false) => (alpha(t.accent(), 0.12), t.accent()),
-                      (false, true) => (t.raised(), t.tertiary()),
-                      (false, false) => ([0.0; 4], t.tertiary()),
+                    let (bg, ink) = match c.selection() == Some(i) {
+                      true => (t.accent(), t.on_accent()),
+                      false => (alpha(t.accent(), 0.12), t.accent()),
                     };
 
                     let chip =

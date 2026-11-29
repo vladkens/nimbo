@@ -46,10 +46,14 @@ impl SliderStyle for LinearSliderStyle {
 
     let w = ui.rect(id).map_or(MIN_W, |r| r.w.max(MIN_W));
     let k = c.fraction();
+    // Disabled, as AppKit's: the fill loses the accent, the track a shade deeper in the ink (5%
+    // of it, as macOS 27 draws it in light and dark), the track and the knob as they were, so
+    // the value still reads; the dots dim.
     let a = if off { t.disabled } else { 1.0 };
-    let rail = alpha(mix(t.track, t.track_hover, hot), t.track[3] * a);
-    let (fill, knob, dot) = (alpha(t.accent, a), alpha(t.knob, a), alpha(t.tertiary, a));
-    let drop = [0.0, 0.0, 0.0, (0.25 + 0.1 * hot) * a];
+    let rail = mix(t.track, t.track_hover, hot);
+    let fill = if off { alpha(t.text, 0.05) } else { t.accent };
+    let (knob, dot) = (t.knob, alpha(t.tertiary, a));
+    let drop = [0.0, 0.0, 0.0, 0.25 + 0.1 * hot];
     // Each step's value and its place along the track, 0 to 1, when their dots are apart enough
     // to draw: a few dozen at most.
     let marked = c.step().filter(|s| c.steps().len() > 1 && (w - kw) * s / (hi - lo) >= DENSE);
@@ -71,7 +75,7 @@ impl SliderStyle for LinearSliderStyle {
 
       let at = Rect::new(x0 + w * k - kw / 2.0, cy - kh / 2.0, kw, kh);
       f.shadow(Rect::new(at.x, at.y + 1.0, at.w, at.h), kh / 2.0, 2.0, drop);
-      f.quad(Quad::new(at, knob).radius(kh / 2.0).border(0.5, [0.0, 0.0, 0.0, 0.1 * a]));
+      f.quad(Quad::new(at, knob).radius(kh / 2.0).border(0.5, [0.0, 0.0, 0.0, 0.1]));
     };
 
     let labels: Vec<(f32, String)> =

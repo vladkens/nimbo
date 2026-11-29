@@ -24,7 +24,11 @@
 //! edits (written back at once, so the view reads the new value further down). Hover fades in
 //! and out ([super::Theme::fade]) where the theme hovers that control
 //! ([super::Theme::hover_all]), and every control shows the pointing hand; [Ui::disabled] dims a
-//! widget and ignores its input (no hover, no hand). Controls take focus by Tab only, as
+//! widget and ignores its input (no hover, no hand). Disabled, a control keeps the accent where
+//! it fills the part that is on (a selected segment, a switch's track, a button toggle, a
+//! prominent button, a progress bar), dimmed with the rest, and loses it where it only marks a
+//! value (a check box's box, a slider's fill), which goes grey, as AppKit's controls do on macOS
+//! 27; a look of the app's own follows the same rule. Controls take focus by Tab only, as
 //! AppKit's do; a focused one is ringed ([super::Theme::focus_ring]), Space activates it, and
 //! the arrows step a segmented control or a slider (by its step, else a twentieth).
 
@@ -94,8 +98,70 @@ impl Ui<'_> {
 
 #[cfg(test)]
 mod tests {
+  use crate::Harness;
+  use crate::app::{App, Appearance, Event};
   use crate::scene::{Color, Size};
-  use crate::ui::{Theme, Ui, UiState};
+  use crate::ui::{
+    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, px,
+  };
+
+  /// The controls that show the accent, on, at full and selected, disabled with the window.
+  struct Controls {
+    off: bool,
+  }
+
+  impl App for Controls {
+    fn view(&mut self, ui: &mut Ui) {
+      let ground = Style::new().grow().pad(10.0).gap(10.0).bg(ui.theme().bg);
+      ui.disabled(self.off).col(ground, |ui| {
+        let views = [Tag::new(0, "List"), Tag::new(1, "Grid")];
+        ui.picker_style(&SegmentedPickerStyle).id("seg").picker(&mut 1, &views);
+        ui.id("switch").toggle(&mut true, "Live");
+        ui.toggle_style(&CheckboxToggleStyle).id("check").toggle(&mut true, "Wrap");
+        ui.col(Style::new().w(px(200.0)), |ui| _ = ui.id("slider").slider(&mut 1.0, 0.0..=1.0));
+      });
+    }
+  }
+
+  /// One rule, AppKit's: disabled, the accent that fills what is on (a selected segment, a
+  /// switch's track) stays, dimmed; the one that marks a value (a check box's box, a slider's
+  /// fill) goes grey. In light and dark.
+  #[test]
+  fn disabled_fills_keep_the_accent_and_marks_go_grey() {
+    for appearance in [Appearance::LIGHT, Appearance::DARK] {
+      let mut h = Harness::new(Controls { off: false }, Size::new(300.0, 300.0), 2.0);
+      h.event(Event::Appearance(appearance));
+      let check = Theme::system(appearance).sizes.check;
+
+      for off in [false, true] {
+        h.app_mut().off = off;
+        h.redraw();
+        h.wait(std::time::Duration::from_millis(400));
+
+        let img = h.render();
+        let at = |name: Id, dx: f32, dy: f32| {
+          let r = h.rect(name).unwrap();
+          img.pixel(r.x + dx, r.y + r.h / 2.0 + dy)
+        };
+        let blue = |c: [u8; 4]| i32::from(c[2]) - i32::from(c[0]) > 50;
+        let grey = |c: [u8; 4]| c[..3].iter().max().unwrap() - c[..3].iter().min().unwrap() < 12;
+
+        let fills =
+          [at(Id::of("seg").key(("item", 1usize)), 5.0, 0.0), at(Id::of("switch"), 6.0, 0.0)];
+        for c in fills {
+          assert!(blue(c), "{appearance:?} off {off}: a fill in the accent, {c:?}");
+        }
+
+        // The box's lower left, clear of the check; the slider's left end, under its fill.
+        let (x, y) = (4.0 * check / 14.0, check / 2.0 - 4.0 * check / 14.0);
+        let marks = [at(Id::of("check"), x, y), at(Id::of("slider"), 4.0, 0.0)];
+        for c in marks {
+          assert_eq!(blue(c), !off, "{appearance:?} off {off}: a mark, {c:?}");
+          assert_eq!(grey(c), off, "{appearance:?} off {off}: a mark, {c:?}");
+        }
+      }
+    }
+  }
 
   #[test]
   fn dimmed_colours_fade_toward_the_ground() {

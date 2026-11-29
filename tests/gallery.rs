@@ -20,7 +20,8 @@
 //! shortcut block counts ⌘K on its focused box; the split's line drags its panes' shares, the
 //! identity tiles keep their counts as they rotate, Tab focuses the focus block's tile, the frame
 //! request block draws every frame, the staged scroll indicators show their knob and the menu
-//! bar's actions count in its block. The Canvas
+//! bar's actions count in its block, and disabled, the segments and the custom chips keep the
+//! accent, dimmed. The Canvas
 //! page follows the blocks, draws its
 //! shapes and text and shows the raw pointer and keys on its page only; the pacing scene moves,
 //! then stands still.
@@ -1098,4 +1099,29 @@ fn the_menu_bars_actions_count_in_its_block() {
   h.frame();
   let line = "Track ▸ Play: 2 · File ▸ New Track: 1";
   assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
+}
+
+/// One rule for the accent of a disabled picker: the theme's segments and the custom chips both
+/// keep it on the selected option, dimmed, as AppKit's segments do, in both appearances.
+#[test]
+fn disabled_pickers_keep_the_accent_dimmed() {
+  for (look, _) in LOOKS {
+    for block in ["Segmented picker", "Custom picker style"] {
+      let mut h = Harness::new(Gallery::on(page(block), true), Size::new(WIDTH, 300.0), 2.0);
+      h.event(Event::Appearance(look));
+      h.frame();
+
+      let img = h.render();
+      // How much bluer than red the most blue option of a line is, 4 in from its left edge.
+      let blue = |r: &Rect| {
+        let c = img.pixel(r.x + 4.0, r.y + r.h / 2.0);
+        i32::from(c[2]) - i32::from(c[0])
+      };
+      let all: Vec<Rect> = h.find_all(Role::RadioButton).iter().map(|n| n.rect).collect();
+      assert_eq!(all.len(), 6, "{block}: two lines of three");
+      let (on, off) = (all[..3].iter().map(blue).max(), all[3..].iter().map(blue).max());
+      let (on, off) = (on.unwrap(), off.unwrap());
+      assert!(off > 20 && off < on, "{block} {look:?}: {on} enabled, {off} disabled");
+    }
+  }
 }
