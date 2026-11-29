@@ -23,6 +23,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use super::app::bar;
 use super::{Window, keyboard, post, settings, with};
 use crate::app::{Event, Ime, MouseButton, Phase, WHEEL_LINE};
 use crate::keys::{KeyEvent, Os, printable};
@@ -466,6 +467,11 @@ pub(super) fn key_message(msg: &MSG) -> bool {
         return true;
       }
 
+      // The menu bar's shortcuts, as macOS runs its key equivalents.
+      if wp as u16 != VK_PROCESSKEY && bar::key(msg.hwnd, &key(wp as u16, lp)) {
+        return true;
+      }
+
       unsafe { TranslateMessage(msg) };
       with(|w| w.unused_key(wp, lp));
       unsafe { DispatchMessageW(msg) };
@@ -520,9 +526,10 @@ pub(super) fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRE
     }
 
     WM_CHAR => _ = with(|w| w.char(wp as u16)),
-    // Alt with a key: no menu to open, no beep; Alt-Space still opens the window menu.
-    WM_SYSCHAR if wp != ' ' as usize => {}
-    WM_SYSCOMMAND if wp & 0xFFF0 == SC_KEYMENU as usize && lp == 0 => {}
+    // Alt with a key: no menu to open, no beep; Alt-Space still opens the window menu. With the
+    // menu bar, Alt, F10 and Alt with a title's letter open it.
+    WM_SYSCHAR if wp != ' ' as usize && !bar::shown(hwnd) => {}
+    WM_SYSCOMMAND if wp & 0xFFF0 == SC_KEYMENU as usize && lp == 0 && !bar::shown(hwnd) => {}
 
     WM_IME_SETCONTEXT => {
       // The composition shows in the field, not in the input method's window.

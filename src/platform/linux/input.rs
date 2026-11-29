@@ -16,6 +16,7 @@ use std::ffi::{CStr, c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
+use super::app::bar;
 use super::dl::fns;
 use super::{
   CURRENT, Fp, P, TRUE, Win, as_window, busy, connect, gtk, keys, lib, point, window_busy, with,
@@ -762,6 +763,11 @@ impl Win {
     }
 
     if self.send(Event::KeyDown(k)) {
+      return;
+    }
+
+    // The menu bar's shortcuts, as macOS runs its key equivalents.
+    if !self.bar.is_null() && bar::key(self.id, &k) {
       return;
     }
 

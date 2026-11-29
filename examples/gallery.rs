@@ -146,7 +146,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
-  b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
+  b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
@@ -1942,18 +1942,20 @@ mod pages {
       Play,
       Stop,
       New,
+      Settings,
     }
 
     impl Gallery {
       /// The gallery's menu bar, as SwiftUI's `.commands`: the standard menus with a Track menu
-      /// after View, and New Track in place of File's first group.
+      /// after View, New Track in place of File's first group, and the settings item (Settings…
+      /// in the app menu on macOS and in File on Windows, Edit ▸ Preferences on Linux).
       pub fn menu_bar() -> Commands<Track> {
         let play = Item::button(Track::Play, "Play").icon(Icon::PLAY);
         let play = play.key(Shortcut::char('p').cmd());
         let stop = Item::button(Track::Stop, "Stop").icon(Icon::STOP);
         let new = Item::button(Track::New, "New Track").key(Shortcut::char('n').cmd());
         let bar = Commands::new().menu("Track", Menu::new(vec![play, stop]));
-        bar.replacing(CommandGroupPlacement::NewItem, vec![new])
+        bar.replacing(CommandGroupPlacement::NewItem, vec![new]).settings(Track::Settings)
       }
 
       /// The OS opened the gallery with `items`: kept, and the Open URL block shown with them.
@@ -1979,6 +1981,7 @@ mod pages {
           Track::Play => self.plays += 1,
           Track::Stop => {}
           Track::New => self.tracks += 1,
+          Track::Settings => self.settings += 1,
         }
       }
 
@@ -2098,10 +2101,12 @@ mod pages {
 
           // The menu bar is the app's, not a view's: what its items ran, counted.
           "Menu bar" => Self::variants(ui, Shown::Alone, |ui| {
-            // Set as the gallery starts, on macOS: `main.set_commands(&Gallery::menu_bar(), …)`.
+            // Set as the gallery starts, the app's on macOS, the window's on Windows and Linux:
+            // `main.set_commands(&Gallery::menu_bar(), …)`.
             let t = ui.theme();
-            let (plays, tracks) = (self.plays, self.tracks);
-            ui.text(format_args!("Track ▸ Play: {plays} · File ▸ New Track: {tracks}"), t.label());
+            let (plays, tracks, settings) = (self.plays, self.tracks, self.settings);
+            let line = format!("Track ▸ Play: {plays} · File ▸ New Track: {tracks}");
+            ui.text(format_args!("{line} · Settings: {settings}"), t.label());
           }),
 
           // Attention is the app's, not a view's: asked from the main thread [LATER] after a
@@ -2791,7 +2796,7 @@ pub struct Gallery {
   pub own_rows: Selection,
   /// The list style blocks' plain and styled lists', their second row selected at first.
   pub styled_rows: [Selection; 2],
-  /// The menu bar's Track ▸ Play and File ▸ New Track, run so many times.
+  /// The menu bar's Track ▸ Play, File ▸ New Track and its settings item, run so many times.
   pub plays: usize,
   pub tracks: usize,
   /// The attention block's: whether it cancels its request later, and the kind it asked last.
@@ -2808,6 +2813,7 @@ pub struct Gallery {
   pub window: Option<WindowId>,
   /// The files and links the OS opened the gallery with, the latest last.
   pub opened: Vec<Opened>,
+  pub settings: usize,
   pub ask: bool,
   pub deleted: usize,
   /// The file importer's last answer.
@@ -2913,6 +2919,7 @@ impl Default for Gallery {
       closed: None,
       window: None,
       opened: Vec::new(),
+      settings: 0,
       ask: false,
       deleted: 0,
       picked: Vec::new(),

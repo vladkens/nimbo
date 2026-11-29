@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::{Window, place, wide, with, with_window};
+use super::{Window, app, place, wide, with, with_window};
 use crate::app::Event;
 use crate::platform::points;
 use crate::scene::{Point, Size};
@@ -72,12 +72,13 @@ fn rect(hwnd: HWND) -> RECT {
   r
 }
 
-/// The window size of a content `size` in points at `dpi` with `style`, in pixels.
-fn outer(size: Size, style: WINDOW_STYLE, dpi: u32) -> (i32, i32) {
+/// The window size of a content `size` in points at `dpi` with `style` and its menu bar if it
+/// has one (`bar`), in pixels.
+fn outer(size: Size, style: WINDOW_STYLE, bar: bool, dpi: u32) -> (i32, i32) {
   let k = dpi as f32 / 96.0;
   let (w, h) = ((size.w * k).ceil() as i32, (size.h * k).ceil() as i32);
   let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-  unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
+  unsafe { AdjustWindowRectExForDpi(&mut rc, style, bar.into(), 0, dpi) };
   (rc.right - rc.left, rc.bottom - rc.top)
 }
 
@@ -89,10 +90,10 @@ pub(super) fn limits(hwnd: HWND, info: &mut MINMAXINFO) -> bool {
   else {
     return false;
   };
-  let dpi = dpi(hwnd);
-  (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = outer(min, style, dpi);
+  let (dpi, bar) = (dpi(hwnd), app::bar::shown(hwnd));
+  (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = outer(min, style, bar, dpi);
   if let Some(max) = max {
-    let (w, h) = outer(max, style, dpi);
+    let (w, h) = outer(max, style, bar, dpi);
     (info.ptMaxTrackSize.x, info.ptMaxTrackSize.y) = (w, h);
     (info.ptMaxSize.x, info.ptMaxSize.y) = (w, h);
   }
@@ -116,7 +117,7 @@ pub(super) fn apply_resize(hwnd: HWND) -> bool {
   let k = dpi as f32 / 96.0;
   let (w, h) = ((size.w * k).round() as i32, (size.h * k).round() as i32);
   let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-  unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
+  unsafe { AdjustWindowRectExForDpi(&mut rc, style, app::bar::shown(hwnd).into(), 0, dpi) };
   let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
   let (cx, cy) = (rc.right - rc.left, rc.bottom - rc.top);
   unsafe { SetWindowPos(hwnd, null_mut(), 0, 0, cx, cy, flags) };

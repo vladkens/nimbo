@@ -677,7 +677,8 @@ pub fn shortcut(map: &[Binding], cmd: Command) -> Option<Shortcut> {
 }
 
 /// The edit menu's keys, which a text field binds on itself: the key goes to it before the menu
-/// bar's items (macOS), which show them ([crate::Commands]), and Windows and Linux have no menu.
+/// bar's items, which show them ([crate::Commands]); Windows and Linux send one nobody used on
+/// as its command, not as the item's.
 pub const EDIT_KEYS: &[Binding] = &[
   Binding::new(Shortcut::char('a').cmd(), Command::SelectAll),
   Binding::new(Shortcut::char('c').cmd(), Command::Copy),

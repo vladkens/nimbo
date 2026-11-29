@@ -76,8 +76,9 @@ pub(super) fn build(items: &[Item<usize>], scale: f32) -> Popup {
   Popup { menu, bitmaps }
 }
 
-/// [build]'s menu of `items` and its submenus, the icons' bitmaps put in `bitmaps`.
-fn fill(items: &[Item<usize>], scale: f32, bitmaps: &mut Vec<HBITMAP>) -> HMENU {
+/// [build]'s menu of `items` and its submenus, the icons' bitmaps put in `bitmaps`; a window's
+/// menu bar's menus too ([super::bar]).
+pub(super) fn fill(items: &[Item<usize>], scale: f32, bitmaps: &mut Vec<HBITMAP>) -> HMENU {
   let menu = unsafe { CreatePopupMenu() };
   for (i, it) in items.iter().enumerate() {
     let text = wide(&text(it));

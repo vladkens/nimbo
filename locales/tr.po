@@ -14,10 +14,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Settings…"
-msgstr "Ayarlar…"
-
-#. Translators: the menu bar's menus, as macOS names them.
+#. Translators: the menu bar's menus.
 msgid "File"
 msgstr "Dosya"
 
@@ -32,6 +29,12 @@ msgstr "Pencere"
 
 msgid "Help"
 msgstr "Yardım"
+
+msgid "Preferences"
+msgstr "Tercihler"
+
+msgid "Settings…"
+msgstr "Ayarlar…"
 
 #, rust-format
 msgid "About {name}"
@@ -53,6 +56,14 @@ msgstr "Tümünü Göster"
 #, rust-format
 msgid "Quit {name}"
 msgstr "{name} Uygulamasından Çık"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Çıkış"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Çık"
 
 msgid "Close Window"
 msgstr "Pencereyi Kapat"

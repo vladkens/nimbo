@@ -70,7 +70,7 @@ fn running(run: impl FnOnce()) {
 
 pub(crate) type OnMain = Box<dyn FnOnce(&mut Main)>;
 /// The app's answer to an item of its own chosen in the menu bar, by the action's number.
-pub(crate) type OnChosen = Box<dyn FnMut(&mut Main, usize)>;
+type OnChosen = Box<dyn FnMut(&mut Main, usize)>;
 type OnReopen = Box<dyn FnMut(&mut Main)>;
 type OnOpen = Box<dyn FnMut(&mut Main, &[Opened])>;
 type OnMessage = Box<dyn FnMut(&mut Main, &Message)>;
@@ -83,8 +83,8 @@ pub(crate) type OnAlert = Box<dyn FnOnce(Option<usize>, bool)>;
 /// callback, the reopen and quit hooks, the open hook with the batches it has yet to see and
 /// whether it runs, the instance served with its handler, the messages that came while one runs,
 /// the activation token of the one it handles (and whether a window used it), the hook of the
-/// system's changes and those that came meanwhile, the app icon's count, and the alerts with no
-/// window waiting to show.
+/// system's changes and those that came meanwhile, the app icon's count, the alerts with no window
+/// waiting to show, and the answer to the menu bar's items with those chosen while it runs.
 #[derive(Default)]
 struct Hooks {
   windows: Vec<(u64, TypeId, Option<OnMain>)>,
@@ -102,6 +102,8 @@ struct Hooks {
   badge: Option<u32>,
   /// The alerts with no window asked for ([Main::alert]), until the loop shows them.
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
+  chosen: Option<OnChosen>,
+  picked: Option<VecDeque<usize>>,
 }
 
 thread_local! {
@@ -175,6 +177,30 @@ pub(crate) fn opened_with(main: &mut Main, items: Vec<Opened>) {
   }
 
   hooks(|h| h.opening = false);
+}
+
+/// An item of the app's own was chosen in the menu bar, by its action's number: the answer
+/// [Main::set_commands] set runs with it. One chosen while it runs (in a nested loop: a dialog) is
+/// queued and runs after it, by the bar set by then.
+pub(crate) fn chosen(n: usize) {
+  let busy = hooks(|h| h.picked.as_mut().map(|q| q.push_back(n)).is_some());
+  if busy {
+    return;
+  }
+
+  hooks(|h| h.picked = Some(VecDeque::new()));
+  let mut next = Some(n);
+  while let Some(n) = next {
+    if let Some(mut f) = hooks(|h| h.chosen.take()) {
+      f(&mut Main::here(), n);
+      // Kept unless it set another.
+      hooks(|h| _ = h.chosen.get_or_insert(f));
+    }
+
+    next = hooks(|h| h.picked.as_mut().and_then(VecDeque::pop_front));
+  }
+
+  hooks(|h| h.picked = None);
 }
 
 /// A message came to the instance [Main::serve] keeps: for an [OPEN], the open hook with what it
@@ -502,7 +528,10 @@ impl Main {
 
   /// The menu bar: the standard menus with `commands` in place, `f` running with the action of an
   /// item of theirs chosen (both replace those set before), labels in the language of the catalogs
-  /// given by then. macOS only: elsewhere the windows bind the keys ([App::keymap]).
+  /// given by then. macOS shows it as the app's menu bar, the standard one until then; Windows
+  /// and Linux as the menu bar of each window with a title bar, under it, from then on, in their
+  /// conventions ([Commands]), its shortcuts working in the window as on macOS: a key the window
+  /// didn't use chooses the item it is the shortcut of. Alt and F10 open it.
   pub fn set_commands<A: Clone + 'static>(
     &mut self,
     commands: &Commands<A>,
@@ -514,7 +543,12 @@ impl Main {
         f(main, a.clone());
       }
     };
-    imp::set_commands(&|name| commands.bar(name).0, Box::new(chosen));
+    // Items chosen in the old bar have numbers of their own.
+    hooks(|h| {
+      h.chosen = Some(Box::new(chosen));
+      h.picked.as_mut().map(VecDeque::clear)
+    });
+    imp::set_commands(&|name| commands.bar(name).0);
   }
 
   /// Closes the windows and ends the loop once the work already queued is done: [app] returns.
@@ -815,6 +849,26 @@ mod tests {
     ];
     assert_eq!(*seen.borrow(), want);
     assert_eq!(token(), None, "only while it runs");
+    HOOKS.take();
+  }
+
+  /// A menu bar item chosen while the app's answer runs (in a nested loop) runs after it, and
+  /// the answer is kept for the next.
+  #[test]
+  fn a_choice_during_the_answer_runs_after_it() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = seen.clone();
+    let f = move |_: &mut Main, n: usize| {
+      if n == 1 {
+        chosen(2);
+      }
+
+      s.borrow_mut().push(n);
+    };
+    hooks(|h| h.chosen = Some(Box::new(f)));
+    chosen(1);
+    chosen(3);
+    assert_eq!(*seen.borrow(), [1, 2, 3]);
     HOOKS.take();
   }
 

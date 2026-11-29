@@ -580,6 +580,7 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         false => def(),
       }
     }
+
     WM_SIZE => {
       // Minimized, or resized while hidden ([crate::Window::hide]): no frames until it shows.
       let off = wp == SIZE_MINIMIZED as usize || unsafe { IsWindowVisible(hwnd) } == 0;
@@ -641,6 +642,17 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 
     // A live move's or a menu's loop starts: the windows' frames come from their timers.
+
+    // The menu bar's items ([app::bar]); a context menu returns its choice instead.
+    WM_COMMAND if wp >> 16 == 0 && lp == 0 => {
+      app::bar::command(hwnd, wp & 0xFFFF);
+      0
+    }
+    WM_INITMENUPOPUP => {
+      app::bar::enable(hwnd, wp as HMENU);
+      def()
+    }
+
     WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
       modal(1);
       0
@@ -687,6 +699,7 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       // OLE lets go of the drop target while the window is there, even one borrowed up the stack.
       unsafe { RevokeDragDrop(hwnd) };
       with(|w| w.revoke());
+      app::bar::detach(hwnd);
       // Dropped here unless a call up the stack holds it, outside the list's borrow (the app's
       // drop may open or close windows); its close callback runs after.
       let gone = WINDOWS.with_borrow_mut(|ws| {

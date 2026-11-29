@@ -34,11 +34,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
 use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_window};
-use super::{badge, hardware, host, paste, session, tray};
+use super::{badge, bar, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
-use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
+use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
@@ -51,6 +51,8 @@ pub(super) const WM_TRAY: u32 = WM_APP + 3;
 
 #[derive(Default)]
 struct Shell {
+  /// The app's name, for the menu bar.
+  name: &'static str,
   /// The windows by id.
   windows: Vec<(u64, HWND)>,
   next: u64,
@@ -81,7 +83,7 @@ pub fn is_main() -> bool {
 pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   MAIN.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
   unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-  shell(|s| *s = Shell::default());
+  shell(|s| *s = Shell { name: info.name, ..Shell::default() });
   settings::menus_follow();
   let hwnd = make_host(info.name);
   super::HOST.store(hwnd as isize, Ordering::Release);
@@ -200,8 +202,16 @@ pub fn set_badge(count: Option<u32>) {
   badge::set(count, &hwnds);
 }
 
-/// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).
-pub fn set_commands(_: &dyn Fn(&str) -> Bar, _: OnChosen) {}
+/// The app's menu bar from `make` for its name, on each window with a title bar ([bar]).
+pub fn set_commands(make: &dyn Fn(&str) -> Bar) {
+  let (name, windows): (_, Vec<_>) = shell(|s| (s.name, s.windows.iter().map(|w| w.1).collect()));
+  bar::set(make(name), &windows);
+}
+
+/// The app's name.
+pub(super) fn name() -> &'static str {
+  shell(|s| s.name)
+}
 
 pub fn terminating() -> bool {
   shell(|s| s.terminating)
@@ -324,6 +334,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 /// Opens a window running `app` (an app of type `ty`), in front unless `cfg.hidden`.
 pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   let hwnd = create(cfg, app);
+  bar::attach(hwnd);
   let id = shell(|s| {
     s.next += 1;
     s.windows.push((s.next, hwnd));

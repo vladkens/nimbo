@@ -17,8 +17,6 @@
 
 use std::any::TypeId;
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::mem::replace;
 use std::time::Duration;
 
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -45,7 +43,7 @@ use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};
 use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::open::Opened;
-use crate::shell::{Anchor, AppInfo, Main, OnChosen, Presence};
+use crate::shell::{Anchor, AppInfo, Main, Presence};
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
@@ -77,14 +75,10 @@ struct Shell {
   /// The system asked to quit (`applicationShouldTerminate:` answered «later»): the process ends
   /// once the app has finished.
   terminating: bool,
-  /// The app's name and delegate, the menu bar's target; the app's answer to an item of its own
-  /// chosen there, once it set the bar ([set_commands]), the items chosen it has yet to see and
-  /// whether it runs.
+  /// The app's name and delegate, the menu bar's target, and whether the app set the bar
+  /// ([set_commands]).
   name: &'static str,
   delegate: Option<Retained<Delegate>>,
-  chosen: Option<OnChosen>,
-  picked: VecDeque<usize>,
-  choosing: bool,
   commands: bool,
 }
 
@@ -173,22 +167,9 @@ define_class!(
     /// An item of the app's own in the menu bar ([set_commands]), by its action's number.
     #[unsafe(method(chosen:))]
     fn chosen(&self, sender: Option<&AnyObject>) {
-      let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
-      shell(|s| s.picked.push_back(item.tag() as usize));
-      // One at a time: an item chosen in a nested loop of the answer runs after it, by the bar
-      // set then.
-      if shell(|s| replace(&mut s.choosing, true)) {
-        return;
+      if let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
+        shell::chosen(item.tag() as usize);
       }
-
-      while let Some(n) = shell(|s| s.picked.pop_front()) {
-        let Some(mut f) = shell(|s| s.chosen.take()) else { break };
-        f(&mut Main::here(), n);
-        // Kept unless it set another.
-        shell(|s| _ = s.chosen.get_or_insert(f));
-      }
-
-      shell(|s| s.choosing = false);
     }
   }
 );
@@ -218,12 +199,10 @@ fn reopen(later: impl FnOnce(fn())) -> bool {
 }
 
 /// The menu bar from `bar` for the app's name: the app's commands ([crate::Main::set_commands]),
-/// which replace the standard bar set after `start`, and the answer to its items.
-pub fn set_commands(bar: &dyn Fn(&str) -> Bar, chosen: OnChosen) {
+/// which replace the standard bar set after `start`.
+pub fn set_commands(bar: &dyn Fn(&str) -> Bar) {
   let set = shell(|s| {
-    // Items chosen in the old bar have numbers of their own.
-    (s.chosen, s.commands) = (Some(chosen), true);
-    s.picked.clear();
+    s.commands = true;
     Some((s.name, s.delegate.clone()?))
   });
   if let Some((name, delegate)) = set {

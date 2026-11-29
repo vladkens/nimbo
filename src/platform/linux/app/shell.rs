@@ -24,7 +24,7 @@ use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, slot
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
-use crate::shell::{AppInfo, Main, OnChosen, Presence, UserAttentionType};
+use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
@@ -210,8 +210,10 @@ fn launcher_entry(id: &str, count: Option<u32>) -> V {
   V::Tuple(vec![V::S(format!("application://{id}.desktop")), V::dict(props)])
 }
 
-/// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).
-pub fn set_commands(_: &dyn Fn(&str) -> Bar, _: OnChosen) {}
+/// The app's menu bar from `make` for its name, over each window with a title bar ([super::bar]).
+pub fn set_commands(make: &dyn Fn(&str) -> Bar) {
+  super::bar::set(make(super::info().name()));
+}
 
 pub fn terminating() -> bool {
   false

@@ -1307,13 +1307,13 @@ fn the_badge_blocks_count_follows_its_buttons() {
 #[test]
 fn the_menu_bars_actions_count_in_its_block() {
   let mut h = gallery(page("Menu bar"), true);
-  for a in [Track::Play, Track::Play, Track::New] {
+  for a in [Track::Play, Track::Play, Track::New, Track::Settings] {
     h.app_mut().chose(a);
   }
 
   h.redraw();
   h.frame();
-  let line = "Track ▸ Play: 2 · File ▸ New Track: 1";
+  let line = "Track ▸ Play: 2 · File ▸ New Track: 1 · Settings: 1";
   assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
 }
 

@@ -15,10 +15,7 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
 "|| n%100>=20) ? 1 : 2);\n"
 
-msgid "Settings…"
-msgstr "Ustawienia…"
-
-#. Translators: the menu bar's menus, as macOS names them.
+#. Translators: the menu bar's menus.
 msgid "File"
 msgstr "Plik"
 
@@ -33,6 +30,12 @@ msgstr "Okno"
 
 msgid "Help"
 msgstr "Pomoc"
+
+msgid "Preferences"
+msgstr "Preferencje"
+
+msgid "Settings…"
+msgstr "Ustawienia…"
 
 #, rust-format
 msgid "About {name}"
@@ -54,6 +57,14 @@ msgstr "Pokaż wszystkie"
 #, rust-format
 msgid "Quit {name}"
 msgstr "Zakończ {name}"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Zakończ"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Zakończ"
 
 msgid "Close Window"
 msgstr "Zamknij okno"

@@ -229,6 +229,10 @@ struct Win {
   renderer: Renderer,
   window: P,
   area: P,
+  /// The box holding the area and the menu bar over it ([app::bar]), null for an overlay, and
+  /// the bar, null for none.
+  column: P,
+  bar: P,
   /// The frame shown, a cairo image surface, also in the window's [Slot]: painted even while
   /// the window is busy.
   surface: Rc<Cell<P>>,
@@ -433,7 +437,7 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   let [w, h] = gtk_px(size, zoom);
   // SAFETY: GTK's calls, on the thread that runs its loop; each callback has its signal's
   // signature.
-  let (window, area) = unsafe {
+  let (window, area, column, bar) = unsafe {
     let window = (g.gtk_window_new)(cfg.overlay.map_or(WINDOW_TOPLEVEL, |_| overlay::kind()));
     if let Some(anchor) = cfg.overlay {
       overlay::setup(window, anchor, zoom);
@@ -450,9 +454,19 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
       (g.g_object_unref)(pixbuf);
     }
 
+    // A window's area in a box under the menu bar; an overlay's alone.
+    let column = match cfg.overlay {
+      Some(_) => {
+        (g.gtk_container_add)(window, area);
+        null_mut()
+      }
+      None => app::bar::wrap(window, area),
+    };
+
+    let bar = if column.is_null() { null_mut() } else { app::bar::put(id, column, null_mut()) };
     match cfg.resizable {
       true => {
-        (g.gtk_window_set_default_size)(window, w, h);
+        (g.gtk_window_set_default_size)(window, w, h + app::bar::height(bar));
         let [mw, mh] = gtk_px(min, zoom);
         (g.gtk_widget_set_size_request)(area, mw, mh);
       }
@@ -464,7 +478,6 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
 
     (g.gtk_widget_set_can_focus)(area, TRUE);
     (g.gtk_widget_add_events)(area, input::EVENTS);
-    (g.gtk_container_add)(window, area);
     (g.gtk_widget_grab_focus)(area);
     connect_id(window, c"delete-event", on_delete as Fp, 0, id);
     connect_id(window, c"window-state-event", control::on_changed as Fp, 0, id);
@@ -474,7 +487,7 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     connect_id(area, c"event", on_event as Fp, 0, id);
     files::dest(area, id);
     drag::source(area, id);
-    (window, area)
+    (window, area, column, bar)
   };
 
   let clip = Box::new(Clip(unsafe { (g.gtk_clipboard_get)(CLIPBOARD) }));
@@ -495,6 +508,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     renderer,
     window,
     area,
+    column,
+    bar,
     surface: surface.clone(),
     tiles: Vec::new(),
     shown: (0, 0),

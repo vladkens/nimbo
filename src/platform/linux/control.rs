@@ -16,7 +16,9 @@ use std::sync::OnceLock;
 
 use super::display::wayland;
 use super::dl::fns;
-use super::{FALSE, Fp, P, Win, as_window, busy, gtk, gtk_px, id_of, lib, overlay, settings, with};
+use super::{
+  FALSE, Fp, P, Win, app, as_window, busy, gtk, gtk_px, id_of, lib, overlay, settings, with,
+};
 use crate::Anchor;
 use crate::app::Event;
 use crate::scene::{Point, Size};
@@ -202,13 +204,27 @@ impl Win {
     self.set_size(self.rt.size);
   }
 
-  /// Sizes the window, or a fixed one's area, to `size` points; a hidden one's runtime takes
-  /// them at once ([Win::size]).
+  /// The app's menu bar over the area, in place of the one it had ([app::bar]); a resizable
+  /// window grows or shrinks by what it takes, its area keeping its size.
+  pub(super) fn set_bar(&mut self) {
+    if self.column.is_null() {
+      return;
+    }
+
+    let before = app::bar::height(self.bar);
+    self.bar = app::bar::put(self.id, self.column, self.bar);
+    if self.resizable && app::bar::height(self.bar) != before {
+      self.set_size(self.rt.size);
+    }
+  }
+
+  /// Sizes the window, or a fixed one's area, to `size` points, a resizable one with its menu
+  /// bar; a hidden one's runtime takes them at once ([Win::size]).
   fn set_size(&mut self, size: Size) {
     let g = gtk();
     let [w, h] = gtk_px(size, self.zoom);
     match self.resizable {
-      true => unsafe { (g.gtk_window_resize)(self.window, w, h) },
+      true => unsafe { (g.gtk_window_resize)(self.window, w, h + app::bar::height(self.bar)) },
       false => unsafe { (g.gtk_widget_set_size_request)(self.area, w, h) },
     }
 

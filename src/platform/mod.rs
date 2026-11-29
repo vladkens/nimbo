@@ -30,12 +30,16 @@
 //!     `front` places it at its [crate::Anchor] in the work area of the screen with the pointer
 //!     (where the OS lets an app place itself) and shows it without activating anything; a size the
 //!     app asks for keeps it at its anchor;
-//!   - `set_commands(bar: &dyn Fn(&str) -> commands::Bar, chosen: OnChosen)` ([crate::Commands]):
-//!     the menu bar where the OS has one (macOS), `bar` called with the app's name, an item of the
-//!     app's chosen running `chosen` with its action's number; before any, after `start`, the
-//!     standard bar (`Commands::new().bar(name)`); Edit's items run the command their key would in
-//!     the key window (`Event::Command`, enabled while `Runtime::can`); the window is offered a key
-//!     first, so the menu runs only what nobody used. Windows and Linux have no menu bar: nothing;
+//!   - `set_commands(bar: &dyn Fn(&str) -> commands::Bar)` ([crate::Commands]): the menu bar, `bar`
+//!     called with the app's name, an item of the app's chosen running `crate::shell::chosen` with
+//!     its action's number; Edit's items run the command their key would in the window
+//!     (`Event::Command`, enabled while `Runtime::can`); the window is offered a key first, so the
+//!     menu runs only what nobody used. macOS: the app's menu bar, before any, after `start`, the
+//!     standard one (`Commands::new().bar(name)`). Windows and Linux: each window with a title bar
+//!     has it under the title bar from then on (Win32 `SetMenu`, a `GtkMenuBar` over the area), its
+//!     content keeping its size, opened by Alt or F10 and the titles' access keys ([menu_bar]); a
+//!     key nobody used chooses the item it is the shortcut of ([menu_bar::chosen_by]), Close Window
+//!     closes the window, Exit or Quit quits, About shows the app's name;
 //!   - `request_attention(UserAttentionType) -> Option<i64>` ([crate::Main::request_attention]),
 //!     `None` while the app is active (or nothing could show it), else the request's id for
 //!     `cancel_attention_request(id)`: AppKit's request (macOS); where the OS keeps no request,
@@ -360,6 +364,10 @@ pub(crate) use imp::{
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{attach_console, known_folder};
+
+/// The menu bar Windows and Linux show in each window.
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+pub(crate) mod menu_bar;
 
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
 use crate::cpu::Renderer;

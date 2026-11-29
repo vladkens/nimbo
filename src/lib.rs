@@ -110,7 +110,8 @@
 //!    [Event::Text]) or a command (`doCommandBySelector:`, [Event::Command]), with the system's
 //!    bindings: arrows, Option and Cmd moves, Emacs-style Ctrl keys. Text and commands go to the
 //!    focused element, then the app; an unused Tab or Shift-Tab moves focus. A key with Cmd that
-//!    nobody used goes on to the menu bar (Cmd-Q), then to step 4.
+//!    nobody used goes on to the menu bar (Cmd-Q), then to step 4; on Windows and Linux a key
+//!    nobody used chooses the window's menu bar item it is the shortcut of, else goes to step 4.
 //!
 //! The menu bar's Edit items ([Commands]) run the command their key would: the focused
 //! element, then those above it that bind the command, then the app.

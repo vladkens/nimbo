@@ -14,10 +14,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "Settings…"
-msgstr "설정…"
-
-#. Translators: the menu bar's menus, as macOS names them.
+#. Translators: the menu bar's menus.
 msgid "File"
 msgstr "파일"
 
@@ -32,6 +29,12 @@ msgstr "윈도우"
 
 msgid "Help"
 msgstr "도움말"
+
+msgid "Preferences"
+msgstr "환경설정"
+
+msgid "Settings…"
+msgstr "설정…"
 
 #, rust-format
 msgid "About {name}"
@@ -53,6 +56,14 @@ msgstr "모두 보기"
 #, rust-format
 msgid "Quit {name}"
 msgstr "{name} 종료"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "끝내기"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "끝내기"
 
 msgid "Close Window"
 msgstr "윈도우 닫기"

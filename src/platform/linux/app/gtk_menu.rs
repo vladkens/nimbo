@@ -25,6 +25,7 @@ use std::sync::OnceLock;
 use super::super::dl::fns;
 use super::super::keys::keysym;
 use super::super::{FALSE, Fp, P, S, TRUE, connect_id, gtk, lib, slot, window_busy, with_data};
+use super::bar;
 use crate::app::Event;
 use crate::keys::Shortcut;
 use crate::platform::icon_alpha;
@@ -155,8 +156,8 @@ unsafe extern "C" fn on_ask(data: P) -> c_int {
 }
 
 /// Appends `items` to `shell` (menu `n`'s, or a submenu of it), each that can be chosen sending
-/// its action number; their icons go to `icons`.
-unsafe fn fill(shell: P, items: &[Item<usize>], n: u64, icons: &mut Vec<Icon>) {
+/// its action number; their icons go to `icons`. A window's menu bar's too ([bar::MENU]).
+pub(super) unsafe fn fill(shell: P, items: &[Item<usize>], n: u64, icons: &mut Vec<Icon>) {
   let (g, f) = (gtk(), menus());
   let boxed = items.iter().any(|it| it.image().is_some());
   for it in items {
@@ -240,7 +241,12 @@ unsafe fn boxed_label(
 unsafe extern "C" fn on_draw(area: P, cr: P, data: P) -> c_int {
   let (n, i) = (data as usize as u64 >> 32, data as usize & 0xffff_ffff);
   let find = |u: &Vec<Up>| u.iter().find(|u| u.n == n).and_then(|u| u.icons.get(i).copied());
-  let Some(icon) = UP.with_borrow(find) else { return FALSE };
+  let icon = match n & bar::MENU {
+    0 => UP.with_borrow(find),
+    _ => bar::icon(n & !bar::MENU, i),
+  };
+
+  let Some(icon) = icon else { return FALSE };
   let (g, f) = (gtk(), menus());
   // SAFETY: GTK's and cairo's calls on the area being drawn and a surface of ours.
   unsafe {
@@ -288,6 +294,10 @@ fn accel(s: Shortcut) -> Option<(c_uint, c_uint)> {
 /// An item of menu `data >> 32` was chosen, its number in the low half.
 unsafe extern "C" fn on_activate(_: P, data: P) {
   let (n, i) = (data as usize as u64 >> 32, data as usize & 0xffff_ffff);
+  if n & bar::MENU != 0 {
+    return bar::activate(n & !bar::MENU, i);
+  }
+
   let choose = |u: &mut Up| u.chosen = Some(i);
   UP.with_borrow_mut(|u| u.iter_mut().filter(|u| u.n == n).for_each(choose));
 }
