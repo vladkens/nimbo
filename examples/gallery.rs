@@ -147,6 +147,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\") { … } }", "let menu = Menu::new(vec![Item::button(Action::Copy, \"Copy\"), …]);\nui.context_menu(r.id, menu)"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
+  b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1730,7 +1731,8 @@ mod pages {
   }
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
-    //! bar, a request for the user's attention, tooltips and a help style of the gallery's own.
+    //! bar, a request for the user's attention, the count on the app's icon, tooltips and a help
+    //! style of the gallery's own.
 
     use std::time::Duration;
 
@@ -1872,6 +1874,28 @@ mod pages {
                 main.proxy().after(LATER, move |main| main.cancel_attention_request(r));
               }
             });
+          }),
+          // The count is the app's, not a view's: set from the main thread, the Dock's (the
+          // taskbar's, the dock's) where the gallery runs in a window.
+          "App icon badge" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let unread = self.unread;
+            if ui.button("Message comes").clicked {
+              self.unread += 1;
+            }
+
+            if ui.button("Read all").clicked {
+              self.unread = 0;
+            }
+
+            if self.unread != unread
+              && let Some(p) = &self.proxy
+            {
+              let unread = self.unread;
+              p.post(move |main| main.set_badge(Some(unread)));
+            }
+
+            ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
           }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
             ui.help("Saves it").button("Save");
@@ -2403,6 +2427,8 @@ pub struct Gallery {
   pub asked: Option<UserAttentionType>,
   /// The way to the main thread in a window; none in the harness.
   pub proxy: Option<Proxy>,
+  /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
+  pub unread: u32,
   pub ask: bool,
   pub deleted: usize,
   /// The file importer's last answer.
@@ -2490,6 +2516,7 @@ impl Default for Gallery {
       cancel_attention: false,
       asked: None,
       proxy: None,
+      unread: 0,
       ask: false,
       deleted: 0,
       picked: Vec::new(),
@@ -2690,11 +2717,11 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 }
 
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
-/// would: on the Canvas page presses, a drag across the pad and a key; a critical request for
-/// attention asked; the keychain's secret saved and read; the identity tiles clicked and rotated;
-/// the focus block's tile focused; the pointer block's field typed into; the scroll indicators
-/// block scrolled, the pointer in it; the frame request block 1.25 seconds on; the custom menu
-/// style's menu open, the pointer on its second item.
+/// would: on the Canvas page presses, a drag and a key; a critical request for attention asked; the
+/// keychain's secret saved and read; three messages counted on the app's icon; the identity tiles
+/// clicked and rotated; the focus block's tile focused; the pointer block's field typed into; the
+/// scroll indicators block scrolled, the pointer in it; the frame request block 1.25 seconds on;
+/// the custom menu style's menu open, the pointer on its second item.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2736,6 +2763,15 @@ pub fn stage(h: &mut Harness<Gallery>) {
     Some("Keychain") => {
       for name in ["Save", "Read"] {
         let Some(b) = h.find(Role::Button, name) else { return };
+        h.click_id(b.id);
+      }
+
+      h.leave();
+    }
+
+    Some("App icon badge") => {
+      for _ in 0..3 {
+        let Some(b) = h.find(Role::Button, "Message comes") else { return };
         h.click_id(b.id);
       }
 

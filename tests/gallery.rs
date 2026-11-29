@@ -1175,6 +1175,25 @@ fn the_scroll_indicators_show_their_red_knob_staged() {
   }
 }
 
+/// The app icon badge block's buttons count messages and read them all, the count shown beside
+/// them; on the app's icon in a window (its proxy posts it), none in the harness.
+#[test]
+fn the_badge_blocks_count_follows_its_buttons() {
+  let mut h = gallery(page("App icon badge"), true);
+  let mut press = |name: &str| {
+    let b = h.find(Role::Button, name).unwrap_or_else(|| panic!("no {name:?}"));
+    h.click_id(b.id);
+    h.frame();
+  };
+  press("Message comes");
+  press("Message comes");
+  press("Read all");
+  press("Message comes");
+  assert_eq!(h.app().unread, 1);
+  let line = "On the app's icon: 1";
+  assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
+}
+
 /// The menu bar's actions, as its items run them, count in the menu bar block.
 #[test]
 fn the_menu_bars_actions_count_in_its_block() {

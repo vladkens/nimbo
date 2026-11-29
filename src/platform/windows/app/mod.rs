@@ -2,16 +2,17 @@
 
 //! The app platform on Windows: the loop with no window and the windows on demand ([shell], over a
 //! hidden window of its own for posts, session end and the tray's messages), the notification area
-//! icon ([tray]) and the popup menus ([menu]), global hotkeys on a thread of their own ([hotkey]),
-//! launch at login through the registry ([autostart]), links and files opened ([open]), shortcuts
-//! posted to the app in front ([post]), where the user types ([focus]) and the clipboard for a
-//! paste ([paste]); the user's folders ([known_folder]), the OS's version ([os_version]), the
-//! console of the command line ([attach_console]), secrets in Credential Manager ([keychain]), the
-//! uninstall's retries ([uninstall]) and a microphone's transport, the lid and their changes
-//! ([hardware]).
+//! icon ([tray]) and the popup menus ([menu]), the count on the taskbar buttons ([badge]), global
+//! hotkeys on a thread of their own ([hotkey]), launch at login through the registry ([autostart]),
+//! links and files opened ([open]), shortcuts posted to the app in front ([post]), where the user
+//! types ([focus]) and the clipboard for a paste ([paste]); the user's folders ([known_folder]),
+//! the OS's version ([os_version]), the console of the command line ([attach_console]), secrets in
+//! Credential Manager ([keychain]), the uninstall's retries ([uninstall]) and a microphone's
+//! transport, the lid and their changes ([hardware]).
 
 pub mod activity;
 pub mod autostart;
+pub mod badge;
 pub mod desktop;
 pub mod focus;
 pub mod hardware;

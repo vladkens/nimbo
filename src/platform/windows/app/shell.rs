@@ -9,9 +9,10 @@
 //! and the lid's power setting while it is watched ([hardware]). Modal loops (a menu, a live
 //! resize) dispatch its messages too, so posts run under them.
 //!
-//! Windows has no Dock: the taskbar shows the windows only, so [set_presence] changes nothing and
-//! a request for attention flashes the windows' buttons ([request_attention]); a second launch
-//! starts a second process (the reopen hook never runs yet).
+//! Windows has no Dock: the taskbar shows the windows only, so [set_presence] changes nothing, a
+//! request for attention flashes the windows' buttons ([request_attention]) and the count on the
+//! app's icon goes on each window's button ([set_badge]); a second launch starts a second process
+//! (the reopen hook never runs yet).
 
 use std::any::TypeId;
 use std::cell::RefCell;
@@ -29,7 +30,7 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_window};
-use super::{hardware, host, paste, tray};
+use super::{badge, hardware, host, paste, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
@@ -182,6 +183,13 @@ fn flash(kind: Option<UserAttentionType>) {
       unsafe { FlashWindowEx(&info) };
     }
   }
+}
+
+/// The count on every window's taskbar button ([badge]); a window opened later gets it as the
+/// taskbar makes its button.
+pub fn set_badge(count: Option<u32>) {
+  let hwnds: Vec<HWND> = shell(|s| s.windows.iter().map(|w| w.1).collect());
+  badge::set(count, &hwnds);
 }
 
 /// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).

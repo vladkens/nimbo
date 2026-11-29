@@ -5,7 +5,8 @@
 //! the default main context, which GLib makes safe to add from any thread and wakes for.
 //!
 //! Linux has no Dock: [Presence] changes nothing, the panel's task list shows the windows, and
-//! marks them for a request for attention ([request_attention]) as docks mark the app's icon. A
+//! marks them for a request for attention ([request_attention]) as docks mark the app's icon; the
+//! docks that draw a count on the app's icon take it from Unity's launcher API ([set_badge]). A
 //! second launch is a second process (the reopen hook runs for its "open" to the instance
 //! [Main::serve] keeps), and the session's end (SIGTERM) is not caught: the quit hook runs after
 //! [quit] only.
@@ -170,6 +171,24 @@ fn launcher_path(id: &str) -> String {
   format!("/com/canonical/unity/launcherentry/{id}")
 }
 
+/// Unity's launcher API's `Update` signal for the app's launcher entry, on the session bus GIO
+/// shares: it lasts as long as the process, and a dock lets the count go when its sender leaves.
+pub fn set_badge(count: Option<u32>) {
+  let id = super::info().id;
+  match dbus::session() {
+    Ok(bus) => dbus::emit(bus, &launcher_path(id), LAUNCHER, "Update", launcher_entry(id, count)),
+    Err(e) => eprintln!("nimbo: the badge: {e}"),
+  }
+}
+
+/// `Update`'s arguments: the launcher entry's URI, then its count (an `int64`) and whether it
+/// shows.
+fn launcher_entry(id: &str, count: Option<u32>) -> V {
+  let props =
+    vec![("count", V::X(count.unwrap_or(0).into())), ("count-visible", V::B(count.is_some()))];
+  V::Tuple(vec![V::S(format!("application://{id}.desktop")), V::dict(props)])
+}
+
 /// No menu bar: the windows bind the commands' keys ([crate::App::keymap]).
 pub fn set_commands(_: &dyn Fn(&str) -> Bar, _: OnChosen) {}
 
@@ -251,5 +270,22 @@ mod tests {
     assert_eq!((entry(true), entry(false)), (want(true), want(false)));
     let path = launcher_path("com.example-chat");
     assert_eq!(path, "/com/canonical/unity/launcherentry/com_example_chat");
+  }
+
+  /// The signal names the app's launcher entry, its count an `int64` as Unity's API has it, shown
+  /// or not.
+  #[test]
+  fn the_launcher_entry_carries_the_count() {
+    let entry = |count| launcher_entry("com.example.chat", count);
+    assert_eq!(entry(Some(3)).ty(), "(sa{sv})");
+    let want = |count, shown| {
+      let props = vec![("count", V::X(count)), ("count-visible", V::B(shown))];
+      V::Tuple(vec![V::s("application://com.example.chat.desktop"), V::dict(props)])
+    };
+    assert_eq!((entry(Some(3)), entry(None)), (want(3, true), want(0, false)));
+    assert_eq!(
+      launcher_path("com.example-chat"),
+      "/com/canonical/unity/launcherentry/com_example_chat"
+    );
   }
 }

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:08+0200\n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -87,6 +87,13 @@ msgstr "Масштабувати"
 
 msgid "Bring All to Front"
 msgstr "Усі на передній план"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} нове сповіщення"
+msgstr[1] "{n} нові сповіщення"
+msgstr[2] "{n} нових сповіщень"
 
 msgid "Emoji & Symbols"
 msgstr "Емодзі та символи"

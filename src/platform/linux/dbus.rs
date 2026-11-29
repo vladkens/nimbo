@@ -56,6 +56,7 @@ fns!(Gio {
   fn g_dbus_method_invocation_return_value(inv: P, v: P);
   fn g_dbus_method_invocation_return_dbus_error(inv: P, name: S, msg: S);
   fn g_variant_new_int32(v: i32) -> P;
+  fn g_variant_new_int64(v: i64) -> P;
   fn g_variant_new_uint32(v: u32) -> P;
   fn g_variant_new_boolean(v: c_int) -> P;
   fn g_variant_new_string(v: S) -> P;
@@ -537,6 +538,7 @@ pub fn request(
 #[derive(Clone, Debug, PartialEq)]
 pub enum V {
   I(i32),
+  X(i64),
   U(u32),
   B(bool),
   S(String),
@@ -570,6 +572,7 @@ impl V {
   pub fn ty(&self) -> String {
     match self {
       V::I(_) => "i".into(),
+      V::X(_) => "x".into(),
       V::U(_) => "u".into(),
       V::B(_) => "b".into(),
       V::S(_) => "s".into(),
@@ -589,6 +592,7 @@ impl V {
     unsafe {
       match self {
         V::I(v) => (g.g_variant_new_int32)(*v),
+        V::X(v) => (g.g_variant_new_int64)(*v),
         V::U(v) => (g.g_variant_new_uint32)(*v),
         V::B(v) => (g.g_variant_new_boolean)(*v as c_int),
         V::S(s) => (g.g_variant_new_string)(cstr(s).as_ptr()),

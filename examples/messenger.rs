@@ -11,8 +11,9 @@
 //! and bots answer from a thread of their own, the chat showing "typing…" meanwhile, and Herald
 //! posts the news by itself now and then; the data is seeded, the same each run.
 //!
-//! Around the window: the menu bar's commands and their keys, a tray icon with the unread count
-//! and a menu, a settings window in System Settings' look (open at login, a global shortcut that
+//! Around the window: the menu bar's commands and their keys, the unread count on the app's icon
+//! (the Dock's badge, the taskbar's overlay, the dock's count), a tray icon with it and a menu, a
+//! settings window in System Settings' look (open at login, a global shortcut that
 //! shows the window, the language), one instance (a second launch brings the window forward),
 //! English and Russian (`t!`), and names for every control to assistive technology.
 //!
@@ -759,8 +760,8 @@ pub struct Messenger {
   pub confirm: bool,
   /// How long a contact takes to answer.
   pub delay: Duration,
-  /// The window's proxy to the main thread: the tray's count follows the unread, and Herald
-  /// posts on the app's loop ([news]); without one (the harness), on the window's clock.
+  /// The window's proxy to the main thread: the app's and the tray's counts follow the unread, and
+  /// Herald posts on the app's loop ([news]); without one (the harness), on the window's clock.
   pub proxy: Option<Proxy>,
   /// The news Herald posted since the app started.
   pub news: usize,
@@ -771,7 +772,7 @@ pub struct Messenger {
   asked: Option<Asked>,
   /// A message to scroll to, found by the search.
   reveal: Option<usize>,
-  /// The unread count the tray shows.
+  /// The unread count the app's icon and the tray show.
   told: usize,
   /// The search field takes the focus on the next build.
   find: bool,
@@ -981,13 +982,13 @@ impl Messenger {
     }
   }
 
-  /// The tray's count, when it changed.
+  /// The app's and the tray's count, when it changed.
   fn tell(&mut self) {
     let unread = self.unread();
     if unread != self.told {
       self.told = unread;
       if let Some(p) = &self.proxy {
-        p.post(move |_| tray_count(unread));
+        p.post(move |main| unread_count(main, unread));
       }
     }
   }
@@ -1861,8 +1862,9 @@ pub fn pause_hotkeys(paused: bool) {
   });
 }
 
-/// The unread count beside the tray's icon.
-fn tray_count(unread: usize) {
+/// The unread count on the app's icon (none at 0) and beside the tray's.
+fn unread_count(main: &mut Main, unread: usize) {
+  main.set_badge(Some(u32::try_from(unread).unwrap_or(u32::MAX)));
   let tray = STATE.with(|s| s.try_borrow().ok().and_then(|s| s.tray.clone()));
   if let Some(tray) = tray {
     tray.set_title(&if unread == 0 { String::new() } else { unread.to_string() });
@@ -1883,7 +1885,8 @@ fn menus(main: &mut Main) {
     }
   });
   let m = STATE.with(|s| s.borrow().messenger.clone());
-  tray_count(m.and_then(|m| m.try_borrow().ok().map(|m| m.unread())).unwrap_or(0));
+  let unread = m.and_then(|m| m.try_borrow().ok().map(|m| m.unread())).unwrap_or(0);
+  unread_count(main, unread);
 }
 
 /// Binds the global shortcut that shows the window, or none; `asked` when the user chose it.

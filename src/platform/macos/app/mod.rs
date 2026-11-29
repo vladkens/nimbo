@@ -3,12 +3,12 @@
 //! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and its
 //! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
 //! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
-//! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention); links
-//! and files opened ([open]), Accessibility, Secure Input and the microphone ([permissions]),
-//! secrets in the keychain ([keychain]), shortcuts posted to the app in focus ([post]), where the
-//! user types ([focus]) and with which input source ([input_source]), the pasteboard for a paste
-//! ([paste]), alerts ([alert]), what an uninstall resets ([uninstall]), and a microphone's
-//! transport and the lid and their changes ([hardware]).
+//! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention, its
+//! badge); links and files opened ([open]), Accessibility, Secure Input and the microphone
+//! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
+//! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
+//! pasteboard for a paste ([paste]), alerts ([alert]), what an uninstall resets ([uninstall]), and
+//! a microphone's transport and the lid and their changes ([hardware]).
 
 pub mod activity;
 pub mod autostart;
@@ -81,6 +81,13 @@ pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
 
 pub fn cancel_attention_request(id: i64) {
   NSApplication::sharedApplication(super::mtm()).cancelUserAttentionRequest(id as isize);
+}
+
+/// The Dock icon's badge: the number as its label, which the Dock draws in its red badge.
+pub fn set_badge(count: Option<u32>) {
+  let label = count.map(|n| NSString::from_str(&n.to_string()));
+  let tile = NSApplication::sharedApplication(super::mtm()).dockTile();
+  tile.setBadgeLabel(label.as_deref());
 }
 
 /// Sends `ev` to window `id`'s runtime; `None` when it is busy up the stack or gone.

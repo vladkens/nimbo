@@ -39,6 +39,10 @@
 //!     `attention`'s, shown on the windows open as the strongest request open (Windows the taskbar
 //!     buttons flashing, Linux the urgency hint or `xdg-activation` and Unity's launcher entry),
 //!     all ended as the app comes to the front (`attention::activated`);
+//!   - `set_badge(Option<u32>)` ([crate::Main::set_badge]), the count on the app's icon (`None` for
+//!     none, never `Some(0)`; called only with a change): the Dock's badge (macOS), each window's
+//!     taskbar overlay, those opened later too (Windows, drawn by `badge`), Unity's launcher entry
+//!     (Linux);
 //!   - `set_presence(Presence)`, `terminating() -> bool`, `quit()`; a second launch, where the OS
 //!     tells (macOS), runs `crate::shell::reopened`, and the OS's own reopen goes on (a minimized
 //!     window comes back when none is on screen); a window shown or brought to the front comes with
@@ -279,6 +283,10 @@ pub(crate) mod instance;
 /// The attention requests open where the OS keeps none (Windows, Linux): on every OS for its tests.
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
 pub(crate) mod attention;
+
+/// The count on the app's icon as a picture: Windows' taskbar takes one, on every OS for its tests.
+#[cfg(any(test, target_os = "windows"))]
+pub(crate) mod badge;
 
 /// Linux's, for its files in the user's folders: on every Unix for [crate::desktop]'s tests.
 #[cfg(any(all(test, unix), target_os = "linux"))]

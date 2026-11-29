@@ -35,7 +35,7 @@ use objc2_foundation::{
 };
 
 pub use super::app::{
-  alert, cancel_attention_request, is_main, post, request_attention, send, set_presence,
+  alert, cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
 };
 use super::view::View;
 use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};

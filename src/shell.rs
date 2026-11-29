@@ -8,7 +8,7 @@
 //! [Proxy]'s closures and to the callbacks, and never leaves it. Each OS implements it in
 //! `platform/<os>` (macOS: `shell.rs`; Windows and Linux: `app/shell.rs`); what they keep alike
 //! (each window's app type and close callback, the reopen and quit hooks, the app's one instance
-//! that [Main::serve] keeps) is kept here.
+//! that [Main::serve] keeps, the count on its icon) is kept here.
 
 use std::any::TypeId;
 use std::cell::RefCell;
@@ -58,10 +58,10 @@ type OnReopen = Box<dyn FnMut(&mut Main)>;
 type OnMessage = Box<dyn FnMut(&mut Main, &Message)>;
 type OnChange = Box<dyn FnMut(&mut Main, Change)>;
 
-/// What every platform's loop keeps alike: the open windows by id, each with its app's type and
-/// close callback, the reopen and quit hooks, and the instance served with its handler, the
-/// messages that came while one runs, the activation token of the one it handles (and whether a
-/// window used it), and the hook of the system's changes with those that came while it runs.
+/// What every platform's loop keeps alike: the open windows by id with their app's type and close
+/// callback, the reopen and quit hooks, the instance served with its handler, the messages that
+/// came while one runs, the activation token of the one it handles (and whether a window used
+/// it), the hook of the system's changes and those that came meanwhile, the app icon's count.
 #[derive(Default)]
 struct Hooks {
   windows: Vec<(u64, TypeId, Option<OnMain>)>,
@@ -73,6 +73,7 @@ struct Hooks {
   token: Option<(String, bool)>,
   change: Option<OnChange>,
   changes: Option<VecDeque<Change>>,
+  badge: Option<u32>,
 }
 
 thread_local! {
@@ -243,6 +244,14 @@ pub(crate) fn token() -> Option<String> {
   })
 }
 
+/// [Main::set_badge] with the platform's `apply`, a fake in tests: called only with a change.
+fn set_badge(count: Option<u32>, apply: fn(Option<u32>)) {
+  let count = count.filter(|&n| n > 0);
+  if hooks(|h| std::mem::replace(&mut h.badge, count)) != count {
+    apply(count);
+  }
+}
+
 /// The app ends: its quit hook runs (once), a paste's clipboard comes back ([crate::paste]),
 /// then the platform's `close` closes each window.
 pub(crate) fn finish(close: impl Fn(u64)) {
@@ -321,6 +330,29 @@ impl Main {
   /// ended already.
   pub fn cancel_attention_request(&mut self, request: AttentionRequest) {
     imp::cancel_attention_request(request.0);
+  }
+
+  /// The count on the app's icon, Telegram's unread messages: `None` shows none, nor does 0, on
+  /// every OS (SwiftUI's `badge(_:)` and Electron's `setBadgeCount` hide a zero, as Linux's docks
+  /// do; only macOS's Dock would draw one, as a label). App-wide, until changed or the app ends, as
+  /// the OS draws it:
+  ///
+  /// - macOS: the Dock's red badge on the app's icon (`NSDockTile.badgeLabel`), the number whole; a
+  ///   [Presence::Accessory] app has it only while its Dock icon shows.
+  /// - Windows: an overlay on the taskbar button of each window but an overlay ([Config::overlay]),
+  ///   those opened later too (`ITaskbarList3::SetOverlayIcon`): a red disc with the number in
+  ///   white, "99+" past 99, drawn at the small icon's size for the window's DPI, which Narrator
+  ///   reads as "3 new notifications". The taskbar has no place for an app with no window (a tray
+  ///   app): it shows nothing; nor does the taskbar with badges turned off (Settings ▸
+  ///   Personalization ▸ Taskbar ▸ Taskbar behaviors).
+  /// - Linux: Unity's launcher API, the `com.canonical.Unity.LauncherEntry` `Update` signal for
+  ///   `application://<id>.desktop` ([AppInfo::id]), which Ubuntu's dock (Dash to Dock), KDE
+  ///   Plasma's task manager and Plank draw on the app's icon. They find the icon by the app's
+  ///   launcher entry, `<id>.desktop`, and match its windows to it: a package installs the entry, a
+  ///   bare binary or an AppImage writes it with [crate::desktop::install]. GNOME without a dock
+  ///   extension shows nothing.
+  pub fn set_badge(&mut self, count: Option<u32>) {
+    set_badge(count, imp::set_badge);
   }
 
   /// The language of the app's strings from now on ([crate::t!]), as SwiftUI's
@@ -753,6 +785,18 @@ mod tests {
     deliver(&mut Main::here(), Change::Lid, |_, _| Some(true), post_later);
     deliver(&mut Main::here(), Change::Lid, |_, _| Some(true), post_later);
     assert_eq!(SEEN.take(), ["second"]);
+    HOOKS.take();
+  }
+
+  /// The count goes to the platform only as it changes, a zero as none.
+  #[test]
+  fn the_badge_goes_out_as_it_changes() {
+    for c in [Some(3), Some(3), Some(0), None, Some(12)] {
+      set_badge(c, |c| seen(format!("{c:?}")));
+    }
+
+    assert_eq!(SEEN.take(), ["Some(3)", "None", "Some(12)"]);
+    assert_eq!(hooks(|h| h.badge), Some(12));
     HOOKS.take();
   }
 

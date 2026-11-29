@@ -603,6 +603,9 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       let (x, y, cx, cy) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
       unsafe { SetWindowPos(hwnd, null_mut(), x, y, cx, cy, flags) };
       with(|w| w.retime());
+
+      // The count on its taskbar button, drawn for the new DPI.
+      app::badge::again(hwnd);
       0
     }
     WM_DISPLAYCHANGE => {
@@ -618,6 +621,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       });
       0
     }
+
+    // A live move's or a menu's loop starts: the windows' frames come from their timers.
     WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
       modal(1);
       0
@@ -653,6 +658,12 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     m if settings::changed(m, lp) => {
       with(|w| w.restyle());
       def()
+    }
+
+    // The taskbar made the window's button (shown, or Explorer restarted): the count goes on it.
+    m if m == app::badge::button_created() => {
+      app::badge::again(hwnd);
+      0
     }
     WM_DESTROY => {
       // OLE lets go of the drop target while the window is there, even one borrowed up the stack.
@@ -745,6 +756,8 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     unsafe { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, icon) };
   }
 
+  // Told when the taskbar makes its button, to put the app's count on it.
+  app::badge::listen(hwnd);
   // No input method until a text field takes it.
   input::ime_off(hwnd);
   let drops = files::register(hwnd);
