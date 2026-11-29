@@ -26,16 +26,16 @@
 //! second launch ([instance], [Main::serve]), its folders and the user's Documents, Downloads and
 //! the rest ([paths]), its version ([AppInfo::version]) and the OS's ([os]), passwords and tokens
 //! in the OS's keychain ([keychain]), launch at login ([autostart]), its launcher entry on Linux
-//! ([desktop]), alerts ([Main::alert]), its command line's console on Windows ([attach_console])
-//! and an uninstall that undoes what nimbo set up ([uninstall]); and to reach other apps: links and
-//! files opened or shown ([open]), the OS's permissions ([permissions]), where the user types
-//! ([focus]) and with which keyboard layout ([input_source]), keys posted to the app in focus
-//! ([paste::post]), the clipboard, also taken and put back around a paste of the app's own
-//! ([clipboard::SystemClipboard]), and that paste itself, which gives the clipboard back ([paste]);
-//! photos decoded by the OS at the size they show ([Bitmap]); the system's emoji picker for a field
-//! ([character_palette]); and the hardware: how a microphone is attached and the laptop's lid
-//! ([hardware]), and the system's changes, such as a microphone plugged or the lid closed, as they
-//! come ([system], [Main::watch]).
+//! ([desktop]), the system's alerts ([Alert], over a window or [Main::alert]), its command line's
+//! console on Windows ([attach_console]) and an uninstall that undoes what nimbo set up
+//! ([uninstall]); and to reach other apps: links and files opened or shown ([open]), the OS's
+//! permissions ([permissions]), where the user types ([focus]) and with which keyboard layout
+//! ([input_source]), keys posted to the app in focus ([paste::post]), the clipboard, also taken and
+//! put back around a paste of the app's own ([clipboard::SystemClipboard]), and that paste itself,
+//! which gives the clipboard back ([paste]); photos decoded by the OS at the size they show
+//! ([Bitmap]); the system's emoji picker for a field ([character_palette]); and the hardware: how a
+//! microphone is attached and the laptop's lid ([hardware]), and the system's changes, such as a
+//! microphone plugged or the lid closed, as they come ([system], [Main::watch]).
 //!
 //! macOS 11 is the least it runs on, rustc's default deployment target, so an app sets none;
 //! newer APIs are used where the system has them (the activation, the display link and menu
@@ -151,6 +151,7 @@
 //! translator confirms it; one removed becomes obsolete (`#~`).
 
 pub mod activity;
+mod alert;
 mod app;
 pub mod autostart;
 mod bitmap;
@@ -193,6 +194,7 @@ mod ui;
 pub mod uninstall;
 mod window;
 
+pub use alert::{Alert, AlertAnswer, AlertButton};
 pub use app::{App, Appearance, ColorScheme, Cx, Event, Ime, MouseButton, Phase, Waker};
 pub use bitmap::Bitmap;
 pub use commands::{CommandGroupPlacement, Commands};

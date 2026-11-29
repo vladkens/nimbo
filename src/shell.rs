@@ -26,7 +26,7 @@ use crate::platform;
 use crate::platform::shell as imp;
 use crate::system::{self, Change};
 pub use crate::window::Anchor;
-use crate::{App, Commands, Config, Error, Event, paste, runloop};
+use crate::{Alert, AlertAnswer, App, Commands, Config, Error, Event, paste, runloop};
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
 /// [crate::tray::Tray], [crate::hotkey::Hotkeys]), then the loop runs until [Main::quit].
@@ -57,11 +57,15 @@ pub(crate) type OnChosen = Box<dyn FnMut(&mut Main, usize)>;
 type OnReopen = Box<dyn FnMut(&mut Main)>;
 type OnMessage = Box<dyn FnMut(&mut Main, &Message)>;
 type OnChange = Box<dyn FnMut(&mut Main, Change)>;
+/// A system alert's answer with no window: the number of the button chosen, or none, and the
+/// check box.
+pub(crate) type OnAlert = Box<dyn FnOnce(Option<usize>, bool)>;
 
 /// What every platform's loop keeps alike: the open windows by id with their app's type and close
 /// callback, the reopen and quit hooks, the instance served with its handler, the messages that
 /// came while one runs, the activation token of the one it handles (and whether a window used
-/// it), the hook of the system's changes and those that came meanwhile, the app icon's count.
+/// it), the hook of the system's changes and those that came meanwhile, the app icon's count, and
+/// the alerts with no window waiting to show.
 #[derive(Default)]
 struct Hooks {
   windows: Vec<(u64, TypeId, Option<OnMain>)>,
@@ -74,6 +78,8 @@ struct Hooks {
   change: Option<OnChange>,
   changes: Option<VecDeque<Change>>,
   badge: Option<u32>,
+  /// The alerts with no window asked for ([Main::alert]), until the loop shows them.
+  alerts: VecDeque<(Alert<usize>, OnAlert)>,
 }
 
 thread_local! {
@@ -227,6 +233,14 @@ fn redraw(ids: Vec<u64>) {
   let busy: Vec<_> = ids.filter(|&id| !imp::with_app(id, &mut |_| {})).collect();
   if !busy.is_empty() {
     post(RETRY, Box::new(move || redraw(busy)));
+  }
+}
+
+/// Shows the first alert with no window waiting ([Main::alert]): from the loop's own work, outside
+/// any callback's borrow, as AppKit's and Windows' alerts run a modal loop until they close.
+fn show_alert() {
+  if let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) {
+    imp::alert(alert, done);
   }
 }
 
@@ -441,13 +455,22 @@ impl Main {
     imp::terminating()
   }
 
-  /// A modal alert with an OK button, in front of every app, that returns once the user closes
-  /// it: what failed where no window or terminal shows it (a menu bar app that can't start).
-  /// macOS an `NSAlert` (the app activated for it), Windows a `MessageBoxW`, Linux a GTK message
-  /// dialog; printed to stderr where no dialog shows (GTK not loaded). Tests can't reach it: it
-  /// waits for the user.
-  pub fn alert(&mut self, title: &str, message: &str) {
-    imp::alert(title, message);
+  /// Shows `alert` with no window, in front of every app (the app activated for it), once the
+  /// work already queued is done; `f` runs with its answer, the loop running meanwhile: what
+  /// failed where no window or terminal shows it (a menu bar app that can't start:
+  /// `main.alert(a, |main, _| main.quit())`), or a question with no window to ask over. In a
+  /// window, [Alert::show] asks over it. macOS an app-modal `NSAlert`, Windows a task dialog,
+  /// Linux a GTK message dialog; printed to stderr where none shows (GTK not loaded), answered
+  /// as closed with no button. The harness can't reach it.
+  pub fn alert<A: 'static>(
+    &mut self,
+    alert: Alert<A>,
+    f: impl FnOnce(&mut Main, AlertAnswer<A>) + 'static,
+  ) {
+    let shown = alert.tagged();
+    let done: OnAlert = Box::new(move |button, on| f(&mut Main::here(), alert.answer(button, on)));
+    hooks(|h| h.alerts.push_back((shown, done)));
+    imp::post(Duration::ZERO, Box::new(show_alert));
   }
 
   /// Watches the system's changes of `kinds` (besides those watched already) until the loop

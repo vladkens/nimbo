@@ -114,6 +114,13 @@
 //!     show as the OS's menu at `at` (macOS `popUpContextMenu` with the press kept, Windows
 //!     `TrackPopupMenuEx` on the release, Linux a `GtkMenu` from the press's `GdkEvent`); its
 //!     answer, an item's id or none, goes back as `Event::Menu { on, item }`.
+//!   - alerts: after an event or a frame, outside the window's borrow, `Runtime::take_alerts()`
+//!     gives each `(on, Alert<usize>)` to show over the window, its button labels and roles in the
+//!     OS's order (the model's `default_button`, `cancel_button`, `primary`), Return on the default
+//!     and Escape on the Cancel one, and the check box (`suppression`) under the message (macOS an
+//!     `NSAlert` sheet, AppKit queuing a second; Windows a task dialog owned by the window, one at
+//!     a time; Linux a modal `GtkMessageDialog` transient for it); its answer goes back as
+//!     `Event::Alert { on, button, suppressed }`, kept while the window is busy, never dropped.
 //! - `pub mod tray` ([crate::tray]): `Tray: Clone` with `new(icon, tooltip)`, `detached(icon,
 //!   tooltip)` (nothing on screen, for tests), `set_icon`, `set_tooltip`, `set_menu(&Menu)` (held
 //!   while the menu is open, the last one set when it closes, or the open one changed in place with
@@ -164,8 +171,11 @@
 //! - `pub mod focus` ([crate::focus]): `current() -> Option<Focused>`, `hidden() -> bool` (the OS
 //!   hides the focus: `current` is always `None`) and `Window: Clone + Debug + PartialEq + Send +
 //!   Sync`, another app's window by identity.
-//! - `shell::alert(title: &str, message: &str)` ([crate::Main::alert]): a modal alert on the main
-//!   thread, returning once dismissed.
+//! - `shell::alert(alert: Alert<usize>, done: OnAlert)` ([crate::Main::alert]): the alert with no
+//!   window, in front of every app, run from the loop's own work (`crate::shell` posts it), which
+//!   it may block in a modal loop until it closes (macOS `runModal`, Windows `TaskDialogIndirect`)
+//!   or not (GTK); `done` gets the number of the button chosen (its action), `None` when it closed
+//!   with none, and the check box; answered `None` at once where none shows.
 //! - Windows only, `known_folder(paths::Folder) -> Option<PathBuf>` (the user's Documents,
 //!   Downloads and the others by their Known Folder ids, [crate::paths::documents]) and
 //!   `attach_console()` ([crate::attach_console]), in `app/`.

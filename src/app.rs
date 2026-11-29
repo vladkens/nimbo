@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use crate::TitleBar;
+use crate::alert::Alert;
 pub use crate::clipboard::Clipboard;
 use crate::date::DateFormat;
 pub use crate::event::{
@@ -388,6 +389,13 @@ impl<A: App> Runtime<A> {
     self.ui.file_dialog.take()
   }
 
+  /// The system alerts the app asked for ([crate::Alert::show]), each by its id, once: the
+  /// platform shows them over the window after an event or a frame and sends each answer as
+  /// [Event::Alert].
+  pub fn take_alerts(&mut self) -> Vec<(Id, Alert<usize>)> {
+    std::mem::take(&mut self.ui.alerts)
+  }
+
   /// Whether the app asked for the system's emoji picker ([Ui::character_palette]) with a field
   /// to type into focused, once: the platform shows it after an event or a frame.
   pub fn take_character_palette(&mut self) -> bool {
@@ -443,7 +451,8 @@ impl<A: App> Runtime<A> {
     }
 
     let keys = matches!(ev, Event::KeyDown(_) | Event::Text(_) | Event::Command(_) | Event::Ime(_));
-    let keys = keys || matches!(ev, Event::Modifier { .. } | Event::Menu { .. });
+    let keys =
+      keys || matches!(ev, Event::Modifier { .. } | Event::Menu { .. } | Event::Alert { .. });
     if keys {
       self.take_wake();
       self.fresh();
@@ -456,6 +465,11 @@ impl<A: App> Runtime<A> {
       // whether or not the element is there to take it.
       Event::Menu { on, .. } => {
         self.ui.close_menu(on);
+        self.deliver(on, ev.clone()) || self.app_event(&ev)
+      }
+      // A system alert's answer: the alert it is for, no longer up, then the app.
+      Event::Alert { on, .. } => {
+        self.ui.alerts_up.retain(|&id| id != on);
         self.deliver(on, ev.clone()) || self.app_event(&ev)
       }
       Event::Text(_) | Event::Command(_) | Event::Ime(_) | Event::Modifier { .. } => self.typed(ev),

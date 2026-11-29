@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! What the app asked of its window in an event or a frame, done after it, outside the
-//! runtime's borrow: the file panel ([crate::Ui::file_dialog]), the emoji picker
+//! runtime's borrow: the file panel ([crate::Ui::file_dialog]), system alerts
+//! ([crate::Alert::show]), the emoji picker
 //! ([crate::Ui::character_palette]), a context menu ([crate::Ui::context_menu]) and a new content
 //! size ([crate::Ui::set_window_size]).
 
@@ -11,20 +12,24 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::super::app::menu::popup;
 use super::super::input::{button, flags_mods};
-use super::super::{files, overlay};
+use super::super::{alert, files, overlay};
 use super::View;
 use crate::app::Event;
 use crate::scene::Point;
 
 impl View {
-  /// Shows the file panel ([crate::Runtime::take_file_dialog]) and the emoji picker
-  /// ([crate::Runtime::take_character_palette]) the app asked for. The picker works on the first
+  /// Shows the file panel ([crate::Runtime::take_file_dialog]), the alerts
+  /// ([crate::Runtime::take_alerts]) and the emoji picker
+  /// ([crate::Runtime::take_character_palette]) the app asked for; the alerts' answers come back
+  /// for their ids, `None` at once out of a window. The picker works on the first
   /// responder, this view: it opens at `firstRectForCharacterRange:` of the selection and sends
   /// the emoji to `insertText:replacementRange:`, as typing does.
   pub(super) fn apply_panels(&self) {
-    let (d, palette) = match self.ivars().state.try_borrow_mut().as_deref_mut() {
-      Ok(Some(st)) => (st.rt.take_file_dialog(), st.rt.take_character_palette()),
-      _ => (None, false),
+    let (d, alerts, palette) = match self.ivars().state.try_borrow_mut().as_deref_mut() {
+      Ok(Some(st)) => {
+        (st.rt.take_file_dialog(), st.rt.take_alerts(), st.rt.take_character_palette())
+      }
+      _ => (None, Vec::new(), false),
     };
 
     if palette {
@@ -33,6 +38,13 @@ impl View {
 
     if let (Some(d), Some(window)) = (d, self.window()) {
       files::show(self, &window, d);
+    }
+
+    for (on, a) in alerts {
+      match self.window() {
+        Some(window) => alert::sheet(self, &window, on, &a),
+        None => _ = self.send(Event::Alert { on, button: None, suppressed: false }),
+      }
     }
   }
 

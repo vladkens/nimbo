@@ -12,14 +12,16 @@
 //! so a live resize never stretches. Nothing runs while idle or minimized: timers are GLib
 //! timeouts, a wake from another thread an idle source. Input is in [input] (keys in [keys]),
 //! light or dark and the languages in [settings], the text stack in [text] (fontconfig, FreeType,
-//! HarfBuzz), overlays in [overlay], file panels and drops in [files], context menus in
-//! [app::gtk_menu]. GTK 3 scales by whole numbers only; the desktop's text scale zooms all we
-//! draw on top of that, fractionally ([settings::zoom]): points are GTK's units over it.
+//! HarfBuzz), overlays in [overlay], file panels and drops in [files], alerts in [alert],
+//! context menus in [app::gtk_menu]. GTK 3 scales by whole numbers only; the desktop's text scale
+//! zooms all we draw on top of that, fractionally ([settings::zoom]): points are GTK's units over
+//! it.
 //!
 //! Windows open and close on demand while GTK's main loop runs ([app] has the loop, the tray,
 //! the hotkeys and launch at login): each callback carries its window's id, set as the current
 //! window for [with] while it runs.
 
+mod alert;
 mod app;
 mod dbus;
 mod display;
@@ -140,7 +142,6 @@ fns!(Gtk {
   fn gtk_window_is_active(w: P) -> c_int;
   fn gtk_window_set_urgency_hint(w: P, on: c_int);
   fn gtk_widget_destroy(w: P);
-  fn gtk_dialog_run(d: P) -> c_int;
   fn gtk_widget_hide(w: P);
   fn gtk_widget_queue_draw_area(w: P, x: c_int, y: c_int, width: c_int, height: c_int);
   fn gtk_widget_add_tick_callback(w: P, cb: Fp, data: P, free: Fp) -> c_uint;
@@ -669,9 +670,9 @@ impl Win {
     self.rt.event(ev)
   }
 
-  /// After every callback: the size, the file panel ([files]) and the context menu
-  /// ([app::gtk_menu]) the app asked for, the cursor, quitting, and what runs the loop next
-  /// ([next]).
+  /// After every callback: the size, the file panel ([files]), the alerts ([alert]) and the
+  /// context menu ([app::gtk_menu]) the app asked for, the cursor, quitting, and what runs the loop
+  /// next ([next]).
   fn sync(&mut self) {
     let g = gtk();
     self.drain_ime();
@@ -682,6 +683,10 @@ impl Win {
     {
       eprintln!("nimbo: {e}");
       self.send(Event::FileDialog(Vec::new()));
+    }
+
+    for (on, a) in self.rt.take_alerts() {
+      alert::ask(self.id, on, a);
     }
 
     if let Some((on, at, menu)) = self.rt.take_context_menu() {

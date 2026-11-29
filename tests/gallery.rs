@@ -45,8 +45,8 @@ use gallery::*;
 use nimbo::a11y::{Action, Role};
 use nimbo::harness::Image;
 use nimbo::{
-  Appearance, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey, Rect, Size, Theme, alpha,
-  character_palette, keychain, mix, os, paths,
+  AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
+  Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -244,7 +244,7 @@ fn every_widget_in_both_themes() {
     h.click_id(find(&h, Role::Button, "Clear"));
     assert_eq!(h.app().hotkey, None, "the ⊗ clears it");
 
-    let mut h = on("Alert", look);
+    let mut h = on("Dialog", look);
     h.click_id(find(&h, Role::Button, "Delete…"));
     h.wait(Duration::from_millis(200));
     let dialog = Id::of(DIALOG);
@@ -583,8 +583,8 @@ fn clear_marks_are_beside_their_controls() {
 }
 
 #[test]
-fn the_alert_asks_and_counts_its_action() {
-  let mut h = gallery(page("Alert"), false);
+fn the_dialog_asks_and_counts_its_action() {
+  let mut h = gallery(page("Dialog"), false);
   let ask = find(&h, Role::Button, "Delete…");
   assert!(h.act(ask, Action::Press));
   h.frame();
@@ -639,6 +639,36 @@ fn the_activity_block_holds_the_display_while_on() {
     h.frame();
     assert_eq!((h.app().playing, h.app().awake.is_some()), (on, on));
   }
+}
+
+/// The alert block asks the system's alert with its three buttons, Return's Save, Cancel Escape's,
+/// and the check box; the answer chosen and the check box reach it, Escape answering Cancel. With
+/// no proxy (the harness) the button for no window does nothing.
+#[test]
+fn the_alert_asks_the_system_and_shows_its_answer() {
+  let mut h = gallery(page("Alert"), true);
+  assert!(h.find(Role::StaticText, "No answer yet").is_some());
+  h.click_id(find(&h, Role::Button, "Close With No Window…"));
+  assert!(h.alert(None, false).is_none(), "nothing asked of a window");
+
+  h.click_id(find(&h, Role::Button, "Close…"));
+  assert!(h.app().closing);
+  let asked = h.alert(Some("Don't Save"), true).expect("the alert");
+  assert_eq!(asked.title(), "Save the changes to “Notes”?");
+  assert_eq!(asked.get_message(), "They are lost if you don't save them.");
+  let buttons: Vec<_> = asked.buttons().iter().map(|b| (b.label(), b.role())).collect();
+  let (save, discard) = (("Save", ButtonRole::Confirm), ("Don't Save", ButtonRole::Destructive));
+  assert_eq!(buttons, [save, discard, ("Cancel", ButtonRole::Cancel)]);
+  assert_eq!(asked.get_suppression_toggle(), Some("Don't ask again"));
+
+  let discarded = AlertAnswer { action: Some(Close::Discard), suppressed: true };
+  assert_eq!((h.app().closing, h.app().closed.as_ref()), (false, Some(&discarded)));
+  h.frame();
+  assert!(h.find(Role::StaticText, "Not saved, don't ask again").is_some());
+
+  h.click_id(find(&h, Role::Button, "Close…"));
+  h.alert(None, false).expect("asked again");
+  assert_eq!(h.app().closed.as_ref().and_then(|a| a.action), Some(Close::Keep), "Escape");
 }
 
 /// The `assets` branch's pictures (`api/`), when its worktree is there: `.worktrees/assets` of the

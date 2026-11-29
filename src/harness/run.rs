@@ -3,10 +3,12 @@
 //! The harness itself ([Harness]): an app's runtime and the CPU renderer with no window, driven
 //! by scripted input on virtual time.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{Element, Image, mac_titlebar, us_key};
+use crate::alert::Alert;
 use crate::app::{App, Clipboard, Clock, Event, Ime, MouseButton, Runtime, Waker};
 use crate::clipboard::MemClipboard;
 use crate::file_dialog::FileDialog;
@@ -30,6 +32,8 @@ pub(crate) const TICK: Duration = Duration::from_nanos(8_333_333);
 pub struct Harness<A> {
   pub(crate) rt: Runtime<A>,
   pub(crate) cpu: cpu::Renderer,
+  /// The system alerts taken from the runtime, not answered yet, in the order asked.
+  alerts: VecDeque<(Id, Alert<usize>)>,
 }
 
 impl<A: App> Harness<A> {
@@ -39,7 +43,7 @@ impl<A: App> Harness<A> {
     locale::set_thread(Locale::Tag("en"), &[]);
     let clock = Clock::Virtual(Duration::ZERO);
     let rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
-    Self { rt, cpu: cpu::Renderer::new() }
+    Self { rt, cpu: cpu::Renderer::new(), alerts: VecDeque::new() }
   }
 
   /// The app, to read its state.
@@ -133,6 +137,18 @@ impl<A: App> Harness<A> {
     let asked = self.rt.take_file_dialog()?;
     assert!(answer.len() <= 1 || asked.is_multiple(), "{} paths for {asked:?}", answer.len());
     self.event(Event::FileDialog(answer.to_vec()));
+    Some(asked)
+  }
+
+  /// Answers the first system alert the app asked for and is still waiting ([crate::Alert::show])
+  /// as the person would, with the button labelled `button` (`None`, or a label it hasn't,
+  /// closes it with none: Escape) and its check box on when `suppressed`, and returns what it
+  /// asked, each button's action its number; `None` and no answer when it waits for none.
+  pub fn alert(&mut self, button: Option<&str>, suppressed: bool) -> Option<Alert<usize>> {
+    self.alerts.extend(self.rt.take_alerts());
+    let (on, asked) = self.alerts.pop_front()?;
+    let button = asked.buttons.iter().find(|b| Some(b.label()) == button).map(|b| b.action);
+    self.event(Event::Alert { on, button, suppressed });
     Some(asked)
   }
 

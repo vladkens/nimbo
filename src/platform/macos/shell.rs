@@ -34,8 +34,9 @@ use objc2_foundation::{
   NSPoint, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
 };
 
+pub use super::alert::alert;
 pub use super::app::{
-  alert, cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
+  cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
 };
 use super::view::View;
 use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};

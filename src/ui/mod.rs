@@ -8,6 +8,7 @@
 //! behaviours, the environment.
 
 pub(crate) mod a11y;
+mod alerts;
 mod attributed;
 pub(crate) mod behavior;
 pub(crate) mod containers;
@@ -87,7 +88,7 @@ use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
 use crate::text::{Font, Metrics, TextSystem};
-use crate::{FileDialog, TitleBar, WindowToolbarStyle, character_palette};
+use crate::{Alert, FileDialog, TitleBar, WindowToolbarStyle, character_palette};
 
 /// Which way focus moves among the focusable elements ([Ui::focus_next]): Tab and Shift-Tab,
 /// as SwiftUI's `FocusDirection`.
@@ -158,6 +159,11 @@ pub(crate) struct UiState {
   asked: Option<Size>,
   /// The file panel asked for ([Ui::file_dialog]), until the platform takes it.
   pub(crate) file_dialog: Option<crate::FileDialog>,
+  /// The system alerts asked for ([Alert::show]), each by its id, until the platform takes them;
+  /// the ids of those up, until their answer comes, which a view that stops and starts building
+  /// one meanwhile doesn't ask again.
+  pub(crate) alerts: Vec<(Id, Alert<usize>)>,
+  pub(crate) alerts_up: Vec<Id>,
   /// The system's emoji picker was asked for ([Ui::character_palette]), until the platform
   /// takes it.
   pub(crate) palette: bool,
@@ -239,6 +245,8 @@ impl Default for UiState {
       resize: None,
       asked: None,
       file_dialog: None,
+      alerts: Vec::new(),
+      alerts_up: Vec::new(),
       palette: false,
       native_menus: false,
       context_menu: None,

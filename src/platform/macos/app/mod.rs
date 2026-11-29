@@ -7,8 +7,8 @@
 //! badge); links and files opened ([open]), Accessibility, Secure Input and the microphone
 //! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
 //! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
-//! pasteboard for a paste ([paste]), alerts ([alert]), what an uninstall resets ([uninstall]), and
-//! a microphone's transport and the lid and their changes ([hardware]).
+//! pasteboard for a paste ([paste]), what an uninstall resets ([uninstall]), and a microphone's
+//! transport and the lid and their changes ([hardware]).
 
 pub mod activity;
 pub mod autostart;
@@ -31,9 +31,7 @@ use std::time::Duration;
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{
-  NSAlert, NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType,
-};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType};
 use objc2_core_graphics::CGEventFlags;
 use objc2_foundation::NSString;
 
@@ -107,16 +105,6 @@ pub fn post(delay: Duration, f: Box<dyn FnOnce() + Send>) {
 
   let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
   let _ = DispatchQueue::main().after(when, f);
-}
-
-/// An `NSAlert`, the app activated so it shows in front.
-pub fn alert(title: &str, message: &str) {
-  let mtm = super::mtm();
-  let alert = NSAlert::new(mtm);
-  alert.setMessageText(&NSString::from_str(title));
-  alert.setInformativeText(&NSString::from_str(message));
-  super::activate(mtm);
-  alert.runModal();
 }
 
 /// The posted events' source user data: the hotkey tap passes them on unjudged.

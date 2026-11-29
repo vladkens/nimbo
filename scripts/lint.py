@@ -750,7 +750,7 @@ SERVICES = (
     *("runloop", "system", "uninstall"),
 )
 PLACES = {
-    **{x: "base" for x in ("clipboard", "geom.rs", "info.rs", "keys.rs", "locale", "menu.rs")},
+    **{x: "base" for x in ("alert.rs", "clipboard", "geom.rs", "info.rs", "keys.rs", "locale", "menu.rs")},
     "keys": "base",
     "error.rs": "base",
     "commands.rs": "base",

@@ -9,9 +9,10 @@
 //! minimized; one when it shows again. The windows are kept by handle; a message's handler finds
 //! its own through [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard],
 //! light or dark, the accent and the languages in [settings], the app shell, tray, hotkeys and
-//! launch at login in [app], file dialogs and drops in [files]; then the clipboard, the performance
-//! cores, and the DirectWrite text backend ([text]).
+//! launch at login in [app], file dialogs and drops in [files], alerts in [alert]; then the
+//! clipboard, the performance cores, and the DirectWrite text backend ([text]).
 
+mod alert;
 mod app;
 mod files;
 pub mod image;
@@ -505,9 +506,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     let res = handle(hwnd, msg, wp, lp);
     // A size the app asked for in the live move or resize loop (a timer's frame) is applied
     // now, not when the loop ends; outside the window's borrow, as SetWindowPos sends WM_SIZE.
-    // So are a file dialog and a context menu asked for, which run the messages until closed.
+    // So are a file dialog, an alert and a context menu asked for, which run the messages until
+    // closed.
     apply_resize(hwnd);
     files::apply(hwnd);
+    alert::apply(hwnd);
     app::menu::apply(hwnd);
     with(|w| w.sync_modal());
     res
@@ -889,14 +892,14 @@ fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
 }
 
 /// Draws the frame due and applies a size the app asked for, before it and in it, then a file
-/// dialog or a context menu; returns how long the loop may sleep (`None`: until a message). A size
-/// asked for in the frame draws another through WM_SIZE, as a dialog's answer wants one, and the
-/// sleep follows that: what it wants (an animation, a timer) would otherwise wait for the next
+/// dialog, alerts or a context menu; returns how long the loop may sleep (`None`: until a message).
+/// A size asked for in the frame draws another through WM_SIZE, as a dialog's answer wants one, and
+/// the sleep follows that: what it wants (an animation, a timer) would otherwise wait for the next
 /// message.
 fn settle(hwnd: HWND) -> Option<Duration> {
   apply_resize(hwnd);
   let wait = with(|w| w.tick()).flatten();
-  match apply_resize(hwnd) | files::apply(hwnd) | app::menu::apply(hwnd) {
+  match apply_resize(hwnd) | files::apply(hwnd) | alert::apply(hwnd) | app::menu::apply(hwnd) {
     true => with(|w| w.wait()).flatten(),
     false => wait,
   }

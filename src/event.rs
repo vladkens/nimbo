@@ -122,6 +122,15 @@ pub enum Event {
   /// in the panel's order: one unless it picks several ([crate::FileDialog::multiple]); none when
   /// cancelled.
   FileDialog(Vec<PathBuf>),
+  /// The system alert `on` asked for closed ([crate::Alert::show]): with the button of that
+  /// number in its [crate::Alert::buttons], or with none (`None`: Escape, an alert that couldn't
+  /// show), the check box on or off. Delivered to `on` in a view pass, then to the app when no
+  /// view took it.
+  Alert {
+    on: Id,
+    button: Option<usize>,
+    suppressed: bool,
+  },
   /// The item chosen in the context menu of `on` the platform showed ([crate::Ui::native_menu]),
   /// by its action's number ([crate::Menu]); `None` when dismissed. Delivered to `on` in a view
   /// pass, then to the app when no view took it.

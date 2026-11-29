@@ -142,7 +142,8 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),
   b("Containers", "Scroll indicators", "NSScroller.knobStyle = .light (AppKit; SwiftUI has none)", "let red = ScrollerKnob::DARK.color(alpha(t.danger(), 0.6));\nui.set_environment(Some(red))"),
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
-  b("Presentation", "Alert", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
+  b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
+  b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\") { … } }", "let menu = Menu::new(vec![Item::button(Action::Copy, \"Copy\"), …]);\nui.context_menu(r.id, menu)"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\") { … } }; CommandGroup(replacing: .newItem) { … } }", "main.set_commands(&Gallery::menu_bar(), …)"),
@@ -1737,16 +1738,46 @@ mod pages {
     use std::time::Duration;
 
     use nimbo::{
-      Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands, Dialog, FileDialog,
-      HelpConfiguration, HelpStyle, Icon, Item, Menu, Shortcut, Style, TextStyle, TruncationMode,
-      Ui, UserAttentionType, px,
+      Alert, AlertAnswer, Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands,
+      Dialog, FileDialog, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Shortcut, Style,
+      TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, px,
     };
 
-    use super::{DIALOG, Gallery, Shown, line};
+    use super::{ALERT, DIALOG, Gallery, Shown, line};
 
     /// The attention block asks this long after a click, time to switch to another app, and
     /// cancels this long after it asked.
     const LATER: Duration = Duration::from_secs(3);
+
+    /// What the alert block's alert answers.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Close {
+      Save,
+      Discard,
+      Keep,
+    }
+
+    /// The alert block's last answer, as its line shows it.
+    pub fn close_answer(a: Option<&AlertAnswer<Close>>) -> String {
+      let Some(a) = a else { return "No answer yet".into() };
+      let what = match a.action {
+        Some(Close::Save) => "Saved",
+        Some(Close::Discard) => "Not saved",
+        Some(Close::Keep) | None => "Kept open",
+      };
+
+      if a.suppressed { format!("{what}, don't ask again") } else { what.into() }
+    }
+
+    /// The answer of the alert with no window to the gallery in window `id`; while the window is
+    /// busy (a nested loop), from the main loop once it is free.
+    fn closed(main: &mut Main, id: WindowId, a: AlertAnswer<Close>) {
+      let Some(w) = main.window::<Gallery>(id) else { return };
+      let kept = a.clone();
+      if w.with(|g| g.closed = Some(kept)).is_none() {
+        main.proxy().post(move |main| closed(main, id, a));
+      }
+    }
 
     /// What the context menu does.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1783,8 +1814,35 @@ mod pages {
       /// The live presentation block `name`.
       pub(super) fn presentation(&mut self, ui: &mut Ui, name: &str) {
         match name {
-          // The alert over the window while `ask`; one line, as it is one alert.
+          // The system's alert over the window while `closing`, or with none through the proxy;
+          // one line, as it is one alert.
           "Alert" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let alert = Alert::new("Save the changes to “Notes”?")
+              .message("They are lost if you don't save them.")
+              .button("Save", ButtonRole::Confirm, Close::Save)
+              .button("Don't Save", ButtonRole::Destructive, Close::Discard)
+              .button("Cancel", ButtonRole::Cancel, Close::Keep)
+              .suppression_toggle("Don't ask again");
+            if ui.button("Close…").clicked {
+              self.closing = true;
+            }
+
+            if ui.button("Close With No Window…").clicked
+              && let (Some(p), Some(id)) = (self.proxy.clone(), self.window)
+            {
+              let alert = alert.clone();
+              p.post(move |main| main.alert(alert, move |main, a| closed(main, id, a)));
+            }
+
+            if let Some(a) = alert.show(ui.id(ALERT), &mut self.closing) {
+              self.closed = Some(a);
+            }
+
+            ui.text(close_answer(self.closed.as_ref()), t.muted().nowrap());
+          }),
+          // The alert drawn over the window while `ask`; one line, as it is one alert.
+          "Dialog" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             if ui.button("Delete…").clicked {
               self.ask = true;
@@ -2065,8 +2123,8 @@ mod pages {
 
   use nimbo::{Align, ControlSize, Style, Ui, grow, px};
 
-  pub use self::presentation::Track;
-  use super::{Block, DIALOG, Gallery, SIZES};
+  pub use self::presentation::{Close, Track};
+  use super::{ALERT, Block, DIALOG, Gallery, SIZES};
 
   /// The variants a block shows: itself alone (layout and text, which nothing disables); as it is
   /// and disabled; and at each size too.
@@ -2332,14 +2390,14 @@ use std::time::Duration;
 use nimbo::a11y::Role;
 use nimbo::activity::Activity;
 use nimbo::{
-  App, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle, Hotkey, Id, Key, List,
-  Main, Modifiers, Phase, Point, Proxy, Selection, Style, Tag, TextStyle, Ui, UserAttentionType,
-  WindowId, grow, px,
+  AlertAnswer, App, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle, Hotkey,
+  Id, Key, List, Main, Modifiers, Phase, Point, Proxy, Selection, Style, Tag, TextStyle, Ui,
+  UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
 pub use self::canvas::{PACE_SIZE, PAD, Pace, Pad};
-pub use self::pages::Track;
+pub use self::pages::{Close, Track};
 
 /// The Canvas page's index, after the table's blocks: out of the table and `docs/api.md`.
 pub const CANVAS: usize = BLOCKS.len();
@@ -2349,6 +2407,7 @@ pub const PAGE: &str = "page";
 /// The page's link that shows the block's whole code.
 pub const CODE: &str = "code";
 pub const DIALOG: &str = "dialog";
+pub const ALERT: &str = "alert";
 /// A block alone ([Gallery::only]).
 pub const BLOCK: &str = "block";
 /// The width of a block's picture.
@@ -2429,6 +2488,11 @@ pub struct Gallery {
   pub proxy: Option<Proxy>,
   /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
   pub unread: u32,
+  /// The alert block's: its alert asks, the last answer.
+  pub closing: bool,
+  pub closed: Option<AlertAnswer<Close>>,
+  /// The gallery's window, for the alert with none; none in the harness.
+  pub window: Option<WindowId>,
   pub ask: bool,
   pub deleted: usize,
   /// The file importer's last answer.
@@ -2517,6 +2581,9 @@ impl Default for Gallery {
       asked: None,
       proxy: None,
       unread: 0,
+      closing: false,
+      closed: None,
+      window: None,
       ask: false,
       deleted: 0,
       picked: Vec::new(),
@@ -2703,7 +2770,10 @@ fn main() {
     let id = w.id();
     main.set_commands(&Gallery::menu_bar(), move |main, a| chosen(main, id, a));
     let proxy = main.proxy();
-    w.with(|g| g.proxy = Some(proxy));
+    w.with(|g| {
+      g.proxy = Some(proxy);
+      g.window = Some(id);
+    });
   });
 }
 

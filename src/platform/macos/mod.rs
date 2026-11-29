@@ -1,17 +1,17 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The macOS platform: NSApplication and its windows ([shell]), its menu bar ([bar]), each
-//! window's content our NSView ([view]: input, cursors, timers, occlusion, present through
-//! [surface]; its display link in [link]) and its nodes for assistive clients ([a11y]), the
-//! keyboard layout ([keyboard]), overlay panels ([overlay]), the clipboard on NSPasteboard, the
+//! The macOS platform: NSApplication and its windows ([shell]), its menu bar ([bar]), each window's
+//! content our NSView ([view]: input, cursors, timers, occlusion, present through [surface]; its
+//! display link in [link]) and its nodes for assistive clients ([a11y]), the keyboard layout
+//! ([keyboard]), overlay panels ([overlay]), alerts ([alert]), the clipboard on NSPasteboard, the
 //! CoreText text backend ([text]), the performance cores, the OS's version, the preferred
-//! languages, the short date's pattern and today's date; the tray,
-//! global hotkeys and launch at login in [app]. macOS 11 or later, with the newer APIs behind
-//! run-time checks.
+//! languages, the short date's pattern and today's date; the tray, global hotkeys and launch at
+//! login in [app]. macOS 11 or later, with the newer APIs behind run-time checks.
 
 mod view;
 
 mod a11y;
+mod alert;
 mod app;
 mod bar;
 mod files;
