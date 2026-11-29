@@ -165,31 +165,11 @@ impl Snapshot {
     &self.tree.nodes[i as usize]
   }
 
-  /// The nodes right inside `i`, or the top-level ones.
-  fn children(&self, i: Option<u32>) -> Vec<u32> {
-    let (mut k, end) = i.map_or((0, self.tree.nodes.len() as u32), |i| (i + 1, self.node(i).end));
-    let mut out = Vec::new();
-    while k < end {
-      out.push(k);
-      k = self.node(k).end;
-    }
-
-    out
-  }
-
   /// The children of a container that are selected (rows, tabs) or on (radio buttons).
   fn selected(&self, i: u32) -> Vec<Key> {
     let on = |n: &A11yNode| n.props.has(State::Selected) || n.props.value == Value::On;
-    let kids = self.children(Some(i)).into_iter().map(|k| self.node(k));
+    let kids = self.tree.children(Some(i)).into_iter().map(|k| self.node(k));
     kids.filter(|n| on(n)).map(key).collect()
-  }
-
-  /// The focused node, or the descendant it has the cursor on (a list's row).
-  fn focused(&self) -> Option<u32> {
-    let f = self.tree.nodes.iter().position(|n| n.props.has(State::Focused))?;
-    let active = self.tree.nodes[f].props.active;
-    let at = active.and_then(|a| self.tree.nodes.iter().position(|n| n.id == a));
-    Some(at.unwrap_or(f) as u32)
   }
 
   /// A field's text.
@@ -241,7 +221,7 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
 
   let gone = old.tree.nodes.iter().map(key).filter(|k| !new.index.contains_key(k));
   out.extend(gone.map(Note::Destroyed));
-  let (focus, mut values, mut last) = (new.focused(), Vec::new(), None);
+  let (focus, mut values, mut last) = (new.tree.focused(), Vec::new(), None);
   for (n, i) in new.tree.nodes.iter().zip(0..) {
     let k = key(n);
     let Some(&j) = old.index.get(&k).filter(|_| new.index[&k] == i) else { continue };
@@ -267,7 +247,7 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
   }
 
   out.extend(values);
-  let was = old.focused().map(|i| key(old.node(i)));
+  let was = old.tree.focused().map(|i| key(old.node(i)));
   let now = focus.map(|i| key(new.node(i)));
   if now.is_some() && now != was {
     out.extend(now.map(Note::Focus));
@@ -429,7 +409,7 @@ define_class!(
 
     #[unsafe(method(isAccessibilityFocused))]
     fn is_focused(&self) -> bool {
-      self.with(|_, s, i| Some(s.focused() == Some(i))).unwrap_or(false)
+      self.with(|_, s, i| Some(s.tree.focused() == Some(i))).unwrap_or(false)
     }
 
     #[unsafe(method(isAccessibilitySelected))]
@@ -469,7 +449,7 @@ define_class!(
     #[unsafe(method_id(accessibilityChildren))]
     fn children(&self) -> Option<Retained<NSArray>> {
       self.with(|sh, s, i| {
-        let kids = s.children(Some(i)).into_iter().map(|k| key(s.node(k)));
+        let kids = s.tree.children(Some(i)).into_iter().map(|k| key(s.node(k)));
         Some(sh.array(kids.collect::<Vec<_>>()))
       })
     }
@@ -656,22 +636,15 @@ fn shared(view: &View) -> Option<Rc<Shared>> {
 pub(super) fn children(view: &View) -> Option<Retained<NSArray>> {
   let sh = shared(view)?;
   let s = sh.snap.try_borrow().ok()?;
-  let top = s.children(None).into_iter().map(|i| key(s.node(i)));
+  let top = s.tree.children(None).into_iter().map(|i| key(s.node(i)));
   Some(sh.array(top.collect::<Vec<_>>()))
 }
 
 /// The view's `accessibilityFocusedUIElement`.
 pub(super) fn focused(view: &View) -> Option<Retained<AnyObject>> {
   let sh = shared(view)?;
-  let k = sh.snap.try_borrow().ok().and_then(|s| Some(key(s.node(s.focused()?))))?;
+  let k = sh.snap.try_borrow().ok().and_then(|s| Some(key(s.node(s.tree.focused()?))))?;
   sh.element(k)
-}
-
-/// The node at `p` in window points, as a click finds it: the deepest in the topmost overlay
-/// there (an open menu's item, not the row under it).
-fn node_at(t: &A11yTree, p: Point) -> Option<u32> {
-  let on = t.nodes.iter().zip(0..).filter(|(n, _)| n.rect.contains(p));
-  on.max_by_key(|&(n, i)| (n.layer, i)).map(|(_, i)| i)
 }
 
 /// The view's `accessibilityHitTest:` at `p` on screen; `None` where no node is.
@@ -680,7 +653,7 @@ pub(super) fn hit_test(view: &View, p: NSPoint) -> Option<Retained<AnyObject>> {
   let p = view.window().map_or(p, |w| w.convertPointFromScreen(p));
   let p = view.convertPoint_fromView(p, None);
   let at = Point::new(p.x as f32, p.y as f32);
-  let k = sh.snap.try_borrow().ok().and_then(|s| Some(key(s.node(node_at(&s.tree, at)?))))?;
+  let k = sh.snap.try_borrow().ok().and_then(|s| Some(key(s.node(s.tree.hit(at)?))))?;
   sh.element(k)
 }
 
@@ -826,12 +799,12 @@ mod tests {
   #[test]
   fn the_snapshot_nests_selects_and_finds() {
     let s = snap(window(|_| {}), 0..0);
-    assert_eq!(s.children(None), [0, 3, 4, 5]);
-    assert_eq!(s.children(Some(0)), [1, 2]);
+    assert_eq!(s.tree.children(None), [0, 3, 4, 5]);
+    assert_eq!(s.tree.children(Some(0)), [1, 2]);
     assert_eq!(s.selected(0), [ROW1]);
-    assert_eq!(s.focused(), Some(4));
-    assert_eq!(node_at(&s.tree, Point::new(5.0, 25.0)), Some(2));
-    assert_eq!(node_at(&s.tree, Point::new(5.0, 95.0)), None);
+    assert_eq!(s.tree.focused(), Some(4));
+    assert_eq!(s.tree.hit(Point::new(5.0, 25.0)), Some(2));
+    assert_eq!(s.tree.hit(Point::new(5.0, 95.0)), None);
 
     // The list focused with its cursor on a row: the row has the focus.
     let s = snap(
@@ -842,7 +815,7 @@ mod tests {
       }),
       0..0,
     );
-    assert_eq!(s.focused(), Some(2));
+    assert_eq!(s.tree.focused(), Some(2));
   }
 
   /// Moved rects alone (an animation, a scroll within a node) tell nothing.

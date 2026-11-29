@@ -426,6 +426,11 @@ pub(crate) struct OsClock {
   pub pm: String,
   pub between: String,
 }
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+use crate::{
+  scene::Point,
+  ui::a11y::{A11yTree, State},
+};
 
 /// The points of `px` pixels at `scale`: the least that the renderer's pixels (`points × scale`,
 /// cut down: [crate::cpu::Renderer::pixel_size]) give back whole at a fractional scale, where
@@ -594,6 +599,39 @@ pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
       Some(_) => None,
       None => Some(format!("\\\\{s}").into()),
     }
+  }
+}
+
+/// The walk, the focus and the hit test macOS's and Windows' adapters answer screen readers from
+/// ([crate::ui::a11y]'s tests have them).
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+impl A11yTree {
+  /// The nodes right inside `i`, or the top-level ones.
+  pub fn children(&self, i: Option<u32>) -> Vec<u32> {
+    let all = self.nodes.len() as u32;
+    let (mut k, end) = i.map_or((0, all), |i| (i + 1, self.nodes[i as usize].end));
+    let mut out = Vec::new();
+    while k < end {
+      out.push(k);
+      k = self.nodes[k as usize].end;
+    }
+
+    out
+  }
+
+  /// The focused node, or the descendant it has the cursor on (a list's row).
+  pub fn focused(&self) -> Option<u32> {
+    let f = self.nodes.iter().position(|n| n.props.has(State::Focused))?;
+    let active = self.nodes[f].props.active;
+    let at = active.and_then(|a| self.nodes.iter().position(|n| n.id == a));
+    Some(at.unwrap_or(f) as u32)
+  }
+
+  /// The node at `p` in window points, as a click finds it: the deepest in the topmost overlay
+  /// there (an open menu's item, not the row under it).
+  pub fn hit(&self, p: Point) -> Option<u32> {
+    let on = self.nodes.iter().zip(0..).filter(|(n, _)| n.rect.contains(p));
+    on.max_by_key(|&(n, i)| (n.layer, i)).map(|(_, i)| i)
   }
 }
 

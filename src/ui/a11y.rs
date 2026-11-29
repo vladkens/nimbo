@@ -1155,6 +1155,36 @@ mod tests {
     assert!(go.layer > r1.layer && r1.layer == t.get(Id::of("r0")).unwrap().layer);
   }
 
+  /// The root's children and a node's, the focus on a list's cursor row, and a hit on the deepest
+  /// node there.
+  #[test]
+  fn children_focus_and_hits_follow_the_tree() {
+    let row = Style::new().w(px(100.0)).h(px(20.0));
+    let mut st = UiState::default();
+    st.set_focus(Some(Id::of("list")));
+    let st = frame(st, |ui| {
+      ui.a11y(Id::of("list"), Role::List).active(Some(Id::of("r1")));
+      ui.id("list").col(Style::new(), |ui| {
+        for r in ["r0", "r1"] {
+          ui.a11y(Id::of(r), Role::Row);
+          ui.id(r).el(row);
+        }
+      });
+      ui.a11y(Id::of("ok"), Role::Button).name("OK");
+      ui.id("ok").el(row);
+    });
+
+    let t = st.a11y_tree();
+    assert_eq!(
+      (t.children(None), t.children(Some(0)), t.children(Some(1))),
+      (vec![0, 3], vec![1, 2], vec![])
+    );
+    assert_eq!(t.focused(), Some(2), "{t}");
+    assert_eq!(t.hit(Point::new(5.0, 25.0)), Some(2));
+    assert_eq!(t.hit(Point::new(5.0, 45.0)), Some(3));
+    assert_eq!(t.hit(Point::new(150.0, 25.0)), None);
+  }
+
   /// A record inside a leaf (a recorder's ⊗) is beside it; what is inside a disabled node is
   /// disabled, and takes no press.
   #[test]

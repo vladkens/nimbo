@@ -3,7 +3,8 @@
 //! Tests of `examples/counter.rs` through the harness: clicks change the count before the next
 //! frame, the label and pixels show it, hover fades in on virtual time and the window goes idle
 //! after, a press darkens the button, a release elsewhere is no click, and a change through
-//! `app_mut` redraws. Assistive technology reads the buttons by their text.
+//! `app_mut` redraws. Assistive technology reads the buttons by their text, and the one Tab
+//! focuses.
 
 #[path = "../examples/counter.rs"]
 #[expect(dead_code, reason = "its main and what this file doesn't use")]
@@ -18,8 +19,9 @@ use std::time::Duration;
 
 use common::reads;
 use counter::{COUNT_ID, Counter, MINUS, PLUS, RESET};
+use nimbo::a11y::Role;
 use nimbo::harness::Image;
-use nimbo::{Harness, Id, Size};
+use nimbo::{Harness, Id, Modifiers, NamedKey, Size};
 
 fn counter() -> Harness<Counter> {
   Harness::new(Counter::default(), Size::new(360.0, 300.0), 2.0)
@@ -133,4 +135,22 @@ fn the_buttons_are_named_by_their_text() {
   h.click_id(Id::of(PLUS));
   h.frame();
   reads(&h.a11y(), &["static text \"1\"", "button \"Reset\""]);
+}
+
+/// What a screen reader is told as Tab moves the focus (UI Automation's focus events, VoiceOver's
+/// notifications): one button focused at a time, by its name, on screen; the disabled one passed
+/// by.
+#[test]
+fn tab_moves_the_focus_screen_readers_read() {
+  let mut h = counter();
+  h.frame();
+  for name in ["−", "+", "−"] {
+    h.key(NamedKey::Tab, Modifiers::empty());
+    h.frame();
+    let dump = h.a11y();
+    assert_eq!(dump.matches(" focused").count(), 1, "{dump}");
+    reads(&dump, &[&format!("button \"{name}\" focused")]);
+    let r = h.find(Role::Button, name).unwrap().rect;
+    assert!(r.w > 0.0 && r.x >= 0.0 && r.x + r.w <= 360.0 && r.y + r.h <= 300.0, "{r:?}");
+  }
 }

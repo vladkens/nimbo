@@ -40,8 +40,9 @@ pub(super) use call;
 pub(super) struct Com(NonNull<c_void>);
 
 impl Com {
-  /// Takes the reference an out parameter returned, `None` for null.
-  fn new(p: *mut c_void) -> Option<Self> {
+  /// Takes the reference an out parameter returned (or one of an object of ours), `None` for
+  /// null.
+  pub(super) fn new(p: *mut c_void) -> Option<Self> {
     NonNull::new(p).map(Self)
   }
 

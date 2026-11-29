@@ -10,8 +10,10 @@
 //! [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard], light or dark, the
 //! accent and the languages in [settings], tray windows in [panel], the app shell, tray, hotkeys
 //! and launch at login in [app], file dialogs and drops in [files], alerts in [alert], the
-//! clipboard in [clipboard]; then the performance cores, and the DirectWrite text backend ([text]).
+//! clipboard in [clipboard], the nodes for screen readers in [a11y]; then the performance cores,
+//! and the DirectWrite text backend ([text]).
 
+mod a11y;
 mod alert;
 mod app;
 mod clipboard;
@@ -277,11 +279,10 @@ pub(crate) fn restyle_all() {
   }
 }
 
-/// Sends `events` to the current window, or keeps them for it while it is busy.
-fn send_or_wait(events: [Event; 2]) {
-  let hwnd = CURRENT.get();
+/// Sends `events` to window `hwnd`, or keeps them for it while it is busy.
+fn send_or_wait<const N: usize>(hwnd: HWND, events: [Event; N]) {
   let mut events = Some(events);
-  with(|w| events.take().map(|e| e.map(|ev| w.send(ev))));
+  with_window(hwnd, |w| events.take().map(|e| e.map(|ev| w.send(ev))));
   if let Some(events) = events {
     WAITING.with_borrow_mut(|q| q.extend(events.map(|ev| (hwnd, ev))));
   }
@@ -345,6 +346,7 @@ impl Window {
     }
 
     self.rt.frame();
+    a11y::sync(self.hwnd, &self.rt.ui);
     // The new tree's element under the pointer may want another cursor, and its focus (a field
     // focused as it shows) the input method.
     self.sync_cursor(false);
@@ -533,6 +535,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     alert::apply(hwnd);
     app::menu::apply(hwnd);
     drag::apply(hwnd);
+    a11y::raise(hwnd);
     with(|w| w.sync_modal());
     res
   })
@@ -575,6 +578,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       0
     }
     WM_ERASEBKGND => 1,
+
+    WM_GETOBJECT => a11y::get_object(hwnd, wp, lp).unwrap_or_else(def),
 
     WM_GETMINMAXINFO => {
       // SAFETY: lParam points to the MINMAXINFO to fill.
@@ -678,14 +683,15 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       });
       0
     }
+
     // Modifiers that went up or down in another window never reach this one: none held while
     // away, those held now on return.
     WM_SETFOCUS => {
-      send_or_wait([Event::Focus(true), Event::Mods(keyboard::mods_held())]);
+      send_or_wait(hwnd, [Event::Focus(true), Event::Mods(keyboard::mods_held())]);
       0
     }
     WM_KILLFOCUS => {
-      send_or_wait([Event::Mods(Modifiers::empty()), Event::Focus(false)]);
+      send_or_wait(hwnd, [Event::Mods(Modifiers::empty()), Event::Focus(false)]);
       0
     }
 
@@ -706,11 +712,13 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       app::badge::again(hwnd);
       0
     }
+
     WM_DESTROY => {
       // OLE lets go of the drop target while the window is there, even one borrowed up the stack.
       unsafe { RevokeDragDrop(hwnd) };
       with(|w| w.revoke());
       app::bar::detach(hwnd);
+      a11y::close(hwnd);
       // Dropped here unless a call up the stack holds it, outside the list's borrow (the app's
       // drop may open or close windows); its close callback runs after.
       let gone = WINDOWS.with_borrow_mut(|ws| {
@@ -808,6 +816,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   // No input method until a text field takes it.
   input::ime_off(hwnd);
   let drops = files::register(hwnd);
+  a11y::start();
 
   let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(WinClipboard::new(hwnd)));
@@ -924,6 +933,7 @@ fn settle(hwnd: HWND) -> Option<Duration> {
   apply_resize(hwnd);
   control::apply(hwnd);
   let wait = with(|w| w.tick()).flatten();
+  a11y::raise(hwnd);
   let asked = apply_resize(hwnd) | control::apply(hwnd) | files::apply(hwnd) | alert::apply(hwnd);
   match asked | app::menu::apply(hwnd) {
     true => with(|w| w.wait()).flatten(),
