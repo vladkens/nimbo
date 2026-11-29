@@ -26,6 +26,12 @@ pub(crate) fn running(post: Post, run: impl FnOnce()) {
   LOOP.store(0, Ordering::Release);
 }
 
+/// An app's loop ran or runs in this process ([crate::app] started): the services reach the
+/// system, not their stand-ins for tests ([crate::keychain]).
+pub(crate) fn started() -> bool {
+  POST.get().is_some()
+}
+
 /// Runs `f` on the main thread after `delay`, in the loop running now; with none, never.
 pub(crate) fn after(delay: Duration, f: impl FnOnce() + Send + 'static) {
   let (n, Some(post)) = (LOOP.load(Ordering::Acquire), POST.get()) else { return };

@@ -7,8 +7,9 @@
 //! shortcuts posted to the app in focus ([post]) and where the user types on X11 ([focus]), and the
 //! clipboard for a paste ([paste]), both through the RemoteDesktop portal on Wayland ([remote]);
 //! the tray, the portals and the file manager speak D-Bus through GIO ([super::dbus]); what an
-//! uninstall removes ([uninstall]); the lid and the audio inputs' changes ([hardware]); the OS's
-//! name and version from its `os-release` ([os_version]).
+//! uninstall removes ([uninstall]); secrets in the Secret Service ([keychain]); the lid and the
+//! audio inputs' changes ([hardware]); the OS's name and version from its `os-release`
+//! ([os_version]).
 
 pub mod activity;
 pub mod autostart;
@@ -19,6 +20,7 @@ pub(super) mod gtk_menu;
 pub mod hardware;
 pub mod hotkey;
 pub mod input_source;
+pub mod keychain;
 mod menu;
 pub mod open;
 pub mod paste;

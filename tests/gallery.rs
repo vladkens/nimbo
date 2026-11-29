@@ -46,7 +46,7 @@ use nimbo::a11y::{Action, Role};
 use nimbo::harness::Image;
 use nimbo::{
   Appearance, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey, Rect, Size, Theme, alpha,
-  character_palette, mix, os, paths,
+  character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -1232,4 +1232,23 @@ fn the_attention_block_asks_for_the_kind_clicked() {
   h.click_id(find(&h, Role::Button, "Critical"));
   h.frame();
   assert_eq!(h.app().asked, Some(Critical));
+}
+
+/// The keychain block stores the field's secret, reads it back, deletes it; in the harness the
+/// keychain is the thread's in memory, never the user's.
+#[test]
+fn the_keychain_block_stores_reads_and_deletes() {
+  let mut h = gallery(page("Keychain"), true);
+  let says = |h: &mut H, button: &str, line: &str| {
+    h.click_id(find(h, Role::Button, button));
+    h.frame();
+    assert!(h.find(Role::StaticText, line).is_some(), "{button}: no {line:?} in\n{}", h.a11y());
+  };
+
+  says(&mut h, "Read", "Nothing stored");
+  says(&mut h, "Save", "Saved in the keychain");
+  says(&mut h, "Read", "Read: secret");
+  assert_eq!(keychain::get("com.example.gallery", "ann"), Ok(Some(b"secret".to_vec())));
+  says(&mut h, "Delete", "Deleted");
+  says(&mut h, "Read", "Nothing stored");
 }

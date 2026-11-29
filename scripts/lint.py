@@ -746,8 +746,8 @@ LAYERS += ("root",)
 SERVICES = (
     *("activity", "autostart", "character_palette", "date", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
-    *("input_source", "instance", "open", "os", "paste", "paths", "permissions", "runloop"),
-    *("system", "uninstall"),
+    *("input_source", "instance", "keychain", "open", "os", "paste", "paths", "permissions"),
+    *("runloop", "system", "uninstall"),
 )
 PLACES = {
     **{x: "base" for x in ("clipboard", "geom.rs", "info.rs", "keys.rs", "locale", "menu.rs")},
@@ -782,11 +782,11 @@ PLACES = {
                 "linux",
                 "activity autostart desktop focus grab hardware hotkey input_source instance",
             ),
-            ("linux", "open paste post remote uninstall write"),
+            ("linux", "keychain open paste post remote uninstall write"),
             ("macos", "activity autostart desktop focus hardware hotkey hotkey/carbon"),
-            ("macos", "input_source open paste permissions post uninstall"),
+            ("macos", "input_source keychain open paste permissions post uninstall"),
             ("windows", "activity autostart desktop focus hardware hotkey input_source instance"),
-            ("windows", "open paste post uninstall"),
+            ("windows", "keychain open paste post uninstall"),
         )
         for x in (f"{n}.rs" for n in names.split())
     },

@@ -99,6 +99,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Text field", "TextField(\"Name\", text: $name)", "ui.text_field(&mut self.name, \"Name\")"),
   b("Controls", "Multi-line field", "TextField(\"Notes\", text: $notes, axis: .vertical)", "TextField::new(&mut self.notes, \"Notes\").axis(Axis::Vertical).show(ui)"),
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
+  b("Controls", "Keychain", "SecItemAdd(query, nil); SecItemCopyMatching(query, &item); SecItemDelete(query) (Security; SwiftUI has none)", "keychain::set(\"com.example.gallery\", \"ann\", &self.key)\nkeychain::get(\"com.example.gallery\", \"ann\")\nkeychain::delete(\"com.example.gallery\", \"ann\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
   b("Controls", "Field accessories", "TextField(…).overlay(alignment: .trailing) { Text(\"USD\") } (SwiftUI has no accessory slot)", "TextField::new(&mut self.amount, \"Amount\").leading(\"$\").trailing(\"USD\").show(ui)"),
   b("Controls", "Date picker", "DatePicker(\"Start\", selection: $start, in: ...end, displayedComponents: .date)", "DatePicker::new(&mut self.start).range(..=end).show(ui)"),
@@ -637,7 +638,7 @@ mod pages {
       PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
       Quad, Rect, SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag,
       TextField, TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration,
-      ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow, mix, px, t,
+      ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
     };
 
     use super::{Gallery, SIZES, Shown};
@@ -866,6 +867,41 @@ mod pages {
           "Secure field" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(200.0)), |ui| ui.secure_field(&mut self.key, "Password"));
           }),
+
+          // In the click: the gallery's own item asks nothing on macOS; an app whose keyring may
+          // be locked (Linux) calls from a thread of its own, the prompt waiting for the user.
+          "Keychain" => Self::variants(ui, Shown::Alone, |ui| {
+            let (t, item) = (ui.theme(), ("com.example.gallery", "ann"));
+            ui.col(Style::new().gap(8.0), |ui| {
+              ui.row(Style::new().gap(8.0).align(Align::Start, Align::Center), |ui| {
+                ui.col(Style::new().w(px(160.0)), |ui| ui.secure_field(&mut self.key, "Password"));
+                if ui.button("Save").clicked {
+                  self.vault = match keychain::set(item.0, item.1, &self.key) {
+                    Ok(()) => "Saved in the keychain".into(),
+                    Err(e) => e.to_string(),
+                  };
+                }
+
+                if ui.button("Read").clicked {
+                  self.vault = match keychain::get(item.0, item.1) {
+                    Ok(Some(s)) => format!("Read: {}", String::from_utf8_lossy(&s)),
+                    Ok(None) => "Nothing stored".into(),
+                    Err(e) => e.to_string(),
+                  };
+                }
+
+                if ui.button("Delete").clicked {
+                  self.vault = match keychain::delete(item.0, item.1) {
+                    Ok(true) => "Deleted".into(),
+                    Ok(false) => "Nothing stored".into(),
+                    Err(e) => e.to_string(),
+                  };
+                }
+              });
+              ui.text(&self.vault, t.label());
+            });
+          }),
+
           "Search field" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(200.0)), |ui| ui.search_field(&mut self.query, "Search"));
           }),
@@ -2329,6 +2365,8 @@ pub struct Gallery {
   pub view: u8,
   pub name: String,
   pub key: String,
+  /// The keychain block's last answer.
+  pub vault: String,
   pub query: String,
   /// The character palette's field.
   pub message: String,
@@ -2428,6 +2466,7 @@ impl Default for Gallery {
       view: 0,
       name: "Alex".into(),
       key: "secret".into(),
+      vault: "Nothing read yet".into(),
       query: "Switches".into(),
       message: "Lunch at noon?".into(),
       start: Date::new(2026, 11, 27).unwrap(),
@@ -2652,10 +2691,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
 /// would: on the Canvas page presses, a drag across the pad and a key; a critical request for
-/// attention asked; the identity tiles clicked and rotated; the focus block's tile focused; the
-/// pointer block's field typed into; the scroll indicators block scrolled, the pointer in it; the
-/// frame request block 1.25 seconds on; the custom menu style's menu open, the pointer on its
-/// second item.
+/// attention asked; the keychain's secret saved and read; the identity tiles clicked and rotated;
+/// the focus block's tile focused; the pointer block's field typed into; the scroll indicators
+/// block scrolled, the pointer in it; the frame request block 1.25 seconds on; the custom menu
+/// style's menu open, the pointer on its second item.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2691,6 +2730,15 @@ pub fn stage(h: &mut Harness<Gallery>) {
     Some("App attention") => {
       let Some(b) = h.find(Role::Button, "Critical") else { return };
       h.click_id(b.id);
+      h.leave();
+    }
+
+    Some("Keychain") => {
+      for name in ["Save", "Read"] {
+        let Some(b) = h.find(Role::Button, name) else { return };
+        h.click_id(b.id);
+      }
+
       h.leave();
     }
 

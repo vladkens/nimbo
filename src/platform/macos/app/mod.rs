@@ -5,10 +5,10 @@
 //! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
 //! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention); links
 //! and files opened ([open]), Accessibility, Secure Input and the microphone ([permissions]),
-//! shortcuts posted to the app in focus ([post]), where the user types ([focus]) and with which
-//! input source ([input_source]), the pasteboard for a paste ([paste]), alerts ([alert]), what an
-//! uninstall resets ([uninstall]), and a microphone's transport and the lid and their changes
-//! ([hardware]).
+//! secrets in the keychain ([keychain]), shortcuts posted to the app in focus ([post]), where the
+//! user types ([focus]) and with which input source ([input_source]), the pasteboard for a paste
+//! ([paste]), alerts ([alert]), what an uninstall resets ([uninstall]), and a microphone's
+//! transport and the lid and their changes ([hardware]).
 
 pub mod activity;
 pub mod autostart;
@@ -17,6 +17,7 @@ pub mod focus;
 pub mod hardware;
 pub mod hotkey;
 pub mod input_source;
+pub mod keychain;
 pub mod menu;
 pub mod open;
 pub mod paste;

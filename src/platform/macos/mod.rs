@@ -43,8 +43,8 @@ use objc2_foundation::{
 };
 
 pub use self::app::{
-  activity, autostart, desktop, focus, hardware, hotkey, input_source, open, paste, permissions,
-  post, tray, uninstall,
+  activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, paste,
+  permissions, post, tray, uninstall,
 };
 use super::OsVersion;
 use crate::app::{Appearance, Clipboard, ColorScheme};

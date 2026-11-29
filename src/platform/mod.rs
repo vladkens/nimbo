@@ -170,6 +170,12 @@
 //! - macOS only, `pub mod permissions` ([crate::permissions]): `accessibility(prompt: bool) ->
 //!   bool`, `secure_input() -> bool`, `microphone() -> Access`, `request_microphone(Box<dyn
 //!   FnOnce(bool) + Send>)`.
+//! - `pub mod keychain` ([crate::keychain]), from any thread, each call waiting for the OS and the
+//!   prompt it shows, never a loop of the app's: `set(service, account, secret: &[u8]) ->
+//!   Result<(), Error>`, `get(service, account) -> Result<Option<Vec<u8>>, Error>` and
+//!   `delete(service, account) -> Result<bool, Error>` (whether there was one), a generic password
+//!   by service and account (macOS `SecItem*`, Windows Credential Manager's generic credentials,
+//!   Linux the Secret Service on the session bus; [crate::Error::Unsupported] where it has none).
 //! - `pub mod input_source` ([crate::input_source]), on the main thread: `available() -> bool`,
 //!   `current() -> Option<InputSource>`, `enabled() -> Vec<InputSource>`, and `watch() ->
 //!   Result<(), String>` / `unwatch()` for `hardware`'s [crate::system::Change::InputSource].
@@ -186,8 +192,8 @@
 //!   `IMMNotificationClient` and the power setting to the shell's window; Linux PulseAudio's
 //!   subscription and UPower's `PropertiesChanged`), and `unwatch()` stops them all.
 //!
-//!   `activity`, `hardware`, `open`, `post`, `paste`, `focus`, `permissions` and `uninstall` live
-//!   in `app/` on each OS too.
+//!   `activity`, `hardware`, `keychain`, `open`, `post`, `paste`, `focus`, `permissions` and
+//!   `uninstall` live in `app/` on each OS too.
 //! - `pub mod image` ([crate::Bitmap]), from any thread: `decode(file: &[u8], side: u32) ->
 //!   Result<(u32, u32, Vec<u8>), String>`, the first image in `file` turned upright by its EXIF
 //!   orientation, its longer side shrunk to at most `side` as it is decoded (never grown): its size
@@ -291,8 +297,8 @@ pub(crate) use imp::permissions;
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
   activity, autostart, character_palette, clipboard, date_pattern, desktop, focus, hardware,
-  hotkey, image, input_source, languages, open, os_version, paste, perf_cores, post, shell, text,
-  today, tray, uninstall,
+  hotkey, image, input_source, keychain, languages, open, os_version, paste, perf_cores, post,
+  shell, text, today, tray, uninstall,
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{attach_console, known_folder};
@@ -345,6 +351,14 @@ pub(crate) fn scan_code(scan: u16) -> Code {
     Unidentified, Unidentified, IntlBackslash, F11, F12,
   ];
   SET1.get(scan as usize).copied().unwrap_or(Unidentified)
+}
+
+/// Windows' name for the keychain's credential of `service` and `account` ([crate::keychain]):
+/// `<service>:<account>`, a `\` or `:` in the service after a `\`, so two pairs never share one.
+#[cfg(any(test, target_os = "windows"))]
+pub(crate) fn credential_target(service: &str, account: &str) -> String {
+  let service = service.replace('\\', r"\\").replace(':', r"\:");
+  format!("{service}:{account}")
 }
 
 /// [crate::text::edit::from_utf16] for a shaper's many lookups (CoreText's and DirectWrite's string
@@ -415,6 +429,16 @@ mod tests {
   use crate::keys::us_char;
   use crate::scene::Size;
   use crate::text::edit::from_utf16;
+
+  /// Windows' credential names: two pairs never share one, however a `:` falls in them.
+  #[test]
+  fn credential_targets_tell_every_pair_apart() {
+    let t = credential_target;
+    assert_eq!(t("com.example.app", "ann@example.com"), "com.example.app:ann@example.com");
+    assert_eq!(t("https://api.example.com", "ann"), r"https\://api.example.com:ann");
+    assert_ne!(t("a:b", "c"), t("a", "b:c"));
+    assert_ne!(t(r"a\", ":b"), t("a", r"\:b"));
+  }
 
   /// The table gives the byte offsets `from_utf16` does, ASCII or not.
   #[test]
