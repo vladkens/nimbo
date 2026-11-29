@@ -11,11 +11,12 @@
 //! motion, they come with each [Event::DragOver] after it and with the [Event::Drop].
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{OsString, c_int, c_uint, c_ulong};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::ffi::{c_int, c_uint, c_ulong};
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
+use super::super::file_path;
 use super::dbus::{self, Gv, V};
 use super::{FALSE, Fp, P, S, TRUE, connect_id, display, gtk, lib, point, with_data};
 use crate::file_dialog::FileDialogKind;
@@ -145,7 +146,7 @@ unsafe extern "C" fn on_response(_: P, _: S, path: S, _: S, _: S, args: P, _: P)
   let Some(id) = id else { return };
   let args = Gv::borrowed(args);
   let uris = (args.child(0).u32() == 0).then(|| args.child(1).get("uris")).flatten();
-  let paths = uris.map(|u| (0..u.len()).filter_map(|i| file(&u.child(i).str())).collect());
+  let paths = uris.map(|u| (0..u.len()).filter_map(|i| file_path(&u.child(i).str())).collect());
   with_data(id as usize as P, false, |w| w.send(Event::FileDialog(paths.unwrap_or_default())));
 }
 
@@ -247,27 +248,7 @@ unsafe extern "C" fn on_data(_: P, ctx: P, _: i32, _: i32, sel: P, _: u32, t: u3
 /// The files of a `text/uri-list` (RFC 2483: a URI a line, `#` comments): its `file://` URIs.
 fn uri_list(bytes: &[u8]) -> Vec<PathBuf> {
   let text = String::from_utf8_lossy(bytes);
-  text.lines().map(str::trim).filter(|l| !l.starts_with('#')).filter_map(file).collect()
-}
-
-/// The path of a local `file://` URI (no host, or `localhost`), percent-decoded; `None` for
-/// another scheme or host: a file on another machine is not the local one at its path.
-fn file(uri: &str) -> Option<PathBuf> {
-  let rest = uri.strip_prefix("file://localhost").or(uri.strip_prefix("file://"))?;
-  let b = rest.starts_with('/').then_some(rest.as_bytes())?;
-  let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
-  while let Some(&c) = b.get(i) {
-    let hex = |j: usize| b.get(i + j).and_then(|&h| (h as char).to_digit(16));
-    let (byte, n) = match (c, hex(1), hex(2)) {
-      (b'%', Some(h), Some(l)) => ((h * 16 + l) as u8, 3),
-      _ => (c, 1),
-    };
-
-    out.push(byte);
-    i += n;
-  }
-
-  Some(PathBuf::from(OsString::from_vec(out)))
+  text.lines().map(str::trim).filter(|l| !l.starts_with('#')).filter_map(file_path).collect()
 }
 
 #[cfg(test)]
@@ -275,13 +256,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn file_uris_decode_to_paths() {
-    let p = |s: &str| Some(PathBuf::from(s));
-    assert_eq!(file("file:///home/me/My%20Notes.txt"), p("/home/me/My Notes.txt"));
-    assert_eq!(file("file://localhost/tmp/%D1%84%25x%2"), p("/tmp/ф%x%2"));
-    assert_eq!(file("https://example.com/a"), None);
-    assert_eq!(file("file://host"), None);
-    assert_eq!(file("file://other/home/me/a.txt"), None);
+  fn uri_lists_give_their_files() {
     let list = b"# from Files\r\nfile:///a/b.tar\r\nhttps://x.org/\r\n\r\nfile:///c%23d\r\n";
     assert_eq!(uri_list(list), vec![PathBuf::from("/a/b.tar"), PathBuf::from("/c#d")]);
   }

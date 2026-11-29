@@ -31,8 +31,8 @@ use objc2_app_kit::{
   NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
-  NSDictionary, NSNotification, NSNotificationCenter, NSNumber, NSObject, NSObjectProtocol,
-  NSPoint, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
+  NSArray, NSDictionary, NSNotification, NSNotificationCenter, NSNumber, NSObject,
+  NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults, ns_string,
 };
 
 pub use super::alert::alert;
@@ -43,6 +43,7 @@ use super::view::View;
 use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};
 use crate::app::{App, Clock, Event, Runtime};
 use crate::commands::{Bar, Commands};
+use crate::open::Opened;
 use crate::shell::{Anchor, AppInfo, Main, OnChosen, Presence};
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
@@ -140,6 +141,16 @@ define_class!(
     fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
       reopen(defer)
     }
+
+    /// Documents and links the app is opened with, at launch (during `finishLaunching`, after
+    /// `start`) and while it runs: Finder's double click and "Open With", a drop on the Dock
+    /// icon, `open`, a link of the app's scheme (AppKit's `kAEGetURL` comes here too). The app's
+    /// hook runs from the main queue ([crate::Main::on_open]).
+    #[unsafe(method(application:openURLs:))]
+    fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+      let items = urls.iter().filter_map(|u| opened(&u)).collect();
+      defer(move || shell::opened_with(&mut Main::here(), items));
+    }
   }
 
   impl Delegate {
@@ -186,6 +197,15 @@ impl Delegate {
     let this = Self::alloc(mtm).set_ivars(());
     unsafe { msg_send![super(this), init] }
   }
+}
+
+/// A file URL as its path (a file reference URL too), another as its string.
+fn opened(url: &NSURL) -> Option<Opened> {
+  if let Some(path) = url.filePathURL().and_then(|u| u.path()) {
+    return Some(Opened::File(path.to_string().into()));
+  }
+
+  url.absoluteString().map(|s| Opened::Url(s.to_string()))
 }
 
 /// The answer to a reopen: the app's hook runs from `later` ([shell::reopened]), and AppKit goes

@@ -41,7 +41,7 @@ pub fn set(app: &AppInfo, on: bool) -> Result<State, String> {
   let err = |e: std::io::Error| format!("{}: {e}", path.display());
   if on {
     let on_login = [("X-GNOME-Autostart-enabled", "true")];
-    let text = desktop_entry(app, &exe()?.to_string_lossy(), &on_login);
+    let text = desktop_entry(app, &exe()?.to_string_lossy(), "", &on_login);
     platform::write::file(&path, text.as_bytes())?;
   } else if let Err(e) = std::fs::remove_file(&path)
     && e.kind() != std::io::ErrorKind::NotFound

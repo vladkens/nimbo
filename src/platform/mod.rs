@@ -48,9 +48,12 @@
 //!     (Linux);
 //!   - `set_presence(Presence)`, `terminating() -> bool`, `quit()`; a second launch, where the OS
 //!     tells (macOS), runs `crate::shell::reopened`, and the OS's own reopen goes on (a minimized
-//!     window comes back when none is on screen); a window shown or brought to the front comes with
-//!     `crate::shell::token()`, the activation token of the command being served, where the OS
-//!     takes one (Linux: `gtk_window_set_startup_id`);
+//!     window comes back when none is on screen); documents and links the OS opens the app with,
+//!     where it hands them to the app that runs (macOS `application:openURLs:`), go to
+//!     `crate::shell::opened_with` from the loop (elsewhere they come on the command line, read by
+//!     [crate::shell]); a window shown or brought to the front comes with `crate::shell::token()`,
+//!     the activation token of the command being served, where the OS takes one (Linux:
+//!     `gtk_window_set_startup_id`);
 //!   - `post(delay: Duration, f: Box<dyn FnOnce() + Send>)` from any thread, run by the loop also
 //!     in modal loops (a menu open, a live resize); `is_main() -> bool`.
 //!
@@ -155,13 +158,15 @@
 //! - `pub mod autostart` ([crate::autostart]): `available()`, `state(&AppInfo)`, `set(&AppInfo,
 //!   on)`, `open_settings()`.
 //! - `pub mod desktop` ([crate::desktop]): `install(&AppInfo, &Launcher) -> Result<bool, String>`
-//!   and `uninstall(&AppInfo) -> Result<(), String>`; nothing but on Linux.
+//!   and `uninstall(&AppInfo) -> Result<(), String>`: the launcher entry on Linux, what the app
+//!   opens on Windows and Linux; nothing on macOS.
 //!
 //!   The tray, hotkeys and autostart live in `app/` on each OS (on Windows and Linux with the
 //!   shell), sized apart from the window layer (`make size`).
 //! - `pub mod open` ([crate::open]): `url(&str)`, `path(&Path)` and `reveal(&Path)` (an absolute
 //!   path), each `-> Result<(), String>` without waiting for the app it starts; `file_manager() ->
-//!   &'static str`.
+//!   &'static str`. Portable, in this file: `file_uri(&Path) -> String` and `file_path(&str) ->
+//!   Option<PathBuf>`, a path as a `file://` URI and back, by the OS's paths.
 //! - `pub(crate) mod instance` ([crate::instance]), one file for every Unix
 //!   (`linux/app/instance.rs`) and Windows' (`windows/app/instance.rs`): `lock_file(&Path) ->
 //!   io::Result<File>`, `Server` with `bind(dir, lock)` and `serve(on: impl Fn(&str) + Send)`, a
@@ -322,6 +327,12 @@ pub(crate) mod write;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 compile_error!("nimbo runs on macOS, Windows and Linux");
 
+#[cfg(unix)]
+use std::ffi::OsString;
+use std::fmt::Write;
+#[cfg(unix)]
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 #[cfg(any(test, target_os = "windows"))]
 use std::time::{Duration, Instant};
 
@@ -424,6 +435,70 @@ impl<'a> Utf16Bytes<'a> {
     match self.bytes.is_empty() {
       true => u.min(self.s.len()) as u32,
       false => self.bytes.get(u).copied().unwrap_or(self.s.len() as u32),
+    }
+  }
+}
+
+/// `path`, absolute, as a `file://` URI, each byte outside the unreserved ones and `/` escaped (RFC
+/// 3986; on Windows `:` too): what the file managers' D-Bus interface takes, and how a launch
+/// hands the instance its files ([crate::instance]). On Windows `C:\a b` is `file:///C:/a%20b`,
+/// `\\host\share` is `file://host/share`.
+pub(crate) fn file_uri(path: &Path) -> String {
+  #[cfg(unix)]
+  let (path, root) = (path.as_os_str().as_bytes(), "file://");
+  #[cfg(windows)]
+  let wide = path.to_string_lossy().replace('\\', "/");
+  #[cfg(windows)]
+  let (path, root) = match wide.strip_prefix("//") {
+    Some(unc) => (unc.as_bytes(), "file://"),
+    None => (wide.as_bytes(), "file:///"),
+  };
+
+  let mut out = String::from(root);
+  for &b in path {
+    match b {
+      b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+        out.push(b as char)
+      }
+      b':' if cfg!(windows) => out.push(':'),
+      _ => _ = write!(out, "%{b:02X}"),
+    }
+  }
+
+  out
+}
+
+/// The path of a `file://` URI, percent-decoded: local (no host, or `localhost`) on Unix, also a
+/// share's (`\\host\share`) on Windows; `None` for another scheme, or a host on Unix, where a file
+/// on another machine is not the local one at its path.
+pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
+  let scheme = uri.get(..7).filter(|s| s.eq_ignore_ascii_case("file://"))?;
+  let rest = &uri[scheme.len()..];
+  let rest = rest.strip_prefix("localhost").filter(|r| r.starts_with('/')).unwrap_or(rest);
+  let b = rest.as_bytes();
+  let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+  while let Some(&c) = b.get(i) {
+    let hex = |j: usize| b.get(i + j).and_then(|&h| (h as char).to_digit(16));
+    let (byte, n) = match (c, hex(1), hex(2)) {
+      (b'%', Some(h), Some(l)) => ((h * 16 + l) as u8, 3),
+      _ => (c, 1),
+    };
+
+    out.push(byte);
+    i += n;
+  }
+
+  #[cfg(unix)]
+  return out.starts_with(b"/").then(|| OsString::from_vec(out).into());
+  #[cfg(windows)]
+  {
+    let s = String::from_utf8(out).ok()?.replace('/', "\\");
+    // `\C:\a` is the drive's; with a host first, `host\share\a` is a share's.
+    let drive = |s: &str| s.as_bytes().get(2) == Some(&b':');
+    match s.strip_prefix('\\') {
+      Some(local) if drive(&s) => Some(local.into()),
+      Some(_) => None,
+      None => Some(format!("\\\\{s}").into()),
     }
   }
 }
@@ -536,6 +611,37 @@ mod tests {
     assert_eq!(scans.map(scan_code), want);
     let typing = (0..89).filter(|&s| us_char(scan_code(s), false).is_some()).count();
     assert_eq!(typing, 48);
+  }
+
+  /// What a URI can't hold is escaped and comes back; another scheme or machine is no path.
+  #[test]
+  fn file_uris_and_paths_round_trip() {
+    let path = std::env::temp_dir().join("My Files/100% тест#1\tx.txt");
+    let uri = file_uri(&path);
+    assert!(uri.starts_with("file:///") && !uri.contains([' ', '#', '\t', '\\']), "{uri}");
+    assert_eq!(file_path(&uri), Some(path));
+    assert_eq!(file_path("https://example.com/a"), None);
+
+    #[cfg(unix)]
+    {
+      let p = |s: &str| Some(PathBuf::from(s));
+      let uri = file_uri(Path::new("/home/me/My Files/100% тест#1"));
+      assert_eq!(uri, "file:///home/me/My%20Files/100%25%20%D1%82%D0%B5%D1%81%D1%82%231");
+      assert_eq!(file_path("file:///home/me/My%20Notes.txt"), p("/home/me/My Notes.txt"));
+      assert_eq!(file_path("FILE://localhost/tmp/%D1%84%25x%2"), p("/tmp/ф%x%2"));
+      assert_eq!(file_path("file://host"), None);
+      assert_eq!(file_path("file://other/home/me/a.txt"), None);
+    }
+
+    #[cfg(windows)]
+    {
+      let p = |s: &str| Some(PathBuf::from(s));
+      assert_eq!(file_uri(Path::new(r"C:\My Files\a.txt")), "file:///C:/My%20Files/a.txt");
+      assert_eq!(file_uri(Path::new(r"\\host\share\a b")), "file://host/share/a%20b");
+      assert_eq!(file_path("file:///C:/My%20Files/a.txt"), p(r"C:\My Files\a.txt"));
+      assert_eq!(file_path("file://localhost/C:/a"), p(r"C:\a"));
+      assert_eq!(file_path("file://host/share/a%20b"), p(r"\\host\share\a b"));
+    }
   }
 
   #[test]

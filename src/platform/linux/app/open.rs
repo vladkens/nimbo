@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::super::dbus::{self, V};
-use crate::open::file_uri;
+use crate::platform::file_uri;
 
 pub fn url(url: &str) -> Result<(), String> {
   xdg_open(url.as_ref())

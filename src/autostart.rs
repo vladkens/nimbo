@@ -55,11 +55,11 @@ pub fn open_settings() {
   imp::open_settings()
 }
 
-/// A Desktop Entry spec entry that runs `exe` (quoted as the spec asks) under the app's name and
-/// icon (named by its id), the `keys` after: an autostart entry or a launcher's
-/// ([crate::desktop]).
+/// A Desktop Entry spec entry that runs `exe` (quoted as the spec asks) with `args` as they are
+/// (`--open %U`), under the app's name and icon (named by its id), the `keys` after: an autostart
+/// entry or a launcher's ([crate::desktop]).
 #[cfg(any(test, target_os = "linux"))]
-pub(crate) fn desktop_entry(app: &AppInfo, exe: &str, keys: &[(&str, &str)]) -> String {
+pub(crate) fn desktop_entry(app: &AppInfo, exe: &str, args: &str, keys: &[(&str, &str)]) -> String {
   let mut arg = String::from("\"");
   for c in exe.chars() {
     match c {
@@ -74,6 +74,11 @@ pub(crate) fn desktop_entry(app: &AppInfo, exe: &str, keys: &[(&str, &str)]) -> 
   }
 
   arg.push('"');
+  if !args.is_empty() {
+    arg.push(' ');
+    arg.push_str(args);
+  }
+
   // A string value: a backslash escaped (Exec's are above), line breaks as spaces.
   let esc = |v: &str| v.replace('\\', "\\\\").replace(['\n', '\r'], " ");
   let (name, id) = (esc(app.name), app.id);
@@ -105,6 +110,7 @@ mod tests {
     let e = desktop_entry(
       &app,
       "/opt/My App/run$1 \"x\" 100% a\\b",
+      "",
       &[("X-GNOME-Autostart-enabled", "true")],
     );
     assert!(e.contains("Name=Example\n") && e.contains("Icon=com.example.app\n"));

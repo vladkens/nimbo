@@ -45,6 +45,7 @@ use gallery::*;
 use nimbo::a11y::{Action, Role};
 use nimbo::defaults::{AppStorage, UserDefaults};
 use nimbo::harness::Image;
+use nimbo::open::Opened;
 use nimbo::{
   AlertAnswer, Appearance, ButtonRole, Event, FileDialogKind, Harness, Id, Modifiers, NamedKey,
   Point, Rect, Size, Theme, alpha, character_palette, keychain, mix, os, paths,
@@ -1376,4 +1377,30 @@ fn the_window_block_shows_the_window_as_told() {
   h.frame();
   let line = "At 12, 34 · 720 × 600";
   assert!(h.find(Role::StaticText, line).is_some(), "no {line:?} in\n{}", h.a11y());
+}
+
+/// What the OS opens the gallery with shows in the Open URL block, a file by its path and a link
+/// as it is, the latest first; the whole gallery turns to that page for it.
+#[test]
+fn what_the_gallery_is_opened_with_shows_in_its_block() {
+  let mut h = gallery(page("Open URL"), true);
+  let hint = "Open a .nimbo file or a nimbo-gallery:// link with the gallery.";
+  assert!(h.find(Role::StaticText, hint).is_some(), "no hint in\n{}", h.a11y());
+  let file = std::env::temp_dir().join("note.nimbo");
+  let link = "nimbo-gallery://block/switch";
+  h.app_mut().open(&[Opened::File(file.clone()), Opened::Url(link.into())]);
+  h.redraw();
+  h.frame();
+  assert!(h.find(Role::StaticText, hint).is_none());
+  let (path, link) =
+    (h.find(Role::StaticText, &file.display().to_string()), h.find(Role::StaticText, link));
+  let (path, link) = (path.expect("the file"), link.expect("the link"));
+  assert!(link.rect.y < path.rect.y, "the latest first");
+
+  let mut h = gallery(page("Button"), false);
+  h.app_mut().open(&[Opened::Url("nimbo-gallery://x".into())]);
+  h.redraw();
+  h.frame();
+  assert_eq!(h.app().page, page("Open URL"));
+  assert!(h.find(Role::StaticText, "nimbo-gallery://x").is_some(), "{}", h.a11y());
 }

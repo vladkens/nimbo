@@ -150,6 +150,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
+  b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
@@ -1746,14 +1747,16 @@ mod pages {
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu
     //! bar, a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page, tooltips and a help style of the gallery's own.
+    //! controlled from its page, what the OS opened the gallery with, tooltips and a help style of
+    //! the gallery's own.
 
     use std::time::Duration;
 
+    use nimbo::open::Opened;
     use nimbo::{
       Alert, AlertAnswer, Answer, ButtonRole, CheckboxToggleStyle, CommandGroupPlacement, Commands,
       Dialog, FileDialog, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, Shortcut,
-      Style, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, px,
+      Style, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, grow, px,
     };
 
     use super::{ALERT, DIALOG, Gallery, Shown, line};
@@ -1791,6 +1794,10 @@ mod pages {
         main.proxy().post(move |main| closed(main, id, a));
       }
     }
+    use crate::BLOCKS;
+
+    /// The Open URL block's lines, the latest items.
+    const OPENED_SHOWN: usize = 6;
 
     /// What the context menu does.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1814,6 +1821,16 @@ mod pages {
         let new = Item::button(Track::New, "New Track").key(Shortcut::char('n').cmd());
         let bar = Commands::new().menu("Track", Menu::new(vec![play]));
         bar.replacing(CommandGroupPlacement::NewItem, vec![new])
+      }
+
+      /// The OS opened the gallery with `items`: kept, and the Open URL block shown with them.
+      pub fn open(&mut self, items: &[Opened]) {
+        self.opened.extend_from_slice(items);
+        if let Some(page) = BLOCKS.iter().position(|b| b.name == "Open URL") {
+          (self.page, self.code_open) = (page, false);
+          // The sidebar's selection follows.
+          self.sel.clear();
+        }
       }
 
       /// Runs the menu bar's action `a`: counted, as the menu bar block shows.
@@ -2006,6 +2023,31 @@ mod pages {
               let how = [(s.zoomed, " · zoomed"), (s.full_screen, " · full screen")];
               let how: String = how.iter().filter(|h| h.0).map(|h| h.1).collect();
               ui.text(format_args!("{at} · {w} × {h}{how}"), t.muted().nowrap());
+            });
+          }),
+          // What the OS opened the gallery with, the latest first; its page shows once some comes.
+          "Open URL" => Self::variants(ui, Shown::Alone, |ui| {
+            // Set as the gallery starts: `main.on_open(|main, items| gallery.open(items))`.
+            let t = ui.theme();
+            ui.col(Style::new().w(grow()).gap(6.0), |ui| {
+              if self.opened.is_empty() {
+                let hint = "Open a .nimbo file or a nimbo-gallery:// link with the gallery.";
+                ui.text(hint, t.muted());
+              }
+
+              for item in self.opened.iter().rev().take(OPENED_SHOWN) {
+                let (kind, item) = match item {
+                  Opened::File(path) => ("File", path.display().to_string()),
+                  Opened::Url(url) => ("Link", url.clone()),
+                  other => ("Other", format!("{other:?}")),
+                };
+
+                ui.row(Style::new().w(grow()).gap(8.0), |ui| {
+                  // Their paths and links aligned.
+                  ui.row(Style::new().w(px(32.0)), |ui| ui.text(kind, t.muted().nowrap()));
+                  ui.text(item, t.label().truncation(TruncationMode::Middle));
+                });
+              }
             });
           }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
@@ -2442,10 +2484,13 @@ use std::time::Duration;
 
 use nimbo::a11y::Role;
 use nimbo::activity::Activity;
+use nimbo::desktop::{self, DocumentType, Launcher};
+use nimbo::instance::{self, Claim};
+use nimbo::open::{OPEN_ARG, Opened};
 use nimbo::{
-  AlertAnswer, App, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle, Hotkey,
-  Id, Key, List, Main, Modifiers, Phase, Point, Proxy, Selection, Style, Tag, TextStyle, Ui,
-  UserAttentionType, WindowId, grow, px,
+  AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, Config, Cx, Date, Event, Font, Harness, HelpStyle,
+  Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Selection, Style, Tag,
+  TextStyle, Ui, UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -2548,6 +2593,8 @@ pub struct Gallery {
   pub closed: Option<AlertAnswer<Close>>,
   /// The gallery's window, for the alert with none; none in the harness.
   pub window: Option<WindowId>,
+  /// The files and links the OS opened the gallery with, the latest last.
+  pub opened: Vec<Opened>,
   pub ask: bool,
   pub deleted: usize,
   /// The file importer's last answer.
@@ -2640,6 +2687,7 @@ impl Default for Gallery {
       closing: false,
       closed: None,
       window: None,
+      opened: Vec::new(),
       ask: false,
       deleted: 0,
       picked: Vec::new(),
@@ -2793,11 +2841,23 @@ pub fn api_md() -> String {
   out
 }
 
+/// The gallery as the OS knows it: named as the example's window names it (its executable).
+pub const INFO: AppInfo = AppInfo::new("gallery", "Gallery");
+/// What it opens, for the Open URL block: files of its own type, links of its own scheme.
+pub const TYPES: [DocumentType; 1] = [DocumentType::new("application/x-nimbo-gallery", &["nimbo"])];
+pub const SCHEMES: [&str; 1] = ["nimbo-gallery"];
+const MARK: &[u8] = include_bytes!("../docs/brand/mark-iris.png");
+
 fn main() {
-  let args: Vec<String> = std::env::args().skip(1).collect();
+  // What the OS opens it with comes after `--open`: nimbo's, not the gallery's arguments.
+  let args = std::env::args_os().skip(1).take_while(|a| a != OPEN_ARG);
+  let args: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
   match args.first().map(String::as_str) {
     Some("--api") => return print!("{}", api_md()),
     Some("--list") => return BLOCKS.iter().for_each(|b| println!("{}", b.slug())),
+    // Windows and Linux: what it opens registered, or no more (macOS: its bundle's Info.plist).
+    Some("install") => return install(true),
+    Some("uninstall") => return install(false),
     _ => {}
   }
 
@@ -2819,6 +2879,21 @@ fn main() {
     },
   };
 
+  // The whole gallery in a window is one instance: a second launch hands it what it opens (on
+  // Windows and Linux, which start one for each) and ends.
+  let window = !only && page != Some(CANVAS) && !rest.iter().any(|a| a == "--shot");
+  let instance = match window.then(|| instance::claim(&INFO)) {
+    Some(Ok(Claim::Primary(instance))) => Some(instance),
+    Some(Ok(Claim::Running)) => {
+      return instance::send(&INFO, instance::OPEN).unwrap_or_else(|e| eprintln!("instance: {e}"));
+    }
+    Some(Err(e)) => {
+      eprintln!("instance: {e}");
+      None
+    }
+    None => None,
+  };
+
   let app = Gallery::on(page.unwrap_or(0), only);
   let (w, h) = if only { (WIDTH, 300.0) } else { WINDOW };
   let cfg = Config::new("Gallery", w, h).localizations(&[("ru", RU)]);
@@ -2830,7 +2905,43 @@ fn main() {
       g.proxy = Some(proxy);
       g.window = Some(id);
     });
+
+    main.on_open(move |main, items| opened(main, id, items.to_vec()));
+    main.on_reopen(move |main| main.window::<Gallery>(id).iter().for_each(|w| w.front()));
+    if let Some(instance) = instance
+      && let Err(e) = main.serve(instance, |_, _| {})
+    {
+      eprintln!("instance: {e}");
+    }
   });
+}
+
+/// `gallery install`: registers what the gallery opens, its launcher too on Linux; `uninstall`
+/// the other way.
+fn install(on: bool) {
+  nimbo::attach_console();
+  let launcher = Launcher::new(Png::icon(MARK)).document_types(&TYPES).url_schemes(&SCHEMES);
+  let done = if on {
+    desktop::install(&INFO, &launcher).map(|wrote| if wrote { "installed" } else { "current" })
+  } else {
+    desktop::uninstall(&INFO).map(|()| "uninstalled")
+  };
+
+  match done {
+    Ok(done) => println!("gallery: {done}"),
+    Err(e) => eprintln!("gallery: {e}"),
+  }
+}
+
+/// The OS opened the gallery with `items`: shown in window `id`, brought to the front; while the
+/// window is busy (a nested loop), from the main loop once it is free.
+fn opened(main: &mut Main, id: WindowId, items: Vec<Opened>) {
+  let Some(w) = main.window::<Gallery>(id) else { return };
+  if w.with(|g| g.open(&items)).is_none() {
+    return main.proxy().post(move |main| opened(main, id, items));
+  }
+
+  w.front();
 }
 
 /// Runs the menu bar's action `a` on the gallery in window `id`; while the window is busy (a
@@ -2845,9 +2956,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// The state a shot of the page shown, or of its block alone, shows, made by input as a person
 /// would: on the Canvas page presses, a drag and a key; a critical request for attention asked; the
 /// keychain's secret saved and read; three messages counted on the app's icon; the identity tiles
-/// clicked and rotated; the focus block's tile focused; the pointer block's field typed into; the
-/// scroll indicators block scrolled, the pointer in it; the frame request block 1.25 seconds on;
-/// the custom menu style's menu open, the pointer on its second item.
+/// clicked and rotated; the Open URL block opened with a note and a link; the focus block's tile
+/// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
+/// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
+/// on its second item.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -2918,6 +3030,12 @@ pub fn stage(h: &mut Harness<Gallery>) {
       h.click_id(field.id);
       h.type_text("Hidden");
     }
+    Some("Open URL") => {
+      let note = Opened::File("/Users/me/Notes/Ideas.nimbo".into());
+      h.app_mut().open(&[note, Opened::Url("nimbo-gallery://block/switch".into())]);
+      h.redraw();
+    }
+
     Some("Scroll indicators") => {
       let Some(line) = h.find(Role::StaticText, "Line 1") else { return };
       let pos = Point::new(line.rect.x + 40.0, line.rect.y + 10.0);

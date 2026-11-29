@@ -79,8 +79,9 @@ fn read_line(mut stream: UnixStream) -> Option<String> {
     let left = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
     // macOS refuses it (EINVAL) once the sender has hung up: then the read doesn't wait.
     _ = stream.set_read_timeout(Some(left));
-    let mut buf = [0u8; MAX_LINE];
-    match stream.read(&mut buf[..MAX_LINE - line.len()]).ok()? {
+    let mut buf = [0u8; 4096];
+    let n = buf.len().min(MAX_LINE - line.len());
+    match stream.read(&mut buf[..n]).ok()? {
       0 => break,
       n => line.extend_from_slice(&buf[..n]),
     }
@@ -160,7 +161,7 @@ pub fn send(dir: &Path, line: &str, deadline: Instant) -> io::Result<()> {
   std::thread::Builder::new().name("instance-send".into()).spawn(connect)?;
   let left = deadline.saturating_duration_since(Instant::now());
   let late = |_| io::Error::new(ErrorKind::TimedOut, "the app did not take the connection");
-  // A line this short fits the socket's buffer: the write doesn't wait.
+  // The instance reads as it comes: a line longer than the socket's buffer waits for it.
   rx.recv_timeout(left).map_err(late)??.write_all(line.as_bytes())
 }
 
