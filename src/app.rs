@@ -16,6 +16,7 @@ pub use crate::event::{
 use crate::file_dialog::FileDialog;
 use crate::keys::{Binding, Command, Extent, KeyEvent, Move};
 use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
+use crate::spell::Make;
 use crate::text::TextSystem;
 use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
@@ -419,6 +420,12 @@ impl<A: App> Runtime<A> {
   /// ([Runtime::take_context_menu]) instead of drawing them.
   pub fn set_native_menus(&mut self, on: bool) {
     self.ui.native_menus = on;
+  }
+
+  /// Text fields check their spelling with the checker `make` makes, the OS's, at the first that
+  /// checks ([Ui::spell_checking]); without it, as in the harness, with none.
+  pub fn set_spell_checker(&mut self, make: Make) {
+    self.ui.spell_os = Some(make);
   }
 
   /// The context menu the view asked for, once: its element, the point in the window and the
@@ -878,9 +885,7 @@ fn styled_defaults(ui: &mut UiState) {
   ui.set_environment_default::<&dyn HelpStyle>(&TooltipHelpStyle);
   ui.set_environment_default::<&dyn DatePickerStyle>(&StepperFieldDatePickerStyle);
   // The edit menu drawn where the platform shows none (the harness), in the window's menu style.
-  ui.set_environment_default(DrawnEditMenu(|ui, id, at, m| {
-    ui.drawn_context_menu(id, at, || m.items())
-  }));
+  ui.set_environment_default(DrawnEditMenu(|ui, id, at, m| ui.drawn_context_menu(id, at, || m)));
 }
 
 /// Runs `app`'s view on `ui`, lending it the text system for [Ui::measure] and the images for

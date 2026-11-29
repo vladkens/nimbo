@@ -50,6 +50,9 @@ pub(crate) struct Edit {
   pub node: u32,
   /// Its caret stops in `Tree::stops`, filled by the layout.
   pub stops: (u32, u32),
+  /// Its misspelled words in `Tree::misspelled`, dots under them in `misspelling`.
+  pub misspelled: (u32, u32),
+  pub misspelling: Color,
 }
 
 impl Ui<'_> {

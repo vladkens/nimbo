@@ -235,6 +235,15 @@ msgstr[2] "za {n} lat"
 msgid "Emoji & Symbols"
 msgstr "Emoji i symbole"
 
+msgid "No Guesses Found"
+msgstr "Nie udało się odgadnąć"
+
+msgid "Ignore Spelling"
+msgstr "Ignoruj pisownię"
+
+msgid "Learn Spelling"
+msgstr "Zapamiętaj pisownię"
+
 msgid "OK"
 msgstr "OK"
 

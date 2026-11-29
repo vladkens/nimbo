@@ -47,7 +47,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use self::app::{
   activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, os_version,
-  paste, post, shell, tray, uninstall,
+  paste, post, shell, spell, tray, uninstall,
 };
 use self::clipboard::Clip;
 pub use self::clipboard::clipboard;
@@ -498,6 +498,7 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   let clip = Box::new(Clip(unsafe { (g.gtk_clipboard_get)(CLIPBOARD) }));
   let mut rt = Runtime::new(app, size, 1.0, Clock::real(), clip);
   rt.set_native_menus(true);
+  rt.set_spell_checker(spell::checker);
   let mut renderer = Renderer::new();
   renderer.transparent = cfg.overlay.is_some();
   rt.event(Event::Appearance(appearance()));

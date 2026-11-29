@@ -232,6 +232,12 @@
 //! - `pub mod input_source` ([crate::input_source]), on the main thread: `available() -> bool`,
 //!   `current() -> Option<InputSource>`, `enabled() -> Vec<InputSource>`, and `watch() ->
 //!   Result<(), String>` / `unwatch()` for `hardware`'s [crate::system::Change::InputSource].
+//! - `pub mod spell` ([crate::Ui::spell_checking]): `checker() -> Option<Arc<dyn Checker>>` on the
+//!   main thread, handed to each window's `Runtime::set_spell_checker` and made at the first field
+//!   that checks: the user's languages' checker ([crate::spell::Checker]), which answers a check
+//!   from any thread and the rest on the main thread (macOS `NSSpellChecker`'s
+//!   `requestCheckingOfString:`; Windows `ISpellChecker` and Linux enchant 2 on a thread of their
+//!   own, [dictionaries]); one without a dictionary finds nothing misspelled.
 //!
 //! - `pub mod hardware` ([crate::hardware]), from any thread: `transport(id: &str) -> Transport`,
 //!   an audio device's by the id cpal gives (macOS the CoreAudio UID, its transport type to
@@ -353,6 +359,10 @@ pub(crate) mod badge;
 #[cfg(any(all(test, unix), target_os = "linux"))]
 #[path = "linux/app/write.rs"]
 pub(crate) mod write;
+
+/// The spell checking of Windows and Linux, whose dictionaries answer at once on a thread.
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+pub(crate) mod dictionaries;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 compile_error!("nimbo runs on macOS, Windows and Linux");

@@ -81,6 +81,7 @@ mod pop_up;
 mod scroll;
 mod search;
 mod slider;
+mod spell;
 mod split;
 mod text_field;
 mod toggle;

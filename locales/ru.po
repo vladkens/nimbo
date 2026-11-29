@@ -235,6 +235,15 @@ msgstr[2] "через {n} лет"
 msgid "Emoji & Symbols"
 msgstr "Эмодзи и символы"
 
+msgid "No Guesses Found"
+msgstr "Предположения не найдены"
+
+msgid "Ignore Spelling"
+msgstr "Игнорировать правописание"
+
+msgid "Learn Spelling"
+msgstr "Запомнить правописание"
+
 msgid "OK"
 msgstr "ОК"
 

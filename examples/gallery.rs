@@ -99,6 +99,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Custom picker style", "struct Chips: PickerStyle (SwiftUI's is closed: its styles are the system's)", "impl PickerStyle for Chips {\n  fn make_body(&self, ui: &mut Ui, mut c: PickerConfiguration) { … }\n}"),
   b("Controls", "Text field", "TextField(\"Name\", text: $name)", "ui.text_field(&mut self.name, \"Name\")"),
   b("Controls", "Multi-line field", "TextField(\"Notes\", text: $notes, axis: .vertical)", "TextField::new(&mut self.notes, \"Notes\").axis(Axis::Vertical).show(ui)"),
+  b("Controls", "Spell checking", "TextEditor(text: $draft) (checks by default; SwiftUI has no spell checking modifier)", "ui.spell_checking(true).text_field(&mut self.subject, \"Subject\")"),
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
   b("Controls", "Keychain", "SecItemAdd(query, nil); SecItemCopyMatching(query, &item); SecItemDelete(query) (Security; SwiftUI has none)", "keychain::set(\"com.example.gallery\", \"ann\", &self.key)\nkeychain::get(\"com.example.gallery\", \"ann\")\nkeychain::delete(\"com.example.gallery\", \"ann\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
@@ -875,6 +876,17 @@ mod pages {
               TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui);
             });
           }),
+
+          // A multi-line field checks its spelling unless told not to, a single-line one when told.
+          "Spell checking" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.col(Style::new().w(px(240.0)).gap(8.0), |ui| {
+              ui.col(Style::new().h(px(60.0)), |ui| {
+                TextField::new(&mut self.draft, "Draft").axis(Axis::Vertical).show(ui);
+              });
+              ui.spell_checking(true).text_field(&mut self.subject, "Subject");
+            });
+          }),
+
           "Secure field" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(200.0)), |ui| ui.secure_field(&mut self.key, "Password"));
           }),
@@ -2874,6 +2886,9 @@ pub struct Gallery {
   pub now: Option<DateTime>,
   /// The text field blocks' others, empty at first.
   pub notes: String,
+  /// The spell checking block's texts, misspelled.
+  pub draft: String,
+  pub subject: String,
   pub city: String,
   pub email: String,
   /// The field accessories' amount and port.
@@ -2998,6 +3013,8 @@ impl Default for Gallery {
       start: START,
       now: None,
       notes: String::new(),
+      draft: "Teh quick brown fox jumpd over the lazy dog. Превет, мир!".into(),
+      subject: "Weekly reprot".into(),
       city: String::new(),
       typed: String::new(),
       email: String::new(),
@@ -3311,7 +3328,8 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
 /// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
 /// on its second item; the system changes block with a sleep, a wake, an unlock and the network
-/// back; the context menu block's menu open; the time block at 9:41:05 on its day.
+/// back; the context menu block's menu open; the time block at 9:41:05 on its day; the spell
+/// checking block with a checker played from a word list.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3404,6 +3422,18 @@ pub fn stage(h: &mut Harness<Gallery>) {
       let (phase, momentum) = (Phase::Changed, Phase::None);
       h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
       h.wait(Duration::from_millis(300));
+    }
+
+    // A checker of its own: the window's is the system's.
+    Some("Spell checking") => {
+      let words: &[(&str, &[&str])] = &[
+        ("Teh", &["The", "Tea"]),
+        ("jumpd", &["jumped", "jumps"]),
+        ("Превет", &["Привет"]),
+        ("reprot", &["report"]),
+      ];
+      h.set_misspellings(words);
+      h.frame();
     }
 
     Some("Frame request") => _ = h.wait(Duration::from_millis(1250)),

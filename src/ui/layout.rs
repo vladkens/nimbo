@@ -248,6 +248,8 @@ pub(crate) struct Tree {
   pub edits: Vec<Edit>,
   /// Caret stops of the editable texts' lines.
   pub stops: Vec<Stop>,
+  /// The misspelled words of the editable texts, as byte ranges of each one's text, in order.
+  pub misspelled: Vec<(u32, u32)>,
   /// What the elements are to assistive technology, by id ([super::Ui::a11y]).
   pub a11y: Records,
   index: HashMap<Id, u32, BuildHasherDefault<FxHasher>>,
@@ -278,6 +280,7 @@ impl Tree {
     self.styled.clear();
     self.edits.clear();
     self.stops.clear();
+    self.misspelled.clear();
     self.a11y.clear();
     self.index.clear();
 

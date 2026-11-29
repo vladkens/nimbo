@@ -191,6 +191,7 @@ mod png;
 mod runloop;
 mod scene;
 mod shell;
+mod spell;
 mod svg;
 pub mod system;
 mod text;

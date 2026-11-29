@@ -204,6 +204,15 @@ msgstr[0] "{n}年后"
 msgid "Emoji & Symbols"
 msgstr "表情与符号"
 
+msgid "No Guesses Found"
+msgstr "未找到猜测的内容"
+
+msgid "Ignore Spelling"
+msgstr "忽略拼写"
+
+msgid "Learn Spelling"
+msgstr "学习拼写"
+
 msgid "OK"
 msgstr "好"
 

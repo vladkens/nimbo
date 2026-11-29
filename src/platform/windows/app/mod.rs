@@ -28,6 +28,7 @@ pub mod paste;
 pub mod post;
 mod session;
 pub mod shell;
+pub mod spell;
 pub mod tray;
 pub mod uninstall;
 

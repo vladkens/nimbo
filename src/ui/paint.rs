@@ -8,7 +8,7 @@
 use super::attributed::{Attributes, fonts, pieces};
 use super::layout::{ELLIPSIS, Elide, Kind, Line, Tree};
 use super::textlayout::{Edit, TextLayout};
-use super::{Axis, Canvas, Clip, ContentMode, FocusRing, Run, Style, TextStyle};
+use super::{Axis, Canvas, Clip, ContentMode, FocusRing, LinePattern, Run, Style, TextStyle};
 use crate::scene::{Color, Frame, Quad, Rect};
 use crate::text::{Ink, Line as Shaped};
 
@@ -203,6 +203,11 @@ fn node(
       }
 
       if let Some(e) = edit {
+        let shown = (first < last).then(|| {
+          let (a, b) = (t.lines[first as usize].start, t.lines[last as usize - 1].end);
+          (a - range.0, b - range.0)
+        });
+        misspellings(t, i, e, style, baseline, shown, alpha, f);
         caret(t, i, e, style.color, baseline, alpha, f);
       }
     }
@@ -430,6 +435,30 @@ fn caret(t: &Tree, i: usize, e: &Edit, text: Color, baseline: f32, alpha: f32, f
     // 1.5 points wide, from half a point before the stop: on a pixel boundary at 2x.
     let x = (c.x - 0.5).max(lay.rect.x - 1.0);
     f.rect(Rect::new(x, c.y, 1.5, c.h), fade(e.caret_color, alpha), 0.0);
+  }
+}
+
+/// Dots under the misspelled words of an editable text ([crate::Ui::spell_checking]) on the
+/// lines shown, `shown` of its text: [LinePattern::Dot] under the baseline, as an underline.
+#[expect(clippy::too_many_arguments, reason = "the text's paint state, passed down")]
+fn misspellings(
+  t: &Tree,
+  i: usize,
+  e: &Edit,
+  style: TextStyle,
+  baseline: f32,
+  shown: Option<(u32, u32)>,
+  alpha: f32,
+  f: &mut Frame,
+) {
+  let marks = &t.misspelled[e.misspelled.0 as usize..e.misspelled.1 as usize];
+  let (Some((a, b)), false) = (shown, marks.is_empty()) else { return };
+  let Some(lay) = TextLayout::at(t, i as u32) else { return };
+  let s = TextStyle { strikethrough: None, ..style.underline(LinePattern::Dot) };
+  let color = fade(e.misspelling, alpha);
+  let from = marks.partition_point(|m| m.1 <= a);
+  for &(x, y) in marks[from..].iter().take_while(|m| m.0 < b) {
+    lay.rects(x as usize..y as usize, |r| rule(r.x, r.y + baseline, r.w, s, color, f));
   }
 }
 

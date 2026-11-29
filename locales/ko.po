@@ -204,6 +204,15 @@ msgstr[0] "{n}년 후"
 msgid "Emoji & Symbols"
 msgstr "이모티콘 및 기호"
 
+msgid "No Guesses Found"
+msgstr "발견된 유사어 없음"
+
+msgid "Ignore Spelling"
+msgstr "맞춤법 무시"
+
+msgid "Learn Spelling"
+msgstr "맞춤법 학습"
+
 msgid "OK"
 msgstr "확인"
 

@@ -204,6 +204,15 @@ msgstr[0] "{n} 年後"
 msgid "Emoji & Symbols"
 msgstr "絵文字と記号"
 
+msgid "No Guesses Found"
+msgstr "候補が見つかりません"
+
+msgid "Ignore Spelling"
+msgstr "スペルを無視"
+
+msgid "Learn Spelling"
+msgstr "スペルを追加"
+
 msgid "OK"
 msgstr "OK"
 

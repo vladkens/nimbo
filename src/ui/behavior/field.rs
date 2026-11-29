@@ -29,9 +29,10 @@
 use std::ops::Range;
 use std::time::Duration;
 
+use super::spell::{EditAction, SpellChecking, Spelling};
 use crate::app::{Ime, MouseButton};
 use crate::keys::{Command, Delete, Move};
-use crate::menu::{Item, Menu};
+use crate::menu::{self, Item, Menu};
 use crate::scene::{Color, Point, Rect, alpha};
 use crate::text::edit::{
   Editor, Lines, Mono, Sel, graphemes, para_range, range_from_utf16, snap, word_range,
@@ -52,6 +53,8 @@ const AUTOSCROLL: Duration = Duration::from_millis(16);
 const AUTOSCROLL_X: f32 = 16.0;
 /// What a password shows for each character.
 const DOT: &str = "•";
+/// macOS's system red in light mode, the dots under a misspelled word.
+const MISSPELLING: Color = [1.0, 0.231, 0.188, 1.0];
 
 /// What a text field takes, as SwiftUI's `TextField`, `TextField(axis: .vertical)` and
 /// `SecureField`.
@@ -124,6 +127,8 @@ pub(super) struct FieldState {
   pub menu: EditMenu,
   /// A command from the edit menu, run as the field is built next ([Ui::field_command]).
   queued: Option<Command>,
+  /// The misspelled words of a field that checks its spelling ([Ui::spell_checking]).
+  spell: Spelling,
 }
 
 impl FieldState {
@@ -221,7 +226,8 @@ impl EditMenu {
 #[derive(Clone, Copy)]
 pub(crate) struct DrawnEditMenu(pub(crate) DrawMenu);
 
-pub(crate) type DrawMenu = fn(&mut Ui<'_>, Id, Option<Point>, EditMenu) -> Option<Command>;
+pub(crate) type DrawMenu =
+  fn(&mut Ui<'_>, Id, Option<Point>, Menu<EditAction>) -> Option<EditAction>;
 
 impl EnvironmentValue for DrawnEditMenu {
   fn default_value(_: &Ui) -> Self {
@@ -233,21 +239,35 @@ impl Ui<'_> {
   /// The edit menu of a field or selectable text over its behaviour `b` ([FieldBehavior::menu]):
   /// [EditMenu::items] as `b.id.key("edit")`'s context menu, the platform's ([Ui::native_menu])
   /// or else drawn in the shell's look; the one chosen runs in the field ([Ui::field_command]).
+  /// On a misspelled word its guesses, Ignore and Learn Spelling come first ([Ui::spell_checking]).
   pub fn edit_menu(&mut self, b: &FieldBehavior) {
     let (id, m) = (b.id.key("edit"), b.menu);
-    let chosen = match self.native_menu(id, m.at, || m.items()) {
-      NativeMenu::Answered(cmd) => cmd,
+    let open = m.at.is_some() || self.menu_open(id);
+    let items = || {
+      let mut items = self.st.store.peek::<FieldState>(b.id).map(|s| s.spell.items());
+      let items = items.get_or_insert_default();
+      items.extend(menu::map(&m.items().items, &mut |c| EditAction::Command(*c)));
+      Menu::new(std::mem::take(items))
+    };
+    let items = if open { items() } else { Menu::default() };
+    let chosen = match self.native_menu(id, m.at, || items.clone()) {
+      NativeMenu::Answered(a) => a,
       NativeMenu::Unanswered => None,
       NativeMenu::Unavailable => {
         // Disabled while open, a drawn one closes.
         let off = b.disabled && self.menu_open(id);
         let at = m.at.or(off.then(Point::default));
-        (self.environment_value::<DrawnEditMenu>().0)(self, id, at, m)
+        (self.environment_value::<DrawnEditMenu>().0)(self, id, at, items)
       }
     };
 
-    if let Some(cmd) = chosen {
-      self.field_command(b.id, cmd);
+    match chosen {
+      Some(EditAction::Command(cmd)) => self.field_command(b.id, cmd),
+      Some(a) => {
+        self.state::<FieldState>(b.id).spell.queue(a);
+        self.request_frame_in(Duration::ZERO);
+      }
+      None => {}
     }
   }
 
@@ -275,6 +295,8 @@ impl Ui<'_> {
     };
 
     let password = kind == FieldKind::Secure;
+    let spelling = self.environment_value::<SpellChecking>().0;
+    let spelling = !password && spelling.unwrap_or(kind == FieldKind::MultiLine);
 
     let disabled = self.begin(id, role).is_some();
     let mut st = std::mem::take(self.state::<FieldState>(id));
@@ -285,6 +307,7 @@ impl Ui<'_> {
     self.revealed(&mut st);
     // A value from the app reveals the caret too.
     let (sel, set) = (st.ed.sel(), take_value(&mut st, text));
+    st.spell.answer(&mut st.ed);
     let (submitted, cancelled) = match disabled {
       true => (false, false),
       false => self.edit_input(id, &mut st),
@@ -315,6 +338,9 @@ impl Ui<'_> {
     }
 
     let changed = write_back(&mut st, text);
+    // Disabled, as a text view that isn't editable: no marks.
+    let checker = (spelling && !disabled).then(|| self.st.spell_checker()).flatten();
+    st.spell.update(checker, st.ed.text(), st.ed.sel().head, changed, &self.st.waker);
     let blurred = st.focused && !focused;
     st.built = true;
     if focused {
@@ -537,6 +563,13 @@ impl Ui<'_> {
     // A secondary click focuses it and asks for its edit menu there ([Ui::context_press]).
     if let Some(pos) = self.context_press(id) {
       self.focus(Some(id));
+      // On a misspelled word, the word, as AppKit selects it for its guesses.
+      let lay = TextLayout::of(&self.st.last, st.text_id).filter(|l| !st.secure() && shows(l, st));
+      let at = lay.map(|l| real(st, l.hit(pos, Hit::Over)));
+      if let Some(word) = at.and_then(|i| st.spell.open_menu(i)) {
+        st.ed.select(Sel::new(word.start, word.end));
+      }
+
       let (editable, copy) = (st.editable(), !st.ed.sel().is_empty() && !st.secure());
       let (paste, select_all) =
         (editable && self.st.clipboard.has_text(), !st.ed.text().is_empty());
@@ -903,8 +936,16 @@ impl Ui<'_> {
         let dots = DOT.repeat(graphemes(s).count());
         self.text_id(b).edit_text(&dots, ts, e, node, &[]);
       }
-      // Selectable styled text in its runs.
-      (false, false) => _ = self.text_id(b).edit_text(s, ts, e, node, &st.runs),
+
+      // Selectable styled text in its runs; a field's misspelled words under dots.
+      (false, false) => {
+        let marks = st.spell.shown(st.ed.sel().head, st.ed.marked());
+        let tree = &mut self.st.tree;
+        let at = tree.misspelled.len() as u32;
+        tree.misspelled.extend(marks);
+        (e.misspelled, e.misspelling) = ((at, tree.misspelled.len() as u32), style.misspelling);
+        _ = self.text_id(b).edit_text(s, ts, e, node, &st.runs)
+      }
     }
 
     *self.st.store.raw::<FieldState>(b.id) = st;
@@ -940,6 +981,8 @@ pub struct FieldStyle {
   pub(crate) focus_border: Color,
   /// What is beside the text ([crate::TextField::leading]): a unit, a search's magnifier.
   pub(crate) accessory: Color,
+  /// The dots under a misspelled word ([Ui::spell_checking]).
+  pub(crate) misspelling: Color,
 }
 
 impl FieldStyle {
@@ -954,6 +997,7 @@ impl FieldStyle {
       caret: text.color,
       focus_border: [0.0; 4],
       accessory: alpha(text.color, 0.5),
+      misspelling: MISSPELLING,
     }
   }
 
@@ -981,6 +1025,11 @@ impl FieldStyle {
   /// default.
   pub const fn accessory(self, accessory: Color) -> Self {
     Self { accessory, ..self }
+  }
+
+  /// The colour of the dots under a misspelled word, macOS's red by default.
+  pub const fn misspelling(self, misspelling: Color) -> Self {
+    Self { misspelling, ..self }
   }
 }
 

@@ -914,6 +914,7 @@ impl Theme {
       .accessory(self.secondary)
       .selection(sel)
       .caret(self.accent)
+      .misspelling(self.danger)
   }
 
   /// A search field ([super::Ui::search_field]): [Theme::field]'s, its magnifier and ⊗ in the

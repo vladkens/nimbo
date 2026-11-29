@@ -219,6 +219,15 @@ msgstr[1] "in {n} Jahren"
 msgid "Emoji & Symbols"
 msgstr "Emoji & Symbole"
 
+msgid "No Guesses Found"
+msgstr "Keine Vorschläge gefunden"
+
+msgid "Ignore Spelling"
+msgstr "Schreibweise ignorieren"
+
+msgid "Learn Spelling"
+msgstr "Schreibweise lernen"
+
 msgid "OK"
 msgstr "OK"
 

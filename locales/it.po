@@ -219,6 +219,15 @@ msgstr[1] "tra {n} anni"
 msgid "Emoji & Symbols"
 msgstr "Emoji e simboli"
 
+msgid "No Guesses Found"
+msgstr "Nessun suggerimento trovato"
+
+msgid "Ignore Spelling"
+msgstr "Ignora parola"
+
+msgid "Learn Spelling"
+msgstr "Aggiungi parola"
+
 msgid "OK"
 msgstr "OK"
 

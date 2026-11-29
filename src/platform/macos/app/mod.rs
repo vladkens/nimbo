@@ -26,6 +26,7 @@ pub mod paste;
 pub mod permissions;
 pub mod post;
 mod session;
+pub mod spell;
 pub mod tray;
 pub mod uninstall;
 

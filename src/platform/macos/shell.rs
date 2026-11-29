@@ -39,7 +39,7 @@ pub use super::app::{
   cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
 };
 use super::view::View;
-use super::{Pasteboard, activate, appearance, bar, mtm, overlay, panel, titlebar};
+use super::{Pasteboard, activate, appearance, bar, mtm, overlay, panel, spell, titlebar};
 use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::geom::Rect;
@@ -522,6 +522,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(Pasteboard));
   rt.event(Event::Appearance(appearance()));
   rt.set_native_menus(true);
+  rt.set_spell_checker(spell::checker);
   let view = View::new(mtm, frame, rt, cfg.overlay);
   window.setContentView(Some(&view));
   if cfg.tray.is_some() {

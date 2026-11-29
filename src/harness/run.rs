@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::{Element, Image, mac_titlebar, us_key};
@@ -16,12 +17,13 @@ use crate::keys::{Command, Key, KeyEvent, Os};
 use crate::locale::{self, Locale, Localizations};
 use crate::menu::{Item, Menu};
 use crate::scene::{Point, Rect, Size};
+use crate::spell::Played;
 #[cfg(test)]
 use crate::text::edit::Editor;
 use crate::text::edit::utf16_len;
 use crate::text::{Font, Metrics};
 use crate::ui::a11y::A11yTree;
-use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput};
+use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput, TextLayout};
 use crate::window::{Control, WindowState};
 use crate::{Error, Modifiers, TitleBar, Transfer, cpu};
 
@@ -104,6 +106,14 @@ impl<A: App> Harness<A> {
   /// tests side by side each have their own; the next frame shows it.
   pub fn set_locale(&mut self, locale: Locale, catalogs: Localizations) {
     locale::set_thread(locale, catalogs);
+    self.rt.redraw();
+  }
+
+  /// Plays a spell checker from now on ([crate::Ui::spell_checking]) to which the words of
+  /// `list` are misspelled, in any case, each with its guesses; it learns and ignores words as
+  /// the OS's does, and answers at once. The harness has none unless one is played.
+  pub fn set_misspellings(&mut self, list: &[(&str, &[&str])]) {
+    self.rt.ui.spell = Some(Arc::new(Played::new(list)));
     self.rt.redraw();
   }
 
@@ -390,6 +400,19 @@ impl<A: App> Harness<A> {
   pub fn selection(&self, id: Id) -> Option<(usize, usize)> {
     let sel = self.rt.ui.editor(id)?.sel();
     Some((sel.anchor, sel.head))
+  }
+
+  /// The words with dots under them in text field `id` in the last frame: those its spelling
+  /// checker found misspelled ([Self::set_misspellings]), but the one being typed.
+  pub fn misspellings(&self, id: Id) -> Vec<String> {
+    let t = &self.rt.ui.last;
+    let Some(i) = t.find(id.key("text")).or_else(|| t.find(id)) else { return Vec::new() };
+    let (Some(k), Some(lay)) = (t.edit(i), TextLayout::at(t, i)) else { return Vec::new() };
+    let (a, b) = t.edits[k].misspelled;
+    t.misspelled[a as usize..b as usize]
+      .iter()
+      .map(|m| lay.text[m.0 as usize..m.1 as usize].into())
+      .collect()
   }
 
   /// The editor of a text field or selectable text.

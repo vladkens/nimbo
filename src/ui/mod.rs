@@ -35,6 +35,7 @@ pub(crate) mod widgets;
 use std::any::Any;
 use std::hash::Hash;
 use std::num::NonZeroU8;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub use a11y::{Action, Role, State, Value};
@@ -90,6 +91,7 @@ use self::store::{Anim, Store};
 use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
+use crate::spell::{Checker, Make};
 use crate::text::{Font, Metrics, TextSystem};
 use crate::transfer::Transfer;
 use crate::{Alert, FileDialog, TitleBar, WindowControl, WindowToolbarStyle, character_palette};
@@ -173,6 +175,11 @@ pub(crate) struct UiState {
   /// The system's emoji picker was asked for ([Ui::character_palette]), until the platform
   /// takes it.
   pub(crate) palette: bool,
+  /// The spell checker text fields use ([Ui::spell_checking]): the OS's, made by `spell_os` (a
+  /// window's, handed in by the shell) at the first field that checks, or the one the harness
+  /// plays.
+  pub(crate) spell: Option<Arc<dyn Checker>>,
+  pub(crate) spell_os: Option<Make>,
   /// The platform shows context menus ([crate::Runtime::set_native_menus]); the one asked for
   /// ([Ui::native_menu]) until it takes it; the press that opened one last.
   pub(crate) native_menus: bool,
@@ -257,6 +264,8 @@ impl Default for UiState {
       alerts_up: Vec::new(),
       drag: None,
       palette: false,
+      spell: None,
+      spell_os: None,
       native_menus: false,
       context_menu: None,
       menu_seq: 0,

@@ -747,7 +747,7 @@ SERVICES = (
     *("activity", "autostart", "character_palette", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
     *("input_source", "instance", "keychain", "open", "os", "paste", "paths", "permissions"),
-    *("runloop", "system", "uninstall"),
+    *("runloop", "spell", "system", "uninstall"),
 )
 PLACES = {
     **{x: "base" for x in ("alert.rs", "clipboard", "geom.rs", "icon.rs", "info.rs", "keys.rs")},

@@ -35,7 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use app::post::character_palette;
 pub use app::{
   activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source, keychain,
-  known_folder, open, os_version, paste, post, shell, tray, uninstall,
+  known_folder, open, os_version, paste, post, shell, spell, tray, uninstall,
 };
 use control::apply_resize;
 pub use settings::{appearance, clock, date_pattern, languages, utc_offset};
@@ -812,6 +812,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(WinClipboard::new(hwnd)));
   rt.set_native_menus(true);
+  rt.set_spell_checker(spell::checker);
 
   // The title bar's mode before the window shows, so it never flashes light; its menus dark too
   // while the system's mode is, unless the app chose its own.

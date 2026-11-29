@@ -219,6 +219,15 @@ msgstr[1] "{n} yıl sonra"
 msgid "Emoji & Symbols"
 msgstr "Emoji ve Semboller"
 
+msgid "No Guesses Found"
+msgstr "Tahmin Bulunamadı"
+
+msgid "Ignore Spelling"
+msgstr "Yazımı Yok Say"
+
+msgid "Learn Spelling"
+msgstr "Yazımı Öğren"
+
 msgid "OK"
 msgstr "Tamam"
 

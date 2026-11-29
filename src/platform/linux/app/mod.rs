@@ -31,6 +31,7 @@ pub mod post;
 mod remote;
 mod session;
 pub mod shell;
+pub mod spell;
 pub mod tray;
 pub mod uninstall;
 
