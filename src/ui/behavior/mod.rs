@@ -26,6 +26,8 @@
 //!   drawn by a [ButtonStyle] ([Ui::button_style]);
 //! - [Ui::toggle_behavior]: a button that flips a `bool`; [Ui::toggle] over it, drawn by a
 //!   [ToggleStyle] ([Ui::toggle_style]);
+//! - [Ui::disclosure_behavior]: a button that shows or hides content; the [DisclosureGroup] over
+//!   it, drawn by a [DisclosureGroupStyle] ([Ui::disclosure_group_style]);
 //! - [Ui::slider_behavior]: a drag along the element onto the nearest step if it has one, the
 //!   arrows move a step or a twentieth; the [Slider] over it, drawn by a [SliderStyle]
 //!   ([Ui::slider_style]);
@@ -64,6 +66,7 @@ mod button;
 mod content;
 mod date_picker;
 mod dialog;
+mod disclosure;
 mod field;
 mod help;
 mod hotkey_recorder;
@@ -87,6 +90,9 @@ pub use date_picker::{
   PlainDatePickerStyle,
 };
 pub use dialog::DialogBehavior;
+pub use disclosure::{
+  DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle, PlainDisclosureGroupStyle,
+};
 pub(crate) use field::DrawnEditMenu;
 pub use field::{EditMenu, Editing, FieldBehavior, FieldKind, FieldStyle};
 pub use help::{HelpConfiguration, HelpStyle, PlainHelpStyle};

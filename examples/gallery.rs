@@ -80,6 +80,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Button", "Button(\"Save\") { … }.buttonStyle(.borderedProminent)", "ui.button_style(&BorderedProminentButtonStyle).button(\"Prominent\")"),
   b("Controls", "Button role", "Button(\"Delete\", role: .destructive) { … }", "Button::new(\"Delete\").role(ButtonRole::Destructive).show(ui)"),
   b("Controls", "Icon button", "Button { Image(systemName: \"trash\") }.buttonStyle(.borderless)", "ui.icon_button(Icon::TRASH)"),
+  b("Controls", "Labeled icon", "Image(\"fetch\", label: Text(\"Fetch\"))", "const FETCH: Icon = Icon::new(\"M5 12a7 7 0 0 1 12.2-4.7…\").label(t!(\"Fetch\"));\nui.icon_button(FETCH)"),
   b("Controls", "Button style", "HStack { Button(\"Cut\") { … }; Button(\"Copy\") { … } }.buttonStyle(.borderless)", "ui.button_style(&BorderlessButtonStyle).row(row, |ui| { … })"),
   b("Controls", "Custom button style", "struct Pill: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.padding(…).background(…) } }", "impl ButtonStyle for Pill {\n  fn make_body(&self, ui: &mut Ui, mut c: ButtonConfiguration) { … }\n}"),
   b("Controls", "Switch", "Toggle(\"Live\", isOn: $live)", "ui.toggle(&mut self.live, \"Live\")"),
@@ -130,6 +131,8 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Custom split style", "struct Groove: SplitStyle (SwiftUI's split views have no style; AppKit's NSSplitView.dividerStyle)", "impl SplitStyle for Groove {\n  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) { … }\n}"),
   b("Containers", "Toolbar", "Detail().toolbar { ToolbarItem(placement: .principal) { … }; ToolbarItem(placement: .primaryAction) { … } } in a NavigationSplitView", "ui.toolbar(|ui| …)\nui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label(\"Notes\"))\nui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })"),
   b("Containers", "Unified toolbar", ".windowToolbarStyle(.unified)", "ui.window_toolbar_style(WindowToolbarStyle::Unified)"),
+  b("Containers", "Disclosure group", "DisclosureGroup(\"Remotes\", isExpanded: $open) { … }", "DisclosureGroup::new(\"Remotes\").expanded(&mut self.remotes).show(ui, |ui| { … })"),
+  b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
   b("Containers", "Lazy column", "ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }", "ui.lazy_col(Style::new(), 1000, |i| i, row)"),
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),
@@ -320,12 +323,12 @@ mod pages {
 
   mod containers {
     //! The container blocks, built live: tabs, splits and a split style of the gallery's, toolbars,
-    //! a menu, a lazy column, scrolling of the app's own and stack queries.
+    //! disclosure groups, a menu, a lazy column, scrolling of the app's own and stack queries.
 
     use nimbo::{
-      Align, Axes, Axis, Float, Icon, Id, ScrollBar, ScrollerKnob, Split, SplitConfiguration,
-      SplitStyle, Style, Tabs, ToolbarItemPlacement, Ui, UnitPoint, WindowToolbarStyle, alpha,
-      grow, px,
+      Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
+      Float, Icon, Id, ScrollBar, ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs,
+      TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -470,6 +473,48 @@ mod pages {
             ui.col(Style::new().gap(4.0), |ui| (0..2).for_each(|_| read(ui)));
           }),
 
+          // Open at first, its remotes indented under its label.
+          "Disclosure group" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.col(Style::new().w(px(200.0)), |ui| {
+              DisclosureGroup::new("Remotes").expanded(&mut self.remotes).show(ui, |ui| {
+                ui.label("origin");
+                ui.label("upstream");
+              });
+            });
+          }),
+
+          // A header in small capitals with "show" or "hide" at its end, as Apple's example.
+          "Custom disclosure style" => Self::variants(ui, Shown::Plain, |ui| {
+            struct Caps;
+
+            impl DisclosureGroupStyle for Caps {
+              fn make_body<'a>(
+                &self,
+                ui: &mut Ui<'a>,
+                mut c: DisclosureGroupConfiguration<'_, 'a>,
+              ) {
+                let t = ui.theme();
+                let ink = if c.is_enabled() { t.secondary() } else { t.tertiary() };
+                let small = TextStyle::new(t.small().weight(Weight::Semibold), ink);
+                let head = Style::new().w(grow()).h(px(22.0)).gap(8.0);
+                ui.row(head.align(Align::Start, Align::Center), |ui| {
+                  c.label(ui, small);
+                  ui.spacer();
+                  let more = if c.is_expanded() { "hide" } else { "show" };
+                  ui.text(more, small.color(if c.is_enabled() { t.accent() } else { ink }));
+                });
+                c.content(ui);
+              }
+            }
+
+            ui.col(Style::new().w(px(200.0)), |ui| {
+              ui.disclosure_group_style(&Caps).disclosure_group("TAGS", |ui| {
+                ui.label("v1.0");
+                ui.label("v0.9");
+              });
+            });
+          }),
+
           "Menu" => Self::variants(ui, Shown::Plain, |ui| {
             ui.menu("Actions", |ui| {
               ui.menu_item("Copy");
@@ -548,7 +593,7 @@ mod pages {
       PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
       Quad, Rect, SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag,
       TextField, TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration,
-      ToggleStyle, Tone, Ui, alpha, character_palette, grow, mix, px,
+      ToggleStyle, Tone, Ui, alpha, character_palette, grow, mix, px, t,
     };
 
     use super::{Gallery, SIZES, Shown};
@@ -571,6 +616,16 @@ mod pages {
           "Icon button" => Self::variants(ui, Shown::Sized, |ui| {
             ui.a11y_label("Reset").icon_button(Icon::RESET);
             ui.icon_button(Icon::TRASH);
+          }),
+
+          // An icon of the app's that names the buttons showing it alone.
+          "Labeled icon" => Self::variants(ui, Shown::Sized, |ui| {
+            const FETCH: Icon = Icon::new(concat!(
+              "M5 12a7 7 0 0 1 12.2-4.7M19 12a7 7 0 0 1-12.2 4.7",
+              "M17.5 3.5v4h-4M6.5 20.5v-4h4"
+            ))
+            .label(t!("Fetch"));
+            ui.icon_button(FETCH);
           }),
 
           // Two buttons borderless by their row, the one after it in the window's style.
@@ -2128,6 +2183,8 @@ pub struct Gallery {
   /// The identity block's tiles, in their order.
   pub tiles: [&'static str; 3],
   pub side: f32,
+  /// The disclosure group's, open at first.
+  pub remotes: bool,
   /// The toolbar's sidebar share.
   pub bar_side: f32,
   pub rows: Selection,
@@ -2210,6 +2267,7 @@ impl Default for Gallery {
       tab: 0,
       tiles: ["Inbox", "Drafts", "Sent"],
       side: 0.4,
+      remotes: true,
       bar_side: 0.4,
       rows: Selection::default(),
       own_rows: second(),
@@ -2448,6 +2506,14 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Focus and pointer") => h.set_focus(Some(Id::of("focus and pointer"))),
+    Some("Custom disclosure style") => {
+      if let Some(tags) = h.find(Role::DisclosureTriangle, "TAGS") {
+        h.click_id(tags.id);
+      }
+
+      h.leave();
+    }
+
     Some("Scroll indicators") => {
       let Some(line) = h.find(Role::StaticText, "Line 1") else { return };
       let pos = Point::new(line.rect.x + 40.0, line.rect.y + 10.0);

@@ -906,9 +906,10 @@ impl Ui<'_> {
   /// toggles it; it starts collapsed and keeps its state under its id, the chevron
   /// `id.key("chevron")`. The rows show and go at once, not sliding as SwiftUI's. Disabled
   /// ([Ui::disabled] on it or a container around it), it dims, takes no focus and doesn't toggle.
-  /// Assistive technology reads a button named by the label's plain texts, described by the
-  /// description's, [State::Expanded] while open, disabled with it; the button holds them, so their
-  /// other elements (a badge) are not read. `changed` when it toggled.
+  /// Assistive technology reads a disclosure triangle ([Ui::disclosure_behavior]) named by the
+  /// label's plain texts, described by the description's, on and [State::Expanded] while open,
+  /// disabled with it; it holds them, so their other elements (a badge) are not read. `changed`
+  /// when it toggled.
   pub fn form_disclosure<R>(
     &mut self,
     fs: &FormStyle,
@@ -927,11 +928,10 @@ impl Ui<'_> {
   ) -> Response {
     let (id, t) = (self.take_id(), self.theme());
     // Disabled before the behaviour: it reads so and lets go of the focus.
-    let b = self.button_behavior(id);
+    let mut open = self.state::<Disclosed>(id).0;
+    let b = self.disclosure_behavior(id, &mut open);
+    self.state::<Disclosed>(id).0 = open;
     let (off, clicked, pressed) = (b.disabled, b.clicked, b.pressed);
-    let open = self.state::<Disclosed>(id);
-    open.0 ^= clicked;
-    let open = open.0;
     let turn = self.animate(id.key("turn"), if open { 1.0 } else { 0.0 }, t.fade);
     let style = match off {
       true => fs.row.hit(),
@@ -947,7 +947,8 @@ impl Ui<'_> {
         .allows_hit_testing(false)
         .canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| chevron(f, r, turn, ink))
     });
-    self.a11y(id, Role::Button).state(State::Expanded, open);
+    // The row records itself by the same id: the behaviour's role again.
+    self.a11y(id, Role::DisclosureTriangle);
 
     if open {
       rows(self);
@@ -1085,7 +1086,7 @@ impl Ui<'_> {
 struct Disclosed(bool);
 
 /// A chevron pointing right in the middle of `r`, `turn` of the way to pointing down.
-fn chevron(f: &mut Frame, r: Rect, turn: f32, color: Color) {
+pub(crate) fn chevron(f: &mut Frame, r: Rect, turn: f32, color: Color) {
   let (c, (sin, cos)) =
     (Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0), (turn * FRAC_PI_2).sin_cos());
   let at = |x: f32, y: f32| Point::new(c.x + x * cos - y * sin, c.y + x * sin + y * cos);
@@ -1424,7 +1425,7 @@ mod tests {
   }
 
   /// A click opens it, its rows under it and its chevron turning down; Space while focused
-  /// closes it; assistive technology reads a button expanded or not.
+  /// closes it; assistive technology reads a disclosure triangle expanded or not.
   #[test]
   fn a_disclosure_opens_by_click_and_closes_by_space() {
     let mut h = Harness::new(Fold::default(), Size::new(400.0, 300.0), 2.0);
@@ -1433,7 +1434,10 @@ mod tests {
     let read =
       |h: &Harness<Fold>| h.a11y().lines().find(|l| l.contains("Other models")).map(str::to_owned);
     assert!(h.rect(Id::of("a")).is_none(), "collapsed at first");
-    assert_eq!(read(&h).as_deref().map(str::trim), Some(r#"button "Other models" desc "2 more""#));
+    assert_eq!(
+      read(&h).as_deref().map(str::trim),
+      Some(r#"disclosure triangle "Other models" off desc "2 more""#)
+    );
     let (r, c) = (h.rect(fold).unwrap(), h.rect(fold.key("chevron")).unwrap());
     let chevron = |h: &mut Harness<Fold>| {
       let img = h.render();
@@ -1451,7 +1455,7 @@ mod tests {
     assert!(r.y + r.h <= a.y && a.y + a.h <= b.y, "its rows under it: {r:?} {a:?} {b:?}");
     assert_eq!(
       read(&h).as_deref().map(str::trim),
-      Some(r#"button "Other models" expanded desc "2 more""#)
+      Some(r#"disclosure triangle "Other models" on expanded desc "2 more""#)
     );
     let down = chevron(&mut h);
     assert!(right.0 < right.1 && down.1 < down.0, "the chevron turned: {right:?} {down:?}");

@@ -17,11 +17,11 @@ use crate::keys::{Binding, Command, Extent, KeyEvent, Move};
 use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::text::TextSystem;
 use crate::ui::{
-  Action, BorderedButtonStyle, ButtonStyle, Click, Cursor, DatePickerStyle, DrawnEditMenu,
-  FocusDirection, FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle,
-  MenuPickerStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
-  StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
-  TooltipHelpStyle, Ui, UiState, drags_window,
+  Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
+  DatePickerStyle, DisclosureGroupStyle, DrawnEditMenu, FocusDirection, FrameStats, HelpStyle, Id,
+  InsetListStyle, LinearSliderStyle, ListStyle, MenuPickerStyle, PickerStyle, Role,
+  RoundedBorderTextFieldStyle, SliderStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, Sys,
+  TextFieldStyle, TextInput, ToggleStyle, TooltipHelpStyle, Ui, UiState, drags_window,
 };
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
@@ -777,6 +777,7 @@ impl<A: App> Runtime<A> {
 fn styled_defaults(ui: &mut UiState) {
   ui.set_environment_default::<&dyn ButtonStyle>(&BorderedButtonStyle);
   ui.set_environment_default::<&dyn ToggleStyle>(&SwitchToggleStyle);
+  ui.set_environment_default::<&dyn DisclosureGroupStyle>(&AutomaticDisclosureGroupStyle);
   ui.set_environment_default::<&dyn SliderStyle>(&LinearSliderStyle);
   ui.set_environment_default::<&dyn TextFieldStyle>(&RoundedBorderTextFieldStyle);
   ui.set_environment_default::<&dyn PickerStyle>(&MenuPickerStyle);

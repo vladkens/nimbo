@@ -505,8 +505,8 @@ fn assistive_technology_reads_the_controls() {
       "radio button \"quill\" on selected",
       "text field \"Search\" value \"\"",
       "button \"Fetch\" desc \"Fetch from origin\"",
-      "check box \"BRANCHES 5\" on",
-      "check box \"STASHES 2\" off",
+      "disclosure triangle \"BRANCHES 5\" on expanded",
+      "disclosure triangle \"STASHES 2\" off",
       "splitter 0.17 in 0..1",
     ],
   );

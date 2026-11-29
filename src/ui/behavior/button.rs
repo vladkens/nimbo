@@ -233,6 +233,7 @@ mod tests {
   use super::*;
   use crate::app::App;
   use crate::keys::Key;
+  use crate::locale::Localized;
   use crate::scene::{Quad, Size};
   use crate::ui::{Cursor, UiState};
   use crate::{Harness, Modifiers, NamedKey};
@@ -384,7 +385,12 @@ mod tests {
     assert_eq!(h.rect(Id::of("p")).unwrap().w, wide);
   }
 
-  /// An icon alone names its button.
+  /// An app's own icon, labelled where it is declared (`t!` aside: not a string of nimbo's
+  /// catalog), and one with no label.
+  const FETCH: Icon = Icon::new("M5 12a7 7 0 0 1 12.2-4.7").label(Localized::new("Fetch"));
+  const BARE: Icon = Icon::new("M12 4v12.5");
+
+  /// An icon alone names its button: a built-in one, stroked or not, and an app's by its label.
   struct Gear;
 
   impl App for Gear {
@@ -392,16 +398,22 @@ mod tests {
       ui.button(Icon::GEAR);
       Button::new("").icon(Icon::RESET).show(ui);
       Button::new("Open").icon(Icon::FOLDER).show(ui);
+      ui.button(Icon::TRASH.stroke(1.2));
+      ui.button(FETCH);
+      ui.id("bare").button(BARE);
     }
   }
 
   #[test]
   fn an_icon_alone_names_its_button() {
-    let mut h = Harness::new(Gear, Size::new(200.0, 100.0), 1.0);
+    let mut h = Harness::new(Gear, Size::new(400.0, 100.0), 1.0);
     h.frame();
     let a = h.a11y();
-    for name in ["button \"Settings\"", "button \"Reset\"", "button \"Open\""] {
+    let names = ["Settings", "Reset", "Open", "Delete", "Fetch"].map(|n| format!("button {n:?}"));
+    for name in names {
       assert!(a.lines().any(|l| l.trim() == name), "{name} in\n{a}");
     }
+
+    assert_eq!((FETCH.name(), BARE.name()), (Some("Fetch"), None));
   }
 }

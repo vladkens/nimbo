@@ -27,12 +27,12 @@ use std::time::Duration;
 
 use nimbo::{
   Align, App, AttributedString, Attributes, Axis, Binding, ButtonConfiguration, ButtonStyle, Color,
-  Command, Config, Cx, EnvironmentValue, Event, FieldStyle, Float, FocusRing, Font, Frame,
-  HelpConfiguration, HelpStyle, Icon, Id, LinePattern, List, ListConfiguration, ListLayout,
-  ListStyle, Modifiers, Phase, PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob,
-  Selection, Shortcut, Split, SplitConfiguration, SplitStyle, Style, Tag, TextFieldConfiguration,
-  TextFieldStyle, TextStyle, ToggleConfiguration, ToggleStyle, Transition, Ui, UnitPoint, Weight,
-  alpha, grow, mix, px, rgb,
+  Command, Config, Cx, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
+  EnvironmentValue, Event, FieldStyle, Float, FocusRing, Font, Frame, HelpConfiguration, HelpStyle,
+  Icon, Id, LinePattern, List, ListConfiguration, ListLayout, ListStyle, Modifiers, Phase,
+  PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob, Selection, Shortcut, Split,
+  SplitConfiguration, SplitStyle, Style, Tag, TextFieldConfiguration, TextFieldStyle, TextStyle,
+  Transition, Ui, UnitPoint, Weight, alpha, grow, mix, px, rgb, t,
 };
 
 // MARK: The look
@@ -243,20 +243,22 @@ impl ButtonStyle for HashLink {
   }
 }
 
-/// A section's header: a chevron turning down as it opens, the label in small capitals.
+/// A section's header: a chevron turning down as it opens, the label in small capitals; its
+/// rows under it as they are.
 pub struct Disclosure;
 
-impl ToggleStyle for Disclosure {
-  fn make_body(&self, ui: &mut Ui, mut c: ToggleConfiguration) {
+impl DisclosureGroupStyle for Disclosure {
+  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered());
-    let k = ui.animate(c.id().key("open"), c.is_on() as u8 as f32, FADE);
+    let k = ui.animate(c.id().key("open"), c.is_expanded() as u8 as f32, FADE);
     let ink = mix(p.muted, p.ink, h);
     let s = Style::new().w(grow()).h(px(26.0)).pad_xy(8.0, 0.0).gap(6.0).radius(4.0);
     ui.row(s.align(Align::Start, Align::Center).bg(alpha(p.ink, 0.04 * h)), |ui| {
       ui.canvas(Style::new().w(px(9.0)).h(px(9.0)), move |f, r| chevron(f, r, k, ink));
       c.label(ui, bold(10.5, ink));
     });
+    c.content(ui);
   }
 }
 
@@ -373,9 +375,10 @@ pub const REMOTE: Icon =
 pub const TAG: Icon = Icon::new("M4 4.5h7.5l8.5 8.5-7 7-9-8.5zM8.2 8.7h.1");
 pub const STASH: Icon = Icon::new("M4 6.5h16v4H4zM5.5 10.5v8h13v-8M10 14h4");
 pub const FETCH: Icon =
-  Icon::new("M5 12a7 7 0 0 1 12.2-4.7M19 12a7 7 0 0 1-12.2 4.7M17.5 3.5v4h-4M6.5 20.5v-4h4");
-pub const PULL: Icon = Icon::new("M12 4v12.5M6.5 11l5.5 5.5 5.5-5.5M5 20h14");
-pub const PUSH: Icon = Icon::new("M12 20V7.5M6.5 13 12 7.5l5.5 5.5M5 4h14");
+  Icon::new("M5 12a7 7 0 0 1 12.2-4.7M19 12a7 7 0 0 1-12.2 4.7M17.5 3.5v4h-4M6.5 20.5v-4h4")
+    .label(t!("Fetch"));
+pub const PULL: Icon = Icon::new("M12 4v12.5M6.5 11l5.5 5.5 5.5-5.5M5 20h14").label(t!("Pull"));
+pub const PUSH: Icon = Icon::new("M12 20V7.5M6.5 13 12 7.5l5.5 5.5M5 4h14").label(t!("Push"));
 
 // MARK: The history
 
@@ -1450,15 +1453,15 @@ impl Rill {
       ui.spacer();
       ui.id(STATUS).text(&self.status, text(11.5, p.muted));
       ui.el(Style::new().w(px(6.0)));
-      if ui.help("Fetch from origin").a11y_label("Fetch").id(FETCH_BUTTON).button(FETCH).clicked {
+      if ui.help("Fetch from origin").id(FETCH_BUTTON).button(FETCH).clicked {
         self.status = "Fetched origin: nothing new".into();
       }
 
-      if ui.help("Pull main from origin").a11y_label("Pull").id(PULL_BUTTON).button(PULL).clicked {
+      if ui.help("Pull main from origin").id(PULL_BUTTON).button(PULL).clicked {
         self.status = "Already up to date".into();
       }
 
-      ui.disabled(ahead == 0).help("Push main to origin").a11y_label("Push");
+      ui.disabled(ahead == 0).help("Push main to origin");
       let push = ui.id(PUSH_BUTTON).button(PUSH);
       if push.clicked {
         let repo = &mut self.repos[self.repo];
@@ -1483,27 +1486,27 @@ impl Rill {
           ui.spacer();
           ui.text(n, s.color(p.faint));
         };
-        ui.with_id(Id::of(SECTION).key(k)).toggle(&mut open[k], label);
-        if !open[k] {
-          continue;
-        }
 
-        for (i, r) in refs.iter().enumerate() {
-          let current = k == 0 && i == 0;
-          let row = |ui: &mut Ui, s: TextStyle| {
-            ui.icon(SECTION_ICONS[k], 13.0, if current { p.accent } else { p.muted });
-            let s = if current { bold(12.0, p.ink) } else { s };
-            ui.row(Style::new().w(grow()).clip(), |ui| ui.text(&r.name, s));
-            if current {
-              ui.icon(Icon::CHECK, 12.0, p.accent);
+        let group = DisclosureGroup::new(label).expanded(&mut open[k]);
+        group.show(ui.with_id(Id::of(SECTION).key(k)), |ui| {
+          for (i, r) in refs.iter().enumerate() {
+            let current = k == 0 && i == 0;
+            let row = |ui: &mut Ui, s: TextStyle| {
+              ui.icon(SECTION_ICONS[k], 13.0, if current { p.accent } else { p.muted });
+              let s = if current { bold(12.0, p.ink) } else { s };
+              ui.row(Style::new().w(grow()).clip(), |ui| ui.text(&r.name, s));
+              if current {
+                ui.icon(Icon::CHECK, 12.0, p.accent);
+              }
+            };
+
+            if ui.with_id(Id::of(REF).key((k, i))).button(row).clicked {
+              go = Some(r.commit);
             }
-          };
-          if ui.with_id(Id::of(REF).key((k, i))).button(row).clicked {
-            go = Some(r.commit);
           }
-        }
 
-        ui.el(Style::new().h(px(4.0)));
+          ui.el(Style::new().h(px(4.0)));
+        });
       }
     });
 
@@ -1809,7 +1812,7 @@ impl App for Rill {
     ui.set_environment(Some(ScrollerKnob::LIGHT.color(alpha(p.ink, 0.28))));
 
     // The look, window-wide: on the root, so every control built in it reads it.
-    let ui = ui.button_style(&Tool).toggle_style(&Disclosure).picker_style(&Tabs);
+    let ui = ui.button_style(&Tool).disclosure_group_style(&Disclosure).picker_style(&Tabs);
     let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline);
     ui.col(Style::new().grow().bg(p.view), |ui| {
       self.tabs(ui, p);

@@ -81,6 +81,7 @@ fn ax_role(r: Role) -> (&'static str, Option<&'static str>) {
     ProgressIndicator => ("AXProgressIndicator", None),
     Dialog => ("AXGroup", Some("AXApplicationDialog")),
     Splitter => ("AXSplitter", None),
+    DisclosureTriangle => ("AXDisclosureTriangle", None),
   }
 }
 
@@ -800,6 +801,7 @@ mod tests {
       (Role::SecureTextField, ("AXTextField", Some("AXSecureTextField"))),
       (Role::RadioGroup, ("AXRadioGroup", None)),
       (Role::Splitter, ("AXSplitter", None)),
+      (Role::DisclosureTriangle, ("AXDisclosureTriangle", None)),
       (Role::Tab, ("AXRadioButton", Some("AXTabButton"))),
       (Role::TabList, ("AXTabGroup", None)),
       (Role::PopUpButton, ("AXPopUpButton", None)),

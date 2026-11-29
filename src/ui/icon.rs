@@ -22,13 +22,16 @@ use crate::scene::{Color, Frame, Point, Rect};
 use crate::svg::{flatten, spans};
 use crate::t;
 
-/// SVG path data in a 24 × 24 view box, drawn as a stroke or filled ([Icon::draw]).
+/// SVG path data in a 24 × 24 view box, drawn as a stroke or filled ([Icon::draw]), and what it
+/// stands for to assistive technology ([Icon::label]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Icon {
   /// The path data.
   pub(crate) d: &'static str,
   /// How it is drawn: stroked, or filled (a play triangle).
   pub(crate) paint: IconPaint,
+  /// What it stands for, read when it labels a control alone ([Icon::label]).
+  label: Option<Localized>,
 }
 
 /// How an [Icon] is drawn, as SF Symbols' rendering: a stroke, of the width the app gave it in
@@ -44,12 +47,19 @@ pub enum IconPaint {
 impl Icon {
   /// A stroked icon from path data `d`.
   pub const fn new(d: &'static str) -> Self {
-    Self { d, paint: IconPaint::Stroke(None) }
+    Self { d, paint: IconPaint::Stroke(None), label: None }
   }
 
   /// A filled one.
   pub const fn filled(d: &'static str) -> Self {
-    Self { d, paint: IconPaint::Fill }
+    Self { d, paint: IconPaint::Fill, label: None }
+  }
+
+  /// What it stands for, as SwiftUI's `Image(_:label:)`: the name assistive technology reads for
+  /// a button or a toggle showing it alone ([Icon::name]), so an app's own icon names its
+  /// buttons where it is declared: `const FETCH: Icon = Icon::new("…").label(t!("Fetch"))`.
+  pub const fn label(self, label: Localized) -> Self {
+    Self { label: Some(label), ..self }
   }
 
   /// Stroked `width` view box units wide, as SwiftUI's `fontWeight` on a symbol: 1.6 for the
@@ -185,10 +195,12 @@ impl Icon {
     ("smile", Self::SMILE, t!("Emoji & Symbols")),
   ];
 
-  /// What a button showing a built-in icon alone does, read when nothing names it: "Copy" for
-  /// [Icon::COPY]; `None` for an app's own.
+  /// What a button showing the icon alone does, read when nothing names it: its
+  /// [label](Icon::label), else a built-in one's, stroked any width ("Copy" for [Icon::COPY]);
+  /// `None` for an app's own with no label.
   pub fn name(self) -> Option<&'static str> {
-    Self::ALL.iter().find(|a| a.1 == self).map(|a| a.2.as_str())
+    let built_in = || Self::ALL.iter().find(|a| a.1.d == self.d).map(|a| a.2);
+    self.label.or_else(built_in).map(Localized::as_str)
   }
 
   /// Draws the icon into `r` (its view box stretched over it) in `color`, on a canvas

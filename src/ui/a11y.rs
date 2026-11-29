@@ -85,6 +85,9 @@ pub enum Role {
   Dialog,
   /// A split's divider, its value the first pane's share.
   Splitter,
+  /// Shows or hides the content under it ([crate::DisclosureGroup]): on and [State::Expanded]
+  /// while it shows.
+  DisclosureTriangle,
 }
 
 impl Role {
@@ -99,7 +102,16 @@ impl Role {
     use Role::*;
     matches!(
       self,
-      Button | CheckBox | Switch | RadioButton | StaticText | Link | MenuItem | Tab | Row
+      Button
+        | CheckBox
+        | Switch
+        | RadioButton
+        | StaticText
+        | Link
+        | MenuItem
+        | Tab
+        | Row
+        | DisclosureTriangle
     )
   }
 
@@ -528,7 +540,16 @@ fn actions(p: &Props, focusable: bool) -> u8 {
   use Role::*;
   let press = matches!(
     p.role,
-    Button | CheckBox | Switch | RadioButton | Link | PopUpButton | MenuItem | Tab | Row
+    Button
+      | CheckBox
+      | Switch
+      | RadioButton
+      | Link
+      | PopUpButton
+      | MenuItem
+      | Tab
+      | Row
+      | DisclosureTriangle
   );
   let (step, set) = (p.role == Slider, matches!(p.role, TextField | TextArea | SecureTextField));
   let on = !p.has(State::Disabled);

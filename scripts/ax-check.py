@@ -61,6 +61,16 @@ SCENARIOS = {
     "set", "AXTextField:Search", "Sliders", "sleep", "0.5", "count",
     "dump",
   ],
+  "gallery disclosure-group": [
+    "dump",
+    "press", "AXDisclosureTriangle:Remotes", "sleep", "0.5", "count",
+    "dump",
+  ],
+  "custom-look": [
+    "dump",
+    "press", "AXDisclosureTriangle:STASHES 2", "sleep", "0.5", "count",
+    "dump",
+  ],
   "gallery date-picker": [
     "dump",
     "focus", "AXTextField:Start", "sleep", "0.5", "count", "focused",
