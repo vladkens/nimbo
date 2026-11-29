@@ -65,6 +65,9 @@ pub enum FieldKind {
   MultiLine,
   /// One line of secret text, shown as dots: no input method, nothing copied.
   Secure,
+  /// One line to search by ([Ui::search_field]): a magnifier before it, a ⊗ after it while it has
+  /// text, which clears it, as Escape does.
+  Search,
 }
 
 /// What text in a field's behaviour does ([FieldBehavior::editing]): a field of a
@@ -268,7 +271,7 @@ impl Ui<'_> {
     let role = match kind {
       FieldKind::Secure => Role::SecureTextField,
       FieldKind::MultiLine => Role::TextArea,
-      FieldKind::SingleLine => Role::TextField,
+      FieldKind::SingleLine | FieldKind::Search => Role::TextField,
     };
 
     let password = kind == FieldKind::Secure;
@@ -924,6 +927,8 @@ pub struct FieldStyle {
   pub(crate) caret: Color,
   /// The border's colour while focused; transparent keeps the frame's.
   pub(crate) focus_border: Color,
+  /// What is beside the text ([crate::TextField::leading]): a unit, a search's magnifier.
+  pub(crate) accessory: Color,
 }
 
 impl FieldStyle {
@@ -937,6 +942,7 @@ impl FieldStyle {
       selection: [0.25, 0.47, 0.95, 0.45],
       caret: text.color,
       focus_border: [0.0; 4],
+      accessory: alpha(text.color, 0.5),
     }
   }
 
@@ -958,6 +964,12 @@ impl FieldStyle {
 
   pub const fn focus_border(self, focus_border: Color) -> Self {
     Self { focus_border, ..self }
+  }
+
+  /// The colour of what is beside the text ([crate::TextField::leading]), half the text's by
+  /// default.
+  pub const fn accessory(self, accessory: Color) -> Self {
+    Self { accessory, ..self }
   }
 }
 

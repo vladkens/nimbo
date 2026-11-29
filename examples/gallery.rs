@@ -98,11 +98,12 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Multi-line field", "TextField(\"Notes\", text: $notes, axis: .vertical)", "TextField::new(&mut self.notes, \"Notes\").axis(Axis::Vertical).show(ui)"),
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
+  b("Controls", "Field accessories", "TextField(…).overlay(alignment: .trailing) { Text(\"USD\") } (SwiftUI has no accessory slot)", "TextField::new(&mut self.amount, \"Amount\").leading(\"$\").trailing(\"USD\").show(ui)"),
   b("Controls", "Date picker", "DatePicker(\"Start\", selection: $start, in: ...end, displayedComponents: .date)", "DatePicker::new(&mut self.start).range(..=end).show(ui)"),
   b("Controls", "Date picker style", "DatePicker(…).datePickerStyle(.field)", "ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)"),
   b("Controls", "Character palette", "NSApp.orderFrontCharacterPalette(nil), Edit ▸ Emoji & Symbols (AppKit; SwiftUI has none)", "ui.character_palette()"),
   b("Controls", "Text field style", "VStack { TextField(\"Name\", text: $name); TextField(\"City\", text: $city) }.textFieldStyle(.plain)", "ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })"),
-  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … }\n}"),
+  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
   b("Controls", "Progress", "ProgressView(value: 0.42)", "ui.progress(Some(0.42))"),
   b("Controls", "Spinner", "ProgressView()", "ui.spinner()"),
   b("Controls", "Badge", ".badge(\"New\")", "ui.badge(\"New\", Tone::Accent)"),
@@ -737,6 +738,23 @@ mod pages {
             ui.col(Style::new().w(px(200.0)), |ui| ui.search_field(&mut self.query, "Search"));
           }),
 
+          // A sign and a unit beside the text; a button after it takes its own clicks.
+          "Field accessories" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.col(Style::new().w(px(160.0)), |ui| {
+              TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD").show(ui);
+            });
+            ui.col(Style::new().w(px(160.0)), |ui| {
+              let mut reset = false;
+              let button = |ui: &mut Ui, _: TextStyle| {
+                reset = ui.help("Back to 8080").icon_button(Icon::RESET).clicked;
+              };
+              TextField::new(&mut self.port, "Port").trailing(button).show(ui);
+              if reset {
+                self.port = "8080".into();
+              }
+            });
+          }),
+
           // Day, month and year in the user's order in a window (ISO in the harness); typed, or
           // stepped by the arrows and the stepper, up to the end of next year.
           "Date picker" => Self::variants(ui, Shown::Plain, |ui| {
@@ -787,6 +805,10 @@ mod pages {
 
             ui.col(Style::new().w(px(200.0)), |ui| {
               ui.text_field_style(&Underline).text_field(&mut self.city, "City");
+            });
+            // A search in it too, told it is one: the field puts its magnifier and ⊗.
+            ui.col(Style::new().w(px(200.0)), |ui| {
+              ui.text_field_style(&Underline).search_field(&mut self.query, "Search");
             });
           }),
 
@@ -2011,6 +2033,9 @@ pub struct Gallery {
   pub notes: String,
   pub city: String,
   pub email: String,
+  /// The field accessories' amount and port.
+  pub amount: String,
+  pub port: String,
   pub hotkey: Option<Hotkey>,
   pub tab: usize,
   /// The identity block's tiles, in their order.
@@ -2090,6 +2115,8 @@ impl Default for Gallery {
       notes: String::new(),
       city: String::new(),
       email: String::new(),
+      amount: "42.00".into(),
+      port: "3000".into(),
       hotkey: Hotkey::parse("ctrl+option+space").ok(),
       tab: 0,
       tiles: ["Inbox", "Drafts", "Sent"],

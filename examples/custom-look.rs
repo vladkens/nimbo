@@ -295,7 +295,7 @@ impl PickerStyle for Tabs {
   }
 }
 
-/// A sunken box with a magnifier, its edge taking the accent while focused.
+/// A sunken box, its edge taking the accent while focused; a search's magnifier and ⊗ muted.
 pub struct Find;
 
 impl TextFieldStyle for Find {
@@ -303,16 +303,11 @@ impl TextFieldStyle for Find {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered());
     let edge = if c.is_focused() { p.accent } else { mix(p.edge, p.faint, 0.7 * h) };
-    let s = Style::new().w(grow()).h(px(24.0)).pads([0.0, 8.0, 0.0, 26.0]).radius(4.0);
+    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(8.0, 0.0).radius(4.0);
     let s = s.bg(p.raised).border(1.0, edge).align(Align::Start, Align::Center);
     let field = FieldStyle::new(text(12.0, p.ink)).placeholder(p.faint).caret(p.accent);
-    ui.row(s.focusable_quiet().scroll(c.axis().into()), |ui| {
-      let at = Float::parent().attach(UnitPoint::LEADING).anchor(UnitPoint::LEADING);
-      let glass = Icon::SEARCH.stroke(1.8);
-      let s = Style::new().w(px(14.0)).h(px(14.0));
-      ui.float(at.offset(8.0, 0.0)).canvas(s, move |f, r| glass.draw(f, r, p.muted));
-      c.text(ui, &field.selection(alpha(p.accent, 0.35)));
-    });
+    let field = field.accessory(p.muted).selection(alpha(p.accent, 0.35));
+    ui.row(s.focusable_quiet().scroll(c.axis().into()), |ui| c.text(ui, &field));
   }
 }
 
@@ -1449,12 +1444,8 @@ impl Rill {
         let r = ui
           .id(SEARCH)
           .a11y_label("Search")
-          .text_field(&mut self.query, "Search commits, authors, hashes");
-        if r.cancelled {
-          self.query.clear();
-        }
-
-        if r.changed || r.cancelled {
+          .search_field(&mut self.query, "Search commits, authors, hashes");
+        if r.changed {
           self.search();
         }
       });

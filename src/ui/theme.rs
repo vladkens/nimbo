@@ -911,18 +911,19 @@ impl Theme {
     FieldStyle::new(TextStyle::new(self.font, self.text))
       .frame(frame)
       .placeholder(self.faint)
+      .accessory(self.secondary)
       .selection(sel)
       .caret(self.accent)
   }
 
-  /// A search field ([super::Ui::search_field]): [Theme::field]'s box padded 30 at the left for
-  /// the magnifier and 10 at the right. Where controls are flat ([Theme::flat]), System Settings'
-  /// sidebar field: the ground a touch lighter, a half-point edge, the prompt muted.
+  /// A search field ([super::Ui::search_field]): [Theme::field]'s, its magnifier and ⊗ in the
+  /// padding's place. Where controls are flat ([Theme::flat]), System Settings' sidebar field:
+  /// the ground a touch lighter, a half-point edge, the prompt muted.
   pub const fn search(&self) -> FieldStyle {
     let f = self.field();
-    let frame = f.frame.pads([4.0, 10.0, 4.0, 30.0]);
+    let frame = f.frame;
     if !self.flat() {
-      return f.frame(frame);
+      return f;
     }
 
     let (fill, edge) = match self.scheme.is_dark() {

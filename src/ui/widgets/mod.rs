@@ -38,7 +38,6 @@ pub(crate) mod hotkey_recorder;
 mod label;
 mod link;
 mod progress;
-mod search;
 mod segmented;
 mod slider;
 mod toggle;

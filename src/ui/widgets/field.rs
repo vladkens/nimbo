@@ -27,19 +27,27 @@
 
 use crate::keys::SELECT_KEYS;
 use crate::ui::{
-  Align, Axes, Axis, Enabled, FieldStyle, Response, Selectable, Style, TextFieldConfiguration,
-  TextFieldStyle, TextStyle, Ui, grow,
+  Align, Axes, Axis, ControlSize, Enabled, FieldKind, FieldStyle, Response, Selectable, Style,
+  TextFieldConfiguration, TextFieldStyle, TextStyle, Ui, grow,
 };
 
-/// The theme's text field ([crate::ui::Theme::field]), as SwiftUI's `.roundedBorder`: the
-/// field's ground in a border with the control's corners, its focus border while focused,
-/// dimmed when disabled. The shell's default.
+/// The theme's text field ([crate::ui::Theme::field]), as SwiftUI's `.roundedBorder`: the field's
+/// ground bordered, its focus border while focused, dimmed when disabled; a search
+/// [crate::ui::Theme::search]'s. The shell's default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoundedBorderTextFieldStyle;
 
 impl TextFieldStyle for RoundedBorderTextFieldStyle {
   fn make_body(&self, ui: &mut Ui<'_>, mut c: TextFieldConfiguration<'_>) {
-    let style = ui.theme().field();
+    let t = ui.theme();
+    let mut style = if c.kind() == FieldKind::Search { t.search() } else { t.field() };
+    // A search is 4 higher at the large size, as AppKit's.
+    if c.kind() == FieldKind::Search && ui.environment_value::<ControlSize>() == ControlSize::Large
+    {
+      let [_, right, _, left] = style.frame.pad;
+      style.frame = style.frame.min_h(t.sizes().control_h() + 4.0).pads([6.0, right, 6.0, left]);
+    }
+
     let frame = field_frame(ui, &style, c.is_focused(), c.is_enabled());
     let axis = c.axis();
     let text = |ui: &mut Ui| c.text(ui, &style);
