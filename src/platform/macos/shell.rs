@@ -39,22 +39,25 @@ pub use super::app::{
   cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
 };
 use super::view::View;
-use super::{Pasteboard, activate, appearance, bar, mtm, overlay, titlebar};
+use super::{Pasteboard, activate, appearance, bar, mtm, overlay, panel, titlebar};
 use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
+use crate::geom::Rect;
 use crate::open::Opened;
 use crate::shell::{Anchor, AppInfo, Main, Presence};
 use crate::window::{Control, WindowState};
-use crate::{Config, shell};
+use crate::{Config, shell, tray};
 
 struct Win {
   id: u64,
   window: Retained<NSWindow>,
   view: Retained<View>,
   _delegate: Retained<WindowDelegate>,
-  /// Shown and not hidden since: it counts for the Dock. Never an overlay.
+  /// Shown and not hidden since: it counts for the Dock. Never an overlay or a tray window.
   shown: bool,
   overlay: Option<Anchor>,
+  /// A tray window's icon ([panel]).
+  tray: Option<Rect>,
 }
 
 /// What a closed window leaves: let go after AppKit's call that closed it ([release]).
@@ -354,10 +357,17 @@ define_class!(
       }
     }
 
+    /// A tray window closes as it loses the keys, once AppKit is done.
     #[unsafe(method(windowDidResignKey:))]
     fn did_resign_key(&self, _note: &NSNotification) {
-      if let Some(view) = view(self.ivars().id.get()) {
+      let id = self.ivars().id.get();
+      if let Some(view) = view(id) {
         view.focus(false);
+      }
+
+      if shell(|s| s.windows.iter().any(|w| w.id == id && w.tray.is_some())) {
+        tray::window::dismissed(id);
+        defer(move || close(id));
       }
     }
 
@@ -475,9 +485,10 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   let mtm = mtm();
   let size = NSSize::new(cfg.size.w as f64, cfg.size.h as f64);
   let frame = NSRect::new(NSPoint::new(0.0, 0.0), size);
-  let window = match cfg.overlay {
-    Some(_) => overlay::panel(mtm, frame),
-    None => {
+  let window = match (cfg.overlay, cfg.tray) {
+    (Some(_), _) => overlay::panel(mtm, frame),
+    (None, Some(icon)) => panel::panel(mtm, frame, icon),
+    (None, None) => {
       let mut style =
         NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
       style.set(NSWindowStyleMask::Resizable, cfg.resizable);
@@ -513,6 +524,10 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   rt.set_native_menus(true);
   let view = View::new(mtm, frame, rt, cfg.overlay);
   window.setContentView(Some(&view));
+  if cfg.tray.is_some() {
+    panel::round(&view);
+  }
+
   // The title bar over the content, read again before each frame.
   if cfg.unified {
     let bar = titlebar::read(&view, &window);
@@ -533,9 +548,14 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   window.center();
   view.window_changed();
   window.makeFirstResponder(Some(&view));
-  let win = Win { id, window, view, _delegate: delegate, shown: false, overlay: cfg.overlay };
+  let (shown, overlay, tray) = (false, cfg.overlay, cfg.tray);
+  let win = Win { id, window, view, _delegate: delegate, shown, overlay, tray };
   shell(|s| s.windows.push(win));
   shell::opened(id, ty);
+  if cfg.tray.is_some() {
+    tray::window::opened(id);
+  }
+
   if !cfg.hidden {
     front(id);
   }
@@ -545,15 +565,19 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
 
 pub fn front(id: u64) {
   let mtm = mtm();
-  let Some((window, overlay)) = shell(|s| {
+  let Some((window, overlay, tray)) = shell(|s| {
     let w = s.windows.iter_mut().find(|w| w.id == id)?;
-    w.shown = w.overlay.is_none();
-    Some((w.window.clone(), w.overlay))
+    w.shown = w.overlay.is_none() && w.tray.is_none();
+    Some((w.window.clone(), w.overlay, w.tray))
   }) else {
     return;
   };
   if let Some(anchor) = overlay {
     return overlay::show(&window, anchor);
+  }
+
+  if tray.is_some() {
+    return panel::show(&window);
   }
 
   super::app::sync_presence();

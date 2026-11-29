@@ -11,18 +11,20 @@ use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-use windows_sys::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use super::super::panel::{points, scale_at};
 use super::super::{hicon, settings, wide};
 use super::host;
 use super::menu::{Popup, build, track};
 use super::shell::WM_TRAY;
 use crate::Menu;
-use crate::tray::{Set, State, TrayIcon};
+use crate::geom::Rect;
+use crate::tray::{Set, State, TrayIcon, window};
 
 /// `NIN_KEYSELECT`: the icon chosen with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
@@ -140,6 +142,30 @@ impl Tray {
     }
   }
 
+  /// Nothing to change: the callbacks of a click say which it was ([notify]).
+  pub fn clicks(&self) {}
+
+  /// The icon's frame (`Shell_NotifyIconGetRect`) in points of its monitor; in the overflow's
+  /// flyout while hidden there.
+  pub fn frame(&self) -> Option<Rect> {
+    if self.0.detached {
+      return None;
+    }
+
+    let id = NOTIFYICONIDENTIFIER {
+      cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+      hWnd: host(),
+      uID: self.0.id,
+      ..unsafe { std::mem::zeroed() }
+    };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { Shell_NotifyIconGetRect(&id, &mut r) } < 0 {
+      return None;
+    }
+
+    Some(points(r, scale_at(r)))
+  }
+
   /// The notification area has no text beside an icon.
   pub fn set_title(&self, _title: &str) {}
 
@@ -205,6 +231,7 @@ impl Tray {
   /// Opens the menu at `x`, `y` (screen pixels), as a click on the icon does, and runs the app's
   /// callbacks around it.
   fn show(&self, x: i32, y: i32) {
+    window::close_all();
     self.opening();
     let host = host();
     let flags = TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
@@ -249,7 +276,8 @@ fn notify_icon(op: NOTIFY_ICON_MESSAGE, t: &Inner) -> bool {
 }
 
 /// A callback of icon `HIWORD(lp)`: a click or the keyboard opens its menu at the anchor in
-/// `wp`.
+/// `wp`; a left click (or Enter, Space) goes to the app instead once it takes clicks, the right
+/// one (`WM_CONTEXTMENU`, the menu key) still opening the menu.
 pub(super) fn notify(wp: WPARAM, lp: LPARAM) {
   let (event, id) = ((lp & 0xFFFF) as u32, (lp >> 16 & 0xFFFF) as u32);
   if !matches!(event, NIN_SELECT | NIN_KEYSELECT | WM_CONTEXTMENU) {
@@ -257,8 +285,12 @@ pub(super) fn notify(wp: WPARAM, lp: LPARAM) {
   }
 
   let (x, y) = ((wp & 0xFFFF) as i16 as i32, (wp >> 16 & 0xFFFF) as i16 as i32);
-  if let Some(t) = trays().into_iter().find(|t| t.0.id == id) {
-    t.show(x, y);
+  let Some(t) = trays().into_iter().find(|t| t.0.id == id) else { return };
+  match event {
+    NIN_SELECT | NIN_KEYSELECT if t.0.state.clicks() => {
+      t.0.state.clicked(&t, t.frame().unwrap_or_default())
+    }
+    _ => t.show(x, y),
   }
 }
 

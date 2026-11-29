@@ -30,6 +30,11 @@
 //!     `front` places it at its [crate::Anchor] in the work area of the screen with the pointer
 //!     (where the OS lets an app place itself) and shows it without activating anything; a size the
 //!     app asks for keeps it at its anchor;
+//!   - a tray window (`cfg.tray`, [crate::Config::tray_window]): no frame, fixed, over other
+//!     windows, not in the Dock, taskbar or window cycling; `front` places it at the icon's frame
+//!     with `tray::window::place` in the work area of the icon's screen (where the OS lets an app
+//!     place itself) and gives it the keys; as it loses them it calls `tray::window::dismissed(id)`
+//!     and closes; a size the app asks for keeps it at the icon;
 //!   - `set_commands(bar: &dyn Fn(&str) -> commands::Bar)` ([crate::Commands]): the menu bar, `bar`
 //!     called with the app's name, an item of the app's chosen running `crate::shell::chosen` with
 //!     its action's number; Edit's items run the command their key would in the window
@@ -154,8 +159,11 @@
 //!   tooltip)` (nothing on screen, for tests), `set_icon`, `set_tooltip`, `set_menu(&Menu)` (held
 //!   while the menu is open, the last one set when it closes, or the open one changed in place with
 //!   the same items where the OS can: `tray::State::set_menu` says which), `state() -> &State` (the
-//!   app's callbacks too), and for tests `describe() -> Vec<String>`, `opening()`, `closing()`,
-//!   `choose(path: &[usize])`; `available() -> Result<(), String>`.
+//!   app's callbacks too), `clicks()` (a left click goes to `State::clicked` with `frame()` from
+//!   now on, a right one still opening the menu), `frame() -> Option<Rect>` (the icon's, in screen
+//!   points, y down from the main screen's top-left corner), and for tests `describe() ->
+//!   Vec<String>`, `opening()`, `closing()`, `choose(path: &[usize])`; `available() -> Result<(),
+//!   String>`.
 //! - `pub mod hotkey` ([crate::hotkey]): `Hotkeys` with `new(on: OnEdge)` (`on` runs on a thread of
 //!   its own), `set(&mut self, which: usize, Option<Hotkey>) -> Result<(), String>` (place `which`
 //!   < `MAX` from now on, its edges saying `which`; `None`: none there; `Err` when the OS can't

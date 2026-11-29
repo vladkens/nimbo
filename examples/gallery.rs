@@ -154,6 +154,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
+  b("Presentation", "Menu bar extra", "MenuBarExtra(\"Gallery\", systemImage: \"square.grid.2x2\") { … }.menuBarExtraStyle(.window)", "tray.on_click(|main, _, icon| _ = main.open(&Config::new(\"Gallery\", 260.0, 136.0).tray_window(icon), Extra));"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
@@ -1874,17 +1875,19 @@ mod pages {
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
     //! a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips and a
-    //! help style of the gallery's own.
+    //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips, a
+    //! help style of the gallery's own, and the window the gallery's tray icon opens under it.
 
+    use std::cell::Cell;
     use std::time::Duration;
 
     use nimbo::open::Opened;
+    use nimbo::tray::{Tray, TrayIcon};
     use nimbo::{
-      Alert, AlertAnswer, Answer, Bitmap, ButtonRole, CheckboxToggleStyle, ColorScheme,
-      CommandGroupPlacement, Commands, ContentMode, Contents, Dialog, FileDialog, Font,
+      Alert, AlertAnswer, Answer, App, Bitmap, ButtonRole, CheckboxToggleStyle, ColorScheme,
+      CommandGroupPlacement, Commands, Config, ContentMode, Contents, Dialog, FileDialog, Font,
       HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, SegmentedPickerStyle, Shortcut,
-      Style, Tag, TextStyle, TruncationMode, Ui, UserAttentionType, WindowId, grow, px,
+      Style, Tag, TextStyle, TruncationMode, Ui, UserAttentionType, Weight, WindowId, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -1927,6 +1930,60 @@ mod pages {
 
     /// The Open URL block's lines, the latest items.
     const OPENED_SHOWN: usize = 6;
+
+    /// The tray window's size ([Extra]).
+    pub const EXTRA: (f32, f32) = (260.0, 136.0);
+
+    /// A grid of four squares, the gallery's tray icon.
+    const GRID: &str = "M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z";
+
+    thread_local! {
+      /// The tray window's switch and slider: the app's, as the window comes and goes.
+      static SETTINGS: Cell<(bool, f32)> = const { Cell::new((true, 60.0)) };
+      static TRAY: Cell<Option<Tray<Quit>>> = const { Cell::new(None) };
+    }
+
+    /// The tray menu's one item.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Quit;
+
+    /// The window a left click on the gallery's tray icon opens under it, as SwiftUI's
+    /// `MenuBarExtra` with `.window` style; a right click opens the icon's menu.
+    pub struct Extra;
+
+    impl App for Extra {
+      fn view(&mut self, ui: &mut Ui) {
+        let t = ui.theme();
+        ui.col(Style::new().grow().bg(t.bg()), extra);
+      }
+    }
+
+    /// The tray window's content, also the block's picture: a title, a switch and a slider.
+    fn extra(ui: &mut Ui) {
+      let t = ui.theme();
+      let (mut focus, mut level) = SETTINGS.get();
+      let s = Style::new().w(px(EXTRA.0)).h(px(EXTRA.1)).pad(14.0).gap(12.0);
+      ui.col(s, |ui| {
+        ui.text("Gallery", t.label().font(t.font().weight(Weight::Semibold)));
+        ui.toggle(&mut focus, "Focus");
+        ui.slider(&mut level, 0.0..=100.0);
+        ui.text("Right-click the icon for its menu", t.muted());
+      });
+      SETTINGS.set((focus, level));
+    }
+
+    /// The gallery's icon in the menu bar or the tray, with a window under it on a click and
+    /// Quit in its menu: in a window only, never in a shot.
+    pub fn tray() {
+      let tray = Tray::new(TrayIcon::path(18.0, GRID), "Gallery");
+      tray.set_menu(&Menu::new(vec![Item::button(Quit, "Quit Gallery")]));
+      tray.on_item(|main, _, Quit| main.quit());
+      tray.on_click(|main, _, icon| {
+        let cfg = Config::new("Gallery", EXTRA.0, EXTRA.1).tray_window(icon);
+        _ = main.open(&cfg, Extra);
+      });
+      TRAY.set(Some(tray));
+    }
 
     /// What the context menu does.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2266,6 +2323,14 @@ mod pages {
               });
             });
           }),
+          // What a click on the gallery's tray icon opens under it ([Extra]), drawn on the page.
+          "Menu bar extra" => Self::variants(ui, Shown::Alone, |ui| {
+            // Opened as the gallery starts ([tray]): `tray.on_click(|main, _, icon| _ =
+            // main.open(&Config::new("Gallery", …).tray_window(icon), Extra))`.
+            let t = ui.theme();
+            let card = Style::new().radius(10.0).bg(t.bg()).border(1.0, t.line());
+            ui.col(card, extra);
+          }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
             ui.help("Saves it").button("Save");
           }),
@@ -2435,7 +2500,7 @@ mod pages {
   use nimbo::{Align, ControlSize, Style, Ui, grow, px};
 
   pub use self::modifiers::{LOG, WATCHED, Watched};
-  pub use self::presentation::{Close, Track};
+  pub use self::presentation::{Close, EXTRA, Extra, Track, tray};
   use super::{ALERT, Block, DIALOG, Gallery, SIZES};
 
   /// The variants a block shows: itself alone (layout and text, which nothing disables); as it is
@@ -2713,7 +2778,7 @@ use nimbo::{
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
 pub use self::canvas::{PACE_SIZE, PAD, Pace, Pad};
-pub use self::pages::{Close, LOG, Track, WATCHED, Watched};
+pub use self::pages::{Close, EXTRA, Extra, LOG, Track, WATCHED, Watched, tray};
 
 /// The Canvas page's index, after the table's blocks: out of the table and `docs/api.md`.
 pub const CANVAS: usize = BLOCKS.len();
@@ -3160,6 +3225,7 @@ fn main() {
     }
 
     w.with(|g| g.system.read_all());
+    tray();
   });
 }
 

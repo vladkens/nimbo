@@ -1576,3 +1576,25 @@ fn the_drawn_context_menu_shows_its_icons() {
   let light = (0..56).map(|i| img.pixel(copy.x + 8.0 + i as f32 / 4.0, copy.y + copy.h / 2.0));
   assert!(light.into_iter().any(|p| p.iter().take(3).all(|&c| c > 220)), "a white icon");
 }
+
+/// The window the gallery's tray icon opens fills its size with the theme's ground, its switch
+/// switches, and the block's card on the page shows the same, as the app keeps it.
+#[test]
+fn the_menu_bar_extra_keeps_its_settings() {
+  let mut w = Harness::new(Extra, Size::new(EXTRA.0, EXTRA.1), 1.0);
+  w.event(Event::Appearance(Appearance::DARK));
+  w.frame();
+  let ground = px(Theme::PLATES_DARK.bg());
+  assert_eq!(diff(w.render().pixel(2.0, EXTRA.1 - 2.0), ground), 0);
+  let switch =
+    |dump: &str| dump.lines().find(|l| l.contains("Focus")).map(str::trim).map(String::from);
+  let before = switch(&w.a11y());
+  let id = w.find(Role::Switch, "Focus").unwrap_or_else(|| panic!("{}", w.a11y())).id;
+  w.click_id(id);
+  w.frame();
+  let after = switch(&w.a11y());
+  assert_ne!(before, after, "\n{}", w.a11y());
+
+  let h = gallery(page("Menu bar extra"), true);
+  assert_eq!(switch(&h.a11y()), after, "\n{}", h.a11y());
+}

@@ -1,16 +1,16 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The Windows platform: Win32 windows, per-monitor DPI aware (v2), each one's frames drawn by
-//! the CPU renderer into a DIB section and copied to the window with BitBlt, only the tiles that
-//! changed ([Dib]). The message loop sleeps in MsgWaitForMultipleObjectsEx until input, a wake
-//! (the waker posts a message) or a high-resolution waitable timer: the earliest of the windows'
-//! next timers, or while one animates its next frame slot at the refresh rate of the display it
-//! is on, followed as it moves to another or the mode changes. No frames while a window is
-//! minimized; one when it shows again. The windows are kept by handle; a message's handler finds
-//! its own through [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard],
-//! light or dark, the accent and the languages in [settings], the app shell, tray, hotkeys and
-//! launch at login in [app], file dialogs and drops in [files], alerts in [alert], the clipboard
-//! in [clipboard]; then the performance cores, and the DirectWrite text backend ([text]).
+//! The Windows platform: Win32 windows, per-monitor DPI aware (v2), each one's frames drawn by the
+//! CPU renderer into a DIB section and copied to the window with BitBlt, only the tiles that
+//! changed ([Dib]). The message loop sleeps in MsgWaitForMultipleObjectsEx until input, a wake (the
+//! waker posts a message) or a high-resolution waitable timer: the earliest of the windows' next
+//! timers, or while one animates its next frame slot at the refresh rate of the display it is on,
+//! followed as it moves to another or the mode changes. No frames while a window is minimized; one
+//! when it shows again. The windows are kept by handle; a message's handler finds its own through
+//! [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard], light or dark, the
+//! accent and the languages in [settings], tray windows in [panel], the app shell, tray, hotkeys
+//! and launch at login in [app], file dialogs and drops in [files], alerts in [alert], the
+//! clipboard in [clipboard]; then the performance cores, and the DirectWrite text backend ([text]).
 
 mod alert;
 mod app;
@@ -21,6 +21,7 @@ mod files;
 pub mod image;
 mod input;
 mod keyboard;
+mod panel;
 mod settings;
 pub mod text;
 
@@ -190,6 +191,8 @@ struct Window {
   hidden: bool,
   /// An overlay ([Config::overlay]): a layered window, placed by [place].
   overlay: Option<Anchor>,
+  /// A tray window's icon ([panel]).
+  tray: Option<Rect>,
   /// While animating, frames come a refresh of the display apart: the display it is on.
   pace: Pace,
   monitor: HMONITOR,
@@ -685,6 +688,14 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       send_or_wait([Event::Mods(Modifiers::empty()), Event::Focus(false)]);
       0
     }
+
+    WM_ACTIVATE => {
+      if wp & 0xFFFF == WA_INACTIVE as usize {
+        panel::deactivated(hwnd);
+      }
+
+      def()
+    }
     m if settings::changed(m, lp) => {
       with(|w| w.restyle());
       def()
@@ -737,6 +748,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
       let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
       (WS_POPUP, ex | WS_EX_TOPMOST)
     }
+    _ if cfg.tray.is_some() => panel::STYLE,
     (None, true) => (WS_OVERLAPPEDWINDOW, 0),
     (None, false) => (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0),
   };
@@ -789,6 +801,10 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
 
   // Told when the taskbar makes its button, to put the app's count on it.
   app::badge::listen(hwnd);
+  if cfg.tray.is_some() {
+    panel::round(hwnd);
+  }
+
   // No input method until a text field takes it.
   input::ime_off(hwnd);
   let drops = files::register(hwnd);
@@ -826,6 +842,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     // Opened hidden ([Config::hidden]): no frames until it shows ([shown]).
     hidden: cfg.hidden,
     overlay: cfg.overlay,
+    tray: cfg.tray,
     pace: Pace::new(refresh(hwnd)),
     monitor: unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) },
     trace: std::env::var_os("NIMBO_TRACE").is_some(),

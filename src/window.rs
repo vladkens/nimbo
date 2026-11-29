@@ -99,6 +99,8 @@ pub struct Config {
   pub(crate) png_icon: Option<Png>,
   /// The app's catalogs ([Config::localizations]).
   pub(crate) localizations: Localizations,
+  /// A tray window and its icon's frame ([Config::tray_window]); `None` for any other.
+  pub(crate) tray: Option<Rect>,
 }
 
 impl Config {
@@ -120,6 +122,7 @@ impl Config {
       icon,
       png_icon: None,
       localizations: &[],
+      tray: None,
     }
   }
 
@@ -252,6 +255,15 @@ impl Config {
   /// and may focus and stack as any window.
   pub const fn overlay(self, anchor: Anchor) -> Self {
     Self { overlay: Some(anchor), resizable: false, ..self }
+  }
+
+  /// A window at a tray icon, as SwiftUI's `MenuBarExtra` with `.window` style: at `icon`, the
+  /// frame [Tray::on_click](crate::tray::Tray::on_click) gives, under a menu bar's icon, above a
+  /// taskbar's; no title bar, fixed, over the other windows, out of the Dock and the taskbar. It
+  /// takes the keys as it shows and closes as it loses them, as a menu does, the app keeping what
+  /// it shows. Wayland places no window: it opens on XWayland, else where the compositor puts it.
+  pub const fn tray_window(self, icon: Rect) -> Self {
+    Self { tray: Some(icon), resizable: false, ..self }
   }
 }
 

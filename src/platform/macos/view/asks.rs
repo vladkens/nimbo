@@ -13,7 +13,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::super::app::menu::popup;
 use super::super::input::{button, flags_mods};
-use super::super::{alert, files, overlay};
+use super::super::{alert, files, overlay, panel};
 use super::View;
 use crate::app::Event;
 use crate::scene::{Point, Size};
@@ -162,6 +162,8 @@ impl View {
     if let Some(anchor) = self.ivars().overlay.get() {
       overlay::place(&window, anchor, false);
     }
+
+    panel::place(&window);
   }
 }
 

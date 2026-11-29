@@ -12,10 +12,10 @@
 //! live resize never stretches. Nothing runs while idle or minimized: timers are GLib timeouts, a
 //! wake from another thread an idle source. Input is in [input] (keys in [keys]), light or dark and
 //! the languages in [settings], the text stack in [text] (fontconfig, FreeType, HarfBuzz), overlays
-//! in [overlay], file panels and drops in [files], alerts in [alert], the clipboard in [clipboard],
-//! context menus in [app::gtk_menu]. GTK 3 scales by whole numbers only; the desktop's text scale
-//! zooms all we draw on top of that, fractionally ([settings::zoom]): points are GTK's units over
-//! it.
+//! in [overlay], tray windows in [panel], file panels and drops in [files], alerts in [alert], the
+//! clipboard in [clipboard], context menus in [app::gtk_menu]. GTK 3 scales by whole numbers only;
+//! the desktop's text scale zooms all we draw on top of that, fractionally ([settings::zoom]):
+//! points are GTK's units over it.
 //!
 //! Windows open and close on demand while GTK's main loop runs ([app] has the loop, the tray,
 //! the hotkeys and launch at login): each callback carries its window's id, set as the current
@@ -34,6 +34,7 @@ pub mod image;
 mod input;
 mod keys;
 mod overlay;
+mod panel;
 mod settings;
 pub mod text;
 
@@ -229,8 +230,8 @@ struct Win {
   renderer: Renderer,
   window: P,
   area: P,
-  /// The box holding the area and the menu bar over it ([app::bar]), null for an overlay, and
-  /// the bar, null for none.
+  /// The box holding the area and the menu bar over it ([app::bar]), null for an overlay or a tray
+  /// window, and the bar, null for none.
   column: P,
   bar: P,
   /// The frame shown, a cairo image surface, also in the window's [Slot]: painted even while
@@ -443,6 +444,10 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
       overlay::setup(window, anchor, zoom);
     }
 
+    if let Some(icon) = cfg.tray {
+      panel::setup(window, id, icon);
+    }
+
     let area = (g.gtk_drawing_area_new)();
     (g.gtk_window_set_title)(window, title.as_ptr());
     // X11's `_NET_WM_ICON`; Wayland has no such request (the `.desktop` entry's icon shows).
@@ -454,13 +459,13 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
       (g.g_object_unref)(pixbuf);
     }
 
-    // A window's area in a box under the menu bar; an overlay's alone.
-    let column = match cfg.overlay {
-      Some(_) => {
+    // A window's area in a box under the menu bar; an overlay's or a tray window's alone.
+    let column = match cfg.overlay.is_some() || cfg.tray.is_some() {
+      true => {
         (g.gtk_container_add)(window, area);
         null_mut()
       }
-      None => app::bar::wrap(window, area),
+      false => app::bar::wrap(window, area),
     };
 
     let bar = if column.is_null() { null_mut() } else { app::bar::put(id, column, null_mut()) };
@@ -561,8 +566,12 @@ fn front(id: u64) {
   }) else {
     return;
   };
-  if let (Some(anchor), Ok((size, zoom))) = (overlay, size) {
-    overlay::place(window, size, anchor, true, zoom);
+  if let Ok((size, zoom)) = size {
+    if let Some(anchor) = overlay {
+      overlay::place(window, size, anchor, true, zoom);
+    }
+
+    panel::place(id, size, zoom);
   }
 
   let token = overlay.is_none().then(activation_token).flatten();
@@ -579,6 +588,7 @@ fn front(id: u64) {
       connect_id(clock, c"layout", on_layout as Fp, AFTER, id);
       connect_id(clock, c"after-paint", on_after_paint as Fp, 0, id);
       as_window(id, || with((), |w| w.input.realized((g.gtk_widget_get_window)(area))));
+      panel::activate(id);
       // Shown for the first time, it comes in front as any new window: presenting it as well
       // has Wayland compositors (sway) place it twice, the pointer losing it.
       return;

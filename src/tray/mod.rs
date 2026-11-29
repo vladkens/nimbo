@@ -11,6 +11,7 @@
 //! | title | the NSStatusItem's | none | `XAyatanaLabel`, where the panel shows it |
 //! | menu | NSMenu | `TrackPopupMenu` | `com.canonical.dbusmenu` |
 //! | opens on | a click | a left or right click | as the panel shows menus (KDE: a click) |
+//! | [Tray::on_click] | a left click, the item's frame | `NIN_SELECT`, `Shell_NotifyIconGetRect` | `Activate(x, y)`, its point (GNOME: a double click) |
 //!
 //! A Linux panel shows the item only with a StatusNotifierItem host: KDE Plasma, Xfce, LXQt,
 //! Cinnamon and MATE have one, GNOME only with the AppIndicator extension (Ubuntu ships it on).
@@ -19,13 +20,17 @@
 
 #[cfg(any(test, not(target_os = "macos")))]
 mod icon;
+pub(crate) mod window;
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 
+use crate::geom::Rect;
 pub use crate::menu::LABEL;
 use crate::platform::tray as imp;
+#[cfg(doc)]
+use crate::{Config, Window};
 use crate::{Error, Main, Menu, svg};
 
 /// The icon, a template: only its alpha counts, and the OS's colour fills it (macOS tints it
@@ -89,6 +94,7 @@ impl TrayIcon {
 
 type OnMenu = Box<dyn FnMut(&mut Main, &imp::Tray)>;
 type OnItem = Box<dyn FnMut(&mut Main, &imp::Tray, usize)>;
+type OnClick = Box<dyn FnMut(&mut Main, &imp::Tray, Rect)>;
 /// A menu's actions by number ([Menu::tagged]), of the app's type.
 type Actions = Option<Box<dyn Any>>;
 
@@ -109,6 +115,7 @@ pub(crate) struct State {
   on_open: RefCell<Option<OnMenu>>,
   on_close: RefCell<Option<OnMenu>>,
   on_item: RefCell<Option<OnItem>>,
+  on_click: RefCell<Option<OnClick>>,
   open: Cell<bool>,
   shown: RefCell<Option<Menu<usize>>>,
   built: RefCell<Actions>,
@@ -153,6 +160,22 @@ impl State {
       f(&mut Main::here(), tray, n);
       self.on_item.borrow_mut().get_or_insert(f);
     }
+  }
+
+  /// A left click goes to the app ([Tray::on_click]), not to the menu.
+  pub fn clicks(&self) -> bool {
+    self.on_click.borrow().is_some()
+  }
+
+  /// A left click on the icon at `frame`: the tray windows close, and the app's [Tray::on_click]
+  /// runs unless one of this tray's was open ([window::clicked]).
+  pub fn clicked(&self, tray: &imp::Tray, frame: Rect) {
+    window::clicked(self as *const State as usize, || {
+      if let Some(mut f) = self.on_click.take() {
+        f(&mut Main::here(), tray, frame);
+        self.on_click.borrow_mut().get_or_insert(f);
+      }
+    });
   }
 
   pub fn set_open(&self, open: bool) {
@@ -266,6 +289,27 @@ impl<A: Clone + PartialEq + 'static> Tray<A> {
     *self.0.state().on_close.borrow_mut() = Some(Box::new(run));
   }
 
+  /// `f` runs on a left click on the icon instead of the menu, with the icon's frame
+  /// ([Tray::frame]): the place for a window at the icon ([Config::tray_window]), as SwiftUI's
+  /// `MenuBarExtra` with `.window` style. A right click (Control-click too on macOS) still opens
+  /// the menu; a click while this tray's window shows closes it, `f` not running. Set it as the
+  /// tray is made: a Linux panel reads whether a click opens the menu as the item shows. GNOME's
+  /// AppIndicator opens the menu on a click whatever the item says, and calls `f` on a double one.
+  pub fn on_click(&self, mut f: impl FnMut(&mut Main, &Tray<A>, Rect) + 'static) {
+    let run = move |main: &mut Main, tray: &imp::Tray, frame: Rect| {
+      f(main, &Tray(tray.clone(), PhantomData), frame)
+    };
+    *self.0.state().on_click.borrow_mut() = Some(Box::new(run));
+    self.0.clicks();
+  }
+
+  /// The icon's frame in screen points (y down from the main screen's top-left corner), as
+  /// [Tray::on_click] gives it: macOS the status item's, Windows the notification icon's (in the
+  /// overflow while hidden there), Linux the point of the last click, the panel's only word.
+  pub fn frame(&self) -> Option<Rect> {
+    self.0.frame()
+  }
+
   /// `f` runs with the action of the item chosen as the menu closes: a menu it sets waits for
   /// the menu to close, as one set while it is open.
   pub fn on_item(&self, mut f: impl FnMut(&mut Main, &Tray<A>, A) + 'static) {
@@ -313,6 +357,11 @@ impl<A: Clone + PartialEq + 'static> Tray<A> {
   /// Does what the OS does as the menu closes.
   pub fn closing(&self) {
     self.0.closing();
+  }
+
+  /// Does what the OS does on a left click on the icon (at `frame`).
+  pub fn click(&self, frame: Rect) {
+    self.0.state().clicked(&self.0, frame);
   }
 
   /// Chooses the item at `path` (indices into the menu, then its submenus).

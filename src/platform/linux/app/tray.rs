@@ -16,7 +16,10 @@
 //! and 44 px) is the fallback for a host that reads no names, white on a dark appearance or
 //! GNOME (its top bar is dark in either), black on a light one, painted again as the appearance
 //! changes ([repaint]).
-//! `ItemIsMenu`: a click opens the menu. Panels ask `AboutToShow` as it opens
+//! `ItemIsMenu`: a click opens the menu; once the app takes clicks
+//! ([crate::tray::Tray::on_click]) it is false, and `Activate(x, y)` (a left click) goes to the
+//! app with its point, the menu opening on a right click as the host shows it (`ContextMenu`
+//! fails, so it does). Panels ask `AboutToShow` as it opens
 //! ([crate::tray::Tray::on_open] runs then) and fetch the layout; a menu set while it is open
 //! waits until it closes (`Event` "closed" on the root, or a click), until the host fetches it
 //! whole, or at the latest until it opens next, as hosts don't all send "closed". Each menu set
@@ -34,7 +37,8 @@ use super::super::dbus::{self, Gv, V, VTable};
 use super::super::dl::fns;
 use super::super::{Fp, P, S, connect, lib, load, settings};
 use super::menu::{self, nodes};
-use crate::tray::{Set, State, TrayIcon};
+use crate::geom::Rect;
+use crate::tray::{Set, State, TrayIcon, window};
 use crate::{Menu, paths, platform};
 
 const SNI: &str = "org.kde.StatusNotifierItem";
@@ -121,6 +125,8 @@ struct Inner {
   /// none.
   title: RefCell<String>,
   menu: RefCell<Menu<usize>>,
+  /// The point of the last click ([Tray::frame]).
+  clicked: Cell<Option<Rect>>,
   revision: Cell<u32>,
   /// What the menu's numbers ([menu::nodes]) are past the root's on the bus.
   base: Cell<i32>,
@@ -169,6 +175,7 @@ impl Tray {
       tooltip: RefCell::new(tooltip.into()),
       title: RefCell::default(),
       menu: RefCell::default(),
+      clicked: Cell::new(None),
       revision: Cell::new(1),
       base: Cell::new(0),
       state: State::default(),
@@ -266,6 +273,28 @@ impl Tray {
     }
   }
 
+  /// A left click goes to the app from now on: `ItemIsMenu` turns false, which a host reads as
+  /// the item shows (and Plasma as it changes), so it calls `Activate` instead of the menu.
+  pub fn clicks(&self) {
+    let changed = V::dict(vec![("ItemIsMenu", V::B(false))]);
+    let args = V::Tuple(vec![V::s(SNI), changed, V::Array("s", Vec::new())]);
+    self.emit(SNI_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", args);
+  }
+
+  /// The point the last click came with: a panel tells no frame.
+  pub fn frame(&self) -> Option<Rect> {
+    self.0.clicked.get()
+  }
+
+  /// `Activate` at `x`, `y` (the panel's pixels): a left click, the app's from its point in
+  /// points.
+  fn activate(&self, x: i32, y: i32) {
+    let z = settings::zoom();
+    let frame = Rect::new(x as f32 / z, y as f32 / z, 0.0, 0.0);
+    self.0.clicked.set(Some(frame));
+    self.0.state.clicked(self, frame);
+  }
+
   /// Serves `menu` from now on, a new revision the host is told of. The same items keep their
   /// ids: KDE sends the click after saying the menu closed, which builds the menu set meanwhile;
   /// it keeps the submenus it fetched by id, so each kept one is updated too.
@@ -331,6 +360,7 @@ impl Tray {
         self.closed();
       }
       "closed" if id == 0 => self.closed(),
+      "opened" if id == 0 => window::close_all(),
       _ => {}
     }
   }
@@ -392,7 +422,7 @@ impl Tray {
         let tip = V::S(self.0.tooltip.borrow().clone());
         Some(V::Tuple(vec![V::s(""), V::Array("(iiay)", Vec::new()), tip, V::s("")]))
       }
-      (SNI, "ItemIsMenu") => Some(V::B(true)),
+      (SNI, "ItemIsMenu") => Some(V::B(!self.0.state.clicks())),
       (SNI, "Menu") => Some(V::O(MENU_PATH.into())),
       (MENU, "Version") => Some(V::U(3)),
       (MENU, "TextDirection") => s("ltr"),
@@ -408,6 +438,10 @@ impl Tray {
     let out = match (iface, method) {
       // A host shows the menu itself when the item can't do these (Plasma calls `Activate` on
       // a click whatever `ItemIsMenu` says, and opens the menu when it fails).
+      (SNI, "Activate") if self.0.state.clicks() => {
+        dbus::reply(inv, V::Tuple(Vec::new()));
+        return self.activate(args.child(0).i32(), args.child(1).i32());
+      }
       (SNI, "Activate" | "ContextMenu") => {
         return dbus::fail(inv, "org.freedesktop.DBus.Error.NotSupported", "the menu opens");
       }

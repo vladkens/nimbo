@@ -120,6 +120,11 @@ pub(crate) fn opened(id: u64, ty: TypeId) {
   hooks(|h| h.windows.push((id, ty, None)));
 }
 
+/// Window `id` is open.
+pub(crate) fn is_open(id: u64) -> bool {
+  type_of(id).is_some()
+}
+
 /// The type of window `id`'s app; `None` once it closed.
 fn type_of(id: u64) -> Option<TypeId> {
   hooks(|h| h.windows.iter().find(|w| w.0 == id).map(|w| w.1))

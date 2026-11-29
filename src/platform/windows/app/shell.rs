@@ -33,12 +33,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
-use super::super::{Timer, create, run_loop, settings, show_overlay, wide, with_window};
+use super::super::{Timer, create, panel, run_loop, settings, show_overlay, wide, with_window};
 use super::{badge, bar, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
+use crate::tray::window;
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
@@ -341,6 +342,10 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
     s.next
   });
   shell::opened(id, ty);
+  if cfg.tray.is_some() {
+    window::opened(id);
+  }
+
   if !cfg.hidden {
     front(id);
   }
@@ -352,12 +357,21 @@ fn hwnd(id: u64) -> Option<HWND> {
   shell(|s| s.windows.iter().find(|w| w.0 == id).map(|w| w.1))
 }
 
+/// The id of window `hwnd`.
+pub(in super::super) fn id(hwnd: HWND) -> Option<u64> {
+  shell(|s| s.windows.iter().find(|w| w.1 == hwnd).map(|w| w.0))
+}
+
 /// Shows the window, restored if minimized, and asks for the foreground (which Windows grants
 /// when the app has it or the user just used it: a tray menu, not a hotkey from the background).
 pub fn front(id: u64) {
   let Some(hwnd) = hwnd(id) else { return };
   if let Some(anchor) = with_window(hwnd, |w| w.overlay).flatten() {
     return show_overlay(hwnd, anchor);
+  }
+
+  if with_window(hwnd, |w| w.tray.is_some()) == Some(true) {
+    return panel::show(hwnd);
   }
 
   let show = if unsafe { IsIconic(hwnd) } != 0 { SW_RESTORE } else { SW_SHOW };

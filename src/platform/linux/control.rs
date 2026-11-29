@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use super::display::wayland;
 use super::dl::fns;
 use super::{
-  FALSE, Fp, P, Win, app, as_window, busy, gtk, gtk_px, id_of, lib, overlay, settings, with,
+  FALSE, Fp, P, Win, app, as_window, busy, gtk, gtk_px, id_of, lib, overlay, panel, settings, with,
 };
 use crate::Anchor;
 use crate::app::Event;
@@ -237,6 +237,7 @@ impl Win {
       overlay::place(self.window, size, anchor, false, self.zoom);
     }
 
+    panel::place(self.id, size, self.zoom);
     self.rt.redraw();
   }
 }

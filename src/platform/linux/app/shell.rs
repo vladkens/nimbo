@@ -25,6 +25,7 @@ use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
+use crate::tray::window;
 use crate::window::{Control, WindowState};
 use crate::{Config, shell};
 
@@ -54,6 +55,10 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
 pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   let id = super::super::open(cfg, app).unwrap_or_else(|e| panic!("nimbo: the window title: {e}"));
   shell::opened(id, ty);
+  if cfg.tray.is_some() {
+    window::opened(id);
+  }
+
   id
 }
 

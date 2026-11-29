@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::{Window, app, place, wide, with, with_window};
+use super::{Window, app, panel, place, wide, with, with_window};
 use crate::app::Event;
 use crate::platform::points;
 use crate::scene::{Point, Size};
@@ -125,6 +125,7 @@ pub(super) fn apply_resize(hwnd: HWND) -> bool {
     place(hwnd, anchor, false);
   }
 
+  panel::place(hwnd);
   true
 }
 
