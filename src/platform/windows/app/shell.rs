@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
 use super::super::{Timer, create, panel, run_loop, settings, show_overlay, wide, with_window};
-use super::{badge, bar, hardware, host, paste, session, tray};
+use super::{badge, bar, displays, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
@@ -248,6 +248,7 @@ fn later(delay: Duration, f: Job) {
 /// The shell's window: posted work, delays, the tray, the app coming to the front, power and the
 /// session, colour changes.
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+  displays::changed(msg, wp);
   match msg {
     WM_POST => {
       // SAFETY: `post` boxed it for this message, which is taken once.

@@ -9,13 +9,14 @@
 //! user's folders ([known_folder]), the OS's version ([os_version]), the console of the command
 //! line ([attach_console]), secrets in Credential Manager ([keychain]), the uninstall's retries
 //! ([uninstall]) and a microphone's transport, the lid and their changes ([hardware]), with the
-//! session's sleep and lock ([session]) and the network ([network]).
+//! session's sleep and lock ([session]), the network ([network]) and the displays ([displays]).
 
 pub mod activity;
 pub mod autostart;
 pub mod badge;
 pub mod bar;
 pub mod desktop;
+pub(super) mod displays;
 pub mod focus;
 pub mod hardware;
 pub mod hotkey;

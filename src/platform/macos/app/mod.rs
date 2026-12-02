@@ -9,11 +9,12 @@
 //! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
 //! pasteboard for a paste ([paste]), what an uninstall resets ([uninstall]), and a microphone's
 //! transport and the lid and their changes ([hardware]), with the session's sleep and lock
-//! ([session]) and the network ([network]).
+//! ([session]), the network ([network]) and the displays ([displays]).
 
 pub mod activity;
 pub mod autostart;
 pub mod desktop;
+mod displays;
 pub mod focus;
 pub mod hardware;
 pub mod hotkey;

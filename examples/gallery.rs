@@ -176,6 +176,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
+  b("Modifiers", "Displays", "NSScreen.screens: .frame, .visibleFrame, .backingScaleFactor, .localizedName; NSApplication.didChangeScreenParametersNotification (AppKit; SwiftUI's DisplayProxy is a placement's)", "for d in system::displays() { … d.visible_frame … }\nEvent::System(Change::Displays) => self.displays = system::displays()"),
   b("Modifiers", "Draggable", ".draggable(fileURL); .draggable(\"Hello\"); .draggable(image)", "ui.draggable(sunset_file()).row(chip, |ui| { … })\nui.draggable(\"Hello from nimbo\").row(chip, |ui| …)\nui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)"),
 ];
 }
@@ -1574,7 +1575,7 @@ mod pages {
 
     use nimbo::a11y::{AccessibilityNotification, AccessibilityTraits, LabeledPairRole};
     use nimbo::defaults::AppStorage;
-    use nimbo::system::{self, Change};
+    use nimbo::system::{self, Change, Display};
     use nimbo::{
       Align, Binding, CheckboxToggleStyle, Color, Command, Cursor, Enabled, EnvironmentValue, Icon,
       Id, Point, Shortcut, Style, Tone, Transfer, Ui, px,
@@ -1583,9 +1584,9 @@ mod pages {
     use super::super::SUNSET_PNG;
     use super::{Gallery, Shown};
 
-    /// The system's changes the gallery watches, which its block shows.
-    pub const WATCHED: [Change; 4] =
-      [Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network];
+    /// The system's changes the gallery watches, which its blocks show.
+    pub const WATCHED: [Change; 5] =
+      [Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network, Change::Displays];
     /// The changes the block lists, the last ones.
     pub const LOG: usize = 8;
 
@@ -1598,19 +1599,25 @@ mod pages {
       pub log: Vec<(Duration, &'static str)>,
       /// How a state is read again: [system::screen_locked] and [system::online]; a fake in tests.
       pub read: fn(Change) -> Option<bool>,
+      /// The displays block's, read again on each [Change::Displays].
+      pub displays: Vec<Display>,
+      /// How they are read: [system::displays]; a fake in tests.
+      pub list: fn() -> Vec<Display>,
     }
 
     impl Default for Watched {
       fn default() -> Self {
-        Self { locked: None, online: None, log: Vec::new(), read }
+        let (displays, list) = (Vec::new(), system::displays);
+        Self { locked: None, online: None, log: Vec::new(), read, displays, list }
       }
     }
 
     impl Watched {
-      /// Both states read, as watching starts.
+      /// Both states and the displays read, as watching starts.
       pub fn read_all(&mut self) {
         self.locked = (self.read)(Change::ScreenLock);
         self.online = (self.read)(Change::Network);
+        self.displays = (self.list)();
       }
 
       /// `change` came `at`: its state read again, and it logged.
@@ -1627,6 +1634,10 @@ mod pages {
           }
           Change::Sleep => "Sleep",
           Change::Wake => "Wake",
+          Change::Displays => {
+            self.displays = (self.list)();
+            "Displays"
+          }
           _ => "Other",
         };
 
@@ -1866,6 +1877,25 @@ mod pages {
 
               for (at, said) in &s.log {
                 ui.text(format_args!("{:.1} s · {said}", at.as_secs_f32()), t.muted());
+              }
+            });
+          }),
+
+          // Each display as the OS lays it out, read again as one comes, goes or moves.
+          "Displays" => Self::variants(ui, Shown::Alone, |ui| {
+            // Read as the gallery starts and in `Gallery::event`, on
+            // `Event::System(Change::Displays) => self.displays = system::displays()`.
+            let t = ui.theme();
+            ui.col(Style::new().gap(4.0), |ui| {
+              if self.system.displays.is_empty() {
+                ui.text("No display read", t.muted());
+              }
+
+              for d in &self.system.displays {
+                let (f, v) = (d.frame, d.visible_frame);
+                ui.text(format_args!("{} · @{}x", d.name, d.scale), t.label());
+                let at = format!("{} × {} at {}, {}", f.w, f.h, f.x, f.y);
+                ui.text(format_args!("{at} · windows in {} × {}", v.w, v.h), t.muted());
               }
             });
           }),
@@ -2831,10 +2861,10 @@ use nimbo::activity::Activity;
 use nimbo::desktop::{self, DocumentType, Launcher};
 use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
-use nimbo::system::Change;
+use nimbo::system::{Change, Display};
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
-  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy,
+  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Rect,
   Selection, Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
 };
 
@@ -3333,6 +3363,26 @@ fn opened(main: &mut Main, id: WindowId, items: Vec<Opened>) {
 
 /// Runs the menu bar's action `a` on the gallery in window `id`; while the window is busy (a
 /// nested loop), from the main loop once it is free.
+/// The displays block's laptop screen, its menu bar above its windows.
+fn laptop() -> Display {
+  let mut d = Display::default();
+  d.name = "Built-in Retina Display".into();
+  (d.frame, d.visible_frame) =
+    (Rect::new(0.0, 0.0, 1512.0, 982.0), Rect::new(0.0, 33.0, 1512.0, 949.0));
+  d.scale = 2.0;
+  d
+}
+
+/// The displays block's monitor, to the laptop's left and higher.
+fn monitor() -> Display {
+  let mut d = Display::default();
+  d.name = "DELL U2720Q".into();
+  (d.frame, d.visible_frame) =
+    (Rect::new(-2560.0, -458.0, 2560.0, 1440.0), Rect::new(-2560.0, -458.0, 2560.0, 1440.0));
+  d.scale = 1.0;
+  d
+}
+
 fn chosen(main: &mut Main, id: WindowId, a: Track) {
   let Some(w) = main.window::<Gallery>(id) else { return };
   if w.with(|g| g.chose(a)).is_none() {
@@ -3483,6 +3533,11 @@ pub fn stage(h: &mut Harness<Gallery>) {
         h.wait(Duration::from_secs_f32(after));
         h.event(Event::System(change));
       }
+    }
+    // The harness reads no displays: a laptop's screen with a monitor to its left.
+    Some("Displays") => {
+      h.app_mut().system.list = || vec![laptop(), monitor()];
+      h.app_mut().system.read_all();
     }
     Some("Time and relative date") => h.app_mut().now = DateTime::new(START, 9, 41, 5),
     _ => {}

@@ -10,14 +10,15 @@
 //! where it has one ([vkbd]); the tray, the portals and the file manager speak D-Bus through GIO
 //! ([super::dbus]); what an uninstall removes ([uninstall]); secrets in the Secret Service
 //! ([keychain]); the lid and the audio inputs' changes ([hardware]), with the session's sleep and
-//! lock ([session]) and the network ([network]); the OS's name and version from its `os-release`
-//! ([os_version]).
+//! lock ([session]), the network ([network]) and the displays ([displays]); the OS's name and
+//! version from its `os-release` ([os_version]).
 
 pub mod activity;
 pub mod autostart;
 pub(super) mod bar;
 mod datactl;
 pub mod desktop;
+mod displays;
 pub mod focus;
 mod grab;
 pub(super) mod gtk_menu;
