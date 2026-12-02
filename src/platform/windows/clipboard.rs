@@ -1,22 +1,30 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The clipboard of a window ([WinClipboard]), opened for it: plain text (`CF_UNICODETEXT`),
-//! HTML (`HTML Format`, its header of byte offsets around the fragment: [cf_html], [fragment])
-//! and an image (the registered `PNG`, as browsers, Office and Paint put it, with a `CF_DIB`
-//! beside it for the apps that take only a bitmap: [dib]; a `CF_DIB` alone read as a BMP file:
-//! [bmp]), every type in one write.
+//! The clipboard of a window ([WinClipboard]), opened for it: files (`CF_HDROP`: [drop_files],
+//! with `Preferred DropEffect` a copy, as Explorer's Copy puts them), plain text
+//! (`CF_UNICODETEXT`), HTML (`HTML Format`, its header of byte offsets around the fragment:
+//! [cf_html], [fragment]) and an image (the registered `PNG`, as browsers, Office and Paint put
+//! it, with a `CF_DIB` beside it for the apps that take only a bitmap: [dib]; a `CF_DIB` alone
+//! read as a BMP file: [bmp]), every type in one write; a drag's data object holds the same
+//! ([formats]).
 
-use windows_sys::Win32::Foundation::HWND;
+use std::os::windows::ffi::OsStrExt;
+
+use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::System::DataExchange::{EmptyClipboard, IsClipboardFormatAvailable};
+use windows_sys::Win32::System::Ole::{CF_HDROP, DROPEFFECT_COPY};
+use windows_sys::Win32::UI::Shell::DROPFILES;
 
 use super::app::paste::{self, Open};
 use super::{CF_TEXT_UTF16, image, wide};
-use crate::clipboard::{Clipboard, Contents, Sealed};
+use crate::clipboard::{Clipboard, Sealed};
+use crate::transfer::Transfer;
 
 /// `CF_DIB`: a `BITMAPINFO` and its pixels.
 const CF_DIB: u32 = 8;
 const HTML: &str = "HTML Format";
 const PNG: &str = "PNG";
+const EFFECT: &str = "Preferred DropEffect";
 /// `BI_BITFIELDS`, `BI_ALPHABITFIELDS`: the masks after a `BITMAPINFOHEADER`, 3 or 4.
 const BITFIELDS: [u32; 2] = [3, 6];
 
@@ -58,25 +66,13 @@ impl Clipboard for WinClipboard {
     }
   }
 
-  fn write(&mut self, contents: Contents) {
-    // Decoded before the clipboard opens: other apps wait for it while it is open.
-    let decoded = contents.png.as_ref().and_then(|file| image::decode(file, u32::MAX).ok());
+  fn write(&mut self, item: Transfer) {
+    // Made before the clipboard opens (the PNG decoded): other apps wait for it while it is open.
+    let formats = formats(&item);
     let Some(_open) = Open::by(self.owner as HWND) else { return };
     unsafe { EmptyClipboard() };
-    if let Some(text) = &contents.text {
-      paste::set(CF_TEXT_UTF16, &paste::utf16_bytes(&wide(text)));
-    }
-
-    if let Some(html) = &contents.html {
-      paste::set(paste::format(HTML), &cf_html(html));
-    }
-
-    if let Some(file) = &contents.png {
-      paste::set(paste::format(PNG), file);
-    }
-
-    if let Some((w, h, px)) = decoded {
-      paste::set(CF_DIB, &dib(w, h, &px));
+    for (format, data) in formats {
+      paste::set(format, &data);
     }
   }
 
@@ -90,6 +86,45 @@ impl Clipboard for WinClipboard {
 pub fn clipboard() -> Option<impl Clipboard> {
   let host = super::app::host();
   (!host.is_null()).then(|| WinClipboard::new(host))
+}
+
+/// The formats of `t` with their bytes, a copy's and a drag's: the files and their copy effect,
+/// the text, the HTML, the PNG and a bitmap decoded from it.
+pub(super) fn formats(t: &Transfer) -> Vec<(u32, Vec<u8>)> {
+  let mut out = Vec::new();
+  if !t.files.is_empty() {
+    out.push((CF_HDROP.into(), drop_files(t)));
+    out.push((paste::format(EFFECT), DROPEFFECT_COPY.to_le_bytes().to_vec()));
+  }
+
+  if let Some(text) = &t.text {
+    out.push((CF_TEXT_UTF16, paste::utf16_bytes(&wide(text))));
+  }
+
+  if let Some(html) = &t.html {
+    out.push((paste::format(HTML), cf_html(html)));
+  }
+
+  if let Some(file) = &t.png {
+    out.push((paste::format(PNG), file.to_vec()));
+    if let Ok((w, h, px)) = image::decode(file, u32::MAX) {
+      out.push((CF_DIB, dib(w, h, &px)));
+    }
+  }
+
+  out
+}
+
+/// `CF_HDROP`'s bytes: a `DROPFILES` header, then each path in UTF-16 with its NUL, and a NUL
+/// after the last.
+fn drop_files(t: &Transfer) -> Vec<u8> {
+  let head =
+    DROPFILES { pFiles: size_of::<DROPFILES>() as u32, pt: POINT { x: 0, y: 0 }, fNC: 0, fWide: 1 };
+  // SAFETY: DROPFILES is plain data of its size.
+  let head: [u8; size_of::<DROPFILES>()] = unsafe { std::mem::transmute(head) };
+  let paths = t.files.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0]));
+  let units = paths.chain([0]).flat_map(u16::to_le_bytes);
+  head.into_iter().chain(units).collect()
 }
 
 /// The text of UTF-16 `units` up to the first NUL, or all of them without one.
@@ -227,7 +262,7 @@ mod tests {
     assert_eq!(unsafe { GetClipboardOwner() }, hwnd, "the window owns what it wrote");
 
     let png = include_bytes!("../../../tests/images/quadrants.png");
-    c.write(Contents::new().html("<b>ünï</b>").text("ünï").png(png.to_vec()));
+    c.write(Transfer::new().html("<b>ünï</b>").text("ünï").png(&png[..]));
     assert_eq!(c.read().as_deref(), Some("ünï"));
     assert_eq!(c.read_html().as_deref(), Some("<b>ünï</b>"));
     assert_eq!(c.read_image().as_deref(), Some(&png[..]));

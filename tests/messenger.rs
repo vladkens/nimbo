@@ -610,20 +610,20 @@ fn files_dragged_over_the_chat_light_it_and_drop_into_the_composer() {
   let idle = edge(&mut h);
   let paths = vec![PathBuf::from("/tmp/notes.txt")];
   let (x, y) = mid(zone);
-  h.event(Event::DragOver { pos: Point::new(x, y), paths: paths.clone() });
+  h.event(Event::DragOver { pos: Point::new(x, y), item: paths.clone().into() });
   h.wait(Duration::from_millis(300));
   assert!(h.app().dragging);
   assert!(diff(edge(&mut h), idle) > 40, "lit");
   reads(&h.a11y(), &["static text \"Drop files to send them\""]);
 
   // Dropped on the sidebar: nothing.
-  h.event(Event::Drop { pos: Point::new(100.0, 300.0), paths: paths.clone() });
+  h.event(Event::Drop { pos: Point::new(100.0, 300.0), item: paths.clone().into() });
   h.wait(Duration::from_millis(300));
   assert!(!h.app().dragging && h.app().chats[0].files.is_empty());
   assert!(diff(edge(&mut h), idle) < 4, "dark again");
 
-  h.event(Event::DragOver { pos: Point::new(x, y), paths: paths.clone() });
-  h.event(Event::Drop { pos: Point::new(x, y), paths });
+  h.event(Event::DragOver { pos: Point::new(x, y), item: paths.clone().into() });
+  h.event(Event::Drop { pos: Point::new(x, y), item: paths.into() });
   h.frame();
   assert_eq!(h.app().chats[0].files.len(), 1);
   assert_eq!(h.app().chats[0].files[0].name(), "notes.txt");

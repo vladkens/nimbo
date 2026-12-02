@@ -153,7 +153,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
-  b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
+  b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Menu bar extra", "MenuBarExtra(\"Gallery\", systemImage: \"square.grid.2x2\") { … }.menuBarExtraStyle(.window)", "tray.on_click(|main, _, icon| _ = main.open(&Config::new(\"Gallery\", 260.0, 136.0).tray_window(icon), Extra));"),
@@ -1898,9 +1898,10 @@ mod pages {
     use nimbo::tray::{Tray, TrayIcon};
     use nimbo::{
       Alert, AlertAnswer, Answer, App, Bitmap, ButtonRole, CheckboxToggleStyle, ColorScheme,
-      CommandGroupPlacement, Commands, Config, ContentMode, Contents, Dialog, FileDialog, Font,
+      CommandGroupPlacement, Commands, Config, ContentMode, Dialog, FileDialog, Font,
       HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, SegmentedPickerStyle, Shortcut,
-      Style, Tag, TextStyle, TruncationMode, Ui, UserAttentionType, Weight, WindowId, grow, px,
+      Style, Tag, TextStyle, Transfer, TruncationMode, Ui, UserAttentionType, Weight, WindowId,
+      grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -2313,7 +2314,7 @@ mod pages {
               ui.row(line(8.0), |ui| {
                 if ui.button("Copy").clicked {
                   ui.clipboard()
-                    .write(Contents::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));
+                    .write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));
                 }
 
                 if ui.button("Paste").clicked {

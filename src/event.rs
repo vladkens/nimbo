@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use crate::geom::{Color, Point};
 use crate::keys::{Command, KeyEvent};
 use crate::system::Change;
+use crate::transfer::Transfer;
 use crate::ui::{Action, Id, Role};
 use crate::window::WindowState;
 use crate::{Code, Modifiers};
@@ -112,17 +113,18 @@ pub enum Event {
   /// ([crate::system]); redraws when the app uses it.
   System(Change),
   /// Files dragged over the window, the pointer at `pos`; the hover follows it, so
-  /// [crate::Cx::hovered] tells where they would go.
+  /// [crate::Cx::hovered] tells where they would go. The item has the files only: a drag of text
+  /// or an image alone isn't taken.
   DragOver {
     pos: Point,
-    paths: Vec<PathBuf>,
+    item: Transfer,
   },
   /// The dragged files left the window, or the drag ended elsewhere.
   DragExit,
-  /// Files dropped on the window at `pos`.
+  /// Files dropped on the window at `pos`, the item's files.
   Drop {
     pos: Point,
-    paths: Vec<PathBuf>,
+    item: Transfer,
   },
   /// The files or folders picked in the panel the window asked for ([crate::Ui::file_dialog]),
   /// in the panel's order: one unless it picks several ([crate::FileDialog::multiple]); none when

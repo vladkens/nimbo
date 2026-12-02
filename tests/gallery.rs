@@ -48,9 +48,9 @@ use nimbo::harness::Image;
 use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, Appearance, ButtonRole, ColorScheme, Contents, Event, FileDialogKind, Harness, Icon,
-  Id, Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, alpha, character_palette, keychain,
-  mix, os, paths,
+  AlertAnswer, Appearance, ButtonRole, ColorScheme, Event, FileDialogKind, Harness, Icon, Id,
+  Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, Transfer, alpha, character_palette,
+  keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -722,7 +722,7 @@ fn the_clipboard_block_copies_and_pastes_its_types() {
   );
 
   let quadrants = include_bytes!("images/quadrants.png");
-  h.clipboard().write(Contents::new().png(&quadrants[..]).html("<i>theirs</i>"));
+  h.clipboard().write(Transfer::new().png(&quadrants[..]).html("<i>theirs</i>"));
   assert!(h.act(paste.0, Action::Press));
   h.frame();
   assert_eq!(h.app().pasted.as_ref().map(|b| (b.width(), b.height())), Some((64, 48)));

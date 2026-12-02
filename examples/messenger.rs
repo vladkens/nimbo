@@ -1564,9 +1564,9 @@ impl App for Messenger {
     match ev {
       Event::DragOver { .. } => self.dragging = zone,
       Event::DragExit => self.dragging = false,
-      Event::Drop { paths, .. } => {
+      Event::Drop { item, .. } => {
         if zone {
-          self.attach(self.open, paths);
+          self.attach(self.open, &item.files);
         }
 
         self.dragging = false;

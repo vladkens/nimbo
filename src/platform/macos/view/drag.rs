@@ -2,10 +2,9 @@
 
 //! Drags out of the view ([crate::Ui::draggable]): the one a press began, run by AppKit as an
 //! `NSDraggingSession` from the mouse drag that began it, the view its source (copy only, so
-//! Finder copies a file). An `NSPasteboardItem` per file (`public.file-url`), the text
-//! (`public.utf8-plain-text`) and the PNG (`public.png`) on the first; the element's look, as
-//! the last frame drew it, the first item's image. The session takes the button's release: the
-//! view sends it when the session ends.
+//! Finder copies a file). Its pasteboard items are a copy's: one per file, the text, HTML and
+//! PNG on the first; the element's look, as the last frame drew it, the first item's image. The
+//! session takes the button's release: the view sends it when the session ends.
 
 use std::ptr::null_mut;
 
@@ -14,13 +13,12 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
   NSApplication, NSDraggingItem, NSEvent, NSEventType, NSImage, NSPasteboardItem,
-  NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString,
 };
 use objc2_core_graphics::{
   CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
   CGBitmapContextGetData, CGColorSpace, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
-use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString, NSURL};
+use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString};
 
 use super::super::input::flags_mods;
 use super::View;
@@ -88,26 +86,17 @@ impl View {
   }
 }
 
-/// The pasteboard items of `t`: one per file, the text and the PNG on the first (or alone).
+/// The pasteboard items of `t`, as a copy puts them ([super::super::clipboard::items]).
 fn items(t: &Transfer) -> Vec<Retained<NSPasteboardItem>> {
-  let n = t.files.len().max(1);
-  let items: Vec<_> = (0..n).map(|_| NSPasteboardItem::new()).collect();
-  for (item, path) in items.iter().zip(&t.files) {
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-    if let Some(s) = url.absoluteString() {
-      item.setString_forType(&s, unsafe { NSPasteboardTypeFileURL });
+  let items = super::super::clipboard::items(t).into_iter().map(|types| {
+    let item = NSPasteboardItem::new();
+    for (kind, data) in types {
+      item.setData_forType(&NSData::with_bytes(&data), &NSString::from_str(&kind));
     }
-  }
 
-  if let Some(text) = &t.text {
-    items[0].setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
-  }
-
-  if let Some(png) = &t.png {
-    items[0].setData_forType(&NSData::with_bytes(png), unsafe { NSPasteboardTypePNG });
-  }
-
-  items
+    item
+  });
+  items.collect()
 }
 
 /// The frame's BGRA pixels, premultiplied, as an image of their size in points at `scale`.

@@ -266,7 +266,11 @@ unsafe fn drag(this: This, at: POINTL, effect: Effect, drop: bool) -> HRESULT {
   unsafe { ScreenToClient(t.hwnd, &mut p) };
   with_window(t.hwnd, |w| {
     let pos = w.point((p.x, p.y));
-    w.send(if drop { Event::Drop { pos, paths } } else { Event::DragOver { pos, paths } })
+    w.send(if drop {
+      Event::Drop { pos, item: paths.into() }
+    } else {
+      Event::DragOver { pos, item: paths.into() }
+    })
   });
   0
 }
