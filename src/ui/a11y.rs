@@ -772,11 +772,12 @@ impl A11yTree {
     props.states |= u8::from(off) << State::Disabled as u8;
     let (mut actions, layer) = (actions(&props, at.0), at.1);
     // A row of a multi-select list joins its selection or leaves it.
-    let mut up_from = successors(parent, |&p| self.nodes[p as usize].parent);
-    let list = up_from.find(|&p| self.nodes[p as usize].props.role == Role::List);
-    let multi = list.is_some_and(|l| self.nodes[l as usize].props.has(State::MultiSelectable));
-    if props.role == Role::Row && multi && actions & Action::Press.bit() != 0 {
-      actions |= Action::ToggleSelection.bit();
+    if props.role == Role::Row && actions & Action::Press.bit() != 0 {
+      let mut up_from = successors(parent, |&p| self.nodes[p as usize].parent);
+      let list = up_from.find(|&p| self.nodes[p as usize].props.role == Role::List);
+      if list.is_some_and(|l| self.nodes[l as usize].props.has(State::MultiSelectable)) {
+        actions |= Action::ToggleSelection.bit();
+      }
     }
 
     let (scroll, offscreen) = (None, false);
