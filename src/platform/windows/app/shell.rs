@@ -483,7 +483,7 @@ pub fn control(id: u64, c: Control) {
   with_window(hwnd, |w| c.take().map(|c| w.rt.control(c)));
   match c {
     Some(c) => post(Duration::from_millis(16), Box::new(move || control(id, c))),
-    None => _ = super::super::control::apply(hwnd),
+    None => _ = super::super::control::apply_resize(hwnd) | super::super::control::apply(hwnd),
   }
 }
 

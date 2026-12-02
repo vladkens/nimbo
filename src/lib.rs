@@ -20,7 +20,9 @@
 //! assistive technology reads ([a11y]) and the test harness's parts ([harness]).
 //!
 //! An app with no window, or more than one, starts with [app()]: windows on demand ([Main::open])
-//! and overlays, HUDs over every app ([Config::overlay]), the menu bar's commands
+//! that come back where they were ([Config::frame_autosave_name]) and may refuse a close
+//! ([Event::CloseRequest]), a quit the app may hold ([Main::on_quit_request]), overlays, HUDs over
+//! every app ([Config::overlay]), the menu bar's commands
 //! ([Main::set_commands]), work from other threads ([Proxy]), and what a tray app needs besides: an
 //! icon with a menu ([tray]), global hotkeys ([hotkey]), one instance that takes messages from a
 //! second launch ([instance], [Main::serve]), its folders and the user's Documents, Downloads and
@@ -36,8 +38,8 @@
 //! which gives the clipboard back ([paste]); photos decoded by the OS at the size they show
 //! ([Bitmap]); the system's emoji picker for a field ([character_palette]); and the hardware: how a
 //! microphone is attached and the laptop's lid ([hardware]), and the system's changes, such as a
-//! microphone plugged, the lid closed, a sleep, the screen locked or the network gone, as they come
-//! ([system], [Main::watch]).
+//! microphone plugged, the lid closed, a sleep, the screen locked, the network gone or a display
+//! added, as they come ([system], [Main::watch]).
 //!
 //! macOS 11 is the least it runs on, rustc's default deployment target, so an app sets none;
 //! newer APIs are used where the system has them (the activation, the display link and menu
@@ -169,6 +171,7 @@ mod error;
 mod event;
 mod file_dialog;
 pub mod focus;
+mod frame_autosave;
 pub(crate) mod geom;
 pub mod hardware;
 pub mod harness;

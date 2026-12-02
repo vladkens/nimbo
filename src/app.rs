@@ -6,7 +6,6 @@
 
 use std::time::{Duration, Instant};
 
-use crate::TitleBar;
 use crate::a11y::AccessibilityNotification;
 use crate::alert::Alert;
 pub use crate::clipboard::Clipboard;
@@ -28,6 +27,7 @@ use crate::ui::{
   TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
 };
 use crate::window::{Control, WindowControl, WindowState};
+use crate::{TitleBar, frame_autosave};
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
 /// tree (`view`), by hand (`paint`), or both. A frame is built only when something changed.
@@ -267,6 +267,8 @@ pub(crate) struct Runtime<A> {
   quit: bool,
   /// The press-twice hint ([crate::Main::set_warn_before_quitting]) while it shows.
   hint: Option<Hint>,
+  /// The name the window's frame is kept under ([crate::Config::frame_autosave_name]).
+  autosave: Option<&'static str>,
 }
 
 impl<A: App> Runtime<A> {
@@ -304,6 +306,7 @@ impl<A: App> Runtime<A> {
       told: false,
       quit: false,
       hint: None,
+      autosave: None,
     }
   }
 
@@ -539,6 +542,10 @@ impl<A: App> Runtime<A> {
       return false;
     }
 
+    if let Some(name) = self.autosave {
+      frame_autosave::told(name, s);
+    }
+
     let used = self.app_event(&Event::Window(s)) | self.ui.window.read.get();
     self.ask(used);
     self.stale |= used;
@@ -554,6 +561,14 @@ impl<A: App> Runtime<A> {
         self.hint = Some(Hint { text, from: now, until: now + shows, said: false });
         self.redraw();
       }
+      Control::Frame(at, size, zoomed) => {
+        self.ui.resize = Some(size);
+        self.ui.window.ask(Control::Position(at));
+        if zoomed {
+          self.ui.window.ask(Control::Zoom);
+        }
+      }
+      Control::Autosave(name) => self.autosave = Some(name),
       c => self.ui.window.ask(c),
     }
   }

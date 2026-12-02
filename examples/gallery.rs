@@ -153,6 +153,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
+  b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
@@ -2339,6 +2340,7 @@ mod pages {
               ui.text(said, t.muted().nowrap());
             });
           }),
+
           // The app's answer to a quit, set from the main thread as the switches change.
           "Quit request" => Self::variants(ui, Shown::Alone, |ui| {
             // Asking, `quit_request` shows `main.alert(alert, |main, a| …)` and answers false,
@@ -2359,6 +2361,18 @@ mod pages {
               self.on_main(move |main| main.set_warn_before_quitting(on));
             }
           }),
+
+          "Frame autosave" => Self::variants(ui, Shown::Alone, |ui| {
+            // The gallery opens with `Config::new("Gallery", w, h)
+            // .frame_autosave_name("gallery").default_position(UnitPoint::TOP)`: where it was,
+            // else at the top of the main display.
+            let t = ui.theme();
+            ui.col(Style::new().gap(6.0), |ui| {
+              ui.text("Move, resize or zoom the gallery, then open it again:", t.label());
+              ui.text("it comes back as it was, on the same display.", t.label());
+            });
+          }),
+
           // The gallery's own window: its title follows the field, the buttons ask the OS, and
           // the line under them is the window as the OS last told it.
           "Window control" => Self::variants(ui, Shown::Alone, |ui| {
@@ -2935,7 +2949,7 @@ use nimbo::system::{Change, Display};
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
   Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Rect,
-  Selection, Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
+  Selection, Style, Tag, TextStyle, Ui, UnitPoint, UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -3394,6 +3408,9 @@ fn main() {
   let app = Gallery::on(page.unwrap_or(0), only);
   let (w, h) = if only { (WIDTH, 300.0) } else { WINDOW };
   let cfg = Config::new("Gallery", w, h).localizations(&[("ru", RU)]);
+  // Where it was, else at the top: not for one block alone, opened for its picture.
+  let cfg =
+    if only { cfg } else { cfg.frame_autosave_name("gallery").default_position(UnitPoint::TOP) };
   example::run_with(cfg, app, rest, stage, |main, w| {
     let id = w.id();
     main.set_commands(&Gallery::menu_bar(), move |main, a| chosen(main, id, a));

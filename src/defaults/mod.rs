@@ -350,7 +350,24 @@ impl UserDefaults {
     self.put(key.key, None);
   }
 
+  /// The value of the crate's own `key`, one made as the app runs (a window's frame:
+  /// [crate::Config::frame_autosave_name]).
+  pub(crate) fn value(&self, key: &str) -> Option<Value> {
+    lock(&self.0.state).values.get(key).cloned()
+  }
+
+  /// Sets the crate's own `key` to `v`, written soon after; no view reads it, so none is told.
+  pub(crate) fn keep(&self, key: &str, v: Value) {
+    self.store(key, Some(v), false);
+  }
+
+  /// Sets or removes `key`'s value, the watchers told of a change.
   fn put(&self, key: &str, v: Option<Value>) {
+    self.store(key, v, true);
+  }
+
+  /// [UserDefaults::put], the watchers told only when `tell`.
+  fn store(&self, key: &str, v: Option<Value>, tell: bool) {
     let mut st = lock(&self.0.state);
     if st.values.get(key) == v.as_ref() {
       return;
@@ -373,7 +390,9 @@ impl UserDefaults {
     }
 
     drop(st);
-    watchers.iter().for_each(|w| w());
+    if tell {
+      watchers.iter().for_each(|w| w());
+    }
   }
 
   /// Waits until what was set is on disk; the error of the last write when it failed (tried

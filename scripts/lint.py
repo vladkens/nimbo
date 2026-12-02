@@ -767,7 +767,7 @@ PLACES = {
     "ui": "ui",
     "ui/behavior": "headless",
     **{f"ui/{x}": "styled" for x in ("containers", "dialog.rs", "form.rs", "theme.rs", "widgets")},
-    **{x: "shell" for x in ("app.rs", "shell.rs", "tray", "platform")},
+    **{x: "shell" for x in ("app.rs", "frame_autosave.rs", "shell.rs", "tray", "platform")},
     "harness.rs": "harness",
     "harness": "harness",
     "lib.rs": "root",

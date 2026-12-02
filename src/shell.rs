@@ -36,8 +36,8 @@ pub use crate::window::Anchor;
 use crate::window::WindowControl;
 use crate::window::{Control, WindowState};
 use crate::{
-  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, paste, paths,
-  runloop, t,
+  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, frame_autosave,
+  paste, paths, runloop, t,
 };
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
@@ -155,6 +155,7 @@ fn windows() -> Vec<u64> {
 /// Window `id` closes: it is no longer open, and its close callback is given back, for the
 /// platform to run once it has let the window go.
 pub(crate) fn closed(id: u64) -> Option<OnMain> {
+  frame_autosave::closed(id);
   hooks(|h| {
     let i = h.windows.iter().position(|w| w.0 == id)?;
     h.windows.remove(i).2
@@ -501,7 +502,23 @@ impl Main {
   /// [hidden](Config::hidden).
   pub fn open<A: App + 'static>(&mut self, cfg: &Config, app: A) -> Window<A> {
     locale::provide(cfg.localizations);
-    let id = imp::open(cfg, Box::new(app), TypeId::of::<A>());
+    let (place, autosave) = frame_autosave::open(cfg);
+    // Placed before it shows.
+    let hidden = Config { hidden: cfg.hidden || place.is_some(), ..*cfg };
+    let id = imp::open(&hidden, Box::new(app), TypeId::of::<A>());
+    if let Some(p) = place {
+      imp::control(id, Control::Frame(p.at, p.size, p.zoomed));
+    }
+
+    if let Some(name) = autosave {
+      frame_autosave::opened(name, id);
+      imp::control(id, Control::Autosave(name));
+    }
+
+    if place.is_some() && !cfg.hidden {
+      imp::front(id);
+    }
+
     Window::new(WindowId(id))
   }
 
