@@ -84,7 +84,7 @@ pub fn clipboard() -> Option<impl Clipboard> {
 
 /// The targets of `t` with their bytes, a copy's and a drag's: the files as `text/uri-list` (KDE's
 /// Dolphin, a drop) and GNOME's `x-special/gnome-copied-files` (a copy Files pastes), the text as
-/// [paste::text_types], `text/html`, `image/png`.
+/// each of [paste::TEXT], `text/html`, `image/png`.
 pub(super) fn types(t: &Transfer) -> Vec<(String, Vec<u8>)> {
   let mut out = Vec::new();
   if !t.files.is_empty() {
@@ -94,7 +94,7 @@ pub(super) fn types(t: &Transfer) -> Vec<(String, Vec<u8>)> {
   }
 
   if let Some(text) = &t.text {
-    out.extend(paste::text_types(text));
+    out.extend(paste::TEXT.iter().map(|k| (k.to_string(), text.clone().into_bytes())));
   }
 
   out.extend(t.html.as_ref().map(|html| (HTML.to_string(), html.clone().into_bytes())));
@@ -152,18 +152,9 @@ mod tests {
     let get = |k: &str| types.iter().find(|(n, _)| n == k).map(|(_, b)| b.as_slice());
     assert_eq!(get("text/uri-list"), Some(&b"file:///a%20b\r\nfile:///c\r\n"[..]));
     assert_eq!(get("x-special/gnome-copied-files"), Some(&b"copy\nfile:///a%20b\nfile:///c"[..]));
-    assert_eq!((get("UTF8_STRING"), get("text/plain")), (Some(&b"hi"[..]), Some(&b"hi"[..])));
+    assert!(paste::TEXT.iter().all(|k| get(k) == Some(&b"hi"[..])));
     assert_eq!((get("text/html"), get("image/png")), (Some(&b"<b>hi</b>"[..]), None));
     assert!(super::types(&Transfer::new()).is_empty());
-  }
-
-  /// `text/plain` goes as GTK gives it, ASCII with escapes and CRLF; the others as UTF-8.
-  #[test]
-  fn plain_text_is_ascii() {
-    let types = paste::text_types("café\r1\n2 🙂");
-    let get = |k: &str| types.iter().find(|(n, _)| n == k).map(|(_, b)| b.as_slice());
-    assert_eq!(get("text/plain"), Some(&b"caf\\u00e9\r\n1\r\n2 \\U0001f642"[..]));
-    assert_eq!(get("UTF8_STRING"), Some("café\r1\n2 🙂".as_bytes()));
   }
 
   #[test]

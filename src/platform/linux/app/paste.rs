@@ -52,6 +52,10 @@ struct Target {
   info: c_uint,
 }
 
+/// The targets an offer's text goes as (UTF-8 each), a typed write's too, then KDE's marker that
+/// clipboard managers skip.
+pub(in super::super) const TEXT: [&str; 3] =
+  ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 const MARKER: (&str, &[u8]) = ("x-kde-passwordManagerHint", b"secret");
 /// How long the compositor may take to ask for XWayland's selection, and how long after it asked
 /// the Wayland app in focus may take to get it.
@@ -298,28 +302,6 @@ pub fn restore(snapshot: Snapshot) -> bool {
   served
 }
 
-/// The targets `text` goes as, with their bytes: UTF-8, but `text/plain`, which receivers read as
-/// Latin-1 at most, in ASCII with `\uXXXX` escapes and CRLF line ends, as GTK's
-/// `gtk_selection_data_set_text` gives it. An offer's, a typed write's and a drag's.
-pub(in super::super) fn text_types(text: &str) -> Vec<(String, Vec<u8>)> {
-  let mut plain = String::new();
-  for c in text.replace("\r\n", "\n").replace('\r', "\n").chars() {
-    match c {
-      '\n' => plain.push_str("\r\n"),
-      c if c.is_ascii() => plain.push(c),
-      c if (c as u32) < 0x10000 => plain.push_str(&format!("\\u{:04x}", c as u32)),
-      c => plain.push_str(&format!("\\U{:08x}", c as u32)),
-    }
-  }
-
-  let utf8 = text.as_bytes().to_vec();
-  vec![
-    ("UTF8_STRING".into(), utf8.clone()),
-    ("text/plain;charset=utf-8".into(), utf8),
-    ("text/plain".into(), plain.into_bytes()),
-  ]
-}
-
 /// Plain text as if copied, through data control where the compositor has it ([datactl]): GTK's
 /// own Wayland clipboard needs the keyboard focus there; false elsewhere, and while the portal's
 /// session serves the clipboard. A copy starts no session: only a paste asks the desktop.
@@ -328,11 +310,12 @@ pub fn write_text(text: &str) -> bool {
     return false;
   }
 
-  controlled(NEXT.replace(NEXT.get() + 1), text_types(text), None).is_some()
+  let types = TEXT.iter().map(|t| (t.to_string(), text.as_bytes().to_vec())).collect();
+  controlled(NEXT.replace(NEXT.get() + 1), types, None).is_some()
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
-  let mut types = text_types(text);
+  let mut types: Vec<_> = TEXT.iter().map(|t| (t.to_string(), text.as_bytes().to_vec())).collect();
   types.push((MARKER.0.into(), MARKER.1.to_vec()));
   let id = serve(types, on_read)?;
   // Not the Wayland apps' (KWin takes XWayland's selection only from an X window in focus), or
