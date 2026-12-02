@@ -66,7 +66,10 @@ SCENARIOS = {
     "; sleep 0.5; events; text Edit:Name",
     "gallery multi-line-field": "front; sleep 0.5; focus Edit:Notes; setvalue Edit:Notes=One two"
     " three four five six seven eight nine ten eleven twelve\\nAnother line; sleep 0.5"
-    "; text Edit:Notes",
+    "; text Edit:Notes; key ^{END}{ENTER}3{ENTER}4{ENTER}5{ENTER}6{ENTER}7; sleep 0.5; events"
+    "; showtext Edit:Notes=0,3; sleep 0.5; events; dump",
+    "gallery secure-field": "front; sleep 0.5; setvalue Edit:Password=secret; sleep 0.5"
+    "; events; dump",
     # Read as they change: an announcement, a live text.
     "gallery accessibility-announcement": "front; sleep 0.5; invoke Button:Send; sleep 0.5"
     "; events",

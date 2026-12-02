@@ -23,6 +23,7 @@ a file of its ops, a line each, `verb [argument]`:
   text Type:Name    its Text pattern: the text, the selection, the words and lines a range
                     moves by, the bounding rectangles of the whole
   seltext Type:Name=Start,Length          a range of its text, by characters, selected
+  showtext Type:Name=Start,Length         that range scrolled into view, its top at the top
   key Keys          SendKeys' keys to the window in front ({TAB}, +{TAB}, {ENTER}, abc)
   sleep Seconds
   events            the events seen since the last, then forgotten: the focus, structure,
@@ -228,15 +229,16 @@ public static class UiaDump {
             break;
           }
           case "text": Text(Pat<TextPattern>(window, arg, TextPattern.Pattern), o); break;
-          case "seltext": {
+          case "seltext":
+          case "showtext": {
             var kv = arg.Split(new[] { '=' }, 2);
             var at = kv[1].Split(',').Select(int.Parse).ToArray();
             var r = Pat<TextPattern>(window, kv[0], TextPattern.Pattern).DocumentRange.Clone();
             r.MoveEndpointByRange(TextPatternRangeEndpoint.End, r, TextPatternRangeEndpoint.Start);
             r.Move(TextUnit.Character, at[0]);
             r.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, at[1]);
-            r.Select();
-            o.AppendLine("selected \"" + r.GetText(-1) + "\"");
+            if (verb == "seltext") r.Select(); else r.ScrollIntoView(true);
+            o.AppendLine((verb == "seltext" ? "selected" : "shown") + " \"" + r.GetText(-1) + "\"");
             break;
           }
           case "key": SendKeys.SendWait(arg); break;
