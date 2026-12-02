@@ -6,8 +6,10 @@
 //! which the session manager sends last (systemd, a `kill`). About to end, the app's hook asks,
 //! once per end; held, the app holds an inhibitor of logout with its reason, which GNOME lists
 //! as busy with its button to go on anyway, until the app answers; then `QueryEndResponse`, due
-//! within a second. Ending, or on SIGTERM, the app quits as [crate::Main::quit] does. Where the
-//! portal has no monitor (KDE's, wlroots'), the app isn't asked: SIGTERM quits it.
+//! within a second, a moment after an inhibitor: GNOME's portal hands it on to the session
+//! manager behind its answer, which would otherwise come first and end the session. Ending, or on
+//! SIGTERM, the app quits as [crate::Main::quit] does. Where the portal has no monitor (KDE's,
+//! wlroots'), the app isn't asked: SIGTERM quits it.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
@@ -16,7 +18,7 @@ use std::sync::OnceLock;
 
 use super::super::dbus::{self, Gv, PORTAL, PORTAL_PATH, V};
 use super::super::dl::fns;
-use super::super::{Fp, P, S, TRUE, lib};
+use super::super::{FALSE, Fp, P, S, TRUE, gtk, lib};
 use crate::{shell, t};
 
 fns!(Glib {
@@ -31,6 +33,8 @@ const ENDING: u32 = 3;
 /// How long a call waits for the portal: the answer is due within a second.
 const MS: c_int = 500;
 const SIGTERM: c_int = 15;
+/// How long the answer waits after an inhibitor, in ms: well within the second it is due in.
+const SETTLE: c_uint = 300;
 
 thread_local! {
   /// The monitor's `StateChanged` subscription, once made.
@@ -39,6 +43,8 @@ thread_local! {
   static HELD: RefCell<Option<String>> = const { RefCell::new(None) };
   /// The session ends or SIGTERM came: the system quits the app.
   static ENDS: Cell<bool> = const { Cell::new(false) };
+  /// The session to answer once the inhibitor is in ([answer]).
+  static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// SIGTERM quits the app from GTK's loop, its quit hook running, rather than killing it.
@@ -89,13 +95,14 @@ unsafe extern "C" fn changed(_: P, _: S, _: S, _: S, _: S, args: P, _: P) {
   let state = args.child(1).get("session-state").map_or(0, |v| v.u32());
   match state {
     QUERY_END => {
-      if HELD.with_borrow(Option::is_none) && !shell::quit_requested() {
-        hold();
+      let session = args.child(0).str();
+      if HELD.with_borrow(Option::is_some) || shell::quit_requested() {
+        return respond(session);
       }
 
-      let Ok(bus) = dbus::session() else { return };
-      let session = V::Tuple(vec![V::O(args.child(0).str())]);
-      let _ = dbus::call(bus, PORTAL, PORTAL_PATH, INHIBIT, "QueryEndResponse", session, MS);
+      hold();
+      ANSWER.set(Some(session));
+      unsafe { (gtk().g_timeout_add)(SETTLE, answer as Fp, null_mut()) };
     }
     ENDING => {
       ENDS.set(true);
@@ -103,6 +110,21 @@ unsafe extern "C" fn changed(_: P, _: S, _: S, _: S, _: S, args: P, _: P) {
     }
     _ => {}
   }
+}
+
+unsafe extern "C" fn answer(_: P) -> c_int {
+  if let Some(session) = ANSWER.take() {
+    respond(session);
+  }
+
+  FALSE
+}
+
+/// The app answered the monitor's `session` about to end.
+fn respond(session: String) {
+  let Ok(bus) = dbus::session() else { return };
+  let session = V::Tuple(vec![V::O(session)]);
+  let _ = dbus::call(bus, PORTAL, PORTAL_PATH, INHIBIT, "QueryEndResponse", session, MS);
 }
 
 /// The app holds the end: an inhibitor of logout with its reason, which the desktop shows.
