@@ -42,7 +42,7 @@ pub fn set(bar: Bar, windows: &[HWND]) {
 
 /// Gives window `hwnd` the app's bar, in place of the one it had, when the app set one and the
 /// window has a title bar (an overlay has none); the content keeps its size, the window growing
-/// or shrinking by what the bar takes (maximized or minimized, the frame it comes back to).
+/// or shrinking by what the bar takes (maximized, the frame it comes back to).
 pub fn attach(hwnd: HWND) {
   let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
   if style & WS_CAPTION != WS_CAPTION {
@@ -64,8 +64,8 @@ pub fn attach(hwnd: HWND) {
   ICONS.with_borrow_mut(|all| all.push((hwnd as isize, icons)));
 
   let grow = before.bottom - client(hwnd).bottom;
-  if grow != 0 && unsafe { IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 } {
-    // Maximized or minimized, the frame it comes back to grows.
+  if grow != 0 && unsafe { IsZoomed(hwnd) } != 0 {
+    // Maximized, the frame it comes back to grows.
     let mut p =
       WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     unsafe { GetWindowPlacement(hwnd, &mut p) };

@@ -1,8 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The displays on Linux ([crate::system::displays]): GDK's monitors on the default display, their
-//! geometry and work area in GDK's points (Wayland's work area is the whole monitor: it tells no
-//! panels), named by their model; their changes from the default screen's `monitors-changed` and
+//! geometry and work area in points, GDK's over the desktop's zoom as a window's place is
+//! (handed in, [zoomed]; Wayland's work area is the whole monitor: it tells no panels), named by
+//! their model; their changes from the default screen's `monitors-changed` and
 //! `size-changed`, connected once, as the screen lives as long as the display.
 
 use std::cell::Cell;
@@ -38,6 +39,8 @@ fn gdk() -> Option<&'static Gdk> {
 thread_local! {
   /// The screen's signals are connected (once: the screen outlives the loop).
   static CONNECTED: Cell<bool> = const { Cell::new(false) };
+  /// The desktop's zoom, GDK's units a point.
+  static ZOOM: Cell<f32> = const { Cell::new(1.0) };
 }
 
 /// The monitors, the primary first (X11's; Wayland has none: GDK's first); none without a display.
@@ -63,8 +66,12 @@ fn monitor(g: &Gdk, i: usize, m: P) -> Display {
   // SAFETY: the display's monitor, and the rects GDK fills.
   unsafe { (g.gdk_monitor_get_geometry)(m, &mut frame) };
   unsafe { (g.gdk_monitor_get_workarea)(m, &mut area) };
-  let rect = |r: [c_int; 4]| Rect::new(r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32);
-  let scale = unsafe { (g.gdk_monitor_get_scale_factor)(m) }.max(1) as f32;
+  let k = ZOOM.get();
+  let rect = |r: [c_int; 4]| {
+    let [x, y, w, h] = r.map(|v| v as f32 / k);
+    Rect::new(x, y, w, h)
+  };
+  let scale = unsafe { (g.gdk_monitor_get_scale_factor)(m) }.max(1) as f32 * k;
 
   let text = |s: S| (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) }.to_string_lossy());
   let model = text(unsafe { (g.gdk_monitor_get_model)(m) });
@@ -101,6 +108,14 @@ pub fn watch() -> Result<(), String> {
 
   CONNECTED.set(true);
   Ok(())
+}
+
+/// The desktop's zoom is `z` from now ([super::super::settings::zoom]): the displays in points
+/// change with it.
+pub fn zoomed(z: f32) {
+  if ZOOM.replace(z) != z {
+    notice(Change::Displays);
+  }
 }
 
 unsafe extern "C" fn changed(_: P, _: P) {

@@ -18,7 +18,7 @@ pub mod autostart;
 pub(super) mod bar;
 mod datactl;
 pub mod desktop;
-mod displays;
+pub mod displays;
 mod ending;
 pub mod focus;
 mod grab;

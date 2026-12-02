@@ -35,7 +35,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
-use super::super::{Timer, create, panel, run_loop, settings, show_overlay, wide, with_window};
+use super::super::{
+  Timer, control, create, panel, run_loop, settings, show_overlay, wide, with_window,
+};
 use super::{badge, bar, displays, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
@@ -431,7 +433,12 @@ pub fn front(id: u64) {
     return panel::show(hwnd);
   }
 
-  let show = if unsafe { IsIconic(hwnd) } != 0 { SW_RESTORE } else { SW_SHOW };
+  let show = match () {
+    _ if unsafe { IsIconic(hwnd) } != 0 => SW_RESTORE,
+    _ if control::shows_zoomed(hwnd) => SW_SHOWMAXIMIZED,
+    _ => SW_SHOW,
+  };
+
   super::super::shown(hwnd);
   unsafe {
     ShowWindow(hwnd, show);
