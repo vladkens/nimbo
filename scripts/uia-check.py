@@ -49,7 +49,8 @@ SCENARIOS = {
     "; dump",
     "gallery tabs": "front; sleep 0.5; select TabItem:Advanced; sleep 0.5; events; dump",
     "gallery list": "front; sleep 0.5; dump; scrollinto ListItem:Row 7; sleep 0.5; events; dump"
-    "; select ListItem:Row 2; sleep 0.5; events",
+    "; select ListItem:Row 2; sleep 0.5; events; addsel ListItem:Row 4; sleep 0.5; events"
+    "; removesel ListItem:Row 2; sleep 0.5; events; dump",
     "gallery lazy-column": "front; sleep 0.5; scroll Pane:=50; sleep 1; events; dump",
     # Values: a slider set by steps, a pop-up opened and closed, a disclosure.
     "gallery slider": "front; sleep 0.5; focus Slider:Zoom; setrange Slider:Zoom=100; sleep 0.5"
@@ -59,7 +60,8 @@ SCENARIOS = {
     "gallery disclosure-group": "front; sleep 0.5; collapse Button:Remotes; sleep 0.5; events"
     "; expand Button:Remotes; sleep 0.5; events",
     "gallery dialog": "front; sleep 0.5; invoke Button:Delete…; sleep 1; events; dump"
-    "; key {ESC}; sleep 0.5; events",
+    "; close Window:Delete the file?; sleep 0.5; events; dump; close Window:Gallery; sleep 1"
+    "; alive",
     # Text: typed, set, read by words and lines, a part selected.
     "gallery text-field": TABS + "; key abc; sleep 0.5; events; dump; text Edit:Name"
     "; setvalue Edit:Name=Hello wide world; sleep 0.5; events; seltext Edit:Name=6,4"

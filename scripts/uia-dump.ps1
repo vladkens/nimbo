@@ -15,6 +15,9 @@ a file of its ops, a line each, `verb [argument]`:
   invoke Type:Name  its Invoke pattern
   toggle Type:Name  its Toggle pattern
   select Type:Name  its SelectionItem's Select
+  addsel Type:Name, removesel Type:Name   its SelectionItem's AddToSelection, RemoveFromSelection
+  close Type:Name   its Window pattern's Close
+  alive             whether the app still runs
   expand Type:Name, collapse Type:Name    its ExpandCollapse pattern
   scrollinto Type:Name                    its ScrollItem's ScrollIntoView
   setvalue Type:Name=Text                 its Value's SetValue (\n a line break)
@@ -66,6 +69,8 @@ public static class UiaDump {
         s.Append(" " + ((ExpandCollapsePattern)v).Current.ExpandCollapseState);
       if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out v) &&
           ((SelectionItemPattern)v).Current.IsSelected) s.Append(" selected");
+      if (e.TryGetCurrentPattern(SelectionPattern.Pattern, out v) &&
+          ((SelectionPattern)v).Current.CanSelectMultiple) s.Append(" multiple");
       if (e.TryGetCurrentPattern(ValuePattern.Pattern, out v))
         s.Append(" = \"" + ((ValuePattern)v).Current.Value + "\"");
       if (e.TryGetCurrentPattern(RangeValuePattern.Pattern, out v)) {
@@ -96,7 +101,7 @@ public static class UiaDump {
   static AutomationElement Find(AutomationElement window, string spec) {
     var at = spec.IndexOf(':');
     string type = spec.Substring(0, at), name = spec.Substring(at + 1);
-    var all = window.FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>();
+    var all = window.FindAll(TreeScope.Subtree, Condition.TrueCondition).Cast<AutomationElement>();
     var e = all.FirstOrDefault(x =>
       x.Current.ControlType.ProgrammaticName == "ControlType." + type && x.Current.Name == name);
     if (e == null) throw new Exception("no " + spec);
@@ -203,6 +208,20 @@ public static class UiaDump {
           case "select":
             Pat<SelectionItemPattern>(window, arg, SelectionItemPattern.Pattern).Select();
             break;
+          case "addsel":
+            Pat<SelectionItemPattern>(window, arg, SelectionItemPattern.Pattern).AddToSelection();
+            break;
+          case "removesel":
+            Pat<SelectionItemPattern>(window, arg, SelectionItemPattern.Pattern).RemoveFromSelection();
+            break;
+          case "close": Pat<WindowPattern>(window, arg, WindowPattern.Pattern).Close(); break;
+          case "alive": {
+            bool up;
+            try { up = !System.Diagnostics.Process.GetProcessById(pid).HasExited; }
+            catch (ArgumentException) { up = false; }
+            o.AppendLine(up ? "alive" : "exited");
+            break;
+          }
           case "expand":
             Pat<ExpandCollapsePattern>(window, arg, ExpandCollapsePattern.Pattern).Expand();
             break;
