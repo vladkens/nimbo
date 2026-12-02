@@ -167,6 +167,14 @@ impl Ui<'_> {
     };
 
     let (menu, list) = (id.key("menu"), id.key("menu").key("list"));
+    // A pop-up button's role says so already; a context menu opens over what it is for.
+    if point.is_none()
+      && self.st.tree.a11y.role(id).is_some_and(|r| r != Role::PopUpButton)
+      && let Some(a) = self.a11y_of(id)
+    {
+      a.state(State::HasPopup, true);
+    }
+
     let mut st = std::mem::take(self.state::<Open>(id));
     let (mut open, mut close) = (self.menu_open(id), false);
     if toggle {

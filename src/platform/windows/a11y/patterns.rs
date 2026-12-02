@@ -88,7 +88,8 @@ pub(super) fn supports(s: &Snapshot, i: u32, p: Pattern) -> bool {
     Pattern::Value => matches!(v, Value::Text(_)) || r == SecureTextField,
     Pattern::RangeValue => matches!(v, Value::Number { .. }),
     Pattern::ExpandCollapse => {
-      matches!(r, PopUpButton | DisclosureTriangle) || r != Menu && n.props.has(State::Expanded)
+      let opens = n.props.has(State::Expanded) || n.props.has(State::HasPopup);
+      matches!(r, PopUpButton | DisclosureTriangle) || r != Menu && opens
     }
     Pattern::Window => r == Dialog,
     Pattern::ScrollItem => s.scrolled[i as usize],
@@ -477,8 +478,12 @@ static RANGE_VTBL: RangeVtbl = RangeVtbl {
 };
 
 /// The steps from `now` to `v` by `step`: how many, and up or not; `None` past 1000, an event
-/// each.
+/// each; none to make for a step of 0 (a range of one value).
 pub(super) fn steps_to(now: f64, v: f64, step: f64) -> Option<(usize, bool)> {
+  if v == now || step <= 0.0 {
+    return Some((0, false));
+  }
+
   let n = ((v - now) / step).round();
   (n.abs() <= 1000.0).then_some((n.abs() as usize, n > 0.0))
 }
@@ -746,6 +751,8 @@ mod tests {
       text(t, pop, "Large");
       let field = push(t, None, (Id(10), Role::TextField), "Name");
       text(t, field, "hi");
+      let menu = push(t, None, (Id(11), Role::Button), "Actions");
+      t.nodes[menu as usize].props.states |= 1 << State::HasPopup as u8;
     });
     let has = |i: u32| -> Vec<Pattern> {
       IDS.iter().map(|p| p.0).filter(|&p| supports(&s, i, p)).collect()
@@ -761,6 +768,7 @@ mod tests {
     assert_eq!(has(6), [Toggle], "a switch");
     assert_eq!(has(7), [Selection, Value, ExpandCollapse], "a pop-up");
     assert_eq!(has(8), [Value, Text], "a field");
+    assert_eq!(has(9), [Invoke, ExpandCollapse], "a menu's button, closed");
 
     assert_eq!(Pattern::of(UIA_TextPatternId).map(Pattern::slot), Some(13));
     assert_eq!(slot(0x2acad808_b2d4_452d_a407_91ff1ad167b2), Some(5));
@@ -815,6 +823,7 @@ mod tests {
     assert_eq!(steps_to(30.0, 24.9, 2.0), Some((3, false)));
     assert_eq!(steps_to(0.0, 1000.0, 1.0), Some((1000, true)));
     assert_eq!(steps_to(0.0, 10000.0, 1.0), None, "refused, not cut short");
+    assert_eq!(steps_to(5.0, 5.0, 0.0), Some((0, false)), "a range of one value");
     assert_eq!(amount(ScrollAmount_LargeIncrement, 300.0), Some(300.0));
     assert_eq!(amount(ScrollAmount_SmallDecrement, 300.0), Some(-LINE));
     assert_eq!(amount(9, 300.0), None);

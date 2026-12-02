@@ -160,10 +160,18 @@ pub enum State {
   Selected,
   Expanded,
   Modal,
+  /// Opens a menu of its own, open or not: expanded while it shows.
+  HasPopup,
 }
 
-const STATES: [State; 5] =
-  [State::Disabled, State::Focused, State::Selected, State::Expanded, State::Modal];
+const STATES: [State; 6] = [
+  State::Disabled,
+  State::Focused,
+  State::Selected,
+  State::Expanded,
+  State::Modal,
+  State::HasPopup,
+];
 
 /// What assistive technology asks of a node, sent as [crate::Event::A11y]; the runtime takes it
 /// through the input paths, so it runs the code a click or a key runs.

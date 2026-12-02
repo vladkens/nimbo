@@ -693,7 +693,7 @@ fn the_menu_reads_its_items_and_highlight() {
   h.key(NamedKey::ArrowDown, NONE);
   h.frame();
   let lines = [
-    "button \"Actions\" expanded",
+    "button \"Actions\" expanded has popup",
     "menu focused active \"Go to Last\"",
     "menu item \"Go to First\"",
     "menu item \"Open\" disabled",
