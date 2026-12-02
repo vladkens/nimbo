@@ -370,9 +370,10 @@ impl<'a> Ui<'a> {
       self.keymap(MULTI_KEYS);
     }
 
-    // A list of rows, the cursor's the active one.
+    // A list of rows, the cursor's the active one; selecting several or one.
     let active = sel.cursor.map(|c| id.key(("row", c.0)));
-    self.a11y(id, Role::List).state(State::Disabled, disabled).active(active);
+    let list = self.a11y(id, Role::List).state(State::Disabled, disabled);
+    list.state(State::MultiSelectable, multi).active(active);
     *self.state::<ListState>(id) = st;
     let Events { changed, pressed, activated, delete } = out;
     // What the view built before the list from the selection shows the change in the next

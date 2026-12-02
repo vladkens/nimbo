@@ -130,11 +130,16 @@ fn the_buttons_are_named_by_their_text() {
   h.frame();
   reads(
     &h.a11y(),
-    &["static text \"0\"", "button \"−\"", "button \"+\"", "button \"Reset\" disabled"],
+    &[
+      "static text \"0\" updates frequently",
+      "button \"−\"",
+      "button \"+\"",
+      "button \"Reset\" disabled",
+    ],
   );
   h.click_id(Id::of(PLUS));
   h.frame();
-  reads(&h.a11y(), &["static text \"1\"", "button \"Reset\""]);
+  reads(&h.a11y(), &["static text \"1\" updates frequently", "button \"Reset\""]);
 }
 
 /// What a screen reader is told as Tab moves the focus (UI Automation's focus events, VoiceOver's

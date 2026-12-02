@@ -14,7 +14,7 @@ pub use crate::event::{
   Appearance, ColorScheme, Event, Ime, MouseButton, Phase, WHEEL_LINE, Waker,
 };
 use crate::file_dialog::FileDialog;
-use crate::keys::{Binding, Command, Extent, KeyEvent, Move};
+use crate::keys::{Binding, CMD, Code, Command, Extent, Key, KeyEvent, Modifiers, Move, NamedKey};
 use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::spell::Make;
 use crate::text::TextSystem;
@@ -563,14 +563,25 @@ impl<A: App> Runtime<A> {
     self.fresh();
     let tree = self.ui.a11y_tree();
     let node = tree.nodes.iter().find(|n| n.id == id && n.props.role == role);
-    let Some(r) = node.filter(|n| n.can(&action)).map(|n| n.rect) else { return false };
+    let Some((r, scroll)) = node.filter(|n| n.can(&action)).map(|n| (n.rect, n.scroll)) else {
+      return false;
+    };
 
     match &action {
-      Action::Press => {
+      Action::Press | Action::ToggleSelection => {
         let at = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
-        self.ui.input.click = Some(self.ui.input.click_at(id, at));
+        let mods = if action == Action::Press { Modifiers::empty() } else { CMD };
+        self.ui.input.click = Some(Click { mods, ..self.ui.input.click_at(id, at) });
         self.pass();
       }
+
+      // Escape to the focus, which a modal dialog keeps inside it.
+      Action::Cancel => {
+        let (key, code) = (Key::Named(NamedKey::Escape), Code::Escape);
+        let k = KeyEvent { key, text: None, code, mods: Modifiers::empty(), repeat: false };
+        self.deliver(self.ui.focus().unwrap_or(id), Event::KeyDown(k));
+      }
+
       Action::Increment | Action::Decrement => {
         let to = if action == Action::Increment { Move::Right } else { Move::Left };
         self.deliver(id, Event::Command(Command::Move(to, Extent::Caret)));
@@ -580,7 +591,14 @@ impl<A: App> Runtime<A> {
         self.ui.reveal_in_scrolls(id);
       }
       Action::ScrollToVisible => self.ui.reveal_in_scrolls(id),
-      Action::SetValue(_) => _ = self.deliver(id, Event::A11y { id, role, action: action.clone() }),
+
+      // A menu's list scrolls for it.
+      &Action::ScrollBy(x, y) => {
+        self.ui.scroll_by_points(scroll.map_or(id, |s| s.id), [x.into(), y.into()]);
+      }
+      Action::SetValue(_) | Action::SetSelection(_) => {
+        _ = self.deliver(id, Event::A11y { id, role, action: action.clone() })
+      }
     }
 
     self.app_event(&Event::A11y { id, role, action });

@@ -30,7 +30,8 @@ pub struct Element {
   pub id: Id,
   pub role: Role,
   pub name: String,
-  /// In window points, clipped to the scroll areas around it.
+  /// In window points, clipped to the scroll areas around it; one scrolled out of view where it
+  /// would show.
   pub rect: Rect,
 }
 

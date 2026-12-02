@@ -7,10 +7,9 @@
 use crate::ui::{Behavior, Id, Role, State, Ui};
 
 impl Ui<'_> {
-  /// One of `n` items picked by a click on `item(i)`, or by the arrows while `id` is focused
-  /// (from none, the first): tabs, a segmented control. `at` is the picked one; `changed` when
-  /// it moved. A tab list of tabs, the picked one selected, to assistive technology; a look
-  /// refines them (a segmented control's radio buttons).
+  /// One of `n` items picked by a click on `item(i)` or the arrows while `id` is focused: tabs, a
+  /// segmented control. `at` is the picked one; `changed` when it moved. Read as a tab list, the
+  /// picked tab selected and active; a look refines them (a segmented control's radio buttons).
   pub fn pick_behavior(
     &mut self,
     id: Id,
@@ -37,6 +36,11 @@ impl Ui<'_> {
 
     for i in 0..n {
       self.a11y(item(i), Role::Tab).state(State::Selected, *at == Some(i));
+    }
+
+    // The picked one has the cursor: a reader follows it as the arrows move it.
+    if let Some(a) = self.a11y_of(id) {
+      a.active(at.map(&item));
     }
 
     off.unwrap_or_else(|| Behavior { changed: *at != was, ..self.pointer_state(id) })

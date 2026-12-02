@@ -529,7 +529,7 @@ fn assistive_technology_reads_the_controls() {
   reads(
     &h.a11y(),
     &[
-      "radio group \"Repositories\"",
+      "radio group \"Repositories\" active \"quill\"",
       "radio button \"quill\" on selected",
       "text field \"Search\" value \"\"",
       "button \"Fetch\" desc \"Fetch from origin\"",

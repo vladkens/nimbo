@@ -717,6 +717,18 @@ impl UiState {
   }
 }
 
+impl UiState {
+  /// Scrolls the scroll container `id` by `d` points from where it is, clamped to its content,
+  /// stopping wheel momentum: assistive technology's scroll ([crate::a11y::Action::ScrollBy]).
+  pub(crate) fn scroll_by_points(&mut self, id: Id, d: [f64; 2]) {
+    let Some(((off, _), n)) = self.scroll_exact(id).zip(self.last.get(id)) else { return };
+    let max = max_scroll(n);
+    let s = self.store.raw::<ScrollState>(id);
+    s.offset = [0, 1].map(|ax| (off[ax] + d[ax]).clamp(0.0, max[ax]));
+    s.pending = Point::default();
+  }
+}
+
 // MARK: Scrolling
 
 impl Ui<'_> {

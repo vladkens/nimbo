@@ -104,13 +104,13 @@ pub(crate) struct TextLayout<'t> {
   pub line_h: f32,
   /// Visual lines a page moves by; 0 moves to the start or end.
   pub page: usize,
-  lines: &'t [Line],
-  stops: &'t [Stop],
+  pub(crate) lines: &'t [Line],
+  pub(crate) stops: &'t [Stop],
   /// Where the element's text starts in the tree's, which `lines` are offsets of.
-  base: u32,
+  pub(crate) base: u32,
   /// One past the last stop of the last line.
-  stop_end: u32,
-  placeholder: bool,
+  pub(crate) stop_end: u32,
+  pub(crate) placeholder: bool,
 }
 
 impl<'t> TextLayout<'t> {

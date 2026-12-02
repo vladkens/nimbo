@@ -28,7 +28,7 @@ mod paint;
 mod query;
 pub(crate) mod store;
 mod style;
-mod textlayout;
+pub(crate) mod textlayout;
 pub(crate) mod theme;
 pub(crate) mod widgets;
 
@@ -209,6 +209,8 @@ pub(crate) struct UiState {
   pub(crate) ring_on: Option<Id>,
   /// Whose keys bindings and text fields follow: the platform's, or the one a test plays.
   pub(crate) os: Os,
+  /// The announcements posted since the last frame ([crate::a11y::AccessibilityNotification]).
+  posts: Vec<String>,
 }
 
 /// What the runtime's last frame cost, for a status bar or a frame meter ([Ui::last_frame]).
@@ -278,6 +280,7 @@ impl Default for UiState {
       grab: None,
       ring_on: None,
       os: Os::CURRENT,
+      posts: Vec::new(),
     }
   }
 }
@@ -1149,6 +1152,7 @@ impl<'a> Ui<'a> {
       tree.nodes[i as usize].span = std::mem::replace(&mut self.next_span, 1);
     }
 
+    self.a11y_built(i);
     match hit {
       true => (i, self.interactive(i, id, scrolls)),
       false => (i, Response { id, ..Response::default() }),
@@ -1308,7 +1312,11 @@ impl<'a> Ui<'a> {
       (ringed && boxed).then_some((i as usize, r))
     });
     paint::paint(&self.st.tree, &mut self.canvases, ring, f);
-    self.finish()
+    // The announcements since the last frame painted, a view's passes and its runs between
+    // frames ([crate::App::view] after an event) all, read with this one.
+    let mut st = self.finish();
+    st.last.a11y.posts = std::mem::take(&mut st.posts);
+    st
   }
 
   /// Ends the frame without painting; the tree becomes the last frame's and the store drops

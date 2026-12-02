@@ -167,6 +167,14 @@ impl Ui<'_> {
     };
 
     let (menu, list) = (id.key("menu"), id.key("menu").key("list"));
+    // A pop-up button's role says so already; a context menu opens over what it is for.
+    if point.is_none()
+      && self.st.tree.a11y.role(id).is_some_and(|r| r != Role::PopUpButton)
+      && let Some(a) = self.a11y_of(id)
+    {
+      a.state(State::HasPopup, true);
+    }
+
     let mut st = std::mem::take(self.state::<Open>(id));
     let (mut open, mut close) = (self.menu_open(id), false);
     if toggle {
@@ -455,7 +463,7 @@ mod tests {
   use crate::app::App;
   use crate::harness::mac_titlebar;
   use crate::scene::Size;
-  use crate::ui::px;
+  use crate::ui::{Action, px};
   use crate::{Harness, Modifiers, NamedKey};
 
   /// A menu of 30 items, taller than its window, opened by a button the app can disable; the
@@ -500,6 +508,11 @@ mod tests {
     h.click(track.x + track.w / 2.0, track.y + track.h - 4.0);
     h.frame();
     assert!(h.rect(menu).is_some() && h.scroll(list).unwrap().offset.y > 0.0);
+
+    // Assistive technology scrolls the menu: its list moves.
+    let y = h.scroll(list).unwrap().offset.y;
+    assert!(h.act(menu, Action::ScrollBy(0, -10)));
+    assert_eq!(h.scroll(list).unwrap().offset.y, y - 10.0);
 
     // Tab leaves focus in it.
     h.key(NamedKey::Tab, Modifiers::empty());

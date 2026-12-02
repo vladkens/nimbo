@@ -15,6 +15,7 @@
 #[path = "common/example.rs"]
 mod example;
 
+use nimbo::a11y::AccessibilityTraits;
 use nimbo::{
   App, ButtonConfiguration, ButtonStyle, Config, Font, Id, Style, TextStyle, Ui, Weight, mix, px,
   rigid,
@@ -67,7 +68,9 @@ impl App for Counter {
     let count = TextStyle::new(Font::ui(64.0).weight(Weight::Semibold), t.text()).nowrap();
     ui.col(Style::new().grow().center().gap(16.0).bg(t.bg()), |ui| {
       ui.text("COUNTER", t.section());
-      ui.id(COUNT_ID).text(self.count, count);
+      // Read as it changes: a reader says the new count at each click.
+      let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);
+      live.id(COUNT_ID).text(self.count, count);
       ui.button_style(&Key).row(Style::new().gap(10.0), |ui| {
         if ui.id(MINUS).button("−").clicked {
           self.count -= 1;

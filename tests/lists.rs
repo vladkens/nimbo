@@ -675,13 +675,36 @@ fn the_list_reads_its_rows_selection_and_cursor() {
   h.key(NamedKey::ArrowDown, Modifiers::SHIFT);
   h.frame();
   let lines = [
-    "list focused active \"Item 000004 123 KB\"",
+    "list focused multi selectable active \"Item 000004 123 KB\"",
     "row \"Item 000002 49 KB\"",
     "row \"Item 000003 86 KB\" selected",
     "row \"Item 000004 123 KB\" selected",
     "static text \"Item 000004\"",
   ];
   reads(&h.a11y(), &lines);
+}
+
+/// A multi-select list says so; a client's Cmd-click on a row adds it to the selection or takes
+/// it out, a plain press selects it alone.
+#[test]
+fn a_client_selects_several_rows() {
+  let mut h = lists();
+  assert!(h.act(row(2), Action::Press));
+  assert!(h.act(row(4), Action::ToggleSelection));
+  h.frame();
+  let lines = [
+    "list multi selectable active \"Item 000005 160 KB\"",
+    "row \"Item 000003 86 KB\" selected",
+    "row \"Item 000005 160 KB\" selected",
+  ];
+  reads(&h.a11y(), &lines);
+
+  assert!(h.act(row(2), Action::ToggleSelection));
+  h.frame();
+  reads(&h.a11y(), &["row \"Item 000003 86 KB\"", "row \"Item 000005 160 KB\" selected"]);
+  assert!(h.act(row(1), Action::Press));
+  h.frame();
+  reads(&h.a11y(), &["row \"Item 000002 49 KB\" selected", "row \"Item 000005 160 KB\""]);
 }
 
 /// An open menu reads its items, the highlighted one active, its button expanded.
@@ -693,7 +716,7 @@ fn the_menu_reads_its_items_and_highlight() {
   h.key(NamedKey::ArrowDown, NONE);
   h.frame();
   let lines = [
-    "button \"Actions\" expanded",
+    "button \"Actions\" expanded has popup",
     "menu focused active \"Go to Last\"",
     "menu item \"Go to First\"",
     "menu item \"Open\" disabled",
@@ -708,7 +731,12 @@ fn the_tabs_and_the_divider_read_their_state() {
   let mut h = lists();
   h.click_id(Id::of(TABS).key(("tab", "Notes")));
   h.frame();
-  let lines = ["tab list", "tab \"Details\"", "tab \"Notes\" selected", "splitter 0.45 in 0..1"];
+  let lines = [
+    "tab list active \"Notes\"",
+    "tab \"Details\"",
+    "tab \"Notes\" selected",
+    "splitter 0.45 in 0..1",
+  ];
   reads(&h.a11y(), &lines);
 }
 

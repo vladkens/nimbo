@@ -8,7 +8,7 @@ Cross-builds the examples for the guest's CPU (`cargo xwin`), copies them and th
 (scripts/uia-dump.ps1, a UIAutomationClient client compiled by the guest's PowerShell) to the VM,
 starts each example on the guest's desktop, then runs its scenario through the dumper, also on
 the desktop (a client in SSH's session sees no windows): a dump, keys, actions (invoke, focus, a
-hit), the events seen, a dump again; takes a screenshot, quits the example and prints everything.
+hit, the patterns' methods), the events seen, a dump again; takes a screenshot, quits the example and prints everything.
 
 The VM is trivm's (https://github.com/vladkens/trivm, `trivm` on PATH): the one named in
 TRIVM_VM, else `windows-11`, made with `trivm create windows-11`.
@@ -42,8 +42,40 @@ SCENARIOS = {
     # A menu opened and closed: elements come and go.
     "gallery menu": "front; sleep 0.5; invoke Button:Actions; sleep 1; events; dump; key {ESC}"
     "; sleep 0.5; events",
-    "gallery switch": TABS,
-    "gallery text-field": TABS + "; key abc; sleep 0.5; events; dump",
+    "gallery switch": TABS + "; toggle Button:Live; sleep 0.5; events; dump",
+    "gallery check-box": "front; sleep 0.5; toggle CheckBox:Wrap; sleep 0.5; events; dump",
+    # Selection: a segment, a tab, a row; a list's rows out of view scrolled to.
+    "gallery segmented-picker": "front; sleep 0.5; select RadioButton:Grid 12; sleep 0.5; events"
+    "; dump",
+    "gallery tabs": "front; sleep 0.5; select TabItem:Advanced; sleep 0.5; events; dump",
+    "gallery list": "front; sleep 0.5; dump; scrollinto ListItem:Row 7; sleep 0.5; events; dump"
+    "; select ListItem:Row 2; sleep 0.5; events; addsel ListItem:Row 4; sleep 0.5; events"
+    "; removesel ListItem:Row 2; sleep 0.5; events; dump",
+    "gallery lazy-column": "front; sleep 0.5; scroll Pane:=50; sleep 1; events; dump",
+    # Values: a slider set by steps, a pop-up opened and closed, a disclosure.
+    "gallery slider": "front; sleep 0.5; focus Slider:Zoom; setrange Slider:Zoom=100; sleep 0.5"
+    "; events; dump",
+    "gallery picker": "front; sleep 0.5; expand ComboBox:Size; sleep 1; events; dump"
+    "; collapse ComboBox:Size; sleep 0.5; events",
+    "gallery disclosure-group": "front; sleep 0.5; collapse Button:Remotes; sleep 0.5; events"
+    "; expand Button:Remotes; sleep 0.5; events",
+    "gallery dialog": "front; sleep 0.5; invoke Button:Delete…; sleep 1; events; dump"
+    "; close Window:Delete the file?; sleep 0.5; events; dump; close Window:Gallery; sleep 1"
+    "; alive",
+    # Text: typed, set, read by words and lines, a part selected.
+    "gallery text-field": TABS + "; key abc; sleep 0.5; events; dump; text Edit:Name"
+    "; setvalue Edit:Name=Hello wide world; sleep 0.5; events; seltext Edit:Name=6,4"
+    "; sleep 0.5; events; text Edit:Name",
+    "gallery multi-line-field": "front; sleep 0.5; focus Edit:Notes; setvalue Edit:Notes=One two"
+    " three four five six seven eight nine ten eleven twelve\\nAnother line; sleep 0.5"
+    "; text Edit:Notes; key ^{END}{ENTER}3{ENTER}4{ENTER}5{ENTER}6{ENTER}7; sleep 0.5; events"
+    "; showtext Edit:Notes=0,3; sleep 0.5; events; dump",
+    "gallery secure-field": "front; sleep 0.5; setvalue Edit:Password=secret; sleep 0.5"
+    "; events; dump",
+    # Read as they change: an announcement, a live text.
+    "gallery accessibility-announcement": "front; sleep 0.5; invoke Button:Send; sleep 0.5"
+    "; events",
+    "gallery updates-frequently": "front; sleep 0.5; setrange Slider:=80; sleep 0.5; events",
 }
 
 
@@ -78,7 +110,7 @@ def drive(pid: str, ops: list[str]) -> None:
     local.write_text("\n".join(ops) + "\n")
     run("trivm", "cp", str(local), f"{VM}:{GUEST}\\ops.txt")
     out = f"{GUEST}\\out.txt"
-    guest(f"Remove-Item -ErrorAction SilentlyContinue {out}")
+    guest(f"Remove-Item -ErrorAction SilentlyContinue {out}", check=False)
     dumper = f"{GUEST}\\uia-dump.ps1 -Id {pid} -Ops {GUEST}\\ops.txt -Out {out}"
     guest(f"desktop powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File {dumper}")
     for _ in range(120):

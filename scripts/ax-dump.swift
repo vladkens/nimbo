@@ -8,14 +8,15 @@
 // `--out` prints to the file: started on the guest's desktop by launchd, its output is dropped.
 //
 // Ops run in order: `dump` prints the app's windows and their elements, one indented line each
-// (retried once when a window has no children yet); `press | inc | dec | scroll | focus <sel>`
-// performs AXPress, AXIncrement, AXDecrement, AXScrollToVisible or sets AXFocused; `set <sel>
-// <text>` sets AXValue; `sleep <s>` runs the run loop; `count` prints the notifications seen
+// (retried once when a window has no children yet); `press | inc | dec | scroll | showmenu |
+// cancel | focus | select | deselect <sel>` performs AXPress, AXIncrement, AXDecrement,
+// AXScrollToVisible, AXShowMenu or AXCancel, or sets AXFocused or AXSelected; `set <sel> <text>`
+// sets AXValue; `pick <sel> <sel>|<sel>…` sets the first's AXSelectedChildren; `sleep <s>` runs the run loop; `count` prints the notifications seen
 // since the last count, by the element's role; `focused` prints the app's focused element; `hit
 // <sel>` the element at the centre of the selected one's frame and its parent; `watch <sel>`
 // observes when that element is destroyed. A selector is `role`, `role:title` or `:title`, the role or the subrole (first match
 // in the dump's order). Notifications are observed from the start: focus, value, layout, title,
-// selected rows / text / children, destroyed.
+// selected rows / text / children, destroyed, announcements.
 
 import ApplicationServices
 import Foundation
@@ -76,7 +77,7 @@ func line(_ e: AXUIElement) -> String {
 
   if (attr(e, "AXModal") as? Bool) == true { out += " modal" }
 
-  if (attr(e, "AXExpanded") as? Bool) == true { out += " expanded" }
+  if let x = attr(e, "AXExpanded") as? Bool { out += x ? " expanded" : " collapsed" }
 
   var names: CFArray?
   if AXUIElementCopyActionNames(e, &names) == .success, let a = names as? [String], !a.isEmpty {
@@ -173,7 +174,7 @@ if AXObserverCreate(pid, callback, &observer) == .success, let observer {
   for n in [
     "AXFocusedUIElementChanged", "AXValueChanged", "AXLayoutChanged", "AXTitleChanged",
     "AXSelectedRowsChanged", "AXSelectedTextChanged", "AXSelectedChildrenChanged",
-    "AXUIElementDestroyed",
+    "AXUIElementDestroyed", "AXAnnouncementRequested",
   ] {
     let err = AXObserverAddNotification(observer, app, n as CFString, nil)
     if err != .success { print("observe \(n): error \(err.rawValue)") }
@@ -228,7 +229,17 @@ while i < args.count {
     let up = e.flatMap { attr($0, "AXParent") }.map { line($0 as! AXUIElement) } ?? "none"
     let hit = e.map(line) ?? "error \(err.rawValue)"
     print("hit \(sel) at \(Int(x)),\(Int(y)): \(hit)\n  parent: \(up)")
-  case "press", "inc", "dec", "scroll", "focus", "set":
+  case "pick":
+    let (sel, rows) = (next(), next().split(separator: "|").map(String.init))
+    let kids = rows.compactMap { find(app, $0) }
+    guard let e = find(app, sel), kids.count == rows.count else {
+      print("pick \(sel): not found")
+      continue
+    }
+
+    let err = AXUIElementSetAttributeValue(e, "AXSelectedChildren" as CFString, kids as CFArray)
+    print("pick \(sel) \(rows.joined(separator: "|")): \(result(err))")
+  case "press", "inc", "dec", "scroll", "showmenu", "cancel", "focus", "select", "deselect", "set":
     let sel = next()
     let value = op == "set" ? next() : ""
     guard let e = find(app, sel) else {
@@ -242,6 +253,11 @@ while i < args.count {
     case "inc": err = AXUIElementPerformAction(e, "AXIncrement" as CFString)
     case "dec": err = AXUIElementPerformAction(e, "AXDecrement" as CFString)
     case "scroll": err = AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
+    case "showmenu": err = AXUIElementPerformAction(e, "AXShowMenu" as CFString)
+    case "cancel": err = AXUIElementPerformAction(e, "AXCancel" as CFString)
+    case "select": err = AXUIElementSetAttributeValue(e, "AXSelected" as CFString, kCFBooleanTrue)
+    case "deselect":
+      err = AXUIElementSetAttributeValue(e, "AXSelected" as CFString, kCFBooleanFalse)
     case "focus": err = AXUIElementSetAttributeValue(e, "AXFocused" as CFString, kCFBooleanTrue)
     default: err = AXUIElementSetAttributeValue(e, "AXValue" as CFString, value as CFString)
     }
