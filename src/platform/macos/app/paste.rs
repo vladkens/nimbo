@@ -138,10 +138,9 @@ pub fn restore(snapshot: Snapshot) -> bool {
   put(&general(), &snapshot)
 }
 
-/// Replaces the general pasteboard's contents with one item of `types` (UTIs with their bytes),
-/// empty for none: a window's typed write ([super::super::clipboard]).
-pub(crate) fn write(types: Vec<(String, Vec<u8>)>) {
-  let items = if types.is_empty() { Vec::new() } else { vec![types] };
+/// Replaces the general pasteboard's contents with `items`, each its types (UTIs with their
+/// bytes), none to empty it: a window's typed write ([super::super::clipboard]).
+pub(crate) fn write(items: Vec<Vec<(String, Vec<u8>)>>) {
   put(&general(), &Snapshot { items, missing: 0 });
 }
 

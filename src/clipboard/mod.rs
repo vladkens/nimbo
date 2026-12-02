@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The clipboard: what text edits copy to and paste from ([Clipboard], an in-memory one for
-//! tests), its types read and written together ([Contents]: plain text, HTML and a PNG image),
+//! tests), its types read and written together ([Transfer]: files, plain text, HTML and a PNG
+//! image),
 //! and the system clipboard outside a window ([SystemClipboard]): the same as each window has it,
 //! and for a paste of the app's own into another app, the whole clipboard taken and put back
 //! ([Snapshot]) around text that tells when it is read ([SystemClipboard::offer]).
@@ -11,16 +12,14 @@
 //! back with [SystemClipboard::restore] if the clipboard still [holds](SystemClipboard::holds) the
 //! offer: what the user copied meanwhile stays. [crate::paste::text] does it all.
 //!
-//! The types per OS, as browsers and the OS's own apps put them. Text: macOS
-//! `public.utf8-plain-text`, Windows `CF_UNICODETEXT`, Linux `UTF8_STRING`,
-//! `text/plain;charset=utf-8` and `text/plain`. HTML: `public.html`, Windows' `HTML Format` (a
-//! header of offsets around the fragment, which a read hands out), `text/html` (read as UTF-8, or
-//! UTF-16 after its byte order mark, as older Firefox wrote it). An image: `public.png` (read:
-//! else `public.tiff`, as Preview and screenshots put it); Windows' registered `PNG` with a
-//! `CF_DIB` beside it, the image over white, for the apps that take only a bitmap (Paint, Office;
-//! read: else a `CF_DIB`, as Paint and the screenshot tools put it, as a BMP file); `image/png`
-//! (read: else another `image/` target). macOS holds several items: a read takes the first that
-//! has the type.
+//! The types a write puts per OS are [Transfer]'s. A read takes them as browsers and the OS's
+//! own apps put them. Text: macOS `public.utf8-plain-text`, Windows `CF_UNICODETEXT`, Linux
+//! `UTF8_STRING`, `text/plain;charset=utf-8` and `text/plain`. HTML: `public.html`, Windows'
+//! `HTML Format` (a header of offsets around the fragment, which a read hands out), `text/html`
+//! (read as UTF-8, or UTF-16 after its byte order mark, as older Firefox wrote it). An image:
+//! `public.png`, else `public.tiff`, as Preview and screenshots put it; Windows' registered `PNG`,
+//! else a `CF_DIB`, as Paint and the screenshot tools put it, as a BMP file; `image/png`, else
+//! another `image/` target. macOS holds several items: a read takes the first that has the type.
 //!
 //! Per OS (all called on the main thread, while the app runs on Windows and Linux): macOS the
 //! general `NSPasteboard`, read off the main thread within a second unless it holds the app's own
@@ -40,6 +39,8 @@ mod system;
 
 pub(crate) use sealed::Sealed;
 pub use system::{Offer, Snapshot, SystemClipboard};
+
+use crate::transfer::Transfer;
 
 mod sealed {
   /// Keeps [super::Clipboard] to the crate's own clipboards: public in a private module.
@@ -62,10 +63,10 @@ pub trait Clipboard: Sealed {
   /// at the size the app shows: `Bitmap::decode(&file, 600)`, off the main thread for a large one.
   fn read_image(&self) -> Option<Vec<u8>>;
 
-  /// Replaces what it holds with `contents`, its types in one write, so each app that reads it
-  /// takes the one it understands: `cb.write("text".into())`, or
-  /// `cb.write(Contents::new().html("<b>Hi</b>").text("Hi"))`. Empty contents empty it.
-  fn write(&mut self, contents: Contents);
+  /// Replaces what it holds with `item`, its types in one write, each app that reads it taking
+  /// the one it understands: `cb.write("text".into())`, `Transfer::new().html(h).text(t)`, files
+  /// a file manager pastes as a copy. An empty one empties it.
+  fn write(&mut self, item: Transfer);
 
   /// Whether it holds text, without reading it (macOS asks the user before an app reads what
   /// another one copied): an edit menu's Paste.
@@ -74,53 +75,9 @@ pub trait Clipboard: Sealed {
   }
 }
 
-/// What one write puts on the clipboard, as AppKit's `writeObjects` and Electron's
-/// `clipboard.write` take it: text, HTML and a PNG, any together. HTML goes with its text for the
-/// apps that paste text only: `Contents::new().html("<b>Hi</b>").text("Hi")`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Contents {
-  pub text: Option<String>,
-  pub html: Option<String>,
-  /// A PNG file's bytes.
-  pub png: Option<Vec<u8>>,
-}
-
-impl Contents {
-  pub fn new() -> Self {
-    Self::default()
-  }
-
-  pub fn text(self, text: impl Into<String>) -> Self {
-    Self { text: Some(text.into()), ..self }
-  }
-
-  pub fn html(self, html: impl Into<String>) -> Self {
-    Self { html: Some(html.into()), ..self }
-  }
-
-  /// A PNG file, `include_bytes!("logo.png")` or one the app wrote: put as it is; Windows adds a
-  /// bitmap decoded from it.
-  pub fn png(self, file: impl Into<Vec<u8>>) -> Self {
-    Self { png: Some(file.into()), ..self }
-  }
-}
-
-impl From<&str> for Contents {
-  fn from(text: &str) -> Self {
-    Self::new().text(text)
-  }
-}
-
-impl From<String> for Contents {
-  fn from(text: String) -> Self {
-    Self::new().text(text)
-  }
-}
-
 /// An in-memory clipboard: the harness uses it so tests never touch the real pasteboard.
 #[derive(Default)]
-pub struct MemClipboard(pub Contents);
+pub struct MemClipboard(pub Transfer);
 
 impl Sealed for MemClipboard {}
 
@@ -134,11 +91,11 @@ impl Clipboard for MemClipboard {
   }
 
   fn read_image(&self) -> Option<Vec<u8>> {
-    self.0.png.clone()
+    self.0.png.as_deref().map(<[u8]>::to_vec)
   }
 
-  fn write(&mut self, contents: Contents) {
-    self.0 = contents;
+  fn write(&mut self, item: Transfer) {
+    self.0 = item;
   }
 }
 
@@ -157,7 +114,7 @@ mod tests {
   #[test]
   fn a_write_replaces_every_type() {
     let mut cb = MemClipboard::default();
-    cb.write(Contents::new().html("<b>Hi</b>").text("Hi").png(*b"\x89PNG"));
+    cb.write(Transfer::new().html("<b>Hi</b>").text("Hi").png(*b"\x89PNG"));
     assert_eq!(cb.read().as_deref(), Some("Hi"));
     assert_eq!(cb.read_html().as_deref(), Some("<b>Hi</b>"));
     assert_eq!(cb.read_image().as_deref(), Some(&b"\x89PNG"[..]));
@@ -166,7 +123,7 @@ mod tests {
       (cb.read().as_deref(), cb.read_html(), cb.read_image()),
       (Some("plain"), None, None)
     );
-    cb.write(Contents::new());
+    cb.write(Transfer::new());
     assert!(!cb.has_text());
   }
 }

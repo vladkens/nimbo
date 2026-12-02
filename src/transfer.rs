@@ -1,27 +1,32 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! What a drag out of the window carries ([Transfer], as SwiftUI's `Transferable` payloads):
-//! files, text and a PNG image, any together, each app it is dropped on taking the type it
-//! understands. An element built [draggable](crate::Ui::draggable) begins the drag.
+//! What moves between apps ([Transfer], as SwiftUI's `Transferable` payloads): files, text, HTML
+//! and a PNG image, any together, each app taking the type it understands. One type for both
+//! ways out: a drag ([draggable](crate::Ui::draggable)) and the clipboard
+//! ([crate::clipboard::Clipboard::write]); and for the way in, a drop on the window
+//! ([crate::Event::Drop]).
 //!
-//! The types per OS, as the file managers and editors take them: files as macOS file URLs
-//! (`public.file-url`, an item each), Windows `CF_HDROP`, Linux `text/uri-list`; text as
-//! `public.utf8-plain-text`, `CF_UNICODETEXT`, GTK's text targets (`UTF8_STRING`,
-//! `text/plain;charset=utf-8`); the image as `public.png`, the registered `PNG`, `image/png`.
+//! The types per OS, as the file managers, browsers and editors take them: files as macOS file
+//! URLs (`public.file-url`, an item each), Windows `CF_HDROP` (with `Preferred DropEffect` a
+//! copy), Linux `text/uri-list` and GNOME's `x-special/gnome-copied-files`; text as
+//! `public.utf8-plain-text`, `CF_UNICODETEXT`, `UTF8_STRING`, `text/plain;charset=utf-8` and
+//! `text/plain`; HTML as `public.html`, Windows' `HTML Format`, `text/html`; the image as
+//! `public.png`, the registered `PNG` with a `CF_DIB` decoded from it, `image/png`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// What one drag carries: files, text and a PNG file, any together, as AppKit's dragging items
-/// and Electron's `startDrag` take them: `Transfer::from(path)`, `"Hello".into()`,
-/// `Transfer::new().png(file).text("Sunset")`. A file manager takes the files (a copy), an editor
-/// the text, an image app the PNG.
+/// What one drag, copy or drop carries, any together, as AppKit's pasteboard items take them:
+/// `Transfer::from(path)`, `"Hello".into()`, `Transfer::new().png(file).text("Sunset")`,
+/// `Transfer::new().html("<b>Hi</b>").text("Hi")` (the text for apps that take no HTML).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Transfer {
   /// Absolute paths of files or folders the app has on disk.
   pub files: Vec<PathBuf>,
   pub text: Option<String>,
+  /// A fragment of markup, as a browser's selection: `<b>Hi</b>`.
+  pub html: Option<String>,
   /// A PNG file's bytes, shared: a view hands the same one each frame without copying it.
   pub png: Option<Arc<[u8]>>,
 }
@@ -41,14 +46,20 @@ impl Transfer {
     Self { text: Some(text.into()), ..self }
   }
 
-  /// A PNG file, one the app ships (`include_bytes!`, copied) or keeps as an `Arc<[u8]>`.
+  pub fn html(self, html: impl Into<String>) -> Self {
+    Self { html: Some(html.into()), ..self }
+  }
+
+  /// A PNG file, one the app ships (`include_bytes!`, copied) or keeps as an `Arc<[u8]>`: put as
+  /// it is; Windows adds a bitmap decoded from it.
   pub fn png(self, file: impl Into<Arc<[u8]>>) -> Self {
     Self { png: Some(file.into()), ..self }
   }
 
-  /// Whether it carries nothing: no drag begins with it.
+  /// Whether it carries nothing: no drag begins with it, and a write of it empties the
+  /// clipboard.
   pub fn is_empty(&self) -> bool {
-    self.files.is_empty() && self.text.is_none() && self.png.is_none()
+    self.files.is_empty() && self.text.is_none() && self.html.is_none() && self.png.is_none()
   }
 }
 
@@ -96,5 +107,6 @@ mod tests {
     assert_eq!(both.files.len(), 2);
     assert_eq!(both.png.as_deref(), Some(&b"\x89PNG"[..]));
     assert!(!both.is_empty() && Transfer::from(String::new()).text == Some(String::new()));
+    assert!(!Transfer::new().html("<b>Hi</b>").is_empty());
   }
 }

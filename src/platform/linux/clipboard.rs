@@ -2,13 +2,17 @@
 
 //! The CLIPBOARD selection as GTK keeps it ([Clip]): plain text through GTK's own text calls,
 //! HTML (`text/html`) and an image (`image/png`, else another `image/` target) read target by
-//! target, and several types written as targets the app serves ([paste::write]).
+//! target, and a [Transfer] written as targets the app serves ([paste::write], [types]; a drag
+//! carries the same).
 
 use std::ffi::{CStr, c_int};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use super::app::{paste, running};
 use super::{CLIPBOARD, P, gtk, load};
-use crate::clipboard::{Clipboard, Contents, Sealed};
+use crate::clipboard::{Clipboard, Sealed};
+use crate::transfer::Transfer;
 
 const HTML: &str = "text/html";
 const PNG: &str = "image/png";
@@ -45,8 +49,10 @@ impl Clipboard for Clip {
 
   /// Text alone through GTK, which also serves it to old X clients as Latin-1 and compound
   /// text; with other types, each served as its target.
-  fn write(&mut self, contents: Contents) {
-    if let Contents { text: Some(s), html: None, png: None } = &contents {
+  fn write(&mut self, item: Transfer) {
+    if let Transfer { text: Some(s), html: None, png: None, files, .. } = &item
+      && files.is_empty()
+    {
       // A compositor with data control takes it without the focus, which GTK's write needs there.
       if paste::write_text(s) {
         return;
@@ -57,14 +63,7 @@ impl Clipboard for Clip {
       return;
     }
 
-    let mut types = Vec::new();
-    if let Some(text) = contents.text {
-      types.extend(paste::TEXT.iter().map(|t| (t.to_string(), text.clone().into_bytes())));
-    }
-
-    types.extend(contents.html.map(|html| (HTML.to_string(), html.into_bytes())));
-    types.extend(contents.png.map(|file| (PNG.to_string(), file)));
-    paste::write(self.0, types);
+    paste::write(self.0, types(&item));
   }
 
   /// The owner asked for its targets only, not its text (a shorter nested wait).
@@ -81,6 +80,42 @@ pub fn clipboard() -> Option<impl Clipboard> {
   }
 
   Some(Clip(unsafe { (load()?.gtk_clipboard_get)(CLIPBOARD) }))
+}
+
+/// The targets of `t` with their bytes, a copy's and a drag's: the files as `text/uri-list` (KDE's
+/// Dolphin, a drop) and GNOME's `x-special/gnome-copied-files` (a copy Files pastes), the text as
+/// [paste::text_types], `text/html`, `image/png`.
+pub(super) fn types(t: &Transfer) -> Vec<(String, Vec<u8>)> {
+  let mut out = Vec::new();
+  if !t.files.is_empty() {
+    let uris: Vec<String> = t.files.iter().map(|p| uri(p)).collect();
+    out.push(("text/uri-list".into(), (uris.join("\r\n") + "\r\n").into_bytes()));
+    out.push(("x-special/gnome-copied-files".into(), format!("copy\n{}", uris.join("\n")).into()));
+  }
+
+  if let Some(text) = &t.text {
+    out.extend(paste::text_types(text));
+  }
+
+  out.extend(t.html.as_ref().map(|html| (HTML.to_string(), html.clone().into_bytes())));
+  out.extend(t.png.as_ref().map(|file| (PNG.to_string(), file.to_vec())));
+  out
+}
+
+/// The `file://` URI of absolute path `p`, percent-encoding all but RFC 3986's unreserved
+/// characters and `/`.
+fn uri(p: &Path) -> String {
+  let mut out = String::from("file://");
+  for &b in p.as_os_str().as_bytes() {
+    match b {
+      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+        out.push(b as char)
+      }
+      b => out.push_str(&format!("%{b:02X}")),
+    }
+  }
+
+  out
 }
 
 /// `text/html`'s bytes as text: UTF-16 after a byte order mark (older Firefox wrote it so), else
@@ -101,6 +136,35 @@ fn html_text(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn paths_encode_to_file_uris() {
+    assert_eq!(uri(Path::new("/home/me/My Notes.txt")), "file:///home/me/My%20Notes.txt");
+    assert_eq!(uri(Path::new("/tmp/ф#%")), "file:///tmp/%D1%84%23%25");
+  }
+
+  /// Files go as a list of URIs and as GNOME's copy; text as each text target; nothing for
+  /// nothing.
+  #[test]
+  fn a_transfer_as_targets() {
+    let t = Transfer::new().file("/a b").file("/c").text("hi").html("<b>hi</b>");
+    let types = types(&t);
+    let get = |k: &str| types.iter().find(|(n, _)| n == k).map(|(_, b)| b.as_slice());
+    assert_eq!(get("text/uri-list"), Some(&b"file:///a%20b\r\nfile:///c\r\n"[..]));
+    assert_eq!(get("x-special/gnome-copied-files"), Some(&b"copy\nfile:///a%20b\nfile:///c"[..]));
+    assert_eq!((get("UTF8_STRING"), get("text/plain")), (Some(&b"hi"[..]), Some(&b"hi"[..])));
+    assert_eq!((get("text/html"), get("image/png")), (Some(&b"<b>hi</b>"[..]), None));
+    assert!(super::types(&Transfer::new()).is_empty());
+  }
+
+  /// `text/plain` goes as GTK gives it, ASCII with escapes and CRLF; the others as UTF-8.
+  #[test]
+  fn plain_text_is_ascii() {
+    let types = paste::text_types("café\r1\n2 🙂");
+    let get = |k: &str| types.iter().find(|(n, _)| n == k).map(|(_, b)| b.as_slice());
+    assert_eq!(get("text/plain"), Some(&b"caf\\u00e9\r\n1\r\n2 \\U0001f642"[..]));
+    assert_eq!(get("UTF8_STRING"), Some("café\r1\n2 🙂".as_bytes()));
+  }
 
   #[test]
   fn html_reads_utf8_and_utf16() {

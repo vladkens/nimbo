@@ -4,8 +4,9 @@
 //! whole clipboard taken and put back ([Snapshot]) around text that tells when it is read
 //! ([SystemClipboard::offer]); see the parent module.
 
-use super::{Clipboard, Contents, Sealed};
+use super::{Clipboard, Sealed};
 use crate::platform::{clipboard, paste as imp};
+use crate::transfer::Transfer;
 
 /// The system clipboard as each window's runtime has it, for code outside a window (a tray menu's
 /// Copy, a paste of the app's own). On the main thread, while the app runs ([crate::app()]):
@@ -29,9 +30,9 @@ impl Clipboard for SystemClipboard {
     clipboard()?.read_image()
   }
 
-  fn write(&mut self, contents: Contents) {
+  fn write(&mut self, item: Transfer) {
     if let Some(mut c) = clipboard() {
-      c.write(contents);
+      c.write(item);
     }
   }
 }

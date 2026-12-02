@@ -1,16 +1,20 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The clipboard on the general `NSPasteboard` ([Pasteboard]): plain text, HTML and an image
-//! read off the main thread as [paste::read] does, and written as one item with each type.
+//! read off the main thread as [paste::read] does, and a [Transfer] written as its pasteboard
+//! items ([items], a drag's too).
+
+use std::path::Path;
 
 use objc2_app_kit::{
-  NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString,
-  NSPasteboardTypeTIFF,
+  NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+  NSPasteboardTypeString, NSPasteboardTypeTIFF,
 };
-use objc2_foundation::NSArray;
+use objc2_foundation::{NSArray, NSString, NSURL};
 
 use super::paste;
-use crate::clipboard::{Clipboard, Contents, Sealed};
+use crate::clipboard::{Clipboard, Sealed};
+use crate::transfer::Transfer;
 
 /// The system clipboard: the general pasteboard's text, HTML and image.
 pub struct Pasteboard;
@@ -44,23 +48,42 @@ impl Clipboard for Pasteboard {
     .flatten()
   }
 
-  fn write(&mut self, contents: Contents) {
-    // SAFETY: statics of the framework.
-    let (text, html, png) =
-      unsafe { (NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG) };
-    let mut types = Vec::new();
-    for (kind, data) in [(text, contents.text), (html, contents.html)] {
-      types.extend(data.map(|s| (kind.to_string(), s.into_bytes())));
-    }
-
-    types.extend(contents.png.map(|file| (png.to_string(), file)));
-    paste::write(types);
+  fn write(&mut self, item: Transfer) {
+    paste::write(items(&item));
   }
 
   fn has_text(&self) -> bool {
     let types = NSArray::from_slice(&[unsafe { NSPasteboardTypeString }]);
     NSPasteboard::generalPasteboard().availableTypeFromArray(&types).is_some()
   }
+}
+
+/// The pasteboard items of `t`, each its types (UTIs) with their bytes: one per file
+/// (`public.file-url`), the text, HTML and PNG on the first (or alone); none when it is empty.
+pub(super) fn items(t: &Transfer) -> Vec<Vec<(String, Vec<u8>)>> {
+  // SAFETY: statics of the framework.
+  let (url, text, html, png) = unsafe {
+    (NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG)
+  };
+  let file = |path: &Path| {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    url.absoluteString().map(|s| s.to_string().into_bytes())
+  };
+  let mut items: Vec<_> =
+    t.files.iter().filter_map(|p| file(p)).map(|u| vec![(url.to_string(), u)]).collect();
+  let mut first = Vec::new();
+  for (kind, data) in [(text, &t.text), (html, &t.html)] {
+    first.extend(data.as_ref().map(|s| (kind.to_string(), s.clone().into_bytes())));
+  }
+
+  first.extend(t.png.as_ref().map(|file| (png.to_string(), file.to_vec())));
+  match items.first_mut() {
+    Some(item) => item.extend(first),
+    None if !first.is_empty() => items.push(first),
+    None => {}
+  }
+
+  items
 }
 
 /// The system clipboard outside a window: the general pasteboard.

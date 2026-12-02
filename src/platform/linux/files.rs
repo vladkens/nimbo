@@ -178,7 +178,7 @@ fn status(ctx: P, time: u32, data: P) {
   unsafe { (gtk().gdk_drag_status)(ctx, if paths.is_empty() { 0 } else { COPY }, time) };
   if !paths.is_empty() {
     with_data(data, false, |w| {
-      w.send(Event::DragOver { pos: point(pos.x.into(), pos.y.into(), w.zoom), paths })
+      w.send(Event::DragOver { pos: point(pos.x.into(), pos.y.into(), w.zoom), item: paths.into() })
     });
   }
 }
@@ -221,7 +221,7 @@ unsafe extern "C" fn on_drop(_: P, ctx: P, x: i32, y: i32, time: u32, data: P) -
   unsafe { (gtk().gtk_drag_finish)(ctx, !paths.is_empty() as c_int, FALSE, time) };
   if !paths.is_empty() {
     with_data(data, false, |w| {
-      w.send(Event::Drop { pos: point(x.into(), y.into(), w.zoom), paths })
+      w.send(Event::Drop { pos: point(x.into(), y.into(), w.zoom), item: paths.into() })
     });
   }
 

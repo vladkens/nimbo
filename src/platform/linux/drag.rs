@@ -2,46 +2,36 @@
 
 //! Drags out of a window ([crate::Ui::draggable]): the one a press began, run by GTK 3 from the
 //! window's area (`gtk_drag_begin_with_coordinates`, the motion that began it as its event),
-//! copy only, so Files copies a file. Its targets are the types it carries: `text/uri-list` for
-//! the files, GTK's text targets (`UTF8_STRING`, `text/plain;charset=utf-8` and the rest) for the
-//! text, `image/png`; GTK asks for the one the drop takes (`drag-data-get`), which this module
-//! keeps until the drag ends (`drag-end`), outside any window's borrow. The element's look, as
+//! copy only, so Files copies a file. Its targets are a copy's ([super::clipboard::types]); GTK
+//! asks for the one the drop takes (`drag-data-get`), which this module keeps until the drag ends
+//! (`drag-end`), outside any window's borrow. The element's look, as
 //! the last frame drew it, is the drag's icon, the press's point under the pointer.
 //!
 //! GTK's grab takes the button's release: the drag's end lets go of the buttons the window held
 //! ([Win::let_go]).
 
 use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_int, c_uint};
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::ffi::{CString, c_int, c_uint};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
 use super::dl::fns;
 use super::{ARGB32, Fp, P, S, Win, connect_id, gtk, lib, with_data};
 use crate::cpu::Pixels;
-use crate::transfer::Transfer;
 
 /// `GDK_ACTION_COPY`.
 const COPY: c_int = 2;
-/// The targets' infos: which type `drag-data-get` asks for.
-const URIS: c_uint = 0;
-const TEXT: c_uint = 1;
-const PNG: c_uint = 2;
 
 // GTK 3.24's headers, as the window's ([super::Gtk]).
 fns!(Dnd {
   fn gtk_target_list_new(targets: P, n: c_uint) -> P;
   fn gtk_target_list_add(list: P, target: P, flags: c_uint, info: c_uint);
-  fn gtk_target_list_add_text_targets(list: P, info: c_uint);
   fn gtk_target_list_unref(list: P);
   fn gdk_atom_intern(name: S, only_if_exists: c_int) -> P;
   fn gtk_drag_begin_with_coordinates(w: P, targets: P, actions: c_int, button: c_int, ev: P,
     x: c_int, y: c_int) -> P;
   fn gtk_drag_set_icon_surface(ctx: P, surface: P);
   fn gtk_selection_data_set(sel: P, kind: P, format: c_int, data: *const u8, len: c_int);
-  fn gtk_selection_data_set_text(sel: P, text: S, len: c_int) -> c_int;
   fn cairo_surface_set_device_offset(s: P, x: f64, y: f64);
 });
 
@@ -51,8 +41,9 @@ fn dnd() -> &'static Dnd {
 }
 
 thread_local! {
-  /// What the drag under way carries, from its start to its end: one at a time, as the pointer.
-  static CARRIED: RefCell<Option<Transfer>> = const { RefCell::new(None) };
+  /// The targets of the drag under way with their bytes, from its start to its end: one at a
+  /// time, as the pointer.
+  static CARRIED: RefCell<Vec<(CString, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Makes `area`, window `id`'s, a drag source: GTK asks it for the data and tells it the end.
@@ -71,8 +62,10 @@ impl Win {
     let Some(d) = self.rt.take_drag() else { return };
     let (g, k, scale) = (gtk(), dnd(), self.rt.scale);
     let px = self.renderer.snapshot_rect(&self.rt.scene, self.rt.size, scale, d.rect, d.radii);
-    let list = targets(&d.item);
-    CARRIED.set(Some(d.item));
+    let types = super::clipboard::types(&d.item).into_iter();
+    let types: Vec<_> = types.filter_map(|(k, b)| Some((CString::new(k).ok()?, b))).collect();
+    let list = targets(&types);
+    CARRIED.set(types);
 
     let (x, y) = ((d.at.x * self.zoom) as c_int, (d.at.y * self.zoom) as c_int);
     let ev = unsafe { (g.gtk_get_current_event)() };
@@ -83,7 +76,7 @@ impl Win {
     }
 
     match ctx.is_null() {
-      true => CARRIED.set(None),
+      true => CARRIED.set(Vec::new()),
       false => {
         let hot = ((d.at.x - d.rect.x) * scale, (d.at.y - d.rect.y) * scale);
         icon(ctx, &px, hot, self.device_scale());
@@ -92,23 +85,13 @@ impl Win {
   }
 }
 
-/// A new target list of the types `t` carries, each with its info.
-fn targets(t: &Transfer) -> P {
+/// A new target list of `types`, each with its place as its info.
+fn targets(types: &[(CString, Vec<u8>)]) -> P {
   let k = dnd();
   let list = unsafe { (k.gtk_target_list_new)(null_mut(), 0) };
-  let add = |name: &CStr, info| unsafe {
-    (k.gtk_target_list_add)(list, (k.gdk_atom_intern)(name.as_ptr(), 0), 0, info)
-  };
-  if !t.files.is_empty() {
-    add(c"text/uri-list", URIS);
-  }
-
-  if t.text.is_some() {
-    unsafe { (k.gtk_target_list_add_text_targets)(list, TEXT) };
-  }
-
-  if t.png.is_some() {
-    add(c"image/png", PNG);
+  for (info, (name, _)) in types.iter().enumerate() {
+    let atom = unsafe { (k.gdk_atom_intern)(name.as_ptr(), 0) };
+    unsafe { (k.gtk_target_list_add)(list, atom, 0, info as c_uint) };
   }
 
   list
@@ -143,58 +126,21 @@ fn icon(ctx: P, px: &Pixels, hot: (f32, f32), dev: c_int) {
   }
 }
 
-/// `drag-data-get`: the type the drop asked for, of what the drag carries.
+/// `drag-data-get`: the target the drop asked for, of what the drag carries.
 unsafe extern "C" fn on_data_get(_: P, _: P, sel: P, info: c_uint, _: u32, _: P) {
   let k = dnd();
-  let set = |kind: &CStr, b: &[u8]| unsafe {
-    let kind = (k.gdk_atom_intern)(kind.as_ptr(), 0);
-    (k.gtk_selection_data_set)(sel, kind, 8, b.as_ptr(), b.len() as c_int)
-  };
-  CARRIED.with_borrow(|t| match (t, info) {
-    (Some(t), URIS) => {
-      let list: String = t.files.iter().map(|p| uri(p) + "\r\n").collect();
-      set(c"text/uri-list", list.as_bytes());
-    }
-    (Some(Transfer { text: Some(text), .. }), TEXT) => {
-      if let Ok(c) = CString::new(text.as_str()) {
-        unsafe { (k.gtk_selection_data_set_text)(sel, c.as_ptr(), -1) };
-      }
-    }
-    (Some(Transfer { png: Some(png), .. }), PNG) => set(c"image/png", png),
-    _ => {}
+  CARRIED.with_borrow(|types| {
+    let Some((name, b)) = types.get(info as usize) else { return };
+    unsafe {
+      let kind = (k.gdk_atom_intern)(name.as_ptr(), 0);
+      (k.gtk_selection_data_set)(sel, kind, 8, b.as_ptr(), b.len() as c_int)
+    };
   });
 }
 
 /// `drag-end`: dropped or cancelled, the drag lets go of what it carried, and the window of the
 /// buttons its grab took the release of.
 unsafe extern "C" fn on_end(_: P, _: P, data: P) {
-  CARRIED.set(None);
+  CARRIED.set(Vec::new());
   with_data(data, (), Win::let_go);
-}
-
-/// The `file://` URI of absolute path `p`, percent-encoding all but RFC 3986's unreserved
-/// characters and `/`.
-fn uri(p: &Path) -> String {
-  let mut out = String::from("file://");
-  for &b in p.as_os_str().as_bytes() {
-    match b {
-      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
-        out.push(b as char)
-      }
-      b => out.push_str(&format!("%{b:02X}")),
-    }
-  }
-
-  out
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn paths_encode_to_file_uris() {
-    assert_eq!(uri(Path::new("/home/me/My Notes.txt")), "file:///home/me/My%20Notes.txt");
-    assert_eq!(uri(Path::new("/tmp/ф#%")), "file:///tmp/%D1%84%23%25");
-  }
 }

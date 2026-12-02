@@ -2,10 +2,9 @@
 
 //! Drags out of a window ([crate::Ui::draggable]): the one a press began, run by the shell's
 //! `SHDoDragDrop` (OLE's `DoDragDrop` with the shell's drop source, which draws the drag image)
-//! over a data object of the shell's (`SHCreateDataObject`) holding the files (`CF_HDROP`), the
-//! text (`CF_UNICODETEXT`) and the PNG (the registered `PNG`), copy only, so Explorer copies a
-//! file. The element's look, as the last frame drew it, is the image, given through
-//! `IDragSourceHelper` with the press's point under the pointer.
+//! over a data object of the shell's (`SHCreateDataObject`) holding a copy's formats, copy
+//! only, so Explorer copies a file. The element's look, as the last frame drew it, is the image,
+//! given through `IDragSourceHelper` with the press's point under the pointer.
 //!
 //! The drag's loop runs the thread's messages until the drop, outside the window's borrow, the
 //! window's frames coming from its modal timer meanwhile; OLE takes the mouse capture as it
@@ -15,7 +14,6 @@
 //! order of `objidl.h`, `shobjidl_core.h`).
 
 use std::ffi::c_void;
-use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{GlobalFree, HWND, POINT, SIZE};
@@ -23,16 +21,15 @@ use windows_sys::Win32::Graphics::Gdi::{
   BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
 };
 use windows_sys::Win32::System::Com::*;
-use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows_sys::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY};
+use windows_sys::Win32::System::Ole::DROPEFFECT_COPY;
 use windows_sys::Win32::UI::Shell::{
-  CLSID_DragDropHelper, DROPFILES, SHCreateDataObject, SHDRAGIMAGE, SHDoDragDrop,
+  CLSID_DragDropHelper, SHCreateDataObject, SHDRAGIMAGE, SHDoDragDrop,
 };
 use windows_sys::core::{GUID, HRESULT};
 
 use super::text::{Com, call, out};
-use super::{modal, wide, with_window};
+use super::{modal, with_window};
 use crate::cpu::Pixels;
 use crate::transfer::Transfer;
 
@@ -65,36 +62,16 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   true
 }
 
-/// The shell's data object holding what `t` carries; `None` when the shell gave none.
+/// The shell's data object holding what `t` carries, as a copy puts it
+/// ([super::clipboard::formats]); `None` when the shell gave none.
 fn data_object(t: &Transfer) -> Option<Com> {
   let iid = GUID::from_u128(IID_DATA_OBJECT);
   let data = out(|p| unsafe { SHCreateDataObject(null(), 0, null(), null_mut(), &iid, p) })?;
-  if !t.files.is_empty() {
-    set(&data, CF_HDROP.into(), &drop_files(t));
-  }
-
-  if let Some(text) = &t.text {
-    let utf16: Vec<u8> = wide(text).iter().flat_map(|c| c.to_le_bytes()).collect();
-    set(&data, CF_UNICODETEXT.into(), &utf16);
-  }
-
-  if let Some(png) = &t.png {
-    set(&data, unsafe { RegisterClipboardFormatW(wide("PNG").as_ptr()) }, png);
+  for (format, bytes) in super::clipboard::formats(t) {
+    set(&data, format, &bytes);
   }
 
   Some(data)
-}
-
-/// `CF_HDROP`'s bytes: a `DROPFILES` header, then each path in UTF-16 with its NUL, and a NUL
-/// after the last.
-fn drop_files(t: &Transfer) -> Vec<u8> {
-  let head =
-    DROPFILES { pFiles: size_of::<DROPFILES>() as u32, pt: POINT { x: 0, y: 0 }, fNC: 0, fWide: 1 };
-  // SAFETY: DROPFILES is plain data of its size.
-  let head: [u8; size_of::<DROPFILES>()] = unsafe { std::mem::transmute(head) };
-  let paths = t.files.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0]));
-  let units = paths.chain([0]).flat_map(u16::to_le_bytes);
-  head.into_iter().chain(units).collect()
 }
 
 /// Sets `format` of `data` to a copy of `bytes` in global memory, which the object then owns.

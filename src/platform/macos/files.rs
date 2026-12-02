@@ -96,7 +96,11 @@ impl View {
 
     let p = self.convertPoint_fromView(info.draggingLocation(), None);
     let pos = Point::new(p.x as f32, p.y as f32);
-    self.send(if drop { Event::Drop { pos, paths } } else { Event::DragOver { pos, paths } });
+    self.send(if drop {
+      Event::Drop { pos, item: paths.into() }
+    } else {
+      Event::DragOver { pos, item: paths.into() }
+    });
     NSDragOperation::Copy
   }
 }
