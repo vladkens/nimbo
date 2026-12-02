@@ -649,9 +649,11 @@ impl A11yNode {
 }
 
 /// Where a node's content is scrolled to, per axis in points: its offset, the most it can be
-/// (0 on an axis it doesn't scroll), and the viewport's extent.
+/// (0 on an axis it doesn't scroll), and the viewport's extent; `id` is the container that
+/// scrolls, a menu's list for a menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Scrolled {
+  pub id: Id,
   pub offset: [f32; 2],
   pub max: [f32; 2],
   pub view: [f32; 2],
@@ -661,7 +663,8 @@ impl Scrolled {
   fn of(n: &Node) -> Self {
     let (o, m) = (n.scroll, max_scroll(n));
     let (offset, max) = ([o[0] as f32, o[1] as f32], [m[0] as f32, m[1] as f32]);
-    Self { offset: [offset[0].min(max[0]), offset[1].min(max[1])], max, view: [n.rect.w, n.rect.h] }
+    let offset = [offset[0].min(max[0]), offset[1].min(max[1])];
+    Self { id: n.id, offset, max, view: [n.rect.w, n.rect.h] }
   }
 }
 
@@ -982,8 +985,9 @@ impl UiState {
       let last = out.nodes.len().checked_sub(1).filter(|&k| shown && out.nodes[k].id == n.id);
       if let Some(k) = last {
         out.nodes[k].offscreen = offscreen;
-        // A leaf's own scroll (a field's text) is not its content's.
-        if scrolls && !out.nodes[k].props.role.leaf() {
+        // A leaf's own scroll is not its content's, but a multi-line field's lines scroll in it.
+        let role = out.nodes[k].props.role;
+        if scrolls && (role == Role::TextArea || !role.leaf()) {
           out.scrolls(k, n);
         }
       }
@@ -1141,7 +1145,7 @@ mod tests {
   use crate::scene::{Point, Size};
   use crate::text::Font;
   use crate::ui::layout::tests::Fake;
-  use crate::ui::{Axes, Float, FormRow, FormStyle, Style, Tag, TextStyle, px};
+  use crate::ui::{Axes, Axis, Float, FormRow, FormStyle, Style, Tag, TextStyle, px};
 
   /// 6 points per character, 10 per line.
   const T: TextStyle = TextStyle::new(Font::ui(10.0), [1.0; 4]);
@@ -1394,7 +1398,7 @@ mod tests {
     let whole = (area, Rect::new(0.0, 0.0, 100.0, 30.0), false);
     assert_eq!(rects, [whole, all[0], all[1], all[2], all[3], row(4, 65.0, 20.0)]);
 
-    let s = Scrolled { offset: [0.0, 15.0], max: [0.0, 70.0], view: [100.0, 30.0] };
+    let s = Scrolled { id: area, offset: [0.0, 15.0], max: [0.0, 70.0], view: [100.0, 30.0] };
     assert_eq!((t.nodes[0].props.role, t.nodes[0].scroll), (Role::ScrollArea, Some(s)));
     assert!(t.nodes[0].can(&Action::ScrollBy(0, 1)) && !t.nodes[1].can(&Action::ScrollBy(0, 1)));
     assert_eq!(t.hit(Point::new(5.0, 50.0)), None, "{t}");
@@ -1556,6 +1560,7 @@ mod tests {
   struct Reads {
     count: i64,
     text: String,
+    notes: String,
   }
 
   impl crate::App for Reads {
@@ -1570,6 +1575,9 @@ mod tests {
         ui.id("field").text_field(&mut self.text, "Name");
         ui.col(Style::new().h(px(60.0)), |ui| {
           ui.list(Id::of("list"), 100, 20.0, |ui, i| ui.text(format_args!("Row {i}"), T))
+        });
+        ui.col(Style::new().h(px(40.0)), |ui| {
+          crate::ui::TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui)
         });
       });
     }
@@ -1610,6 +1618,23 @@ mod tests {
     let lay = t.layout(t.field(i).unwrap());
     assert_eq!((lay.len(), lay.range(0), lay.line_of(11)), (1, 0..11, 0));
     assert!(lay.caret(6).x > lay.caret(0).x);
+  }
+
+  /// A multi-line field's lines past its height scroll in it: a client scrolls it back up.
+  #[test]
+  fn a_client_scrolls_a_fields_text() {
+    let mut h = reads();
+    let f = h.a11y_tree().nodes.iter().find(|n| n.props.role == Role::TextArea).unwrap().id;
+    h.click_id(f);
+    for _ in 0..12 {
+      h.type_text("line");
+      h.key(crate::NamedKey::Enter, crate::Modifiers::empty());
+    }
+
+    let at = |h: &crate::Harness<Reads>| h.a11y_tree().get(f).and_then(|n| n.scroll).unwrap();
+    assert!(at(&h).offset[1] > 0.0 && at(&h).max[1] > 0.0, "{:?}", at(&h));
+    assert!(h.act(f, Action::ScrollBy(0, -9999)));
+    assert_eq!(at(&h).offset[1], 0.0);
   }
 
   /// A list's rows past its view are offscreen; a client's scroll moves its content, and the

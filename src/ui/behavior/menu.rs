@@ -455,7 +455,7 @@ mod tests {
   use crate::app::App;
   use crate::harness::mac_titlebar;
   use crate::scene::Size;
-  use crate::ui::px;
+  use crate::ui::{Action, px};
   use crate::{Harness, Modifiers, NamedKey};
 
   /// A menu of 30 items, taller than its window, opened by a button the app can disable; the
@@ -500,6 +500,11 @@ mod tests {
     h.click(track.x + track.w / 2.0, track.y + track.h - 4.0);
     h.frame();
     assert!(h.rect(menu).is_some() && h.scroll(list).unwrap().offset.y > 0.0);
+
+    // Assistive technology scrolls the menu: its list moves.
+    let y = h.scroll(list).unwrap().offset.y;
+    assert!(h.act(menu, Action::ScrollBy(0, -10)));
+    assert_eq!(h.scroll(list).unwrap().offset.y, y - 10.0);
 
     // Tab leaves focus in it.
     h.key(NamedKey::Tab, Modifiers::empty());

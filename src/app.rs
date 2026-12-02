@@ -563,7 +563,9 @@ impl<A: App> Runtime<A> {
     self.fresh();
     let tree = self.ui.a11y_tree();
     let node = tree.nodes.iter().find(|n| n.id == id && n.props.role == role);
-    let Some(r) = node.filter(|n| n.can(&action)).map(|n| n.rect) else { return false };
+    let Some((r, scroll)) = node.filter(|n| n.can(&action)).map(|n| (n.rect, n.scroll)) else {
+      return false;
+    };
 
     match &action {
       Action::Press => {
@@ -580,7 +582,11 @@ impl<A: App> Runtime<A> {
         self.ui.reveal_in_scrolls(id);
       }
       Action::ScrollToVisible => self.ui.reveal_in_scrolls(id),
-      &Action::ScrollBy(x, y) => self.ui.scroll_by_points(id, [x.into(), y.into()]),
+
+      // A menu's list scrolls for it.
+      &Action::ScrollBy(x, y) => {
+        self.ui.scroll_by_points(scroll.map_or(id, |s| s.id), [x.into(), y.into()]);
+      }
       Action::SetValue(_) | Action::SetSelection(_) => {
         _ = self.deliver(id, Event::A11y { id, role, action: action.clone() })
       }
