@@ -430,6 +430,7 @@ fn ask_close(id: u64, send: SendFn, post: PostFn, close: fn(u64)) -> bool {
     post(RETRY, Box::new(again));
     return false;
   };
+
   !used
 }
 
@@ -713,7 +714,8 @@ impl Main {
   /// `f` answers whether the app may quit when the user or the system asks, before anything
   /// closes (replacing an earlier one), as AppKit's `applicationShouldTerminate(_:)`: the menu
   /// bar's Quit and its key, the Dock's Quit, a logout or shutdown where the OS asks (macOS;
-  /// Windows from a visible window; Linux through the portal's session monitor, GNOME's). True
+  /// Windows from a visible window; Linux through the portal's session monitor, GNOME's, for a
+  /// logout it doesn't confirm itself: one confirmed in its dialog goes on regardless). True
   /// quits now; false holds the quit, as `.terminateLater`: the app asks its question (an
   /// [Main::alert] about unsaved work), then answers with [Main::quit] to go on or
   /// [Main::cancel_quit] to stay. Asked once for a quit, not per window; with none the app

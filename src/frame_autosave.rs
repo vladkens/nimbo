@@ -61,6 +61,7 @@ impl Kept {
     let (Some(Value::String(display)), Some(Value::Bool(zoomed))) = (l.first(), l.get(5)) else {
       return None;
     };
+
     let (at, size) = (Point::new(n(1)?, n(2)?), Size::new(n(3)?, n(4)?));
     Some(Self { display: display.clone(), at, size, zoomed: *zoomed })
   }
