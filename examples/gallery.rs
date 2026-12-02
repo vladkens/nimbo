@@ -151,6 +151,8 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
+  b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
+  b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
@@ -1966,6 +1968,38 @@ mod pages {
       Keep,
     }
 
+    impl Gallery {
+      /// A close request with unsaved changes asks ([Gallery::asking_close]): Don't Save closes
+      /// the window, Cancel keeps it.
+      pub fn ask_close(&mut self, ui: &mut Ui) {
+        let alert = Alert::new("Close the gallery with unsaved changes?")
+          .button("Don't Save", ButtonRole::Destructive, true)
+          .button("Cancel", ButtonRole::Cancel, false);
+        if alert.show(ui.id("close-request"), &mut self.asking_close).and_then(|a| a.action)
+          == Some(true)
+        {
+          ui.window().close();
+        }
+      }
+    }
+
+    /// The quit request block's answer: at once unless `ask`, else after an alert with no window,
+    /// which quits or stays.
+    fn quit_request(main: &mut Main, ask: bool) -> bool {
+      if !ask {
+        return true;
+      }
+
+      let alert = Alert::new("Quit the gallery?")
+        .button("Quit", ButtonRole::Destructive, true)
+        .button("Cancel", ButtonRole::Cancel, false);
+      main.alert(
+        alert,
+        |main, a| if a.action == Some(true) { main.quit() } else { main.cancel_quit() },
+      );
+      false
+    }
+
     /// The alert block's last answer, as its line shows it.
     pub fn close_answer(a: Option<&AlertAnswer<Close>>) -> String {
       let Some(a) = a else { return "No answer yet".into() };
@@ -2289,6 +2323,42 @@ mod pages {
             ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
           }),
 
+          // The gallery's window asks before it closes while the switch is on ([Gallery::closing]).
+          "Close request" => Self::variants(ui, Shown::Alone, |ui| {
+            // The gallery hears `Event::CloseRequest if self.unsaved => { self.asking_close =
+            // true; true }`, and on every page `alert.show(ui, &mut self.asking_close)` asks,
+            // Don't Save then `ui.window().close()` ([Gallery::ask_close]).
+            let t = ui.theme();
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.toggle(&mut self.unsaved, "Unsaved changes");
+              let said = match self.unsaved {
+                true => "Closing the window asks first",
+                false => "The window closes at once",
+              };
+
+              ui.text(said, t.muted().nowrap());
+            });
+          }),
+          // The app's answer to a quit, set from the main thread as the switches change.
+          "Quit request" => Self::variants(ui, Shown::Alone, |ui| {
+            // Asking, `quit_request` shows `main.alert(alert, |main, a| …)` and answers false,
+            // then `main.quit()` or `main.cancel_quit()`.
+            let (ask, warn) = (self.ask_quit, self.warn_quit);
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.toggle(&mut self.ask_quit, "Ask before quitting");
+              ui.toggle(&mut self.warn_quit, "Warn before quitting (press Quit's key twice)");
+            });
+
+            if self.ask_quit != ask {
+              let ask = self.ask_quit;
+              self.on_main(move |main| main.on_quit_request(move |main| quit_request(main, ask)));
+            }
+
+            if self.warn_quit != warn {
+              let on = self.warn_quit;
+              self.on_main(move |main| main.set_warn_before_quitting(on));
+            }
+          }),
           // The gallery's own window: its title follows the field, the buttons ask the OS, and
           // the line under them is the window as the OS last told it.
           "Window control" => Self::variants(ui, Shown::Alone, |ui| {
@@ -2969,6 +3039,12 @@ pub struct Gallery {
   pub proxy: Option<Proxy>,
   /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
   pub unread: u32,
+  /// The close request block's: the gallery has unsaved changes, and asks before it closes.
+  pub unsaved: bool,
+  pub asking_close: bool,
+  /// The quit request block's: the gallery asks before it quits, and warns on ⌘Q's first press.
+  pub ask_quit: bool,
+  pub warn_quit: bool,
   /// The alert block's: its alert asks, the last answer.
   pub closing: bool,
   pub closed: Option<AlertAnswer<Close>>,
@@ -3084,6 +3160,10 @@ impl Default for Gallery {
       asked: None,
       proxy: None,
       unread: 0,
+      unsaved: false,
+      asking_close: false,
+      ask_quit: false,
+      warn_quit: false,
       closing: false,
       closed: None,
       window: None,
@@ -3186,6 +3266,12 @@ impl App for Gallery {
       return true;
     }
 
+    // The close request block's unsaved changes: the window stays and asks ([Gallery::closing]).
+    if *ev == Event::CloseRequest && self.unsaved {
+      self.asking_close = true;
+      return true;
+    }
+
     self.page == CANVAS && self.pad_event(cx, ev)
   }
 
@@ -3193,6 +3279,7 @@ impl App for Gallery {
     // The system's look and the shell's tips, whatever a block set last frame.
     ui.follow_system();
     ui.set_environment::<&dyn HelpStyle>(None);
+    self.ask_close(ui);
     let t = ui.theme();
     if self.only {
       ui.fit_window_height(WIDTH, 1.0, 900.0);

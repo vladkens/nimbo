@@ -11,7 +11,7 @@
 
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, LRESULT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
   GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
@@ -22,6 +22,7 @@ use super::{Window, app, panel, place, wide, with, with_window};
 use crate::app::Event;
 use crate::platform::points;
 use crate::scene::{Point, Size};
+use crate::shell;
 use crate::window::{Control, WindowState};
 
 /// The window's style and placement before it went full screen, to go back to.
@@ -139,6 +140,12 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   };
 
   let any = !asked.is_empty();
+  // Closed once the rest is done, from the loop.
+  if asked.contains(&Control::Close)
+    && let Some(id) = app::shell::id(hwnd)
+  {
+    shell::close_later(id);
+  }
 
   for c in asked {
     let Some((full, style)) = with_window(hwnd, |w| (w.full.is_some(), w.style)) else {
@@ -172,6 +179,13 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   }
 
   any
+}
+
+/// `WM_CLOSE` (the close button, Alt-F4, the system or taskbar menu's Close, Close Window): the
+/// app may keep the window ([shell::close_requested]); `None` lets DefWindowProc destroy it.
+pub(super) fn closing(hwnd: HWND, msg: u32) -> Option<LRESULT> {
+  let id = app::shell::id(hwnd).filter(|_| msg == WM_CLOSE)?;
+  (!shell::close_requested(id)).then_some(0)
 }
 
 /// The monitor window `hwnd` is on, or the nearest.

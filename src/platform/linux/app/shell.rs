@@ -8,8 +8,7 @@
 //! marks them for a request for attention ([request_attention]) as docks mark the app's icon; the
 //! docks that draw a count on the app's icon take it from Unity's launcher API ([set_badge]). A
 //! second launch is a second process (the reopen hook runs for its "open" to the instance
-//! [Main::serve] keeps), and the session's end (SIGTERM) is not caught: the quit hook runs after
-//! [quit] only.
+//! [Main::serve] keeps), and the session's end and SIGTERM quit it as [quit] does ([ending]).
 
 use std::any::TypeId;
 use std::ffi::c_int;
@@ -21,6 +20,7 @@ pub use super::super::alert::alert;
 use super::super::dbus::{self, V};
 pub use super::super::settings::set_color_scheme;
 use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, slot};
+use super::ending;
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
@@ -42,6 +42,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   }
 
   super::INFO.set(Some(*info));
+  ending::catch_term();
   start(&mut Main::here());
   super::super::started();
   super::super::main_loop();
@@ -221,7 +222,18 @@ pub fn set_commands(make: &dyn Fn(&str) -> Bar) {
 }
 
 pub fn terminating() -> bool {
-  false
+  ending::ends()
+}
+
+/// A quit the app held: the inhibitor of the session's end goes, GNOME's dialog left for the
+/// user to cancel.
+pub fn cancel_quit() {
+  ending::release();
+}
+
+/// The portal's session monitor, which asks the app at a logout ([ending]).
+pub fn ask_at_session_end() {
+  ending::monitor();
 }
 
 pub fn overlay_takes_focus() -> bool {
@@ -229,6 +241,7 @@ pub fn overlay_takes_focus() -> bool {
 }
 
 pub fn quit() {
+  ending::release();
   super::super::quit();
 }
 

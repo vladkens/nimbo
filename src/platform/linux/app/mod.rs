@@ -19,6 +19,7 @@ pub(super) mod bar;
 mod datactl;
 pub mod desktop;
 mod displays;
+mod ending;
 pub mod focus;
 mod grab;
 pub(super) mod gtk_menu;

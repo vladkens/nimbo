@@ -13,10 +13,12 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::super::app::menu::popup;
 use super::super::input::{button, flags_mods};
+use super::super::shell::id_of;
 use super::super::{alert, files, overlay, panel};
 use super::View;
 use crate::app::Event;
 use crate::scene::{Point, Size};
+use crate::shell::close_later;
 use crate::window::{Control, WindowState};
 
 impl View {
@@ -44,6 +46,13 @@ impl View {
       Ok(Some(st)) => st.rt.take_controls(),
       _ => return,
     };
+
+    // Closed once the rest is done, from the loop.
+    if asked.contains(&Control::Close)
+      && let Some(id) = id_of(&window)
+    {
+      close_later(id);
+    }
 
     let overlay = self.ivars().overlay.get().is_some();
     for c in asked {

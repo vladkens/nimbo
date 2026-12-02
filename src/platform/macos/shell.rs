@@ -9,8 +9,9 @@
 //! Monitor, AppleScript `quit`) comes as `terminate:`, which never returns to `run`: it asks
 //! `applicationShouldTerminate:`, which answers «later», and spins the run loop in the modal
 //! panel mode, the main queue included, until
-//! `replyToApplicationShouldTerminate:`; a yes there ends the process. So the hook and the
-//! windows' close run from that queue, then the reply.
+//! `replyToApplicationShouldTerminate:`; a yes there ends the process. So the app's answer
+//! ([Main::on_quit_request]), the hook and the windows' close run from that queue, then the
+//! reply: at once, or when the app answers a quit it held ([quit], [cancel_quit]).
 //!
 //! All of it is in a thread local of the main thread. No borrow of it is held while app code
 //! runs (a callback, an app's `with`), so that code may open, close and front windows.
@@ -75,8 +76,10 @@ struct Shell {
   next: u64,
   /// [quit] ran: the loop ends, or does not start.
   quitting: bool,
-  /// The system asked to quit (`applicationShouldTerminate:` answered «later»): the process ends
-  /// once the app has finished.
+  /// The system asked to quit (`applicationShouldTerminate:` answered «later») and the app's
+  /// hook held it: the reply waits for [quit] or [cancel_quit].
+  held: bool,
+  /// The system asked to quit and the app let it: the process ends once the app has finished.
   terminating: bool,
   /// The app's name and delegate, the menu bar's target, and whether the app set the bar
   /// ([set_commands]).
@@ -110,18 +113,15 @@ define_class!(
     /// answers yes and the process exits (see the module docs).
     #[unsafe(method(applicationShouldTerminate:))]
     fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
-      if shell(|s| std::mem::replace(&mut s.terminating, true)) {
+      // One under way or held already: it waits for that answer.
+      if shell(|s| s.terminating || std::mem::replace(&mut s.held, true)) {
         return NSApplicationTerminateReply::TerminateLater;
       }
 
       defer(|| {
-        if !shell(|s| s.terminating) {
-          return;
+        if shell(|s| s.held) && shell::quit_requested() {
+          terminate();
         }
-
-        shell::finish(close);
-        release();
-        NSApplication::sharedApplication(mtm()).replyToApplicationShouldTerminate(true);
       });
       NSApplicationTerminateReply::TerminateLater
     }
@@ -161,10 +161,18 @@ define_class!(
       }
     }
 
-    /// The app menu's Quit: the same as [quit].
+    /// The app menu's Quit, by its key (not its autorepeats) or a click: the app's answer, then
+    /// [quit] ([shell::quit_chosen]).
     #[unsafe(method(quit:))]
     fn quit_item(&self, _sender: Option<&AnyObject>) {
-      quit();
+      let ns_app = NSApplication::sharedApplication(mtm());
+      let event = ns_app.currentEvent().filter(|e| e.r#type() == NSEventType::KeyDown);
+      if event.as_ref().is_some_and(|e| e.isARepeat()) {
+        return;
+      }
+
+      let on = ns_app.keyWindow().and_then(|w| id_of(&w));
+      shell::quit_chosen(on, event.is_some());
     }
 
     /// An item of the app's own in the menu bar ([set_commands]), by its action's number.
@@ -279,6 +287,10 @@ pub fn overlay_takes_focus() -> bool {
 }
 
 pub fn quit() {
+  if shell(|s| s.held) {
+    return defer(terminate);
+  }
+
   let mtm = mtm();
   shell(|s| s.quitting = true);
   let ns_app = NSApplication::sharedApplication(mtm);
@@ -302,6 +314,28 @@ pub fn quit() {
 pub fn terminating() -> bool {
   shell(|s| s.terminating)
 }
+
+/// The system's quit goes on: the app finishes, then AppKit hears yes and the process exits.
+fn terminate() {
+  if !shell(|s| std::mem::replace(&mut s.held, false)) {
+    return;
+  }
+
+  shell(|s| s.terminating = true);
+  shell::finish(close);
+  release();
+  NSApplication::sharedApplication(mtm()).replyToApplicationShouldTerminate(true);
+}
+
+/// A quit the app held: AppKit hears no, and a logout that waited says the app cancelled it.
+pub fn cancel_quit() {
+  if shell(|s| std::mem::replace(&mut s.held, false)) {
+    NSApplication::sharedApplication(mtm()).replyToApplicationShouldTerminate(false);
+  }
+}
+
+/// AppKit asks at every quit (`terminate:`): nothing to set up.
+pub fn ask_at_session_end() {}
 
 /// The app's light or dark ([crate::Main::set_color_scheme]): `NSApp.appearance`, Aqua, Dark Aqua
 /// or nil (System Settings'), which everything AppKit draws for the app inherits; each view hears
@@ -430,6 +464,13 @@ define_class!(
       self.wake();
     }
 
+    /// The close button, Cmd-W, the Window menu's Close (`performClose:`): the app may keep
+    /// the window ([shell::close_requested]).
+    #[unsafe(method(windowShouldClose:))]
+    fn should_close(&self, _sender: &NSWindow) -> bool {
+      shell::close_requested(self.ivars().id.get())
+    }
+
     #[unsafe(method(windowWillClose:))]
     fn will_close(&self, _note: &NSNotification) {
       closed(self.ivars().id.get());
@@ -470,6 +511,11 @@ impl WindowDelegate {
 
 pub(super) fn view(id: u64) -> Option<Retained<View>> {
   shell(|s| s.windows.iter().find(|w| w.id == id).map(|w| w.view.clone()))
+}
+
+/// The id of `window`, one of the shell's.
+pub(super) fn id_of(window: &NSWindow) -> Option<u64> {
+  shell(|s| s.windows.iter().find(|w| &*w.window == window).map(|w| w.id))
 }
 
 fn window(id: u64) -> Option<Retained<NSWindow>> {

@@ -22,6 +22,7 @@ use super::{
 use crate::Anchor;
 use crate::app::Event;
 use crate::scene::{Point, Size};
+use crate::shell::close_later;
 use crate::window::{Control, WindowState};
 
 fns!(Gtk {
@@ -147,6 +148,7 @@ impl Win {
             true => (ours.gtk_window_unfullscreen)(self.window),
             false => (ours.gtk_window_fullscreen)(self.window),
           },
+          Control::Close => close_later(self.id),
           _ => {}
         }
       }

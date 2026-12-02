@@ -120,7 +120,7 @@ pub(crate) fn command(hwnd: HWND, id: usize) {
   let Some(s) = standard else { return app::chosen(n) };
   match s {
     Standard::Close => unsafe { _ = PostMessageW(hwnd, WM_CLOSE, 0, 0) },
-    Standard::Quit => shell::quit(),
+    Standard::Quit => app::quit_chosen(shell::id(hwnd), false),
     Standard::About => about(hwnd),
     Standard::Edit(cmd) => run(hwnd as isize, cmd),
     _ => {}

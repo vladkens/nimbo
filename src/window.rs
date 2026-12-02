@@ -6,6 +6,7 @@
 //! tells it ([WindowState]).
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::geom::{Point, Rect, Size};
 use crate::locale::Localizations;
@@ -296,6 +297,10 @@ pub(crate) enum Control {
   Minimize,
   Zoom,
   FullScreen,
+  Close,
+  /// The press-twice hint ([crate::Main::set_warn_before_quitting]) over the window for so
+  /// long: the runtime draws it, the platform never sees it.
+  Hint(String, Duration),
 }
 
 /// The window the app runs in, from inside it ([Ui::window], [Cx::window]), as AppKit's
@@ -361,6 +366,13 @@ impl WindowControl {
   /// manager's). Nothing for a fixed window ([Config::fixed]).
   pub fn toggle_full_screen(&mut self) {
     self.asked.push(Control::FullScreen);
+  }
+
+  /// Closes the window once this event or frame is done, without asking, as AppKit's `close()`:
+  /// its app drops and its close callback runs ([Window::on_close]). The answer to a close the
+  /// app held ([Event::CloseRequest]).
+  pub fn close(&mut self) {
+    self.asked.push(Control::Close);
   }
 
   /// Asks `c` for an app outside the window ([Window]), as the app itself would.

@@ -103,6 +103,12 @@ pub enum Event {
   /// state now ([crate::WindowControl::state]), also once as it opens. The runtime drops
   /// repeats; a view that read the state is drawn again, as is one whose app used the event.
   Window(WindowState),
+  /// The user or the system asks to close the window: its close button, Cmd-W or Close Window,
+  /// Alt-F4, the window or taskbar menu's Close, the window manager's. Unused, the window closes;
+  /// used, it stays open, as AppKit's `windowShouldClose(_:)` answering no: the app asks first
+  /// (unsaved changes) and closes it later itself ([crate::WindowControl::close]). Not sent for
+  /// a close the app asks for, nor as the app quits ([crate::Main::on_quit_request] asks then).
+  CloseRequest,
   /// An input method composing or committing text, for the focused text field.
   Ime(Ime),
   /// The OS's light or dark setting or accent colour changed, or is first known (before the
