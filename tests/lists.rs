@@ -708,7 +708,12 @@ fn the_tabs_and_the_divider_read_their_state() {
   let mut h = lists();
   h.click_id(Id::of(TABS).key(("tab", "Notes")));
   h.frame();
-  let lines = ["tab list", "tab \"Details\"", "tab \"Notes\" selected", "splitter 0.45 in 0..1"];
+  let lines = [
+    "tab list active \"Notes\"",
+    "tab \"Details\"",
+    "tab \"Notes\" selected",
+    "splitter 0.45 in 0..1",
+  ];
   reads(&h.a11y(), &lines);
 }
 

@@ -441,7 +441,11 @@ fn every_widget_has_its_role() {
     ),
     (
       "Segmented picker",
-      &["radio group", "radio button \"List 128\" on selected", "radio button \"Grid 12\" off"],
+      &[
+        "radio group active \"List 128\"",
+        "radio button \"List 128\" on selected",
+        "radio button \"Grid 12\" off",
+      ],
     ),
     ("Progress", &["progress indicator 0.42 in 0..1"]),
     ("Link", &["link \"Learn more…\""]),
