@@ -90,6 +90,15 @@ fn ax_role(r: Role) -> (&'static str, Option<&'static str>) {
   }
 }
 
+/// Node `n`'s role and subrole: [ax_role]'s, but a button that opens a menu is a menu button, as
+/// a pull-down `NSPopUpButton` is.
+fn ax_role_of(n: &A11yNode) -> (&'static str, Option<&'static str>) {
+  match n.props.role == Role::Button && n.props.has(State::HasPopup) {
+    true => ("AXMenuButton", None),
+    false => ax_role(n.props.role),
+  }
+}
+
 /// A container whose selected children a client reads: rows, tabs, a segmented control's.
 fn selects(r: Role) -> bool {
   matches!(r, Role::List | Role::TabList | Role::RadioGroup)
@@ -103,6 +112,9 @@ fn allowed(n: &A11yNode, sel: &str) -> Option<bool> {
   let role = n.props.role;
   Some(match sel {
     "accessibilityPerformPress" => n.can(&Action::Press),
+    "accessibilityPerformShowMenu" => {
+      (role == PopUpButton || n.props.has(State::HasPopup)) && n.can(&Action::Press)
+    }
     "accessibilityPerformIncrement" => n.can(&Action::Increment),
     "accessibilityPerformDecrement" => n.can(&Action::Decrement),
     "setAccessibilityFocused:" => n.can(&Action::Focus),
@@ -118,7 +130,9 @@ fn allowed(n: &A11yNode, sel: &str) -> Option<bool> {
     "accessibilitySelectedChildren" => selects(role),
     "isAccessibilitySelected" => matches!(role, Row | Tab | MenuItem),
     "isAccessibilityModal" => role == Dialog,
-    "isAccessibilityExpanded" => role == PopUpButton || n.props.has(State::Expanded),
+    "isAccessibilityExpanded" => {
+      role == PopUpButton || n.props.has(State::Expanded) || n.props.has(State::HasPopup)
+    }
     // A setter not above is not ours to take.
     s if s.starts_with("set") => false,
     _ => return None,
@@ -379,12 +393,12 @@ define_class!(
 
     #[unsafe(method_id(accessibilityRole))]
     fn role(&self) -> Option<Retained<NSString>> {
-      self.get(|_, n| ns(ax_role(n.props.role).0))
+      self.get(|_, n| ns(ax_role_of(n).0))
     }
 
     #[unsafe(method_id(accessibilitySubrole))]
     fn subrole(&self) -> Option<Retained<NSString>> {
-      self.get(|_, n| ns(ax_role(n.props.role).1?))
+      self.get(|_, n| ns(ax_role_of(n).1?))
     }
 
     /// The name, but a static text's, which is its value.
@@ -542,6 +556,12 @@ define_class!(
 
     #[unsafe(method(accessibilityPerformPress))]
     fn press(&self) -> bool {
+      self.act(Action::Press)
+    }
+
+    /// AXShowMenu: a pop-up's or a menu button's menu, opened as a click opens it.
+    #[unsafe(method(accessibilityPerformShowMenu))]
+    fn show_menu(&self) -> bool {
       self.act(Action::Press)
     }
 
@@ -943,6 +963,22 @@ mod tests {
     let mut t = t;
     set(&mut t, 3, State::Expanded);
     assert_eq!(allowed(&t.nodes[3], "isAccessibilityExpanded"), Some(true));
+  }
+
+  /// A button that opens a menu is a menu button, closed too, with AXShowMenu.
+  #[test]
+  fn a_menu_button_shows_its_menu() {
+    let mut t = window(|_| {});
+    let b = push(&mut t, None, (Id(9), Role::Button), "Actions");
+    t.nodes[b as usize].actions = Action::Press.bit();
+    assert_eq!(ax_role_of(&t.nodes[b as usize]), ("AXButton", None));
+    assert_eq!(allowed(&t.nodes[b as usize], "accessibilityPerformShowMenu"), Some(false));
+
+    set(&mut t, b, State::HasPopup);
+    let n = &t.nodes[b as usize];
+    assert_eq!(ax_role_of(n), ("AXMenuButton", None));
+    assert_eq!(allowed(n, "accessibilityPerformShowMenu"), Some(true));
+    assert_eq!(allowed(n, "isAccessibilityExpanded"), Some(true), "read as collapsed");
   }
 
   #[test]
