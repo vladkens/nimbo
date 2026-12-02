@@ -105,7 +105,7 @@ def drive(pid: str, ops: list[str]) -> None:
     local.write_text("\n".join(ops) + "\n")
     run("trivm", "cp", str(local), f"{VM}:{GUEST}\\ops.txt")
     out = f"{GUEST}\\out.txt"
-    guest(f"Remove-Item -ErrorAction SilentlyContinue {out}")
+    guest(f"Remove-Item -ErrorAction SilentlyContinue {out}", check=False)
     dumper = f"{GUEST}\\uia-dump.ps1 -Id {pid} -Ops {GUEST}\\ops.txt -Out {out}"
     guest(f"desktop powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File {dumper}")
     for _ in range(120):

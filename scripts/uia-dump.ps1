@@ -44,6 +44,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using System.Windows.Forms;
 
 public static class UiaDump {
@@ -113,7 +114,9 @@ public static class UiaDump {
     for (var i = 0; i < 40; i++) {
       r.ExpandToEnclosingUnit(u);
       all.Append(" \"" + r.GetText(-1).Replace("\n", "\\n") + "\"");
-      if (r.Move(u, 1) == 0) break;
+      // The last moves to the end, an empty range there.
+      if (r.Move(u, 1) == 0 || r.CompareEndpoints(TextPatternRangeEndpoint.Start,
+          t.DocumentRange, TextPatternRangeEndpoint.End) == 0) break;
     }
     return all.ToString();
   }
@@ -257,7 +260,12 @@ public static class UiaDump {
 "@
 
 $refs = "UIAutomationClient", "UIAutomationTypes", "WindowsBase", "System.Windows.Forms"
-Add-Type -TypeDefinition $src -ReferencedAssemblies $refs
-$text = [UiaDump]::Run($Id, [IO.File]::ReadAllLines($Ops))
+try {
+  Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -ErrorAction Stop
+  $text = [UiaDump]::Run($Id, [IO.File]::ReadAllLines($Ops))
+} catch {
+  # The driver prints the file: a compile error shows there.
+  $text = "uia-dump: " + ($_ | Out-String)
+}
 # Written whole at the end: the driver waits for the file.
 [IO.File]::WriteAllText($Out, $text, [Text.Encoding]::UTF8)
