@@ -34,6 +34,7 @@ mod remote;
 mod session;
 pub mod shell;
 pub mod spell;
+mod toplevel;
 pub mod tray;
 pub mod uninstall;
 mod vkbd;

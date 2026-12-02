@@ -138,6 +138,11 @@ pub fn readable() -> bool {
   true
 }
 
+/// Wayland: GTK's write needs the keyboard focus, and its read sees the clipboard only with it.
+pub fn offer_only() -> bool {
+  display::wayland()
+}
+
 pub fn snapshot() -> Option<Snapshot> {
   if let Some(r) = remote::clipboard() {
     return Some(remote::snapshot(&r));

@@ -202,8 +202,9 @@
 //! - `pub fn clipboard() -> Option<impl Clipboard>`: the system clipboard outside a window
 //!   ([crate::SystemClipboard]), `None` while the platform can't reach it (no app running).
 //! - `pub mod paste` ([crate::clipboard], called on the main thread, which a read may leave for a
-//!   while: macOS): `change_count() -> Option<u64>`, `readable() -> bool`, `snapshot() ->
-//!   Option<Snapshot>`, `restore(Snapshot) -> bool`, `offer(&str, Option<Box<dyn FnMut()>>) ->
+//!   while: macOS): `change_count() -> Option<u64>`, `readable() -> bool`, `offer_only() -> bool`
+//!   (an app in the background reaches the clipboard only through an offer: Wayland), `snapshot()
+//!   -> Option<Snapshot>`, `restore(Snapshot) -> bool`, `offer(&str, Option<Box<dyn FnMut()>>) ->
 //!   Option<u64>` (the text marked for clipboard managers to skip, handed out at a read that runs
 //!   the callback when there is one) and `holds(u64) -> bool` (nothing was written since that
 //!   offer).

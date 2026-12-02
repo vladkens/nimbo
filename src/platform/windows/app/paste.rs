@@ -89,6 +89,10 @@ pub fn readable() -> bool {
   true
 }
 
+pub fn offer_only() -> bool {
+  false
+}
+
 pub fn snapshot() -> Option<Snapshot> {
   let _open = Open::new()?;
   let mut formats = Vec::new();

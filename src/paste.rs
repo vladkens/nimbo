@@ -10,10 +10,10 @@
 //!
 //! The shortcut is ⌘V on macOS and Ctrl+V elsewhere, Ctrl+Shift+V into a terminal on Linux (Ctrl+V
 //! is the shell's quoted insert there), known by its `/proc/<pid>/comm` where the focus is known
-//! (X11). Posting it needs Accessibility on macOS; on Wayland the first paste starts the
-//! RemoteDesktop portal's session (unless [crate::keys::ready]), whose dialog waits for the user's
-//! answer, up to 60 s: [text] returns after it, so a caller off the main thread
-//! ([crate::Proxy::call]) waits [PORTAL_WAIT] there.
+//! (X11; on Sway and Hyprland by its `app_id`). Posting it needs Accessibility on macOS; on Wayland
+//! the first paste starts the RemoteDesktop portal's session (unless [crate::keys::ready]), whose
+//! dialog waits for the user's answer, up to 60 s: [text] returns after it, so a caller off the
+//! main thread ([crate::Proxy::call]) waits [PORTAL_WAIT] there.
 //!
 //! ```no_run
 //! use nimbo::paste::{self, Paste};
@@ -172,6 +172,8 @@ struct Sys {
   post: fn(Shortcut) -> Result<(), Error>,
   focus: fn() -> Option<Focused>,
   hidden: fn() -> bool,
+  /// An app in the background reaches the clipboard only through the offer, not a write.
+  offer_only: fn() -> bool,
   accessibility: fn() -> bool,
   secure_input: fn() -> bool,
   /// Runs a closure on the main thread after a delay.
@@ -196,6 +198,7 @@ const SYSTEM: Sys = Sys {
   post: keys::post,
   focus: focus::current,
   hidden: focus::hidden,
+  offer_only: platform::paste::offer_only,
   accessibility: permissions::accessibility,
   secure_input: permissions::secure_input,
   after: |delay, f| runloop::after(delay, f),
@@ -271,7 +274,7 @@ fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
     }
     // On Wayland only the paste's own way (the portal's clipboard) reaches the clipboard of an app
     // in the background.
-    None if !restore && !(sys.hidden)() => {
+    None if !restore && !(sys.offer_only)() => {
       (sys.write)(text).then_some(()).ok_or(NotPasted::NoClipboard)?
     }
     // Nothing to restore: the text stays, marked for clipboard managers to skip.
@@ -430,6 +433,7 @@ mod tests {
     },
     focus: || world(|w| w.focus.clone()),
     hidden: || world(|w| w.hidden),
+    offer_only: || world(|w| w.hidden),
     accessibility: || world(|w| !w.denied),
     secure_input: || false,
     after: |delay, f| world(|w| w.timers.push((delay, f))),

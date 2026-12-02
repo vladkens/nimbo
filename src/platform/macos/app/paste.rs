@@ -106,6 +106,10 @@ pub fn readable() -> bool {
   may_read(&general())
 }
 
+pub fn offer_only() -> bool {
+  false
+}
+
 /// `accessBehavior` is macOS 15.4's: before it, reading never asks.
 fn may_read(pasteboard: &NSPasteboard) -> bool {
   use NSPasteboardAccessBehavior as Behavior;
