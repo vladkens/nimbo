@@ -44,7 +44,7 @@ const SLOT: usize = Pattern::Text.slot();
 pub(super) fn starts(s: &str, lines: &[usize], u: TextUnit) -> Vec<usize> {
   let hard = || [0].into_iter().chain(s.match_indices('\n').map(|(i, _)| i + 1)).collect();
   match u {
-    TextUnit_Character => graphemes(s).map(|r| r.start).collect(),
+    TextUnit_Character => [0].into_iter().chain(graphemes(s).skip(1).map(|r| r.start)).collect(),
     TextUnit_Word => {
       let (mut out, mut i) = (vec![0], 0);
       while i < s.len() {
@@ -117,11 +117,16 @@ pub(super) fn enclose(b: &[usize], len: usize, r: Bytes<usize>, u: TextUnit) -> 
 }
 
 /// `r` moved by `count` units (accesskit `Move`): back to its unit's start unless empty, on by
-/// `count`, then a unit wide unless empty or at the end.
+/// `count`, then a unit wide unless empty or at the end. A unit wide stays one: never moved onto
+/// the end, where no unit is.
 pub(super) fn step(b: &[usize], len: usize, r: Bytes<usize>, count: i32) -> (Bytes<usize>, i32) {
   let empty = r.is_empty();
-  let start = if empty { r.start } else { unit_start(b, r.start) };
-  let (start, n) = moved(b, len, start, count);
+  let from = if empty { r.start } else { unit_start(b, r.start) };
+  let (mut start, mut n) = moved(b, len, from, count);
+  if !empty && start == len && n > 0 {
+    (start, n) = moved(b, len, from, n - 1);
+  }
+
   if n == 0 {
     return (r, 0);
   }
@@ -197,7 +202,10 @@ pub(super) static TEXT_VTBL: TextVtbl = TextVtbl {
 /// A range of the field `e` is, its ends from `f` on the field; `None` once it is gone.
 fn range(e: &Element, f: impl FnOnce(&Field) -> Bytes<usize>) -> Option<Com> {
   let k = e.key?;
-  e.with(|sh, s, i| Some(Range::com(Rc::downgrade(sh), k, f(&Field::of(s, i?)?))))
+  e.with(|sh, s, i| {
+    let r = f(&Field::of(s, i?)?);
+    Some(Range::com(Rc::downgrade(sh), sh.element(Some(k))?, k, r))
+  })
 }
 
 /// A range for an out parameter, or the element gone.
@@ -271,12 +279,14 @@ unsafe extern "system" fn supported(_: This, out: *mut SupportedTextSelection) -
 
 // MARK: ITextRangeProvider
 
-/// A range of a field's text: its key, and the bytes of its value from `start` to `end`.
+/// A range of a field's text: its element and key, and the bytes of its value from `start` to
+/// `end`. Gone with the element: a field made again under the same key is another.
 #[repr(C)]
 struct Range {
   vtbl: &'static RangeVtbl,
   refs: Cell<u32>,
   shared: Weak<Shared>,
+  el: Com,
   key: Key,
   start: Cell<usize>,
   end: Cell<usize>,
@@ -332,9 +342,9 @@ static RANGE_VTBL: RangeVtbl = RangeVtbl {
 };
 
 impl Range {
-  fn com(shared: Weak<Shared>, key: Key, r: Bytes<usize>) -> Com {
+  fn com(shared: Weak<Shared>, el: Com, key: Key, r: Bytes<usize>) -> Com {
     let (refs, start, end) = (Cell::new(1), Cell::new(r.start), Cell::new(r.end));
-    let me = Self { vtbl: &RANGE_VTBL, refs, shared, key, start, end };
+    let me = Self { vtbl: &RANGE_VTBL, refs, shared, el, key, start, end };
     Com::new(Box::into_raw(Box::new(me)).cast()).expect("a box is never null")
   }
 
@@ -367,16 +377,16 @@ impl Range {
   /// Runs `f` on the shared state and the field, the range fitted to its text first; `None`
   /// once the field is gone.
   fn with<R>(&self, f: impl FnOnce(&Rc<Shared>, &Field) -> Option<R>) -> Option<R> {
-    let sh = self.shared.upgrade()?;
+    let sh = self.shared.upgrade().filter(|_| !Element::of(&self.el).dead.get())?;
     let s = sh.snap.try_borrow().ok()?;
     let field = Field::of(&s, *s.index.get(&self.key)?)?;
     self.set(field.fit(&self.bytes()));
     f(&sh, &field)
   }
 
-  /// The field's element, for an action or the enclosing element.
+  /// The field's element, for an action or the enclosing element; `None` once it is dead.
   fn element(&self) -> Option<Com> {
-    self.shared.upgrade()?.element(Some(self.key))
+    (!Element::of(&self.el).dead.get()).then(|| self.el.clone())
   }
 }
 
@@ -385,10 +395,12 @@ unsafe fn me<'a>(this: This) -> &'a Range {
   unsafe { &*this.cast::<Range>() }
 }
 
-/// Another range of ours, of the same field; `None` for a foreign one.
+/// Another range of ours, of the same field; `None` for a foreign one, known by its vtable
+/// before it is read as a range: every COM object starts with its vtable's pointer.
 unsafe fn other<'a>(me: &Range, p: This) -> Option<&'a Range> {
-  let o = (!p.is_null()).then(|| unsafe { &*p.cast::<Range>() })?;
-  (std::ptr::eq(o.vtbl, &RANGE_VTBL) && o.key == me.key).then_some(o)
+  let vtbl = (!p.is_null()).then(|| unsafe { *p.cast::<*const RangeVtbl>() })?;
+  let o = std::ptr::eq(vtbl, &RANGE_VTBL).then(|| unsafe { &*p.cast::<Range>() })?;
+  (o.el.ptr() == me.el.ptr()).then_some(o)
 }
 
 unsafe extern "system" fn r_query(this: This, riid: *const GUID, out: Out) -> HRESULT {
@@ -424,7 +436,7 @@ fn give(c: Com) -> *mut c_void {
 
 unsafe extern "system" fn r_clone(this: This, out: Out) -> HRESULT {
   let r = unsafe { me(this) };
-  unsafe { *out = give(Range::com(r.shared.clone(), r.key, r.bytes())) };
+  unsafe { *out = give(Range::com(r.shared.clone(), r.el.clone(), r.key, r.bytes())) };
   S_OK
 }
 
@@ -514,7 +526,7 @@ unsafe extern "system" fn r_find_text(
   });
   let Some(hit) = hit else { return GONE };
   if let Some(h) = hit {
-    unsafe { *out = give(Range::com(r.shared.clone(), r.key, h)) };
+    unsafe { *out = give(Range::com(r.shared.clone(), r.el.clone(), r.key, h)) };
   }
 
   S_OK
@@ -625,9 +637,13 @@ unsafe extern "system" fn r_move_endpoint(
   out: *mut i32,
 ) -> HRESULT {
   let r = unsafe { me(this) };
-  let Some(at) = r.at(ep) else { return E_INVALIDARG };
+  if r.at(ep).is_none() {
+    return E_INVALIDARG;
+  }
+
+  // Read once the range fits the text as it is.
   let n = r.with(|_, f| {
-    let (to, n) = moved(&f.starts(u), f.len(), at, count);
+    let (to, n) = moved(&f.starts(u), f.len(), r.at(ep)?, count);
     r.move_end(ep, to);
     Some(n)
   });
@@ -637,7 +653,11 @@ unsafe extern "system" fn r_move_endpoint(
 unsafe extern "system" fn r_move_to_range(this: This, ep: EP, o: This, oep: EP) -> HRESULT {
   let r = unsafe { me(this) };
   let Some(o) = (unsafe { other(r, o) }) else { return E_INVALIDARG };
-  let (Some(_), Some(to)) = (r.at(ep), o.at(oep)) else { return E_INVALIDARG };
+  if r.at(ep).is_none() || o.at(oep).is_none() {
+    return E_INVALIDARG;
+  }
+
+  let Some(to) = o.with(|_, _| o.at(oep)) else { return GONE };
   r.move_end(ep, to);
   S_OK
 }
@@ -653,11 +673,41 @@ unsafe extern "system" fn r_remove(_: This) -> HRESULT {
   INVALID
 }
 
-/// Shows the field: its text scrolls with the caret, not by a range.
-unsafe extern "system" fn r_scroll(this: This, _: BOOL) -> HRESULT {
+/// How far to scroll a view `v` for box `b` to show: its top on the view's top, or its bottom on
+/// the view's bottom; across, the least that shows its start.
+pub(super) fn into_view(b: Rect, v: Rect, top: bool) -> [f32; 2] {
+  let dy = if top { b.y - v.y } else { b.y + b.h - (v.y + v.h) };
+  let dx = match (b.x < v.x, b.x + b.w > v.x + v.w) {
+    (true, _) => b.x - v.x,
+    (false, true) => (b.x + b.w - (v.x + v.w)).min(b.x - v.x),
+    (false, false) => 0.0,
+  };
+
+  [dx, dy]
+}
+
+/// Shows the range: the field's text scrolled to it ([into_view]), as far as it scrolls, then the
+/// field in its scroll areas.
+unsafe extern "system" fn r_scroll(this: This, top: BOOL) -> HRESULT {
   let r = unsafe { me(this) };
+  let d = r.with(|_, f| {
+    let (lay, span) = (f.lay?, r.bytes());
+    let c = lay.caret(span.start);
+    let (mut lo, mut hi) = ([c.x, c.y], [c.x, c.y + c.h]);
+    lay.rects(span, |b| {
+      (lo, hi) = ([lo[0].min(b.x), lo[1].min(b.y)], [hi[0].max(b.x + b.w), hi[1].max(b.y + b.h)]);
+    });
+    let b = Rect::new(lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]);
+    Some(into_view(b, f.s.node(f.i).rect, top != 0).map(|d| d.round() as i32))
+  });
   let Some(e) = r.element() else { return GONE };
-  Element::of(&e).act(Action::ScrollToVisible);
+  let e = Element::of(&e);
+  if let Some([x, y]) = d.filter(|d| *d != [0, 0]) {
+    // Refused by a field that doesn't scroll: it shows all of its text.
+    e.act(Action::ScrollBy(x, y));
+  }
+
+  e.act(Action::ScrollToVisible);
   S_OK
 }
 
@@ -675,6 +725,10 @@ mod tests {
   #[test]
   fn units_start_where_they_should() {
     assert_eq!(starts("añb", &[], TextUnit_Character), [0, 1, 3]);
+    for u in [TextUnit_Character, TextUnit_Word, TextUnit_Line, TextUnit_Document] {
+      assert_eq!(starts("", &[], u), [0], "an empty field has a start of each");
+    }
+
     assert_eq!(starts(S, &[], TextUnit_Word), [0, 5, 7, 12, 17, 19, 24]);
     assert_eq!(starts(S, &[], TextUnit_Line), [0, 19]);
     assert_eq!(starts(S, &[0, 12, 19], TextUnit_Line), [0, 12, 19], "wrapped");
@@ -694,13 +748,26 @@ mod tests {
     assert_eq!(step(&b, len, 7..12, -2), (0..5, -2));
     assert_eq!(step(&b, len, 7..12, -9), (0..5, -2));
     assert_eq!(step(&b, len, 3..3, 2), (7..7, 2), "an empty range stays empty");
-    assert_eq!(step(&b, len, 24..len, 1), (len..len, 1));
+    assert_eq!(step(&b, len, 24..len, 1), (24..len, 0), "the last word stays");
+    assert_eq!(step(&b, len, 19..24, 3), (24..len, 1), "onto the last, not past it");
     assert_eq!(moved(&b, len, 26, 5), (len, 1));
     assert_eq!(moved(&b, len, 0, -1), (0, 0));
+    assert_eq!(moved(&starts("", &[], TextUnit_Character), 0, 0, -1), (0, 0), "a field emptied");
 
     let lines = starts(S, &[], TextUnit_Line);
     assert_eq!(enclose(&lines, len, 22..22, TextUnit_Line), 19..len);
     assert_eq!(enclose(&lines, len, 2..2, TextUnit_Line), 0..19, "with its break");
+  }
+
+  #[test]
+  fn a_range_scrolls_into_view() {
+    let v = Rect::new(10.0, 10.0, 100.0, 40.0);
+    assert_eq!(into_view(Rect::new(20.0, 70.0, 30.0, 10.0), v, true), [0.0, 60.0]);
+    assert_eq!(into_view(Rect::new(20.0, 70.0, 30.0, 10.0), v, false), [0.0, 30.0]);
+    assert_eq!(into_view(Rect::new(20.0, 0.0, 30.0, 10.0), v, false), [0.0, -40.0]);
+    assert_eq!(into_view(Rect::new(0.0, 10.0, 5.0, 10.0), v, true), [-10.0, 0.0]);
+    assert_eq!(into_view(Rect::new(100.0, 10.0, 30.0, 10.0), v, true), [20.0, 0.0]);
+    assert_eq!(into_view(Rect::new(50.0, 10.0, 300.0, 10.0), v, true), [40.0, 0.0], "its start");
   }
 
   #[test]

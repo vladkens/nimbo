@@ -498,8 +498,8 @@ mod tests {
     push(&mut t, Some(list), ROW1, "One");
     push(&mut t, Some(list), ROW2, "Two");
     push(&mut t, None, SAVE, "Save");
+    // A secure field's value is none, as the model makes it.
     let field = push(&mut t, None, FIELD, "Password");
-    text(&mut t, field, "");
     t.nodes[field as usize].props.states |= 1 << State::Focused as u8;
     f(&mut t);
     Snapshot::of(t)
@@ -599,6 +599,7 @@ mod tests {
 
     let old = window(|t| {
       t.nodes[4].props.role = Role::TextField;
+      text(t, 4, "");
       t.nodes[3].props.live = true;
     });
     let new = window(|t| {
@@ -629,8 +630,14 @@ mod tests {
   fn menus_dialogs_and_scrolls_are_told() {
     let menu = (Id(9), Role::Menu);
     let dialog = (Id(10), Role::Dialog);
-    let scroll =
-      |y: f32| Some(Scrolled { offset: [0.0, y], max: [0.0, 100.0], view: [100.0, 20.0] });
+    let scroll = |y: f32| {
+      Some(Scrolled {
+        offset: [0.0, y],
+        max: [0.0, 100.0],
+        view: [100.0, 20.0],
+        ..Default::default()
+      })
+    };
     let old = window(|t| t.nodes[0].scroll = scroll(0.0));
     let new = window(|t| {
       t.nodes[0].scroll = scroll(50.0);

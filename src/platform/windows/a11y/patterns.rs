@@ -84,7 +84,8 @@ pub(super) fn supports(s: &Snapshot, i: u32, p: Pattern) -> bool {
     Pattern::Toggle => matches!(r, CheckBox | Switch),
     Pattern::SelectionItem => matches!(r, RadioButton | Tab | Row),
     Pattern::Selection => matches!(r, List | TabList | RadioGroup | PopUpButton),
-    Pattern::Value => matches!(v, Value::Text(_)),
+    // A secure field's value is none: it takes a new one, and reads empty.
+    Pattern::Value => matches!(v, Value::Text(_)) || r == SecureTextField,
     Pattern::RangeValue => matches!(v, Value::Number { .. }),
     Pattern::ExpandCollapse => {
       matches!(r, PopUpButton | DisclosureTriangle) || r != Menu && n.props.has(State::Expanded)
@@ -328,20 +329,42 @@ struct ItemVtbl {
 }
 
 static ITEM_VTBL: ItemVtbl =
-  ItemVtbl { base: unknown::<ITEM>(), select, add: select, remove, is_selected, container };
+  ItemVtbl { base: unknown::<ITEM>(), select, add, remove, is_selected, container };
 
-/// Selects it with a press, as a click does; one selected already stays so. One selection at
-/// most, so adding to it selects it alone.
+/// The nearest container with the Selection pattern around item `i`.
+fn owner(s: &Snapshot, i: u32) -> Option<u32> {
+  let mut up = std::iter::successors(s.node(i).parent, |&u| s.node(u).parent);
+  up.find(|&u| supports(s, u, Pattern::Selection))
+}
+
+/// Whether item `i` is selected, and whether others of its container are.
+fn picked(s: &Snapshot, i: u32) -> (bool, bool) {
+  let others = owner(s, i).is_some_and(|u| selection(s, u).iter().any(|&k| k != i));
+  (s.selected(i), others)
+}
+
+/// Selects it alone with a press, as a click does; selected alone already, it stays so.
 unsafe extern "system" fn select(this: This) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
-  match e.get(|s, i, _| Some(s.selected(i))) {
-    Some(true) => S_OK,
-    Some(false) => act(e, Action::Press),
+  match e.get(|s, i, _| Some(picked(s, i))) {
+    Some((true, false)) => S_OK,
+    Some(_) => act(e, Action::Press),
     None => super::GONE,
   }
 }
 
-/// A selection none or one: the one selected can't be taken out of it.
+/// Adds it to the selection: one at a time (`CanSelectMultiple` false), so only to none.
+unsafe extern "system" fn add(this: This) -> HRESULT {
+  let e = unsafe { el::<ITEM>(this) };
+  match e.get(|s, i, _| Some(picked(s, i))) {
+    Some((true, _)) => S_OK,
+    Some((false, false)) => act(e, Action::Press),
+    Some((false, true)) => INVALID,
+    None => super::GONE,
+  }
+}
+
+/// A click never clears a selection, so the one selected can't be taken out of it.
 unsafe extern "system" fn remove(this: This) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
   match e.get(|s, i, _| Some(s.selected(i))) {
@@ -358,11 +381,7 @@ unsafe extern "system" fn is_selected(this: This, out: *mut BOOL) -> HRESULT {
 /// The nearest container with the Selection pattern around it.
 unsafe extern "system" fn container(this: This, out: Out) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
-  let to = e.with(|sh, s, i| {
-    let up = std::iter::successors(s.node(i?).parent, |&u| s.node(u).parent);
-    let found = up.into_iter().find(|&u| supports(s, u, Pattern::Selection));
-    Some(found.and_then(|u| sh.of(s, Some(u))))
-  });
+  let to = e.with(|sh, s, i| Some(owner(s, i?).and_then(|u| sh.of(s, Some(u)))));
   put(out, to, 0)
 }
 
@@ -457,13 +476,15 @@ static RANGE_VTBL: RangeVtbl = RangeVtbl {
   small: number::<UIA_RangeValueSmallChangePropertyId>,
 };
 
-/// The steps from `now` to `v` by `step`: how many, and up or not; at most 1000.
-pub(super) fn steps_to(now: f64, v: f64, step: f64) -> (usize, bool) {
+/// The steps from `now` to `v` by `step`: how many, and up or not; `None` past 1000, an event
+/// each.
+pub(super) fn steps_to(now: f64, v: f64, step: f64) -> Option<(usize, bool)> {
   let n = ((v - now) / step).round();
-  (n.abs().min(1000.0) as usize, n > 0.0)
+  (n.abs() <= 1000.0).then_some((n.abs() as usize, n > 0.0))
 }
 
-/// A new number, as the steps a key makes ([Action::Increment]): the nearest the steps reach.
+/// A new number, as the steps a key makes ([Action::Increment]): the nearest the steps reach;
+/// refused when that takes over 1000 of them.
 unsafe extern "system" fn set_number(this: This, v: f64) -> HRESULT {
   let e = unsafe { el::<RANGE>(this) };
   let now = e.get(|s, i, n| match n.props.value {
@@ -475,7 +496,7 @@ unsafe extern "system" fn set_number(this: This, v: f64) -> HRESULT {
     return E_INVALIDARG;
   }
 
-  let (n, up) = steps_to(now, v, step);
+  let Some((n, up)) = steps_to(now, v, step) else { return INVALID };
   let a = if up { Action::Increment } else { Action::Decrement };
   if n == 0 || e.act_n(a, n) { S_OK } else { REFUSED }
 }
@@ -758,8 +779,12 @@ mod tests {
       t.nodes[slider as usize].actions |= Action::Increment.bit();
       let check = push(t, None, (Id(8), Role::CheckBox), "Bold");
       t.nodes[check as usize].props.value = Value::Mixed;
-      t.nodes[0].scroll =
-        Some(Scrolled { offset: [0.0, 25.0], max: [0.0, 100.0], view: [80.0, 50.0] });
+      t.nodes[0].scroll = Some(Scrolled {
+        offset: [0.0, 25.0],
+        max: [0.0, 100.0],
+        view: [80.0, 50.0],
+        ..Default::default()
+      });
     });
 
     let p = |i, id| prop(&s, i, id);
@@ -786,9 +811,10 @@ mod tests {
   /// A new number is the steps that reach nearest it; a scroll's amounts are a line or a view.
   #[test]
   fn numbers_and_scrolls_move_by_steps() {
-    assert_eq!(steps_to(30.0, 41.0, 2.0), (6, true));
-    assert_eq!(steps_to(30.0, 24.9, 2.0), (3, false));
-    assert_eq!(steps_to(0.0, 1e9, 1e-3), (1000, true));
+    assert_eq!(steps_to(30.0, 41.0, 2.0), Some((6, true)));
+    assert_eq!(steps_to(30.0, 24.9, 2.0), Some((3, false)));
+    assert_eq!(steps_to(0.0, 1000.0, 1.0), Some((1000, true)));
+    assert_eq!(steps_to(0.0, 10000.0, 1.0), None, "refused, not cut short");
     assert_eq!(amount(ScrollAmount_LargeIncrement, 300.0), Some(300.0));
     assert_eq!(amount(ScrollAmount_SmallDecrement, 300.0), Some(-LINE));
     assert_eq!(amount(9, 300.0), None);
