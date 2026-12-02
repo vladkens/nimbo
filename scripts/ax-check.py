@@ -71,6 +71,18 @@ SCENARIOS = {
     "press", "AXDisclosureTriangle:STASHES 2", "sleep", "0.5", "count",
     "dump",
   ],
+  "gallery accessibility-announcement": [
+    "press", "AXButton:Send", "sleep", "0.5", "count",
+  ],
+  "gallery updates-frequently": [
+    "dump", "inc", "AXSlider", "sleep", "0.5", "count",
+    "dump",
+  ],
+  "gallery text-field": [
+    "focus", "AXTextField:Name", "sleep", "0.5", "count", "focused",
+    "set", "AXTextField:Name", "Alex there", "sleep", "0.5", "count",
+    "dump",
+  ],
   "gallery date-picker": [
     "dump",
     "focus", "AXTextField:Start", "sleep", "0.5", "count", "focused",

@@ -15,7 +15,7 @@
 // <sel>` the element at the centre of the selected one's frame and its parent; `watch <sel>`
 // observes when that element is destroyed. A selector is `role`, `role:title` or `:title`, the role or the subrole (first match
 // in the dump's order). Notifications are observed from the start: focus, value, layout, title,
-// selected rows / text / children, destroyed.
+// selected rows / text / children, destroyed, announcements.
 
 import ApplicationServices
 import Foundation
@@ -173,7 +173,7 @@ if AXObserverCreate(pid, callback, &observer) == .success, let observer {
   for n in [
     "AXFocusedUIElementChanged", "AXValueChanged", "AXLayoutChanged", "AXTitleChanged",
     "AXSelectedRowsChanged", "AXSelectedTextChanged", "AXSelectedChildrenChanged",
-    "AXUIElementDestroyed",
+    "AXUIElementDestroyed", "AXAnnouncementRequested",
   ] {
     let err = AXObserverAddNotification(observer, app, n as CFString, nil)
     if err != .success { print("observe \(n): error \(err.rawValue)") }
