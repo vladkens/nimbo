@@ -587,9 +587,10 @@ unsafe extern "system" fn set_visual_state(_: This, s: WindowVisualState) -> HRE
   if s == WindowVisualState_Normal { S_OK } else { INVALID }
 }
 
-/// A dialog closes through its own buttons, which a client presses.
-unsafe extern "system" fn close(_: This) -> HRESULT {
-  INVALID
+/// A dialog in the window closes as Escape closes it, its cancel button's answer told to the app
+/// ([Action::Cancel]); the window's own Close is the system's, its title bar's WM_CLOSE.
+unsafe extern "system" fn close(this: This) -> HRESULT {
+  act(unsafe { el::<WINDOW>(this) }, Action::Cancel)
 }
 
 unsafe extern "system" fn wait(_: This, _: i32, out: *mut BOOL) -> HRESULT {

@@ -115,6 +115,7 @@ fn allowed(n: &A11yNode, sel: &str) -> Option<bool> {
     "accessibilityPerformShowMenu" => {
       (role == PopUpButton || n.props.has(State::HasPopup)) && n.can(&Action::Press)
     }
+    "accessibilityPerformCancel" => n.can(&Action::Cancel),
     "accessibilityPerformIncrement" => n.can(&Action::Increment),
     "accessibilityPerformDecrement" => n.can(&Action::Decrement),
     "setAccessibilityFocused:" => n.can(&Action::Focus),
@@ -565,6 +566,12 @@ define_class!(
       self.act(Action::Press)
     }
 
+    /// AXCancel: a dialog closed as Escape closes it.
+    #[unsafe(method(accessibilityPerformCancel))]
+    fn cancel(&self) -> bool {
+      self.act(Action::Cancel)
+    }
+
     #[unsafe(method(accessibilityPerformIncrement))]
     fn increment(&self) -> bool {
       self.act(Action::Increment)
@@ -979,6 +986,16 @@ mod tests {
     assert_eq!(ax_role_of(n), ("AXMenuButton", None));
     assert_eq!(allowed(n, "accessibilityPerformShowMenu"), Some(true));
     assert_eq!(allowed(n, "isAccessibilityExpanded"), Some(true), "read as collapsed");
+  }
+
+  /// A dialog takes AXCancel; a button doesn't.
+  #[test]
+  fn a_dialog_cancels() {
+    let mut t = window(|_| {});
+    let dialog = push(&mut t, None, (Id(10), Role::Dialog), "Delete?");
+    t.nodes[dialog as usize].actions = Action::Cancel.bit();
+    assert_eq!(allowed(&t.nodes[dialog as usize], "accessibilityPerformCancel"), Some(true));
+    assert_eq!(allowed(&t.nodes[3], "accessibilityPerformCancel"), Some(false));
   }
 
   #[test]

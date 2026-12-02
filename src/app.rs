@@ -14,7 +14,7 @@ pub use crate::event::{
   Appearance, ColorScheme, Event, Ime, MouseButton, Phase, WHEEL_LINE, Waker,
 };
 use crate::file_dialog::FileDialog;
-use crate::keys::{Binding, Command, Extent, KeyEvent, Move};
+use crate::keys::{Binding, Code, Command, Extent, Key, KeyEvent, Modifiers, Move, NamedKey};
 use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::spell::Make;
 use crate::text::TextSystem;
@@ -573,6 +573,14 @@ impl<A: App> Runtime<A> {
         self.ui.input.click = Some(self.ui.input.click_at(id, at));
         self.pass();
       }
+
+      // Escape to the focus, which a modal dialog keeps inside it.
+      Action::Cancel => {
+        let (key, code) = (Key::Named(NamedKey::Escape), Code::Escape);
+        let k = KeyEvent { key, text: None, code, mods: Modifiers::empty(), repeat: false };
+        self.deliver(self.ui.focus().unwrap_or(id), Event::KeyDown(k));
+      }
+
       Action::Increment | Action::Decrement => {
         let to = if action == Action::Increment { Move::Right } else { Move::Left };
         self.deliver(id, Event::Command(Command::Move(to, Extent::Caret)));

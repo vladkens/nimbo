@@ -415,6 +415,19 @@ fn announcements_and_live_texts_reach_assistive_technology() {
   reads(&h.a11y(), &["static text \"30%\" updates frequently"]);
 }
 
+/// A client's cancel of the dialog closes it as Escape does: the app hears its answer.
+#[test]
+fn a_client_cancels_a_dialog() {
+  let mut h = on("Dialog", Appearance::LIGHT);
+  h.click_id(find(&h, Role::Button, "Delete…"));
+  h.frame();
+  let dialog = h.find_all(Role::Dialog).first().map(|d| d.id).expect("a dialog");
+  assert!(h.act(dialog, Action::Cancel));
+  h.frame();
+  assert!(h.find_all(Role::Dialog).is_empty() && !h.app().ask, "{}", h.a11y());
+  assert_eq!(h.app().deleted, 0);
+}
+
 /// Each kind of widget is what it is to assistive technology: its role, name, value and states.
 #[test]
 fn every_widget_has_its_role() {

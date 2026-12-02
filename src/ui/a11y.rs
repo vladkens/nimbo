@@ -196,11 +196,13 @@ pub enum Action {
   /// A text field's selection, as byte offsets of its text (each moved back to a character's
   /// start): from the anchor at `start` to the caret at `end`.
   SetSelection(Range<usize>),
+  /// Escape delivered to the focus: a dialog's cancel.
+  Cancel,
 }
 
 impl Action {
   /// Its bit in [A11yNode::actions].
-  pub(crate) fn bit(&self) -> u8 {
+  pub(crate) fn bit(&self) -> u16 {
     use Action::*;
     1 << match self {
       Press => 0,
@@ -211,6 +213,7 @@ impl Action {
       ScrollToVisible => 5,
       ScrollBy(..) => 6,
       SetSelection(_) => 7,
+      Cancel => 8,
     }
   }
 }
@@ -639,7 +642,7 @@ pub(crate) struct A11yNode {
   /// One past the last node inside it: the nodes are in pre-order.
   pub end: u32,
   /// The [Action]s it takes, as [Action::bit]s (`A11yNode::can`).
-  pub actions: u8,
+  pub actions: u16,
   /// The overlay it shows in, by z: 0 the window's tree, else one past its place in
   /// `Tree::floats`: a hit finds the topmost.
   pub layer: u16,
@@ -697,8 +700,8 @@ pub(crate) struct FieldText {
 
 /// The actions ([Action::bit]s) a node of `p` takes: enabled, a press on what a click acts on,
 /// the steps on a slider, focus on an element that takes it (`focusable`), a new text on a
-/// field; scrolling to it on any.
-fn actions(p: &Props, focusable: bool) -> u8 {
+/// field, a dialog's cancel; scrolling to it on any.
+fn actions(p: &Props, focusable: bool) -> u16 {
   use Role::*;
   let select = matches!(p.role, TextField | TextArea) && !p.has(State::Disabled);
   let press = matches!(
@@ -717,8 +720,9 @@ fn actions(p: &Props, focusable: bool) -> u8 {
   let (step, set) = (p.role == Slider, matches!(p.role, TextField | TextArea | SecureTextField));
   let on = !p.has(State::Disabled);
   let can = [press, step, step, focusable, set];
-  let base = Action::ScrollToVisible.bit() | u8::from(select) << 7;
-  can.iter().zip(0..).fold(base, |b, (&c, k)| b | u8::from(c && on) << k)
+  let base = Action::ScrollToVisible.bit() | u16::from(select) << 7;
+  let cancel = u16::from(p.role == Dialog && on) << 8;
+  can.iter().zip(0..).fold(base | cancel, |b, (&c, k)| b | u16::from(c && on) << k)
 }
 
 /// The last frame as assistive technology sees it (`UiState::a11y_tree`). Its [Display] is one
