@@ -162,15 +162,18 @@ pub enum State {
   Modal,
   /// Opens a menu of its own, open or not: expanded while it shows.
   HasPopup,
+  /// A list that selects several rows at a time: its rows take [Action::ToggleSelection].
+  MultiSelectable,
 }
 
-const STATES: [State; 6] = [
+const STATES: [State; 7] = [
   State::Disabled,
   State::Focused,
   State::Selected,
   State::Expanded,
   State::Modal,
   State::HasPopup,
+  State::MultiSelectable,
 ];
 
 /// What assistive technology asks of a node, sent as [crate::Event::A11y]; the runtime takes it
@@ -198,6 +201,9 @@ pub enum Action {
   SetSelection(Range<usize>),
   /// Escape delivered to the focus: a dialog's cancel.
   Cancel,
+  /// A click with the command key (Ctrl on Windows and Linux) at the node's centre: a row of a
+  /// multi-select list joins the selection or leaves it.
+  ToggleSelection,
 }
 
 impl Action {
@@ -214,6 +220,7 @@ impl Action {
       ScrollBy(..) => 6,
       SetSelection(_) => 7,
       Cancel => 8,
+      ToggleSelection => 9,
     }
   }
 }
@@ -763,7 +770,15 @@ impl A11yTree {
     let parent = up.clone().next_back().map(|o| o.1);
     let off = parent.is_some_and(|p| self.nodes[p as usize].props.has(State::Disabled));
     props.states |= u8::from(off) << State::Disabled as u8;
-    let (actions, layer) = (actions(&props, at.0), at.1);
+    let (mut actions, layer) = (actions(&props, at.0), at.1);
+    // A row of a multi-select list joins its selection or leaves it.
+    let mut up_from = successors(parent, |&p| self.nodes[p as usize].parent);
+    let list = up_from.find(|&p| self.nodes[p as usize].props.role == Role::List);
+    let multi = list.is_some_and(|l| self.nodes[l as usize].props.has(State::MultiSelectable));
+    if props.role == Role::Row && multi && actions & Action::Press.bit() != 0 {
+      actions |= Action::ToggleSelection.bit();
+    }
+
     let (scroll, offscreen) = (None, false);
     self.nodes.push(A11yNode { id, props, rect, parent, end, actions, layer, scroll, offscreen });
     for o in up {

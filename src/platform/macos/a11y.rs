@@ -116,6 +116,8 @@ fn allowed(n: &A11yNode, sel: &str) -> Option<bool> {
       (role == PopUpButton || n.props.has(State::HasPopup)) && n.can(&Action::Press)
     }
     "accessibilityPerformCancel" => n.can(&Action::Cancel),
+    "setAccessibilitySelected:" => n.can(&Action::Press) && role == Row,
+    "setAccessibilitySelectedChildren:" => role == List && !n.props.has(State::Disabled),
     "accessibilityPerformIncrement" => n.can(&Action::Increment),
     "accessibilityPerformDecrement" => n.can(&Action::Decrement),
     "setAccessibilityFocused:" => n.can(&Action::Focus),
@@ -599,6 +601,43 @@ define_class!(
       }
     }
 
+    /// A row selected or not: in a list of several a Cmd-click, else a click selects it alone.
+    #[unsafe(method(setAccessibilitySelected:))]
+    fn set_selected(&self, yes: bool) {
+      let a = self.get(|_, n| {
+        match (n.props.has(State::Selected), n.can(&Action::ToggleSelection)) {
+          (on, _) if on == yes => None,
+          (_, true) => Some(Action::ToggleSelection),
+          (false, false) => Some(Action::Press),
+          (true, false) => None,
+        }
+      });
+      if let Some(a) = a {
+        self.act(a);
+      }
+    }
+
+    /// The rows a client selects: in a list of several each row that differs Cmd-clicked, else
+    /// the one asked for clicked.
+    #[unsafe(method(setAccessibilitySelectedChildren:))]
+    fn set_selected_children(&self, kids: Option<&NSArray>) {
+      let of = |o: Retained<AnyObject>| o.downcast_ref::<Element>().map(|e| e.ivars().key);
+      let want: Vec<Key> = kids.map_or(Vec::new(), |a| a.iter().filter_map(of).collect());
+      let todo = self.with(|_, s, i| {
+        let rows = s.tree.children(Some(i)).into_iter().map(|k| s.node(k));
+        let rows = rows.filter(|n| n.props.role == Role::Row);
+        let act = |n: &A11yNode| match (n.props.has(State::Selected), want.contains(&key(n))) {
+          (on, yes) if n.can(&Action::ToggleSelection) => {
+            (on != yes).then_some(Action::ToggleSelection)
+          }
+          (false, true) if want.len() == 1 => Some(Action::Press),
+          _ => None,
+        };
+        Some(rows.filter_map(|n| Some((key(n), act(n)?))).collect::<Vec<_>>())
+      });
+      self.send(todo.unwrap_or_default());
+    }
+
     #[unsafe(method(setAccessibilityValue:))]
     fn set_value(&self, v: Option<&AnyObject>) {
       if let Some(s) = v.and_then(|v| v.downcast_ref::<NSString>()) {
@@ -648,6 +687,14 @@ impl Element {
       Value::Number { min, max: top, .. } => Some(num(if max { top } else { min })),
       _ => None,
     })
+  }
+
+  /// Sends each action to its node through the view's queue, in order, the snapshot let go.
+  fn send(&self, todo: Vec<(Key, Action)>) {
+    let Some(view) = self.with(|sh, _, _| sh.view.load()) else { return };
+    for ((id, role), action) in todo {
+      view.send(Event::A11y { id, role, action });
+    }
   }
 
   /// Sends `a` to the runtime through the view's queue if the node takes it; whether the
@@ -970,6 +1017,9 @@ mod tests {
     let mut t = t;
     set(&mut t, 3, State::Expanded);
     assert_eq!(allowed(&t.nodes[3], "isAccessibilityExpanded"), Some(true));
+    assert_eq!(allowed(&t.nodes[0], "setAccessibilitySelectedChildren:"), Some(true));
+    t.nodes[1].actions = Action::Press.bit();
+    assert_eq!(allowed(&t.nodes[1], "setAccessibilitySelected:"), Some(true));
   }
 
   /// A button that opens a menu is a menu button, closed too, with AXShowMenu.

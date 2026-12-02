@@ -125,7 +125,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
   b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\"))\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
-  b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
+  b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
   b("List", "List sections", "Section(header:) in a List; .listStyle(…)", "let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);\nlist.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })"),
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
   b("List", "Custom list style", "struct Stripes: ListStyle (SwiftUI's has no public makeBody)", "impl ListStyle for Stripes {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) { … }\n}"),
@@ -1470,7 +1470,7 @@ mod pages {
         match name {
           "List" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let list = List::new(40, 22.0).selection(&mut self.rows);
+            let list = List::new(40, 22.0).multi().selection(&mut self.rows);
             let list = list.style(Style::new().w(px(220.0)).h(px(88.0)));
             list.show(ui, |ui, row| ui.text(format_args!("Row {}", row.index + 1), t.label()));
           }),
@@ -2923,6 +2923,7 @@ pub struct Gallery {
   pub remotes: bool,
   /// The toolbar's sidebar share.
   pub bar_side: f32,
+  /// The list block's, several rows at a time.
   pub rows: Selection,
   /// The list behaviour block's, its second row selected at first.
   pub own_rows: Selection,

@@ -175,7 +175,9 @@ fn state_prop(s: &Snapshot, i: u32, id: UIA_PROPERTY_ID) -> Option<Prop<'_>> {
     UIA_SelectionItemIsSelectedPropertyId if has(Pattern::SelectionItem) => {
       Some(Prop::Bool(s.selected(i)))
     }
-    UIA_SelectionCanSelectMultiplePropertyId if has(Pattern::Selection) => Some(Prop::Bool(false)),
+    UIA_SelectionCanSelectMultiplePropertyId if has(Pattern::Selection) => {
+      Some(Prop::Bool(p.has(State::MultiSelectable)))
+    }
     UIA_SelectionIsSelectionRequiredPropertyId if has(Pattern::Selection) => {
       Some(Prop::Bool(matches!(p.role, Role::TabList | Role::RadioGroup | Role::PopUpButton)))
     }
@@ -338,39 +340,46 @@ fn owner(s: &Snapshot, i: u32) -> Option<u32> {
   up.find(|&u| supports(s, u, Pattern::Selection))
 }
 
-/// Whether item `i` is selected, and whether others of its container are.
-fn picked(s: &Snapshot, i: u32) -> (bool, bool) {
-  let others = owner(s, i).is_some_and(|u| selection(s, u).iter().any(|&k| k != i));
-  (s.selected(i), others)
+/// Whether item `i` is selected, whether others of its container are, and whether that takes
+/// several.
+fn picked(s: &Snapshot, i: u32) -> (bool, bool, bool) {
+  let up = owner(s, i);
+  let others = up.is_some_and(|u| selection(s, u).iter().any(|&k| k != i));
+  let multi = up.is_some_and(|u| s.node(u).props.has(State::MultiSelectable));
+  (s.selected(i), others, multi)
 }
 
 /// Selects it alone with a press, as a click does; selected alone already, it stays so.
 unsafe extern "system" fn select(this: This) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
   match e.get(|s, i, _| Some(picked(s, i))) {
-    Some((true, false)) => S_OK,
+    Some((true, false, _)) => S_OK,
     Some(_) => act(e, Action::Press),
     None => super::GONE,
   }
 }
 
-/// Adds it to the selection: one at a time (`CanSelectMultiple` false), so only to none.
+/// Adds it to the selection: a Ctrl-click in a list of several ([Action::ToggleSelection]),
+/// else only to none, with a click.
 unsafe extern "system" fn add(this: This) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
   match e.get(|s, i, _| Some(picked(s, i))) {
-    Some((true, _)) => S_OK,
-    Some((false, false)) => act(e, Action::Press),
-    Some((false, true)) => INVALID,
+    Some((true, ..)) => S_OK,
+    Some((false, _, true)) => act(e, Action::ToggleSelection),
+    Some((false, false, _)) => act(e, Action::Press),
+    Some((false, true, _)) => INVALID,
     None => super::GONE,
   }
 }
 
-/// A click never clears a selection, so the one selected can't be taken out of it.
+/// Takes it out with a Ctrl-click in a list of several; a plain click never clears a selection,
+/// so elsewhere the one selected stays.
 unsafe extern "system" fn remove(this: This) -> HRESULT {
   let e = unsafe { el::<ITEM>(this) };
-  match e.get(|s, i, _| Some(s.selected(i))) {
-    Some(true) => INVALID,
-    Some(false) => S_OK,
+  match e.get(|s, i, _| Some(picked(s, i))) {
+    Some((true, _, true)) => act(e, Action::ToggleSelection),
+    Some((true, ..)) => INVALID,
+    Some((false, ..)) => S_OK,
     None => super::GONE,
   }
 }
@@ -809,6 +818,11 @@ mod tests {
     assert_eq!(p(3, UIA_ToggleToggleStatePropertyId), None, "a button has no toggle");
     assert_eq!(p(2, UIA_SelectionItemIsSelectedPropertyId), Some(Prop::Bool(true)));
     assert_eq!(selection(&s, 0), [2]);
+    assert_eq!(p(0, UIA_SelectionCanSelectMultiplePropertyId), Some(Prop::Bool(false)));
+    assert_eq!(picked(&s, 1), (false, true, false), "row 1: row 2 is selected, one at a time");
+    let multi = window(|t| t.nodes[0].props.states |= 1 << State::MultiSelectable as u8);
+    assert_eq!(prop(&multi, 0, UIA_SelectionCanSelectMultiplePropertyId), Some(Prop::Bool(true)));
+    assert_eq!(picked(&multi, 1), (false, false, true));
 
     assert_eq!(p(0, UIA_ScrollVerticalScrollPercentPropertyId), Some(Prop::Num(25.0)));
     assert_eq!(p(0, UIA_ScrollVerticalViewSizePropertyId), Some(Prop::Num(50.0 / 150.0 * 100.0)));

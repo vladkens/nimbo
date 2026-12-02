@@ -14,7 +14,7 @@ pub use crate::event::{
   Appearance, ColorScheme, Event, Ime, MouseButton, Phase, WHEEL_LINE, Waker,
 };
 use crate::file_dialog::FileDialog;
-use crate::keys::{Binding, Code, Command, Extent, Key, KeyEvent, Modifiers, Move, NamedKey};
+use crate::keys::{Binding, CMD, Code, Command, Extent, Key, KeyEvent, Modifiers, Move, NamedKey};
 use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
 use crate::spell::Make;
 use crate::text::TextSystem;
@@ -568,9 +568,10 @@ impl<A: App> Runtime<A> {
     };
 
     match &action {
-      Action::Press => {
+      Action::Press | Action::ToggleSelection => {
         let at = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
-        self.ui.input.click = Some(self.ui.input.click_at(id, at));
+        let mods = if action == Action::Press { Modifiers::empty() } else { CMD };
+        self.ui.input.click = Some(Click { mods, ..self.ui.input.click_at(id, at) });
         self.pass();
       }
 
