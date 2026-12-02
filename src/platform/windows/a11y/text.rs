@@ -108,7 +108,11 @@ pub(super) fn enclose(b: &[usize], len: usize, r: Bytes<usize>, u: TextUnit) -> 
     return r;
   }
 
-  let start = if u == TextUnit_Document { 0 } else { unit_start(b, r.start) };
+  if u == TextUnit_Document {
+    return 0..len;
+  }
+
+  let start = unit_start(b, r.start);
   start..if start == len { len } else { next(b, len, start) }
 }
 

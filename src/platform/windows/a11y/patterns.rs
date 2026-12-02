@@ -73,11 +73,8 @@ pub(super) fn slot(iid: u128) -> Option<usize> {
   IDS.iter().find(|p| p.2 == iid).map(|p| p.0.slot())
 }
 
-/// Whether node `i` has pattern `p` (accesskit_windows `node.rs`, `is_*_pattern_supported`): a
-/// press for what a click presses, a state for a check box or a switch, the selection of an item
-/// and its container, a field's text and a number, a pop-up's or a disclosure's open state, a
-/// dialog's window, scrolling inside and of a scroll area, a field's text by ranges. Disabled
-/// too: the methods refuse.
+/// Whether node `i` has pattern `p`, from its role and state (accesskit_windows `node.rs`,
+/// `is_*_pattern_supported`); a disabled node has them too, its methods refuse.
 pub(super) fn supports(s: &Snapshot, i: u32, p: Pattern) -> bool {
   use Role::*;
   let n = s.node(i);
@@ -94,7 +91,7 @@ pub(super) fn supports(s: &Snapshot, i: u32, p: Pattern) -> bool {
     }
     Pattern::Window => r == Dialog,
     Pattern::ScrollItem => s.scrolled[i as usize],
-    Pattern::Scroll => n.scroll.is_some(),
+    Pattern::Scroll => n.scroll.is_some_and(|s| s.max.iter().any(|&m| m > 0.0)),
     Pattern::Text => matches!(r, TextField | TextArea) && matches!(v, Value::Text(_)),
   }
 }
@@ -157,7 +154,7 @@ pub(super) fn prop(s: &Snapshot, i: u32, id: UIA_PROPERTY_ID) -> Option<Prop<'_>
         _ => return None,
       };
 
-      let (pct, view, on) = scroll(s, i, ax)?;
+      let (pct, view, on) = scroll(s, i, ax).filter(|_| supports(s, i, Pattern::Scroll))?;
       [Prop::Num(pct), Prop::Num(view), Prop::Bool(on)].into_iter().nth(what)
     },
   )
@@ -721,7 +718,7 @@ mod tests {
   #[test]
   fn roles_have_their_patterns() {
     let s = window(|t| {
-      t.nodes[0].scroll = Some(Scrolled::default());
+      t.nodes[0].scroll = Some(Scrolled { max: [0.0, 10.0], ..Scrolled::default() });
       push(t, None, (Id(7), Role::DisclosureTriangle), "More");
       push(t, None, (Id(8), Role::Switch), "Wi-Fi");
       let pop = push(t, None, (Id(9), Role::PopUpButton), "Size");
@@ -780,7 +777,7 @@ mod tests {
     assert_eq!(selection(&s, 0), [2]);
 
     assert_eq!(p(0, UIA_ScrollVerticalScrollPercentPropertyId), Some(Prop::Num(25.0)));
-    assert_eq!(p(0, UIA_ScrollVerticalViewSizePropertyId), Some(Prop::Num(100.0 / 3.0)));
+    assert_eq!(p(0, UIA_ScrollVerticalViewSizePropertyId), Some(Prop::Num(50.0 / 150.0 * 100.0)));
     let none = Some(Prop::Num(UIA_ScrollPatternNoScroll));
     assert_eq!(p(0, UIA_ScrollHorizontalScrollPercentPropertyId), none);
     assert_eq!(p(0, UIA_ScrollHorizontallyScrollablePropertyId), Some(Prop::Bool(false)));
