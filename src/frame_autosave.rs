@@ -7,6 +7,7 @@
 //! size and whether it was zoomed, the frame under a zoom kept as AppKit keeps it.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use crate::defaults::{UserDefaults, Value};
 use crate::geom::{Point, Rect, Size};
@@ -18,6 +19,9 @@ use crate::window::{Config, WindowState};
 /// content's), and how much of the window stays on the visible frame across.
 const TITLE: f32 = 28.0;
 const GRIP: f32 = 40.0;
+/// How long a frame holds before it is the one under a zoom: AppKit animates a zoom, telling
+/// each frame on the way, none held this long.
+const SETTLE: Duration = Duration::from_millis(250);
 
 /// Where a window opens: its frame's top-left as [WindowState::position] has it, its content
 /// size, zoomed.
@@ -62,9 +66,32 @@ impl Kept {
   }
 }
 
+/// An open window that keeps its frame under `name`: the frame kept last and since when, and
+/// the last one that held, to keep under a zoom.
+struct Open {
+  id: u64,
+  name: &'static str,
+  kept: Option<Kept>,
+  since: Instant,
+  under: Option<Kept>,
+}
+
+impl Open {
+  /// State `s` told at `now`: the frame to write, when it changed.
+  fn told(&mut self, s: WindowState, now: Instant, displays: &[Display]) -> Option<Kept> {
+    if let Some(k) = self.kept.as_ref().filter(|k| !k.zoomed && now - self.since >= SETTLE) {
+      self.under = Some(k.clone());
+    }
+
+    let next = keep(self.kept.as_ref(), self.under.as_ref(), s, displays)?;
+    (self.kept, self.since) = (Some(next.clone()), now);
+    Some(next)
+  }
+}
+
 thread_local! {
-  /// The open windows that keep their frame: by id, their name and frame kept last.
-  static OPEN: RefCell<Vec<(u64, &'static str, Option<Kept>)>> = const { RefCell::new(Vec::new()) };
+  /// The open windows that keep their frame.
+  static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
 }
 
 fn key(name: &str) -> String {
@@ -80,12 +107,13 @@ pub(crate) fn open(cfg: &Config) -> (Option<Place>, Option<&'static str>) {
     return (None, None);
   }
 
-  let taken = |name: &str| OPEN.with_borrow(|o| o.iter().any(|w| w.1 == name));
+  let taken = |name: &str| OPEN.with_borrow(|o| o.iter().any(|w| w.name == name));
   let name = cfg.autosave_name().filter(|n| !taken(n));
   let value = name.and_then(|n| UserDefaults::standard().value(&key(n)));
   let kept = value.as_ref().and_then(Kept::from_value);
   if let Some(name) = name {
-    OPEN.with_borrow_mut(|o| o.push((0, name, kept.clone())));
+    let (since, under) = (Instant::now(), kept.clone());
+    OPEN.with_borrow_mut(|o| o.push(Open { id: 0, name, kept: kept.clone(), since, under }));
   }
 
   let displays = system::displays();
@@ -99,36 +127,42 @@ pub(crate) fn open(cfg: &Config) -> (Option<Place>, Option<&'static str>) {
 
 /// The window that claimed `name` opened as `id`.
 pub(crate) fn opened(name: &str, id: u64) {
-  OPEN.with_borrow_mut(|o| o.iter_mut().filter(|w| w.1 == name).for_each(|w| w.0 = id));
+  OPEN.with_borrow_mut(|o| o.iter_mut().filter(|w| w.name == name).for_each(|w| w.id = id));
 }
 
 /// Window `id` closed: its name is free again.
 pub(crate) fn closed(id: u64) {
-  OPEN.with_borrow_mut(|o| o.retain(|w| w.0 != id));
+  OPEN.with_borrow_mut(|o| o.retain(|w| w.id != id));
 }
 
 /// The OS told the window kept under `name` its state `s` ([crate::Event::Window]): its frame
 /// written when it changed; nothing while minimized or in full screen.
 pub(crate) fn told(name: &str, s: WindowState) {
-  let last = OPEN.with_borrow(|o| o.iter().find(|w| w.1 == name).map(|w| w.2.clone()));
-  let Some(next) = last.and_then(|last| keep(last, s, &system::displays())) else { return };
-  UserDefaults::standard().keep(&key(name), next.to_value());
-  OPEN.with_borrow_mut(|o| {
-    o.iter_mut().filter(|w| w.1 == name).for_each(|w| w.2 = Some(next.clone()))
+  let displays = system::displays();
+  let next = OPEN.with_borrow_mut(|o| {
+    o.iter_mut().find(|w| w.name == name).and_then(|w| w.told(s, Instant::now(), &displays))
   });
+  if let Some(next) = next {
+    UserDefaults::standard().keep(&key(name), next.to_value());
+  }
 }
 
 /// The frame to keep after `last` for state `s` on `displays`, when it changed: zoomed, the one
-/// under the zoom stays; else its place on the display it is most on (its centre's, the main
-/// one's on Wayland, which tells no place).
-fn keep(last: Option<Kept>, s: WindowState, displays: &[Display]) -> Option<Kept> {
+/// `under` the zoom (else the last); else its place on the display it is most on (its centre's,
+/// the main one's on Wayland, which tells no place).
+fn keep(
+  last: Option<&Kept>,
+  under: Option<&Kept>,
+  s: WindowState,
+  displays: &[Display],
+) -> Option<Kept> {
   if s.minimized || s.full_screen {
     return None;
   }
 
-  let next = match (&last, s.zoomed) {
-    (Some(k), true) => Kept { zoomed: true, ..k.clone() },
-    _ => {
+  let next = match under.or(last).filter(|_| s.zoomed) {
+    Some(k) => Kept { zoomed: true, ..k.clone() },
+    None => {
       let at = s.position.unwrap_or(Point::new(0.0, 0.0));
       let mid = Point::new(at.x + s.size.w / 2.0, at.y + TITLE / 2.0);
       let on = displays.iter().find(|d| d.frame.contains(mid)).or(displays.first());
@@ -140,7 +174,7 @@ fn keep(last: Option<Kept>, s: WindowState, displays: &[Display]) -> Option<Kept
     }
   };
 
-  (last.as_ref() != Some(&next)).then_some(next)
+  (last != Some(&next)).then_some(next)
 }
 
 /// Frame `k` held to `displays`: on its display, found by name, moved with it, its title bar on
@@ -250,13 +284,33 @@ mod tests {
       ..WindowState::default()
     };
     let d = displays();
-    let on_dell = keep(None, s(1500.0, false), &d);
+    let on_dell = keep(None, None, s(1500.0, false), &d);
     assert_eq!(on_dell, Some(kept("DELL", 60.0, 100.0, 600.0, 400.0)));
-    assert_eq!(keep(on_dell.clone(), s(1500.0, false), &d), None, "the same");
-    let zoomed = keep(on_dell.clone(), s(1440.0, true), &d);
+    assert_eq!(keep(on_dell.as_ref(), None, s(1500.0, false), &d), None, "the same");
+    let zoomed = keep(on_dell.as_ref(), None, s(1440.0, true), &d);
     assert_eq!(zoomed, Some(Kept { zoomed: true, ..kept("DELL", 60.0, 100.0, 600.0, 400.0) }));
     let full = WindowState { full_screen: true, ..s(0.0, false) };
-    assert_eq!(keep(on_dell, full, &d), None);
+    assert_eq!(keep(on_dell.as_ref(), None, full, &d), None);
+  }
+
+  /// A zoom told frame by frame on the way (AppKit's animation) keeps the frame that held before
+  /// it, not one on the way.
+  #[test]
+  fn a_zoom_keeps_the_frame_that_held() {
+    let s = |x: f32, w: f32, zoomed: bool| WindowState {
+      position: Some(Point::new(x, 100.0)),
+      size: Size::new(w, 400.0),
+      zoomed,
+      ..WindowState::default()
+    };
+    let (d, t) = (displays(), Instant::now());
+    let resting = kept("Built-in", 100.0, 100.0, 600.0, 400.0);
+    let mut w = Open { id: 1, name: "main", kept: Some(resting.clone()), since: t, under: None };
+    let ms = |n: u64| t + Duration::from_secs(1) + Duration::from_millis(n);
+    assert!(w.told(s(90.0, 700.0, false), ms(0), &d).is_some(), "a frame on the way");
+    w.told(s(50.0, 1000.0, false), ms(16), &d);
+    let zoomed = w.told(s(0.0, 1440.0, true), ms(32), &d);
+    assert_eq!(zoomed, Some(Kept { zoomed: true, ..resting }));
   }
 
   /// A name is one window's: another opened meanwhile keeps nothing, and the name is free once
