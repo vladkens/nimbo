@@ -515,8 +515,12 @@ impl Main {
       imp::control(id, Control::Autosave(name));
     }
 
-    if place.is_some() && !cfg.hidden {
-      imp::front(id);
+    // Zoomed, it shows from the loop: a menu bar the app sets next takes its room in the frame
+    // it comes back to before the window manager keeps that frame (X11's, as it maps).
+    match place {
+      Some(p) if p.zoomed && !cfg.hidden => post(Duration::ZERO, Box::new(move || imp::front(id))),
+      Some(_) if !cfg.hidden => imp::front(id),
+      _ => {}
     }
 
     Window::new(WindowId(id))
