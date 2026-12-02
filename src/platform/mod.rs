@@ -430,7 +430,8 @@ pub(crate) struct OsClock {
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
 use crate::{
   scene::Point,
-  ui::a11y::{A11yTree, State},
+  ui::TextLayout,
+  ui::a11y::{A11yTree, FieldText, State, Value},
 };
 
 /// The points of `px` pixels at `scale`: the least that the renderer's pixels (`points × scale`,
@@ -629,10 +630,24 @@ impl A11yTree {
   }
 
   /// The node at `p` in window points, as a click finds it: the deepest in the topmost overlay
-  /// there (an open menu's item, not the row under it).
+  /// there (an open menu's item, not the row under it), never one scrolled out of view.
   pub fn hit(&self, p: Point) -> Option<u32> {
-    let on = self.nodes.iter().zip(0..).filter(|(n, _)| n.rect.contains(p));
+    let on = self.nodes.iter().zip(0..).filter(|(n, _)| !n.offscreen && n.rect.contains(p));
     on.max_by_key(|&(n, i)| (n.layer, i)).map(|(_, i)| i)
+  }
+
+  /// A field's text as laid out, over its value (empty for a placeholder).
+  pub fn layout(&self, f: &FieldText) -> TextLayout<'_> {
+    let text = match self.nodes[f.node as usize].props.value {
+      Value::Text(s) if !f.placeholder => self.str(s.0),
+      _ => "",
+    };
+
+    let lines = &self.lines[f.lines.0 as usize..f.lines.1 as usize];
+    let (rect, line_h, base, stop_end, placeholder) =
+      (f.rect, f.line_h, f.base, f.stop_end, f.placeholder);
+    let stops = &self.stops;
+    TextLayout { text, rect, line_h, page: 0, lines, stops, base, stop_end, placeholder }
   }
 }
 

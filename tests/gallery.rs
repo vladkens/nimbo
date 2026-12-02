@@ -397,6 +397,24 @@ fn the_character_palette_needs_a_focused_field() {
   assert_eq!(h.app().message, "Lunch at noon?");
 }
 
+/// The send button announces "Sent" once; the level beside the slider is read as it changes.
+#[test]
+fn announcements_and_live_texts_reach_assistive_technology() {
+  let mut h = on("Accessibility announcement", Appearance::LIGHT);
+  let said = |h: &H| h.a11y().lines().filter(|l| l.starts_with("announcement ")).count();
+  assert_eq!(said(&h), 0, "{}", h.a11y());
+  let send = node(&h, Role::Button, "Send").1;
+  h.click(mid(send).0, mid(send).1);
+  h.frame();
+  reads(&h.a11y(), &["announcement \"Sent\""]);
+  assert_eq!(said(&h), 1, "{}", h.a11y());
+  h.frame();
+  assert_eq!(said(&h), 0, "{}", h.a11y());
+
+  let h = on("Updates frequently", Appearance::LIGHT);
+  reads(&h.a11y(), &["static text \"30%\" updates frequently"]);
+}
+
 /// Each kind of widget is what it is to assistive technology: its role, name, value and states.
 #[test]
 fn every_widget_has_its_role() {
@@ -1018,10 +1036,13 @@ fn the_grid_block_has_equal_gaps() {
 #[test]
 fn the_scroll_anchor_opens_at_the_newest() {
   let mut h = on("Scroll anchor", Appearance::LIGHT);
-  // Assistive technology reads what is in view: the last four.
+  // Assistive technology reads the last four in view, the others scrolled out of it.
+  let dump = h.a11y();
+  let line = |i: usize| dump.lines().find(|l| l.contains(&format!("\"Message {i}\"")));
   let shown: Vec<usize> =
-    (1..=12).filter(|i| h.find(Role::StaticText, &format!("Message {i}")).is_some()).collect();
-  assert_eq!(shown, [9, 10, 11, 12], "{}", h.a11y());
+    (1..=12).filter(|&i| line(i).is_some_and(|l| !l.ends_with(" offscreen"))).collect();
+  assert_eq!(shown, [9, 10, 11, 12], "{dump}");
+  assert!((1..=8).all(|i| line(i).is_some_and(|l| l.ends_with(" offscreen"))), "{dump}");
   let last = node(&h, Role::StaticText, "Message 12").1;
   let bubble = h.render().pixel(last.x - 4.0, mid(last).1);
   assert_eq!(bubble, px(Theme::PLATES_LIGHT.accent()), "the newest, mine, in view");

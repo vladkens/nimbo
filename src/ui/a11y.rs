@@ -39,6 +39,9 @@ use std::hash::BuildHasherDefault;
 use std::iter::successors;
 use std::ops::Range;
 
+use super::input::max_scroll;
+use super::layout::{Line, Node};
+use super::textlayout::Stop;
 use super::{Focus, Id, Kind, Tree, Ui, UiState};
 use crate::app::Event;
 use crate::scene::Rect;
@@ -88,13 +91,16 @@ pub enum Role {
   /// Shows or hides the content under it ([crate::DisclosureGroup]): on and [State::Expanded]
   /// while it shows.
   DisclosureTriangle,
+  /// A scroll container's viewport over its content, made for one with no record of its own:
+  /// its offset and extent read, its content scrolled by a client ([Action::ScrollBy]).
+  ScrollArea,
 }
 
 impl Role {
   /// Hides the text elements inside it: they are its name or its value, not nodes of their own.
   pub const fn leaf(self) -> bool {
     use Role::*;
-    !matches!(self, Group | RadioGroup | Menu | TabList | List | Row | Dialog)
+    !matches!(self, Group | RadioGroup | Menu | TabList | List | Row | Dialog | ScrollArea)
   }
 
   /// Named by the text inside it when nothing else names it.
@@ -118,7 +124,7 @@ impl Role {
   /// A control a person acts on, disabled too: not a group, a text, a list or its row.
   pub(crate) const fn control(self) -> bool {
     use Role::*;
-    !matches!(self, Group | StaticText | List | Row | Dialog | ProgressIndicator)
+    !matches!(self, Group | StaticText | List | Row | Dialog | ProgressIndicator | ScrollArea)
   }
 }
 
@@ -176,6 +182,12 @@ pub enum Action {
   SetValue(String),
   /// Its scroll areas showing it.
   ScrollToVisible,
+  /// A scroll area's content moved by `x` and `y` points (up for a positive `y`), clamped to its
+  /// extent, as a client scrolls it.
+  ScrollBy(i32, i32),
+  /// A text field's selection, as byte offsets of its text (each moved back to a character's
+  /// start): from the anchor at `start` to the caret at `end`.
+  SetSelection(Range<usize>),
 }
 
 impl Action {
@@ -189,6 +201,8 @@ impl Action {
       Focus => 3,
       SetValue(_) => 4,
       ScrollToVisible => 5,
+      ScrollBy(..) => 6,
+      SetSelection(_) => 7,
     }
   }
 }
@@ -205,6 +219,10 @@ pub(crate) struct Props {
   pub states: u8,
   /// The descendant with the cursor: a list's cursor row, a menu's highlighted item.
   pub active: Option<Id>,
+  /// A number's step: what [Action::Increment] and [Action::Decrement] move it by.
+  pub step: Option<f64>,
+  /// Its name and value are read when they change ([AccessibilityTraits::UPDATES_FREQUENTLY]).
+  pub live: bool,
 }
 
 impl Props {
@@ -231,6 +249,10 @@ pub(crate) struct Records {
   content: Option<usize>,
   /// While the first has the focus, the second shows focused ([Ui::a11y_focus]).
   focus: Option<(Id, Id)>,
+  /// The traits for the next element ([Ui::a11y_add_traits]).
+  traits: u8,
+  /// The announcements of the frame laid out in this tree ([AccessibilityNotification]).
+  pub(super) posts: Vec<String>,
 }
 
 impl Records {
@@ -239,7 +261,8 @@ impl Records {
     self.index.clear();
     self.text.clear();
     self.pairs.clear();
-    (self.next, self.focus, self.content) = (None, None, None);
+    self.posts.clear();
+    (self.next, self.focus, self.content, self.traits) = (None, None, None, 0);
   }
 
   /// The role `id` was recorded as.
@@ -309,6 +332,13 @@ impl Access<'_> {
   /// The descendant with the cursor: a list's cursor row, a menu's highlighted item.
   pub fn active(mut self, id: Option<Id>) -> Self {
     self.props().active = id;
+    self
+  }
+
+  /// What [Action::Increment] and [Action::Decrement] move its number by: a slider's step, which
+  /// a client's new value is made of.
+  pub fn step(mut self, step: f64) -> Self {
+    self.props().step = Some(step).filter(|s| s.is_finite() && *s > 0.0);
     self
   }
 }
@@ -414,6 +444,14 @@ impl Ui<'_> {
     })
   }
 
+  /// The selection assistive technology sets on `id` ([Action::SetSelection]), seen once.
+  pub(super) fn a11y_selection(&self, id: Id) -> Option<Range<usize>> {
+    self.st.take(id, |e| match e {
+      Event::A11y { action: Action::SetSelection(r), .. } => Some(r.clone()),
+      _ => None,
+    })
+  }
+
   /// Names the next element recorded for assistive technology ([Ui::a11y]): what nothing else
   /// names, an icon button. Taken by the next record, as [Ui::disabled] by the next widget.
   pub fn a11y_label(&mut self, name: &str) -> &mut Self {
@@ -507,6 +545,79 @@ impl Ui<'_> {
   }
 }
 
+// MARK: Traits and notifications
+
+/// What an element is to assistive technology beyond its role, as SwiftUI's
+/// `AccessibilityTraits` ([Ui::a11y_add_traits]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessibilityTraits(u8);
+
+impl AccessibilityTraits {
+  /// Its text changes often, each change read as it comes: a counter's number, a status line.
+  /// On Windows a polite live region, on macOS an announcement of its new text.
+  pub const UPDATES_FREQUENTLY: Self = Self(1);
+}
+
+/// What an app tells assistive technology, as SwiftUI's `AccessibilityNotification`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccessibilityNotification {
+  /// Text read out at once, wherever the focus is: "Sent", "3 results".
+  Announcement(String),
+}
+
+impl AccessibilityNotification {
+  /// Posts it with the frame being built, read once that frame shows; the same text posted again
+  /// before then (a view run twice for a frame) is read once.
+  ///
+  /// ```ignore
+  /// if ui.button("Send").clicked {
+  ///   AccessibilityNotification::Announcement("Sent".into()).post(ui);
+  /// }
+  /// ```
+  pub fn post(self, ui: &mut Ui) {
+    let Self::Announcement(s) = self;
+    if !s.trim().is_empty() && !ui.st.posts.contains(&s) {
+      ui.st.posts.push(s);
+    }
+
+    ui.request_frame();
+  }
+}
+
+impl Ui<'_> {
+  /// Adds `traits` to the next element, as SwiftUI's `.accessibilityAddTraits`: a text (read as
+  /// static text), a control or a container (read as a group, unless a widget records it as
+  /// more).
+  ///
+  /// ```ignore
+  /// ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(self.count, s);
+  /// ```
+  pub fn a11y_add_traits(&mut self, traits: AccessibilityTraits) -> &mut Self {
+    self.st.tree.a11y.traits |= traits.0;
+    self
+  }
+
+  /// Node `i` was built: the next element, which takes the traits [Ui::a11y_add_traits] gave it.
+  pub(super) fn a11y_built(&mut self, i: u32) {
+    let traits = std::mem::take(&mut self.st.tree.a11y.traits);
+    if traits & AccessibilityTraits::UPDATES_FREQUENTLY.0 == 0 {
+      return;
+    }
+
+    let n = &self.st.tree.nodes[i as usize];
+    let (id, text) = (n.id, matches!(n.kind, Kind::Text { .. }));
+    let mut a = match self.st.tree.a11y.role(id) {
+      Some(_) => self.a11y_of(id),
+      None => Some(self.a11y(id, if text { Role::StaticText } else { Role::Group })),
+    };
+
+    if let Some(a) = &mut a {
+      a.props().live = true;
+    }
+  }
+}
+
 // MARK: Assembly
 
 /// A node of the assembled tree ([A11yTree]).
@@ -524,6 +635,10 @@ pub(crate) struct A11yNode {
   /// The overlay it shows in, by z: 0 the window's tree, else one past its place in
   /// `Tree::floats`: a hit finds the topmost.
   pub layer: u16,
+  /// Its content scrolls: a scroll area, a list.
+  pub scroll: Option<Scrolled>,
+  /// Scrolled out of view: its rect, outside the scroll areas around it, is where it would show.
+  pub offscreen: bool,
 }
 
 impl A11yNode {
@@ -533,11 +648,48 @@ impl A11yNode {
   }
 }
 
+/// Where a node's content is scrolled to, per axis in points: its offset, the most it can be
+/// (0 on an axis it doesn't scroll), and the viewport's extent.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Scrolled {
+  pub offset: [f32; 2],
+  pub max: [f32; 2],
+  pub view: [f32; 2],
+}
+
+impl Scrolled {
+  fn of(n: &Node) -> Self {
+    let (o, m) = (n.scroll, max_scroll(n));
+    let (offset, max) = ([o[0] as f32, o[1] as f32], [m[0] as f32, m[1] as f32]);
+    Self { offset: [offset[0].min(max[0]), offset[1].min(max[1])], max, view: [n.rect.w, n.rect.h] }
+  }
+}
+
+/// A text field's text as laid out ([A11yTree::layout]): its selection, by the bytes of its
+/// value, and its lines' copies in [A11yTree::lines] and [A11yTree::stops].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FieldText {
+  /// The field's node.
+  pub node: u32,
+  /// The anchor and the caret.
+  pub sel: (u32, u32),
+  /// The text element's box in the window, scrolled as the field scrolls it.
+  pub rect: Rect,
+  pub line_h: f32,
+  /// Its lines in [A11yTree::lines], and its caret stops' end in [A11yTree::stops].
+  pub lines: (u32, u32),
+  pub stop_end: u32,
+  /// Where its text starts in the tree's that the lines count from.
+  pub base: u32,
+  pub placeholder: bool,
+}
+
 /// The actions ([Action::bit]s) a node of `p` takes: enabled, a press on what a click acts on,
 /// the steps on a slider, focus on an element that takes it (`focusable`), a new text on a
 /// field; scrolling to it on any.
 fn actions(p: &Props, focusable: bool) -> u8 {
   use Role::*;
+  let select = matches!(p.role, TextField | TextArea) && !p.has(State::Disabled);
   let press = matches!(
     p.role,
     Button
@@ -554,7 +706,8 @@ fn actions(p: &Props, focusable: bool) -> u8 {
   let (step, set) = (p.role == Slider, matches!(p.role, TextField | TextArea | SecureTextField));
   let on = !p.has(State::Disabled);
   let can = [press, step, step, focusable, set];
-  can.iter().zip(0..).fold(Action::ScrollToVisible.bit(), |b, (&c, k)| b | u8::from(c && on) << k)
+  let base = Action::ScrollToVisible.bit() | u8::from(select) << 7;
+  can.iter().zip(0..).fold(base, |b, (&c, k)| b | u8::from(c && on) << k)
 }
 
 /// The last frame as assistive technology sees it (`UiState::a11y_tree`). Its [Display] is one
@@ -564,6 +717,12 @@ pub(crate) struct A11yTree {
   pub nodes: Vec<A11yNode>,
   /// The nodes' strings, back to back.
   pub text: String,
+  /// The text fields' layouts, in node order, and their lines and caret stops.
+  pub fields: Vec<FieldText>,
+  pub lines: Vec<Line>,
+  pub stops: Vec<Stop>,
+  /// What the frame announces ([AccessibilityNotification::Announcement]).
+  pub posts: Vec<String>,
 }
 
 impl A11yTree {
@@ -576,6 +735,11 @@ impl A11yTree {
     self.nodes.iter().find(|n| n.id == id)
   }
 
+  /// The field node `i` is, if it is one ([FieldText]).
+  pub fn field(&self, i: u32) -> Option<&FieldText> {
+    self.fields.iter().find(|f| f.node == i)
+  }
+
   /// Adds a node inside the `open` ones but the leaves, which have no children (a recorder's
   /// ⊗ is beside it), the last its parent, disabled with it; `at` is whether its element takes
   /// focus and its overlay ([A11yNode::layer]).
@@ -585,10 +749,52 @@ impl A11yTree {
     let off = parent.is_some_and(|p| self.nodes[p as usize].props.has(State::Disabled));
     props.states |= u8::from(off) << State::Disabled as u8;
     let (actions, layer) = (actions(&props, at.0), at.1);
-    self.nodes.push(A11yNode { id, props, rect, parent, end, actions, layer });
+    let (scroll, offscreen) = (None, false);
+    self.nodes.push(A11yNode { id, props, rect, parent, end, actions, layer, scroll, offscreen });
     for o in up {
       self.nodes[o.1 as usize].end = end;
     }
+  }
+
+  /// Node `k` scrolls as tree node `n` does, unless it has a scroll already: it takes
+  /// [Action::ScrollBy].
+  fn scrolls(&mut self, k: usize, n: &Node) {
+    let m = &mut self.nodes[k];
+    if m.scroll.is_none() {
+      (m.scroll, m.actions) = (Some(Scrolled::of(n)), m.actions | Action::ScrollBy(0, 0).bit());
+    }
+  }
+
+  /// The layout of the field just added from the editable text inside tree node `i` (`t`'s),
+  /// when it shows the field's value, or its placeholder for none.
+  fn field_text(&mut self, t: &Tree, i: usize) {
+    let k = self.nodes.len() as u32 - 1;
+    let Value::Text(TextSpan(value)) = self.nodes[k as usize].props.value else { return };
+    let edit = (i as u32 + 1..t.nodes[i].end).find_map(|j| Some((j, &t.edits[t.edit(j)?])));
+    let Some((j, e)) = edit else { return };
+    let Kind::Text { range, lines, line_h, .. } = t.nodes[j as usize].kind else { return };
+    let shown = if e.placeholder { "" } else { t.str(range.0, range.1) };
+    let laid = lines.1 > lines.0 || e.placeholder;
+    if !laid || self.text.get(value.0 as usize..value.1 as usize) != Some(shown) {
+      return;
+    }
+
+    let (s0, l0) = (self.stops.len() as u32, self.lines.len() as u32);
+    self.stops.extend_from_slice(&t.stops[e.stops.0 as usize..e.stops.1 as usize]);
+    let rebase = |at: u32| at - e.stops.0 + s0;
+    let all = &t.lines[lines.0 as usize..lines.1 as usize];
+    self.lines.extend(all.iter().map(|l| Line { stop: rebase(l.stop), ..*l }));
+    let n = shown.len() as u32;
+    self.fields.push(FieldText {
+      node: k,
+      sel: (e.sel.0.min(n), e.sel.1.min(n)),
+      rect: t.nodes[j as usize].rect,
+      line_h,
+      lines: (l0, self.lines.len() as u32),
+      stop_end: rebase(e.stops.1),
+      base: range.0,
+      placeholder: e.placeholder,
+    });
   }
 }
 
@@ -686,9 +892,13 @@ impl UiState {
     let inside =
       |i: usize| modal.is_none_or(|m| (m..t.nodes[m as usize].end).contains(&(i as u32)));
 
-    // Where each node's children show, and the recorded nodes open around the one walked.
-    let (mut out, mut clip) = (A11yTree::default(), vec![Rect::default(); t.nodes.len()]);
-    let (mut open, mut layer): (Vec<Open>, _) = (Vec::new(), vec![0u16; t.nodes.len()]);
+    // Where each node's children show (`clip`), and the recorded nodes open around the one
+    // walked. Inside a scroll area (`scrolled`), a node it alone clips away is offscreen, kept
+    // for a client to scroll to: `soft` is the clip of the rest, none while nothing clips.
+    let len = t.nodes.len();
+    let (mut out, mut clip) = (A11yTree::default(), vec![Rect::default(); len]);
+    let (mut soft, mut scrolled) = (vec![None::<Rect>; len], vec![false; len]);
+    let (mut open, mut layer): (Vec<Open>, _) = (Vec::new(), vec![0u16; len]);
     // Moved nodes are read under those of their ancestors open there, the control's not among
     // them, and the walk goes on under what was open before them.
     let mut kept: Option<Vec<Open>> = None;
@@ -711,15 +921,28 @@ impl UiState {
       }
 
       // An overlay that doesn't keep its ancestors' clips has the window's.
-      let keep = i > 0 && n.float.is_none_or(|f| f.clip);
-      let outer = if keep { clip[n.parent as usize] } else { t.nodes[0].rect };
-      clip[i] = n.style.clip_rect(n.rect).map_or(outer, |c| c.intersect(outer));
-      let rect = n.rect.intersect(outer);
-      let shown = rect.w > 0.0 && rect.h > 0.0 && inside(i);
+      let (keep, up) = (i > 0 && n.float.is_none_or(|f| f.clip), n.parent as usize);
+      let outer = if keep { clip[up] } else { t.nodes[0].rect };
+      let (outer_soft, in_scroll) = if keep { (soft[up], scrolled[up]) } else { (None, false) };
+      let (cut, scrolls) = (n.style.clip_rect(n.rect), !n.style.scroll.is_empty());
+      clip[i] = cut.map_or(outer, |c| c.intersect(outer));
+      soft[i] = match (cut.filter(|_| !scrolls), outer_soft) {
+        (Some(c), Some(o)) => Some(c.intersect(o)),
+        (c, o) => c.or(o),
+      };
+      scrolled[i] = in_scroll || scrolls;
+      let some = |r: Rect| r.w > 0.0 && r.h > 0.0;
+      let (rect, away) =
+        (n.rect.intersect(outer), outer_soft.map_or(n.rect, |c| n.rect.intersect(c)));
+      let offscreen = !some(rect) && in_scroll && some(away);
+      let (shown, rect) =
+        ((some(rect) || offscreen) && inside(i), if offscreen { away } else { rect });
 
       // The overlay it shows in, by z ([A11yNode::layer]).
       let z = n.float.and_then(|_| t.floats.iter().zip(1..).find(|f| *f.0 as usize == i));
-      layer[i] = z.map_or(if i > 0 { layer[n.parent as usize] } else { 0 }, |f| f.1);
+      layer[i] = z.map_or(if i > 0 { layer[up] } else { 0 }, |f| f.1);
+      let in_leaf = open.last().is_some_and(|o| o.2);
+      let place = (n.style.focus != Focus::None, layer[i]);
       if let Some(&(id, p)) = recs.list.get(at[i] as usize).filter(|_| shown) {
         let copy =
           |out: &mut A11yTree, s: Span| put(&mut out.text, &recs.text[s.0 as usize..s.1 as usize]);
@@ -736,8 +959,33 @@ impl UiState {
         }
 
         props.states |= u8::from(focus == Some(id)) << State::Focused as u8;
-        out.push(id, props, rect, (n.style.focus != Focus::None, layer[i]), &open);
+        out.push(id, props, rect, place, &open);
+        if matches!(p.role, Role::TextField | Role::TextArea) {
+          out.field_text(t, i);
+        }
+
         open.push((n.end, out.nodes.len() as u32 - 1, p.role.leaf(), i as u32));
+      } else if shown && scrolls && !in_leaf {
+        // A scroll area of no record of its own: a node, but a menu's, which scrolls itself.
+        let menu = open.last().map(|o| o.1 as usize);
+        match menu.filter(|&k| out.nodes[k].props.role == Role::Menu) {
+          Some(k) => out.scrolls(k, n),
+          None => {
+            let props = Props { role: Role::ScrollArea, ..Props::default() };
+            out.push(n.id, props, rect, place, &open);
+            open.push((n.end, out.nodes.len() as u32 - 1, false, i as u32));
+          }
+        }
+      }
+
+      // The node just added for it: offscreen, scrolling.
+      let last = out.nodes.len().checked_sub(1).filter(|&k| shown && out.nodes[k].id == n.id);
+      if let Some(k) = last {
+        out.nodes[k].offscreen = offscreen;
+        // A leaf's own scroll (a field's text) is not its content's.
+        if scrolls && !out.nodes[k].props.role.leaf() {
+          out.scrolls(k, n);
+        }
       }
 
       let s = if let Kind::Text { range, .. } = n.kind { t.str(range.0, range.1) } else { "" };
@@ -745,10 +993,51 @@ impl UiState {
         let name = put(&mut out.text, s.trim());
         let props = Props { role: Role::StaticText, name, ..Props::default() };
         out.push(n.id, props, rect, (false, layer[i]), &open);
+        if let Some(m) = out.nodes.last_mut() {
+          m.offscreen = offscreen;
+        }
       }
     }
 
+    out.posts.clone_from(&recs.posts);
     out
+  }
+}
+
+#[cfg(test)]
+impl A11yTree {
+  /// Lays the text value of node `i` out for an adapter's test, its selection `sel`: the lines
+  /// `lines` (byte ranges of it), 10 points high from the node's top-left, 6 points a character.
+  #[cfg_attr(target_os = "linux", expect(dead_code, reason = "no adapter on Linux reads it yet"))]
+  pub fn test_field(&mut self, i: u32, sel: (u32, u32), lines: &[(u32, u32)]) {
+    use super::layout::Elide;
+    use crate::text::Ink;
+
+    let Value::Text(TextSpan(v)) = self.nodes[i as usize].props.value else { return };
+    let (text, l0) = (self.text[v.0 as usize..v.1 as usize].to_owned(), self.lines.len() as u32);
+    for &(start, end) in lines {
+      let stop = self.stops.len() as u32;
+      let at = text[start as usize..end as usize].char_indices().map(|(b, _)| b);
+      let ats = at.chain([(end - start) as usize]);
+      let stops = ats.zip(0..).map(|(b, k)| Stop { at: start + b as u32, x: 6.0 * k as f32 });
+      self.stops.extend(stops);
+      let (elide, width, ink) = (Elide::default(), 0.0, Ink::default());
+      self.lines.push(Line { start, end, width, ink, stop, elide });
+    }
+
+    let rect = self.nodes[i as usize].rect;
+    let (lines, stop_end) = ((l0, self.lines.len() as u32), self.stops.len() as u32);
+    let placeholder = false;
+    self.fields.push(FieldText {
+      node: i,
+      sel,
+      rect,
+      line_h: 10.0,
+      lines,
+      stop_end,
+      base: 0,
+      placeholder,
+    });
   }
 }
 
@@ -801,7 +1090,7 @@ fn words(name: impl fmt::Debug) -> String {
 
 impl Display for A11yTree {
   fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-    for n in &self.nodes {
+    for (n, i) in self.nodes.iter().zip(0..) {
       let (p, depth) = (&n.props, successors(n.parent, |&k| self.nodes[k as usize].parent).count());
       let quoted =
         |pre, s: Span| if s.0 == s.1 { String::new() } else { format!(" {pre}{:?}", self.str(s)) };
@@ -819,12 +1108,25 @@ impl Display for A11yTree {
 
       let states: String =
         STATES.iter().filter(|&&s| p.has(s)).map(|s| format!(" {}", words(s))).collect();
-      write!(f, "{states}{}", quoted("desc ", p.description))?;
+      let live = if p.live { " updates frequently" } else { "" };
+      write!(f, "{states}{live}{}", quoted("desc ", p.description))?;
       if let Some(a) = p.active.and_then(|a| self.get(a)) {
         write!(f, "{}", quoted("active ", a.props.name))?;
       }
 
+      if n.offscreen {
+        write!(f, " offscreen")?;
+      }
+
+      if let Some(t) = self.field(i).filter(|t| t.sel.0 != t.sel.1) {
+        write!(f, " selected {}..{}", t.sel.0, t.sel.1)?;
+      }
+
       writeln!(f)?;
+    }
+
+    for s in &self.posts {
+      writeln!(f, "announcement {s:?}")?;
     }
 
     Ok(())
@@ -1069,8 +1371,9 @@ mod tests {
     assert_eq!(s, want);
   }
 
-  /// Rows of 20 in a scroll area of 30 scrolled by 15: the first cut at the top, the third at
-  /// the bottom, the last two left out.
+  /// Rows of 20 in a scroll area of 30 scrolled by 15, a node of its own: the first cut at the
+  /// top, the third at the bottom, the last two offscreen where they would show; a hit never
+  /// finds those.
   #[test]
   fn nodes_are_clipped_to_their_scroll_areas() {
     let area = Id::of("area");
@@ -1083,10 +1386,19 @@ mod tests {
         }
       });
     });
+
     let t = st.a11y_tree();
-    let rects: Vec<_> = t.nodes.iter().map(|n| (n.id, n.rect)).collect();
-    let row = |i: i32, y: f32, h: f32| (area.key(i), Rect::new(0.0, y, 100.0, h));
-    assert_eq!(rects, [row(0, 0.0, 5.0), row(1, 5.0, 20.0), row(2, 25.0, 5.0)]);
+    let rects: Vec<_> = t.nodes.iter().map(|n| (n.id, n.rect, n.offscreen)).collect();
+    let row = |i: i32, y: f32, h: f32| (area.key(i), Rect::new(0.0, y, 100.0, h), y >= 30.0);
+    let all = [row(0, 0.0, 5.0), row(1, 5.0, 20.0), row(2, 25.0, 5.0), row(3, 45.0, 20.0)];
+    let whole = (area, Rect::new(0.0, 0.0, 100.0, 30.0), false);
+    assert_eq!(rects, [whole, all[0], all[1], all[2], all[3], row(4, 65.0, 20.0)]);
+
+    let s = Scrolled { offset: [0.0, 15.0], max: [0.0, 70.0], view: [100.0, 30.0] };
+    assert_eq!((t.nodes[0].props.role, t.nodes[0].scroll), (Role::ScrollArea, Some(s)));
+    assert!(t.nodes[0].can(&Action::ScrollBy(0, 1)) && !t.nodes[1].can(&Action::ScrollBy(0, 1)));
+    assert_eq!(t.hit(Point::new(5.0, 50.0)), None, "{t}");
+    assert_eq!(t.hit(Point::new(5.0, 10.0)), Some(2), "{t}");
   }
 
   /// A pass laid out and run again on its layout, then one only delivering input: each record
@@ -1236,5 +1548,90 @@ mod tests {
     let off: Vec<_> =
       items.map(|n| (n.props.has(State::Disabled), n.can(&Action::Press))).collect();
     assert_eq!(off, [(true, false); 3]);
+  }
+
+  /// A count read as it changes, a button that announces "Sent", a field, and a list of 100 rows
+  /// in a box 60 high.
+  #[derive(Default)]
+  struct Reads {
+    count: i64,
+    text: String,
+  }
+
+  impl crate::App for Reads {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(px(200.0)), |ui| {
+        ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).id("count").text(self.count, T);
+        if ui.id("send").button("Send").clicked {
+          self.count += 1;
+          AccessibilityNotification::Announcement("Sent".into()).post(ui);
+        }
+
+        ui.id("field").text_field(&mut self.text, "Name");
+        ui.col(Style::new().h(px(60.0)), |ui| {
+          ui.list(Id::of("list"), 100, 20.0, |ui, i| ui.text(format_args!("Row {i}"), T))
+        });
+      });
+    }
+  }
+
+  fn reads() -> crate::Harness<Reads> {
+    let mut h = crate::Harness::new(Reads::default(), Size::new(240.0, 200.0), 1.0);
+    h.frame();
+    h
+  }
+
+  /// The count reads as it changes; "Sent" is announced with the frame after the click, once,
+  /// and not again with the next.
+  #[test]
+  fn a_live_text_and_an_announcement_read_once() {
+    let mut h = reads();
+    assert!(h.a11y().contains("static text \"0\" updates frequently\n"), "{}", h.a11y());
+    h.click_id(Id::of("send"));
+    h.frame();
+    let a = h.a11y();
+    assert!(a.contains("static text \"1\" updates frequently\n"), "{a}");
+    assert_eq!(a.matches("announcement \"Sent\"").count(), 1, "{a}");
+    h.frame();
+    assert!(!h.a11y().contains("announcement"), "{}", h.a11y());
+  }
+
+  /// The field's selection, set by assistive technology, and its line are in the model.
+  #[test]
+  fn a_fields_selection_and_lines_are_in_the_model() {
+    let mut h = reads();
+    let f = Id::of("field");
+    h.click_id(f);
+    h.type_text("hello world");
+    assert!(h.act(f, Action::SetSelection(6..11)));
+    assert!(h.a11y().contains("text field \"Name\" value \"hello world\" focused selected 6..11"));
+    let t = h.a11y_tree();
+    let i = t.nodes.iter().position(|n| n.id == f).unwrap() as u32;
+    let lay = t.layout(t.field(i).unwrap());
+    assert_eq!((lay.len(), lay.range(0), lay.line_of(11)), (1, 0..11, 0));
+    assert!(lay.caret(6).x > lay.caret(0).x);
+  }
+
+  /// A list's rows past its view are offscreen; a client's scroll moves its content, and the
+  /// rows built follow.
+  #[test]
+  fn a_client_scrolls_a_list_to_rows_out_of_view() {
+    let mut h = reads();
+    let list = Id::of("list");
+    let row = |h: &crate::Harness<Reads>, k: usize| {
+      let a = h.a11y();
+      a.lines().find(|l| l.trim_start().starts_with(&format!("row \"Row {k}\""))).map(str::to_owned)
+    };
+    assert!(row(&h, 2).is_some_and(|l| !l.ends_with("offscreen")), "{}", h.a11y());
+    assert!(row(&h, 4).is_some_and(|l| l.ends_with("offscreen")), "{}", h.a11y());
+    assert_eq!(row(&h, 20), None);
+
+    assert!(h.act(list, Action::ScrollBy(0, 400)));
+    let t = h.a11y_tree();
+    let s = t.get(list).and_then(|n| n.scroll).unwrap();
+    assert_eq!((s.offset, s.max, s.view[1]), ([0.0, 400.0], [0.0, 1940.0], 60.0));
+    assert!(row(&h, 20).is_some_and(|l| !l.ends_with("offscreen")), "{}", h.a11y());
+    assert!(h.act(list, Action::ScrollBy(0, -9999)));
+    assert!(row(&h, 0).is_some_and(|l| !l.ends_with("offscreen")), "{}", h.a11y());
   }
 }

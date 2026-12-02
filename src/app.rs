@@ -580,7 +580,10 @@ impl<A: App> Runtime<A> {
         self.ui.reveal_in_scrolls(id);
       }
       Action::ScrollToVisible => self.ui.reveal_in_scrolls(id),
-      Action::SetValue(_) => _ = self.deliver(id, Event::A11y { id, role, action: action.clone() }),
+      &Action::ScrollBy(x, y) => self.ui.scroll_by_points(id, [x.into(), y.into()]),
+      Action::SetValue(_) | Action::SetSelection(_) => {
+        _ = self.deliver(id, Event::A11y { id, role, action: action.clone() })
+      }
     }
 
     self.app_event(&Event::A11y { id, role, action });

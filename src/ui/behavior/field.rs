@@ -325,6 +325,12 @@ impl Ui<'_> {
       st.ed.replace(0..st.ed.text().len(), s);
     }
 
+    // A selection from assistive technology, its ends on characters.
+    if let Some(r) = self.a11y_selection(id) {
+      let at = |i: usize| snap(st.ed.text(), i);
+      st.ed.select(Sel::new(at(r.start), at(r.end)));
+    }
+
     // The edit menu takes the focus while open (or a native one waits for its answer); the field
     // keeps its look, ring and all.
     let menu_open = self.menu_open(id.key("edit"));

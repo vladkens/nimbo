@@ -252,7 +252,10 @@ pub use window::{Config, TitleBar, WindowControl, WindowState, WindowToolbarStyl
 /// What an element is to assistive technology: its role, value, states and actions, which a
 /// behaviour records for its control and a look of the app's own refines ([Ui::a11y]).
 pub mod a11y {
-  pub use crate::ui::a11y::{Access, Action, LabeledPairRole, Role, State, Value};
+  pub use crate::ui::a11y::{
+    Access, AccessibilityNotification, AccessibilityTraits, Action, LabeledPairRole, Role, State,
+    Value,
+  };
 }
 
 /// What [t!] and [tn!] expand to.

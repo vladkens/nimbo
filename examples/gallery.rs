@@ -171,6 +171,8 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Widget parts", ".environment(\\.isEnabled, true); .help(tip) on a part", "ui.environment(Enabled(true)).button(\"Undo\")\nlet tip = ui.help(\"Always enabled\").take_help();"),
   b("Modifiers", "Frame request", "TimelineView(.animation) { context in … }", "ui.request_frame();\nlet now = ui.now().as_secs_f32();"),
   b("Modifiers", "Accessibility pair", ".accessibilityLabeledPair(role: .label, id: \"volume\", in: ns)", "ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label(\"Volume\"))\nui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })"),
+  b("Modifiers", "Accessibility announcement", "AccessibilityNotification.Announcement(\"Sent\").post()", "AccessibilityNotification::Announcement(\"Sent\".into()).post(ui)"),
+  b("Modifiers", "Updates frequently", ".accessibilityAddTraits(.updatesFrequently)", "ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(level, s)"),
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
@@ -1570,7 +1572,7 @@ mod pages {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    use nimbo::a11y::LabeledPairRole;
+    use nimbo::a11y::{AccessibilityNotification, AccessibilityTraits, LabeledPairRole};
     use nimbo::defaults::AppStorage;
     use nimbo::system::{self, Change};
     use nimbo::{
@@ -1818,6 +1820,21 @@ mod pages {
               ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
             });
             ui.badge("New", Tone::Accent);
+          }),
+
+          // A reader says "Sent" at the click, wherever its focus is.
+          "Accessibility announcement" => Self::variants(ui, Shown::Alone, |ui| {
+            if ui.button("Send").clicked {
+              AccessibilityNotification::Announcement("Sent".into()).post(ui);
+            }
+          }),
+
+          // The level beside the slider, read as it changes.
+          "Updates frequently" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
+            let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);
+            live.text(format_args!("{:.0}%", self.level), t.muted().nowrap());
           }),
 
           // The accent while the window is key, a grey while it isn't, as the switch beside it.

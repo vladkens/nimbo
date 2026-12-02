@@ -26,22 +26,26 @@ use objc2::rc::{Retained, Weak as ObjcWeak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-  NSAccessibility, NSAccessibilityElement, NSAccessibilityFocusedUIElementChangedNotification,
-  NSAccessibilityLayoutChangedNotification, NSAccessibilityPostNotification,
+  NSAccessibility, NSAccessibilityAnnouncementKey,
+  NSAccessibilityAnnouncementRequestedNotification, NSAccessibilityElement,
+  NSAccessibilityFocusedUIElementChangedNotification, NSAccessibilityLayoutChangedNotification,
+  NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
+  NSAccessibilityPriorityKey, NSAccessibilityPriorityLevel,
   NSAccessibilitySelectedChildrenChangedNotification,
   NSAccessibilitySelectedRowsChangedNotification, NSAccessibilitySelectedTextChangedNotification,
   NSAccessibilityTitleChangedNotification, NSAccessibilityUIElementDestroyedNotification,
-  NSAccessibilityValueChangedNotification,
+  NSAccessibilityValueChangedNotification, NSApplication,
 };
 use objc2_foundation::{
-  NSArray, NSInteger, NSNumber, NSObject, NSPoint, NSRange, NSRect, NSString, ns_string,
+  NSArray, NSDictionary, NSInteger, NSNumber, NSObject, NSPoint, NSRange, NSRect, NSString,
+  ns_string,
 };
 
 use super::input::{ns_range, to_range};
 use super::view::View;
 use crate::app::Event;
 use crate::scene::Point;
-use crate::text::edit::{range_from_utf16, utf16_len};
+use crate::text::edit::{range_from_utf16, range_to_utf16, utf16_len};
 use crate::ui::a11y::{A11yNode, A11yTree, State, TextSpan, Value};
 use crate::ui::{Action, Id, Role, UiState};
 
@@ -82,6 +86,7 @@ fn ax_role(r: Role) -> (&'static str, Option<&'static str>) {
     Dialog => ("AXGroup", Some("AXApplicationDialog")),
     Splitter => ("AXSplitter", None),
     DisclosureTriangle => ("AXDisclosureTriangle", None),
+    ScrollArea => ("AXScrollArea", None),
   }
 }
 
@@ -122,43 +127,26 @@ fn allowed(n: &A11yNode, sel: &str) -> Option<bool> {
 
 // MARK: Snapshot
 
-/// The focused text field: its selection in UTF-16 and the line of its caret.
-struct Field {
-  id: Id,
-  sel: Range<usize>,
-  line: usize,
-}
-
 /// The last frame as clients see it.
 #[derive(Default)]
 pub(super) struct Snapshot {
   tree: A11yTree,
   /// The first node of each key.
   index: HashMap<Key, u32>,
-  field: Option<Field>,
 }
 
 impl Snapshot {
   fn new(ui: &UiState) -> Self {
-    let field = ui.focus().zip(ui.text_input()).map(|(id, t)| {
-      // The caret's line, from its rect against the first line's.
-      let line = match (t.rect(0..0), t.caret_rect()) {
-        (Some((a, _)), Some(c)) if a.h > 0.0 => ((c.y - a.y) / a.h).round().max(0.0) as usize,
-        _ => 0,
-      };
-
-      Field { id, sel: t.selected(), line }
-    });
-    Self::of(ui.a11y_tree(), field)
+    Self::of(ui.a11y_tree())
   }
 
-  fn of(tree: A11yTree, field: Option<Field>) -> Self {
+  fn of(tree: A11yTree) -> Self {
     let mut index = HashMap::with_capacity(tree.nodes.len());
     for (n, i) in tree.nodes.iter().zip(0..) {
       index.entry(key(n)).or_insert(i);
     }
 
-    Self { tree, index, field }
+    Self { tree, index }
   }
 
   fn node(&self, i: u32) -> &A11yNode {
@@ -177,9 +165,18 @@ impl Snapshot {
     if let Value::Text(TextSpan(s)) = n.props.value { self.tree.str(s) } else { "" }
   }
 
-  /// `n` as the focused field.
-  fn field(&self, n: &A11yNode) -> Option<&Field> {
-    self.field.as_ref().filter(|f| f.id == n.id)
+  /// Field node `i`'s selection in UTF-16 and the line of its caret.
+  fn field(&self, i: u32) -> Option<(Range<usize>, usize)> {
+    let f = self.tree.field(i)?;
+    let (a, h) = (f.sel.0 as usize, f.sel.1 as usize);
+    let sel = range_to_utf16(self.text(self.node(i)), a.min(h)..a.max(h));
+    Some((sel, self.tree.layout(f).line_of(h)))
+  }
+
+  /// What a live node reads when it changes: its name, then its value's text.
+  fn spoken(&self, n: &A11yNode) -> String {
+    let (name, value) = (self.tree.str(n.props.name), self.text(n));
+    [name, value].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ")
   }
 
   /// A node's value to compare: its text, else the value itself.
@@ -206,12 +203,18 @@ enum Note {
   Focus(Key),
   /// The focused field's selection.
   Text(Key),
+  /// A node read as it changes ([crate::a11y::AccessibilityTraits::UPDATES_FREQUENTLY]) shows
+  /// or changed: its text announced.
+  Live(Key),
+  /// The app's announcement, by its place in the frame's.
+  Announce(usize),
 }
 
 /// The notifications from `old` to `new` (accesskit_macos `event.rs`): the layout when the
 /// nodes or their nesting changed, never for rects alone (an animation); the nodes gone; names,
 /// a container's selection and values changed, the focused node's value last; the focus moved;
-/// the focused field's selection moved. A static text's name is its value.
+/// the focused field's selection moved; then what is announced: the live nodes that showed or
+/// changed, the app's announcements. A static text's name is its value.
 fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
   let shape = |s: &Snapshot| s.tree.nodes.iter().map(|n| (key(n), n.parent)).collect::<Vec<_>>();
   let mut out = Vec::new();
@@ -221,10 +224,14 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
 
   let gone = old.tree.nodes.iter().map(key).filter(|k| !new.index.contains_key(k));
   out.extend(gone.map(Note::Destroyed));
-  let (focus, mut values, mut last) = (new.tree.focused(), Vec::new(), None);
+
+  let (focus, mut values, mut last, mut live) = (new.tree.focused(), Vec::new(), None, Vec::new());
   for (n, i) in new.tree.nodes.iter().zip(0..) {
     let k = key(n);
-    let Some(&j) = old.index.get(&k).filter(|_| new.index[&k] == i) else { continue };
+    let Some(&j) = old.index.get(&k).filter(|_| new.index[&k] == i) else {
+      live.extend((n.props.live && !new.spoken(n).is_empty()).then_some(Note::Live(k)));
+      continue;
+    };
     let o = old.node(j);
     let mut named = old.tree.str(o.props.name) != new.tree.str(n.props.name);
     let mut valued = old.val(o) != new.val(n);
@@ -244,6 +251,10 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
       true => last = last.or(valued.then_some(Note::Value(k))),
       false => values.extend(valued.then_some(Note::Value(k))),
     }
+
+    if n.props.live && old.spoken(o) != new.spoken(n) && !new.spoken(n).is_empty() {
+      live.push(Note::Live(k));
+    }
   }
 
   out.extend(values);
@@ -253,23 +264,36 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
     out.extend(now.map(Note::Focus));
   }
 
-  // The same field, its selection moved.
-  if let (Some(f), Some(was)) = (&new.field, &old.field)
-    && f.id == was.id
-    && f.sel != was.sel
-    && let Some(n) = new.tree.nodes.iter().find(|n| n.id == f.id)
+  // The focused field, its selection moved.
+  let field = |s: &Snapshot, i: u32| Some((key(s.node(i)), s.field(i)?.0));
+  let (was, now) =
+    (old.tree.focused().and_then(|i| field(old, i)), focus.and_then(|i| field(new, i)));
+  if let (Some(was), Some(now)) = (was, now)
+    && was.0 == now.0
+    && was.1 != now.1
   {
-    out.push(Note::Text(key(n)));
+    out.push(Note::Text(now.0));
   }
 
   out.extend(last);
+  out.extend(live);
+  out.extend((0..new.tree.posts.len()).map(Note::Announce));
   out
 }
 
-/// Tells the clients `note` on `el`.
-fn post(el: &AnyObject, note: Note) {
-  // SAFETY: AppKit's notification names, posted on the main thread.
+/// Tells the clients `note` on `el`; an announcement reads `text`.
+fn post(el: &AnyObject, note: Note, text: &str) {
+  // SAFETY: AppKit's notification names and keys, posted on the main thread.
   unsafe {
+    if let Note::Live(_) | Note::Announce(_) = note {
+      let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
+      let keys = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
+      let values: [&AnyObject; 2] = [&NSString::from_str(text), &priority];
+      let info = NSDictionary::from_slices(&keys, &values);
+      let name = NSAccessibilityAnnouncementRequestedNotification;
+      return NSAccessibilityPostNotificationWithUserInfo(el, name, Some(&info));
+    }
+
     let name = match note {
       Note::Layout => NSAccessibilityLayoutChangedNotification,
       Note::Destroyed(_) => NSAccessibilityUIElementDestroyedNotification,
@@ -279,6 +303,7 @@ fn post(el: &AnyObject, note: Note) {
       Note::Value(_) => NSAccessibilityValueChangedNotification,
       Note::Focus(_) => NSAccessibilityFocusedUIElementChangedNotification,
       Note::Text(_) => NSAccessibilitySelectedTextChangedNotification,
+      Note::Live(_) | Note::Announce(_) => return,
     };
 
     NSAccessibilityPostNotification(el, name);
@@ -476,12 +501,12 @@ define_class!(
 
     #[unsafe(method(accessibilitySelectedTextRange))]
     fn selected_range(&self) -> NSRange {
-      self.get(|s, n| Some(ns_range(s.field(n)?.sel.clone()))).unwrap_or(NSRange::new(0, 0))
+      self.with(|_, s, i| Some(ns_range(s.field(i)?.0))).unwrap_or(NSRange::new(0, 0))
     }
 
     #[unsafe(method_id(accessibilitySelectedText))]
     fn selected_text(&self) -> Option<Retained<NSString>> {
-      self.get(|s, n| Some(substring(s.text(n), s.field(n)?.sel.clone())))
+      self.with(|_, s, i| Some(substring(s.text(s.node(i)), s.field(i)?.0)))
     }
 
     #[unsafe(method_id(accessibilityStringForRange:))]
@@ -491,7 +516,7 @@ define_class!(
 
     #[unsafe(method(accessibilityInsertionPointLineNumber))]
     fn insertion_line(&self) -> NSInteger {
-      self.get(|s, n| Some(s.field(n)?.line as NSInteger)).unwrap_or(0)
+      self.with(|_, s, i| Some(s.field(i)?.1 as NSInteger)).unwrap_or(0)
     }
 
     /// A menu item's check mark: the pop-up's current item.
@@ -671,25 +696,34 @@ pub(super) fn sync(view: &View) {
   };
   let gone: Vec<_> = notes.iter().filter_map(gone).collect();
   for (el, note) in &gone {
-    post(el, *note);
+    post(el, *note, "");
     el.ivars().dead.set(true);
   }
 
+  // Announcements read their text now, from the new snapshot, and come from the app.
+  let said = |note: Note| match note {
+    Note::Live(k) => new.index.get(&k).map(|&i| new.spoken(new.node(i))),
+    Note::Announce(i) => new.tree.posts.get(i).cloned(),
+    _ => None,
+  };
+  let said: Vec<_> = notes.iter().map(|&n| said(n).unwrap_or_default()).collect();
   let Ok(mut snap) = sh.snap.try_borrow_mut() else { return };
   *snap = new;
   drop(snap);
 
-  let posts: Vec<_> = (notes.into_iter())
-    .filter_map(|note| match note {
-      Note::Layout => Some((any(view.window()?), note)),
+  let app = MainThreadMarker::new().map(|mtm| any(NSApplication::sharedApplication(mtm)));
+  let posts: Vec<_> = (notes.into_iter().zip(said))
+    .filter_map(|(note, text)| match note {
+      Note::Layout => Some((any(view.window()?), note, text)),
       Note::Destroyed(_) => None,
       Note::Title(k) | Note::Selected(k) | Note::Value(k) | Note::Focus(k) | Note::Text(k) => {
-        Some((sh.element(k)?, note))
+        Some((sh.element(k)?, note, text))
       }
+      Note::Live(_) | Note::Announce(_) => Some((app.clone()?, note, text)),
     })
     .collect();
-  for (el, note) in posts {
-    post(&el, note);
+  for (el, note, text) in posts {
+    post(&el, note, &text);
   }
 }
 
@@ -698,7 +732,7 @@ pub(super) fn close(view: &View) {
   let Some(sh) = view.ivars().a11y.try_borrow_mut().ok().and_then(|mut a| a.take()) else { return };
   let all = sh.elements.try_borrow_mut().map(|mut m| std::mem::take(&mut *m));
   for (k, el) in all.unwrap_or_default() {
-    post(&el, Note::Destroyed(k));
+    post(&el, Note::Destroyed(k), "");
     el.ivars().dead.set(true);
   }
 }
@@ -722,7 +756,9 @@ mod tests {
     t.text.push_str(name);
     let props = Props { role: k.1, name: (start, t.text.len() as u32), ..Props::default() };
     let rect = Rect::new(0.0, 10.0 * i as f32, 100.0, 10.0);
-    t.nodes.push(A11yNode { id: k.0, props, rect, parent, end: i + 1, actions: 0, layer: 0 });
+    let (scroll, offscreen) = (None, false);
+    let (end, actions, layer) = (i + 1, 0, 0);
+    t.nodes.push(A11yNode { id: k.0, props, rect, parent, end, actions, layer, scroll, offscreen });
     let mut up = parent;
     while let Some(p) = up {
       t.nodes[p as usize].end = i + 1;
@@ -759,8 +795,13 @@ mod tests {
     t
   }
 
-  fn snap(t: A11yTree, sel: Range<usize>) -> Snapshot {
-    Snapshot::of(t, Some(Field { id: FIELD.0, sel, line: 0 }))
+  /// The tree with the field's selection a caret at `sel`.
+  fn snap(mut t: A11yTree, sel: Range<usize>) -> Snapshot {
+    let (i, len) = (at(&t, FIELD) as u32, t.text.len() as u32);
+    let n = t.nodes[i as usize].props.value;
+    let Value::Text(TextSpan(v)) = n else { unreachable!() };
+    t.test_field(i, (sel.start as u32, sel.end as u32), &[(0, (v.1 - v.0).min(len))]);
+    Snapshot::of(t)
   }
 
   fn at(t: &A11yTree, k: Key) -> usize {
@@ -865,7 +906,7 @@ mod tests {
     let sw = push(&mut t, None, SWITCH, "Open at login");
     t.nodes[sw as usize].props.value = Value::Off;
     set(&mut t, sw, State::Focused);
-    let new = Snapshot::of(t, None);
+    let new = Snapshot::of(t);
     let want = [
       Note::Layout,
       Note::Destroyed(ROW2),

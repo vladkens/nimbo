@@ -49,7 +49,8 @@ impl Ui<'_> {
     };
 
     let (now, min, max) = (f64::from(*v), f64::from(lo), f64::from(hi));
-    self.a11y(id, Role::Slider).value(Value::Number { now, min, max });
+    let by = step.unwrap_or((hi - lo) / 20.0);
+    self.a11y(id, Role::Slider).value(Value::Number { now, min, max }).step(by.into());
     b
   }
 
