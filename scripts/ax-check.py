@@ -83,6 +83,22 @@ SCENARIOS = {
     "set", "AXTextField:Name", "Alex there", "sleep", "0.5", "count",
     "dump",
   ],
+  # A menu's button, its menu shown; a dialog cancelled; rows of a multi-select list picked.
+  "gallery menu": [
+    "dump", "showmenu", "AXMenuButton:Actions", "sleep", "0.5", "count",
+    "dump",
+  ],
+  "gallery dialog": [
+    "press", "AXButton:Delete…", "sleep", "0.5", "dump",
+    "cancel", "AXApplicationDialog", "sleep", "0.5", "count",
+    "dump",
+  ],
+  "gallery list": [
+    "select", "AXRow:Row 2", "sleep", "0.3", "select", "AXRow:Row 4", "sleep", "0.3", "count",
+    "dump", "deselect", "AXRow:Row 2", "sleep", "0.3", "count",
+    "pick", "AXList", "AXRow:Row 1|AXRow:Row 3", "sleep", "0.5", "count",
+    "dump",
+  ],
   "gallery date-picker": [
     "dump",
     "focus", "AXTextField:Start", "sleep", "0.5", "count", "focused",
