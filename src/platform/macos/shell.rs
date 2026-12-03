@@ -300,9 +300,10 @@ pub fn quit() {
   shell(|s| s.quitting = true);
   let ns_app = NSApplication::sharedApplication(mtm);
   // Posted work runs in an app-modal alert's loop too: `stop:` ends that loop, not the app's,
-  // which is stopped again once the alert has closed.
+  // which is stopped again a moment later, once the alert has closed (a menu held over it keeps
+  // its loop going until then).
   if ns_app.modalWindow().is_some() {
-    defer(quit);
+    post(Duration::from_millis(16), Box::new(quit));
   }
 
   ns_app.stop(None);
@@ -324,6 +325,11 @@ pub fn quit() {
 
 pub fn terminating() -> bool {
   shell(|s| s.terminating)
+}
+
+/// The app's loop is asked to end ([quit]).
+pub(super) fn quitting() -> bool {
+  shell(|s| s.quitting)
 }
 
 /// The system's quit goes on: the app finishes, then AppKit hears yes and the process exits.

@@ -45,8 +45,13 @@ pub fn sheet(view: &View, window: &NSWindow, on: Id, a: &Alert<usize>) {
   alert.beginSheetModalForWindow_completionHandler(window, Some(&done));
 }
 
-/// Runs `a` app-modal in front of every app, then `done` with its answer.
+/// Runs `a` app-modal in front of every app, then `done` with its answer; once the app quits,
+/// never: its modal loop would take the `stop:` meant for the app's.
 pub fn alert(a: Alert<usize>, done: OnAlert) {
+  if super::shell::quitting() {
+    return;
+  }
+
   let (alert, order) = build(&a);
   let esc = Esc::watch(&alert, &order, &a);
   super::activate(super::mtm());
