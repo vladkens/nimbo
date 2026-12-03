@@ -964,8 +964,8 @@ impl<A: App + 'static> Window<A> {
 }
 
 /// Hands work to the main thread from any thread: `Clone`, `Send` and `Sync`. It runs from the
-/// loop also while a menu is open or a window resizes (macOS: the main dispatch queue, in every
-/// run-loop mode; Windows: a message to the app's hidden window; Linux: a GLib source). Work
+/// loop also while a menu is open, an alert waits or a window resizes (macOS: a run-loop source
+/// in every mode; Windows: a message to the app's hidden window; Linux: a GLib source). Work
 /// posted after the loop ended is dropped unrun.
 #[derive(Clone, Debug)]
 pub struct Proxy(pub(crate) ());

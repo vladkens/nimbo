@@ -2,15 +2,15 @@
 
 //! The app on AppKit: NSApplication with its menu bar ([bar]) and its delegate, the windows by id
 //! (an NSWindow each, its content our [View] with its own runtime, its own delegate), the
-//! activation policy that follows [Presence], and the main dispatch queue for [crate::Proxy].
+//! activation policy that follows [Presence], and work posted for [crate::Proxy] ([super::queue]).
 //!
 //! The app ends one of two ways, its quit hook ([Main::on_quit]) running in both. [quit] stops
 //! the loop and `run` returns. A quit asked by the system (the Dock's Quit, logout, Activity
 //! Monitor, AppleScript `quit`) comes as `terminate:`, which never returns to `run`: it asks
 //! `applicationShouldTerminate:`, which answers «later», and spins the run loop in the modal
-//! panel mode, the main queue included, until
+//! panel mode, posted work included, until
 //! `replyToApplicationShouldTerminate:`; a yes there ends the process. So the app's answer
-//! ([Main::on_quit_request]), the hook and the windows' close run from that queue, then the
+//! ([Main::on_quit_request]), the hook and the windows' close run as posted work, then the
 //! reply: at once, or when the app answers a quit it held ([quit], [cancel_quit]).
 //!
 //! All of it is in a thread local of the main thread. No borrow of it is held while app code
@@ -20,7 +20,7 @@ use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use dispatch2::{DispatchQueue, MainThreadBound};
+use dispatch2::MainThreadBound;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -109,7 +109,7 @@ define_class!(
 
   unsafe impl NSApplicationDelegate for Delegate {
     /// `terminate:` (the Dock's Quit, logout, Activity Monitor, AppleScript): the app finishes
-    /// from the main queue, which AppKit keeps serving while it waits for the answer, then
+    /// from posted work, which AppKit keeps running while it waits for the answer, then
     /// answers yes and the process exits (see the module docs).
     #[unsafe(method(applicationShouldTerminate:))]
     fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
@@ -143,7 +143,7 @@ define_class!(
     /// Documents and links the app is opened with, at launch (during `finishLaunching`, after
     /// `start`) and while it runs: Finder's double click and "Open With", a drop on the Dock
     /// icon, `open`, a link of the app's scheme (AppKit's `kAEGetURL` comes here too). The app's
-    /// hook runs from the main queue ([crate::Main::on_open]).
+    /// hook runs from posted work ([crate::Main::on_open]).
     #[unsafe(method(application:openURLs:))]
     fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
       let items = urls.iter().filter_map(|u| opened(&u)).collect();
@@ -276,7 +276,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
     ns_app.run();
   }
 
-  // The main queue isn't served once the loop ends: the closed windows go now.
+  // Posted work isn't run once the loop ends: the closed windows go now.
   shell::finish(close);
   release();
   // SAFETY: the observer is the delegate, added above.
@@ -361,14 +361,17 @@ pub(super) fn any_shown() -> bool {
   shell(|s| s.windows.iter().any(|w| w.shown))
 }
 
-/// Runs `f` on the main queue, after what AppKit is doing now.
+/// Runs `f` on the main thread, after what AppKit is doing now ([post]).
 fn defer(f: impl FnOnce() + 'static) {
   let f = MainThreadBound::new(f, mtm());
-  DispatchQueue::main().exec_async(move || {
-    // SAFETY: the main queue runs on the main thread.
-    let mtm = unsafe { MainThreadMarker::new_unchecked() };
-    f.into_inner(mtm)();
-  });
+  post(
+    Duration::ZERO,
+    Box::new(move || {
+      // SAFETY: posted work runs on the main thread.
+      let mtm = unsafe { MainThreadMarker::new_unchecked() };
+      f.into_inner(mtm)();
+    }),
+  );
 }
 
 // MARK: Windows

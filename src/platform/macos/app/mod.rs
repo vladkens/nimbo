@@ -3,7 +3,7 @@
 //! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and its
 //! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
 //! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
-//! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention, its
+//! on the main thread ([post()]), and the Dock ([Presence], its icon bouncing for attention, its
 //! badge); links and files opened ([open]), Accessibility, Secure Input and the microphone
 //! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
 //! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
@@ -34,7 +34,6 @@ pub mod uninstall;
 use std::cell::Cell;
 use std::time::Duration;
 
-use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType};
 use objc2_core_graphics::CGEventFlags;
@@ -102,14 +101,10 @@ pub fn is_main() -> bool {
   MainThreadMarker::new().is_some()
 }
 
-/// Runs `f` on the main queue after `delay`: in every run-loop mode, menu tracking included.
+/// Runs `f` on the main thread after `delay`: in every run-loop mode, menu tracking and modal
+/// loops included ([super::queue]).
 pub fn post(delay: Duration, f: Box<dyn FnOnce() + Send>) {
-  if delay.is_zero() {
-    return DispatchQueue::main().exec_async(f);
-  }
-
-  let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
-  let _ = DispatchQueue::main().after(when, f);
+  super::queue::post(delay, f);
 }
 
 /// The posted events' source user data: the hotkey tap passes them on unjudged.
