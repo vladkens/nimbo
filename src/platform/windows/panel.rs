@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::{shown, with_window};
 use crate::geom::{Point, Rect};
+use crate::shell::close_later;
 use crate::tray::window::{dismissed, place as at_icon};
 
 /// A tray window's style and extended style.
@@ -65,17 +66,20 @@ pub(super) fn place(hwnd: HWND) {
   unsafe { SetWindowPos(hwnd, HWND_TOPMOST, px(at.x), px(at.y), px(size.w), px(size.h), flags) };
 }
 
-/// Tray window `hwnd` was deactivated: it closes, after the message that said so.
+/// Tray window `hwnd` was deactivated: it closes, after the message that said so, without asking
+/// its app ([crate::Event::CloseRequest] is the user's or the system's), as on macOS and Linux.
 pub(super) fn deactivated(hwnd: HWND) {
   if with_window(hwnd, |w| w.tray.is_some()) != Some(true) {
     return;
   }
 
-  if let Some(id) = super::app::shell::id(hwnd) {
-    dismissed(id);
+  match super::app::shell::id(hwnd) {
+    Some(id) => {
+      dismissed(id);
+      close_later(id);
+    }
+    None => unsafe { _ = PostMessageW(hwnd, WM_CLOSE, 0, 0) },
   }
-
-  unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
 }
 
 /// `monitor`'s rects and its DPI's scale.
