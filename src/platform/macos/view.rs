@@ -568,13 +568,13 @@ impl View {
 
     // A wake from any thread hops to the main thread and restarts the display link.
     let weak = view.weak();
-    rt.waker().set_notify(Box::new(move || post_to(weak.clone(), Self::wake)));
+    rt.waker().set_notify(Box::new(move || post_to(weak.clone(), Duration::ZERO, Self::wake)));
 
     // The timer fires on a background queue and hops to the main thread as posted work does.
     let weak = view.weak();
     let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInteractive);
     let queue = DispatchQueue::global_queue(qos);
-    let wake = Wake::new(&queue, move || post_to(weak.clone(), Self::timer_fired));
+    let wake = Wake::new(&queue, move || post_to(weak.clone(), Duration::ZERO, Self::timer_fired));
     *view.ivars().state.borrow_mut() = Some(State { rt, presenter, link, wake });
     view
   }
@@ -681,7 +681,7 @@ impl View {
       // window, and AppKit tells this one it lost the keys): sent once it is done, in order.
       let mut waiting = self.ivars().waiting.borrow_mut();
       if waiting.is_empty() {
-        post_to(self.weak(), Self::flush);
+        post_to(self.weak(), Duration::ZERO, Self::flush);
       }
 
       waiting.push_back(ev);
@@ -692,11 +692,16 @@ impl View {
     self.deliver(ev)
   }
 
-  /// Sends the events that waited, unless the runtime is still busy.
+  /// Sends the events that waited; while the runtime is still busy (a nested loop up the stack
+  /// runs this), tried again a moment later.
   fn flush(&self) {
     while self.ivars().state.try_borrow_mut().is_ok() {
       let Some(ev) = self.ivars().waiting.borrow_mut().pop_front() else { return };
       self.deliver(ev);
+    }
+
+    if !self.ivars().waiting.borrow().is_empty() {
+      post_to(self.weak(), Duration::from_millis(16), Self::flush);
     }
   }
 
@@ -1068,10 +1073,11 @@ impl View {
   }
 }
 
-/// Runs `f` on the view from the main thread, after the work posted before, if it is still there.
-fn post_to(weak: WeakView, f: fn(&View)) {
+/// Runs `f` on the view from the main thread after `delay`, after the work posted before, if it is
+/// still there.
+fn post_to(weak: WeakView, delay: Duration, f: fn(&View)) {
   post(
-    Duration::ZERO,
+    delay,
     Box::new(move || {
       let mtm = MainThreadMarker::new().expect("posted work runs on the main thread");
       if let Some(view) = weak.get(mtm).load() {
