@@ -299,6 +299,12 @@ pub fn quit() {
   let mtm = mtm();
   shell(|s| s.quitting = true);
   let ns_app = NSApplication::sharedApplication(mtm);
+  // Posted work runs in an app-modal alert's loop too: `stop:` ends that loop, not the app's,
+  // which is stopped again once the alert has closed.
+  if ns_app.modalWindow().is_some() {
+    defer(quit);
+  }
+
   ns_app.stop(None);
   let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
     NSEventType::ApplicationDefined,
