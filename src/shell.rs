@@ -346,8 +346,8 @@ enum Asked {
   Not,
   /// The hook runs.
   Running,
-  /// The hook runs, and the app answered already.
-  Answered,
+  /// The hook runs, and the app answered already: yes ([Main::quit]) or no.
+  Answered(bool),
   /// The hook said no: held until the app answers ([quit_answered]).
   Held,
 }
@@ -360,7 +360,7 @@ pub(crate) enum QuitReply {
   /// Held: the app answers later ([Main::quit], [Main::cancel_quit]), the platform holding the
   /// system's quit meanwhile.
   Later,
-  /// No, the app answered in the hook: nothing to hold.
+  /// No, answered in the hook: nothing to hold.
   Cancel,
 }
 
@@ -384,18 +384,22 @@ pub(crate) fn quit_requested() -> QuitReply {
     None => true,
   };
 
-  let held = hooks(|h| h.asked == Asked::Running && !yes);
-  hooks(|h| h.asked = if held { Asked::Held } else { Asked::Not });
-  match (yes, held) {
-    (true, _) => QuitReply::Now,
-    (false, true) => QuitReply::Later,
-    (false, false) => QuitReply::Cancel,
+  // The app's answer in the hook goes over the hook's no.
+  let asked = hooks(|h| std::mem::take(&mut h.asked));
+  match (yes, asked) {
+    (true, _) | (false, Asked::Answered(true)) => QuitReply::Now,
+    (false, Asked::Answered(false)) => QuitReply::Cancel,
+    (false, _) => {
+      hooks(|h| h.asked = Asked::Held);
+      QuitReply::Later
+    }
   }
 }
 
-/// The app answered a quit ([Main::quit], [Main::cancel_quit]): the next asks the hook again.
-fn quit_answered() {
-  hooks(|h| h.asked = if h.asked == Asked::Running { Asked::Answered } else { Asked::Not });
+/// The app answered a quit with `yes` ([Main::quit]) or no ([Main::cancel_quit]): the next asks
+/// the hook again.
+fn quit_answered(yes: bool) {
+  hooks(|h| h.asked = if h.asked == Asked::Running { Asked::Answered(yes) } else { Asked::Not });
 }
 
 /// How long the press-twice hint shows, and the second press may come.
@@ -729,7 +733,7 @@ impl Main {
   /// Never asks ([Main::on_quit_request]): it is also the yes to a quit the hook held, and the
   /// system's quit that waits for it goes on (macOS: the logout; there `app` doesn't return).
   pub fn quit(&mut self) {
-    quit_answered();
+    quit_answered(true);
     imp::quit();
   }
 
@@ -769,7 +773,7 @@ impl Main {
   /// Windows the block on the session's end lifted, Linux the portal's inhibitor let go, their
   /// own screens left for the user to cancel). Nothing when no quit is held.
   pub fn cancel_quit(&mut self) {
-    quit_answered();
+    quit_answered(false);
     imp::cancel_quit();
   }
 
@@ -1279,19 +1283,22 @@ mod tests {
     assert_eq!(quit_requested(), QuitReply::Later, "held till the app answers");
     assert_eq!(SEEN.take(), ["asked"]);
 
-    quit_answered();
+    quit_answered(false);
     hooks(|h| h.quit_request = Some(Box::new(|_| true)));
     assert_eq!(quit_requested(), QuitReply::Now);
 
-    // Answered inside the hook: nothing held after it.
-    hooks(|h| {
-      h.quit_request = Some(Box::new(|_| {
-        quit_answered();
-        false
-      }))
-    });
-    assert_eq!(quit_requested(), QuitReply::Cancel);
-    assert_eq!(hooks(|h| h.asked), Asked::Not);
+    // Answered inside the hook: that answer goes, nothing held after it.
+    for (yes, reply) in [(false, QuitReply::Cancel), (true, QuitReply::Now)] {
+      hooks(|h| {
+        h.quit_request = Some(Box::new(move |_| {
+          quit_answered(yes);
+          false
+        }))
+      });
+      assert_eq!(quit_requested(), reply);
+      assert_eq!(hooks(|h| h.asked), Asked::Not);
+    }
+
     HOOKS.take();
   }
 
