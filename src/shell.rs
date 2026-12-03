@@ -104,8 +104,10 @@ struct Hooks {
   change: Option<OnChange>,
   changes: Option<VecDeque<Change>>,
   badge: Option<u32>,
-  /// The alerts with no window asked for ([Main::alert]), until the loop shows them.
+  /// The alerts with no window asked for ([Main::alert]), until the loop shows them, and whether
+  /// one shows now.
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
+  alert_up: bool,
   chosen: Option<OnChosen>,
   picked: Option<VecDeque<usize>>,
   /// [Main::on_quit_request]'s hook, and where a quit asked of it is.
@@ -334,9 +336,24 @@ fn redraw(ids: Vec<u64>) {
 /// Shows the first alert with no window waiting ([Main::alert]): from the loop's own work, outside
 /// any callback's borrow, as AppKit's and Windows' alerts run a modal loop until they close.
 fn show_alert() {
-  if let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) {
-    imp::alert(alert, done);
+  show_alerts(imp::alert);
+}
+
+/// The platform's alert with no window ([show_alert]), a fake in tests.
+type AlertFn = fn(Alert<usize>, OnAlert);
+
+/// The alerts waiting, one at a time: the modal loop of one runs posted work, the next one's
+/// showing too, which leaves it to this one and its turn after the answer.
+fn show_alerts(show: AlertFn) {
+  if hooks(|h| std::mem::replace(&mut h.alert_up, true)) {
+    return;
   }
+
+  while let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) {
+    show(alert, done);
+  }
+
+  hooks(|h| h.alert_up = false);
 }
 
 /// Where a quit asked of the hook ([Main::on_quit_request]) is.
@@ -1187,6 +1204,27 @@ mod tests {
       d
     };
     POSTED.take().into_iter().map(run).collect()
+  }
+
+  /// A fake modal alert: its loop runs the next alert's posted showing, then it is answered.
+  fn modal(a: Alert<usize>, done: OnAlert) {
+    seen(format!("show {}", a.title));
+    show_alerts(modal);
+    done(Some(0), false);
+  }
+
+  /// Alerts with no window show one at a time, in order, though an alert's modal loop runs the
+  /// next one's showing: each is answered before the next shows.
+  #[test]
+  fn alerts_show_one_at_a_time() {
+    for t in ["a", "b"] {
+      let done: OnAlert = Box::new(move |_, _| seen(format!("done {t}")));
+      hooks(|h| h.alerts.push_back((Alert::new(t), done)));
+    }
+
+    show_alerts(modal);
+    assert_eq!(SEEN.take(), ["show a", "done a", "show b", "done b"]);
+    assert!(!hooks(|h| h.alert_up));
   }
 
   fn two_windows() {
