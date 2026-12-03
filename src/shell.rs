@@ -342,18 +342,23 @@ fn show_alert() {
 /// The platform's alert with no window ([show_alert]), a fake in tests.
 type AlertFn = fn(Alert<usize>, OnAlert);
 
-/// The alerts waiting, one at a time: the modal loop of one runs posted work, the next one's
-/// showing too, which leaves it to this one and its turn after the answer.
+/// The next alert waiting, once the one up is answered: a modal one's loop runs posted work, the
+/// next one's showing too, and Linux's answers after it returns.
 fn show_alerts(show: AlertFn) {
-  if hooks(|h| std::mem::replace(&mut h.alert_up, true)) {
+  if hooks(|h| h.alert_up) {
     return;
   }
 
-  while let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) {
-    show(alert, done);
-  }
-
-  hooks(|h| h.alert_up = false);
+  let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) else { return };
+  hooks(|h| h.alert_up = true);
+  show(
+    alert,
+    Box::new(move |button, suppressed| {
+      hooks(|h| h.alert_up = false);
+      done(button, suppressed);
+      show_alerts(show);
+    }),
+  );
 }
 
 /// Where a quit asked of the hook ([Main::on_quit_request]) is.
@@ -1213,17 +1218,39 @@ mod tests {
     done(Some(0), false);
   }
 
-  /// Alerts with no window show one at a time, in order, though an alert's modal loop runs the
-  /// next one's showing: each is answered before the next shows.
-  #[test]
-  fn alerts_show_one_at_a_time() {
-    for t in ["a", "b"] {
+  thread_local! {
+    static LATER: RefCell<Option<OnAlert>> = RefCell::default();
+  }
+
+  /// A fake alert answered after it returns, as Linux's: the answer waits in [LATER].
+  fn modeless(a: Alert<usize>, done: OnAlert) {
+    seen(format!("show {}", a.title));
+    LATER.set(Some(done));
+  }
+
+  fn ask(titles: &[&'static str]) {
+    for &t in titles {
       let done: OnAlert = Box::new(move |_, _| seen(format!("done {t}")));
       hooks(|h| h.alerts.push_back((Alert::new(t), done)));
     }
+  }
 
+  /// Alerts with no window show one at a time, in order, though an alert's modal loop runs the
+  /// next one's showing, or it returns before its answer: each is answered before the next shows.
+  #[test]
+  fn alerts_show_one_at_a_time() {
+    ask(&["a", "b"]);
     show_alerts(modal);
     assert_eq!(SEEN.take(), ["show a", "done a", "show b", "done b"]);
+
+    ask(&["c", "d"]);
+    show_alerts(modeless);
+    show_alerts(modeless);
+    assert_eq!(SEEN.take(), ["show c"]);
+    LATER.take().unwrap()(None, false);
+    assert_eq!(SEEN.take(), ["done c", "show d"]);
+    LATER.take().unwrap()(None, false);
+    assert_eq!(SEEN.take(), ["done d"]);
     assert!(!hooks(|h| h.alert_up));
   }
 
