@@ -135,7 +135,7 @@ impl Win {
           Control::Center if placed => {
             overlay::place(self.window, self.rt.size, Anchor::Center, false, self.zoom)
           }
-          Control::Position(at) if placed => {
+          Control::Position(at) | Control::Place(at, _) if placed => {
             let (x, y) = ((at.x * self.zoom).round(), (at.y * self.zoom).round());
             (ours.gtk_window_move)(self.window, x as c_int, y as c_int);
           }

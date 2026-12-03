@@ -43,6 +43,8 @@ thread_local! {
   static HELD: RefCell<Option<String>> = const { RefCell::new(None) };
   /// The session ends or SIGTERM came: the system quits the app.
   static ENDS: Cell<bool> = const { Cell::new(false) };
+  /// SIGTERM's GLib source while the loop runs.
+  static TERM: Cell<c_uint> = const { Cell::new(0) };
   /// The session to answer once the inhibitor is in ([answer]).
   static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
@@ -52,7 +54,16 @@ pub fn catch_term() {
   static GLIB: OnceLock<Option<Glib>> = OnceLock::new();
   if let Some(g) = GLIB.get_or_init(|| Glib::load(&lib()?)) {
     // SAFETY: GLib's source on the default main context; the handler takes its data.
-    unsafe { (g.g_unix_signal_add)(SIGTERM, on_term as Fp, null_mut()) };
+    TERM.set(unsafe { (g.g_unix_signal_add)(SIGTERM, on_term as Fp, null_mut()) });
+  }
+}
+
+/// The loop stopped: SIGTERM ends the process again, as GLib gives the signal back once its
+/// last source goes.
+pub fn let_term() {
+  let id = TERM.replace(0);
+  if id != 0 {
+    unsafe { (gtk().g_source_remove)(id) };
   }
 }
 

@@ -325,13 +325,17 @@ pub(crate) enum Control {
   Title(String),
   Center,
   Position(Point),
+  /// A place on a display of this scale ([Control::Frame]): Windows, whose displays' points may
+  /// overlap ([crate::system::displays]), takes it at that scale.
+  Place(Point, f32),
   Minimize,
   Zoom,
   FullScreen,
   Close,
-  /// The frame a window opens with ([Config::frame_autosave_name]): its top-left, content size
-  /// and zoom, asked as the app would ask them; then its frame kept under the name, if any.
-  Frame(Point, Size, bool),
+  /// The frame a window opens with ([Config::frame_autosave_name]): its top-left, content size,
+  /// zoom and its display's scale, asked as the app would ask them; then its frame kept under the
+  /// name, if any.
+  Frame(Point, Size, bool, f32),
   Autosave(&'static str),
   /// The press-twice hint ([crate::Main::set_warn_before_quitting]) over the window for so
   /// long: the runtime draws it, the platform never sees it.

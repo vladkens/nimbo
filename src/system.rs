@@ -417,8 +417,9 @@ pub struct Display {
 /// `NSScreen.screens`; [Change::Displays] tells their changes. On the main thread while the app
 /// runs, empty elsewhere. Windows gives each monitor's rects in pixels over its own scale, as a
 /// window's place on it is told, so monitors of different scales may leave a gap or overlap;
-/// Linux's scale is a whole number (GTK 3's), and Wayland tells no panels, so the visible frame
-/// is the frame.
+/// Linux's frames are X11's root window's, whose corner the primary may not be at, its scale
+/// GTK 3's whole number times the desktop's text scale, and Wayland tells no primary (GDK's
+/// first comes first) nor panels, so the visible frame is the frame.
 pub fn displays() -> Vec<Display> {
   match platform::shell::is_main() {
     true => imp::displays(),

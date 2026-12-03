@@ -65,7 +65,7 @@ impl View {
           self.wake();
         }
         Control::Center if placed => window.center(),
-        Control::Position(at) if placed => {
+        Control::Position(at) | Control::Place(at, _) if placed => {
           window.setFrameTopLeftPoint(NSPoint::new(at.x as f64, top(&window) - at.y as f64))
         }
         Control::Minimize if !overlay => window.miniaturize(None),

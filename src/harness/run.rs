@@ -602,7 +602,7 @@ impl<A: App> Harness<A> {
           self.title = t;
         }
         Control::Center if placed => s.position = Some(center(s.size)),
-        Control::Position(at) if placed => s.position = Some(at),
+        Control::Position(at) | Control::Place(at, _) if placed => s.position = Some(at),
         Control::Minimize => s.minimized = true,
         Control::Close => self.closed = true,
         Control::Zoom if !s.minimized && !s.full_screen => {

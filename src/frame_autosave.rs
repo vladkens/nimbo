@@ -3,8 +3,9 @@
 //! A window's frame kept between launches ([Config::frame_autosave_name]) and where a window opens
 //! with none ([Config::default_position]): the frame read from the app's settings and held to the
 //! displays there are now as the window opens ([open]), then written as the OS tells it changed
-//! ([told]). A frame kept is its display's name, its top-left from that display's, its content
-//! size and whether it was zoomed, the frame under a zoom kept as AppKit keeps it.
+//! ([told]). A frame kept is its display's name and corner (of two of one name, the nearer is
+//! it), its top-left from that corner, its content size and whether it was zoomed, the frame
+//! under a zoom kept as AppKit keeps it.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -22,31 +23,35 @@ const GRIP: f32 = 40.0;
 /// How long a frame holds before it is the one under a zoom: AppKit animates a zoom, telling
 /// each frame on the way, none held this long.
 const SETTLE: Duration = Duration::from_millis(250);
+/// How long the displays read for a frame serve the next: a move or a resize tells each step.
+const FRESH: Duration = Duration::from_millis(500);
 
 /// Where a window opens: its frame's top-left as [WindowState::position] has it, its content
-/// size, zoomed.
+/// size, zoomed, and the scale of the display it is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Place {
   pub at: Point,
   pub size: Size,
   pub zoomed: bool,
+  pub scale: f32,
 }
 
-/// A frame as kept: on display `display`, `at` from its top-left.
+/// A frame as kept: on display `display` with its corner at `corner`, `at` from it.
 #[derive(Clone, Debug, PartialEq)]
 struct Kept {
   display: String,
+  corner: Point,
   at: Point,
   size: Size,
   zoomed: bool,
 }
 
 impl Kept {
-  /// A list of the display's name, the place, the size and the zoom.
+  /// A list of the display's name and corner, the place, the size and the zoom.
   fn to_value(&self) -> Value {
     let n = |v: f32| Value::Float(v.into());
-    let (at, size) = (self.at, self.size);
-    let place = [n(at.x), n(at.y), n(size.w), n(size.h)];
+    let (corner, at, size) = (self.corner, self.at, self.size);
+    let place = [n(corner.x), n(corner.y), n(at.x), n(at.y), n(size.w), n(size.h)];
     let head = [Value::String(self.display.clone())];
     Value::List(head.into_iter().chain(place).chain([Value::Bool(self.zoomed)]).collect())
   }
@@ -58,12 +63,13 @@ impl Kept {
       Some(Value::Int(v)) => Some(*v as f32),
       _ => None,
     };
-    let (Some(Value::String(display)), Some(Value::Bool(zoomed))) = (l.first(), l.get(5)) else {
+    let (Some(Value::String(display)), Some(Value::Bool(zoomed))) = (l.first(), l.get(7)) else {
       return None;
     };
 
-    let (at, size) = (Point::new(n(1)?, n(2)?), Size::new(n(3)?, n(4)?));
-    Some(Self { display: display.clone(), at, size, zoomed: *zoomed })
+    let (corner, at) = (Point::new(n(1)?, n(2)?), Point::new(n(3)?, n(4)?));
+    let size = Size::new(n(5)?, n(6)?);
+    Some(Self { display: display.clone(), corner, at, size, zoomed: *zoomed })
   }
 }
 
@@ -78,8 +84,8 @@ struct Open {
 }
 
 impl Open {
-  /// State `s` told at `now`: the frame to write, when it changed.
-  fn told(&mut self, s: WindowState, now: Instant, displays: &[Display]) -> Option<Kept> {
+  /// State `s` told at `now`, with the window's scale: the frame to write, when it changed.
+  fn told(&mut self, s: Told, now: Instant, displays: &[Display]) -> Option<Kept> {
     if let Some(k) = self.kept.as_ref().filter(|k| !k.zoomed && now - self.since >= SETTLE) {
       self.under = Some(k.clone());
     }
@@ -90,9 +96,14 @@ impl Open {
   }
 }
 
+/// A window's state as told ([WindowState]), and its scale.
+type Told = (WindowState, f32);
+
 thread_local! {
   /// The open windows that keep their frame.
   static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
+  /// The displays read last, and when.
+  static DISPLAYS: RefCell<Option<(Instant, Vec<Display>)>> = const { RefCell::new(None) };
 }
 
 fn key(name: &str) -> String {
@@ -136,27 +147,40 @@ pub(crate) fn closed(id: u64) {
   OPEN.with_borrow_mut(|o| o.retain(|w| w.id != id));
 }
 
-/// The OS told the window kept under `name` its state `s` ([crate::Event::Window]): its frame
-/// written when it changed; nothing while minimized or in full screen.
-pub(crate) fn told(name: &str, s: WindowState) {
-  let displays = system::displays();
+/// The OS told the window kept under `name`, at `scale`, its state `s` ([crate::Event::Window]):
+/// its frame written when it changed; nothing while minimized or in full screen.
+pub(crate) fn told(name: &str, s: WindowState, scale: f32) {
+  if s.minimized || s.full_screen {
+    return;
+  }
+
+  let now = Instant::now();
+  let displays = displays(now);
   let next = OPEN.with_borrow_mut(|o| {
-    o.iter_mut().find(|w| w.name == name).and_then(|w| w.told(s, Instant::now(), &displays))
+    o.iter_mut().find(|w| w.name == name).and_then(|w| w.told((s, scale), now, &displays))
   });
   if let Some(next) = next {
     UserDefaults::standard().keep(&key(name), next.to_value());
   }
 }
 
-/// The frame to keep after `last` for state `s` on `displays`, when it changed: zoomed, the one
-/// `under` the zoom (else the last); else its place on the display it is most on (its centre's,
-/// the main one's on Wayland, which tells no place).
-fn keep(
-  last: Option<&Kept>,
-  under: Option<&Kept>,
-  s: WindowState,
-  displays: &[Display],
-) -> Option<Kept> {
+/// The displays at `now`: those read less than [FRESH] before, else read again.
+fn displays(now: Instant) -> Vec<Display> {
+  let fresh =
+    DISPLAYS.with_borrow(|d| d.as_ref().filter(|d| now - d.0 < FRESH).map(|d| d.1.clone()));
+  fresh.unwrap_or_else(|| {
+    let list = system::displays();
+    DISPLAYS.set(Some((now, list.clone())));
+    list
+  })
+}
+
+/// The frame to keep after `last` for state `s` of a window at its scale on `displays`, when it
+/// changed: zoomed, the one `under` the zoom (else the last); else its place on the display it
+/// is on (its title bar's middle's, of the window's scale where displays' points overlap; the
+/// main one's on Wayland, which tells no place).
+fn keep(last: Option<&Kept>, under: Option<&Kept>, s: Told, displays: &[Display]) -> Option<Kept> {
+  let (s, scale) = s;
   if s.minimized || s.full_screen {
     return None;
   }
@@ -166,24 +190,29 @@ fn keep(
     None => {
       let at = s.position.unwrap_or(Point::new(0.0, 0.0));
       let mid = Point::new(at.x + s.size.w / 2.0, at.y + TITLE / 2.0);
-      let on = displays.iter().find(|d| d.frame.contains(mid)).or(displays.first());
-      let (display, origin) = on.map_or((String::new(), Point::new(0.0, 0.0)), |d| {
+      let hit = |d: &&Display| d.frame.contains(mid);
+      let on = displays.iter().find(|d| hit(d) && d.scale == scale);
+      let on = on.or_else(|| displays.iter().find(hit)).or(displays.first());
+      let (display, corner) = on.map_or((String::new(), Point::new(0.0, 0.0)), |d| {
         (d.name.clone(), Point::new(d.frame.x, d.frame.y))
       });
-      let at = Point::new(at.x - origin.x, at.y - origin.y);
-      Kept { display, at, size: s.size, zoomed: s.zoomed }
+      let at = Point::new(at.x - corner.x, at.y - corner.y);
+      Kept { display, corner, at, size: s.size, zoomed: s.zoomed }
     }
   };
 
   (last != Some(&next)).then_some(next)
 }
 
-/// Frame `k` held to `displays`: on its display, found by name, moved with it, its title bar on
-/// the visible frame; a display gone, the main one's middle; its size within the window's limits
-/// and the visible frame.
+/// Frame `k` held to `displays`: on its display, found by name (of two, the one whose corner is
+/// nearer its kept one), moved with it, its title bar on the visible frame; a display gone, the
+/// main one's middle; its size within the window's limits and the visible frame.
 fn restore(k: &Kept, displays: &[Display], cfg: &Config) -> Option<Place> {
-  let on = displays.iter().find(|d| d.name == k.display);
-  let area = on.or(displays.first())?.visible_frame;
+  let off = |d: &&Display| (d.frame.x - k.corner.x).abs() + (d.frame.y - k.corner.y).abs();
+  let named = displays.iter().filter(|d| d.name == k.display);
+  let on = named.min_by(|a, b| off(a).total_cmp(&off(b)));
+  let shown = on.or(displays.first())?;
+  let area = shown.visible_frame;
   let size = fit(k.size, area, cfg);
   let at = match on {
     Some(d) => Point::new(d.frame.x + k.at.x, d.frame.y + k.at.y),
@@ -192,16 +221,17 @@ fn restore(k: &Kept, displays: &[Display], cfg: &Config) -> Option<Place> {
 
   let x = at.x.min(area.x + area.w - GRIP).max(area.x + GRIP - size.w);
   let y = at.y.min(area.y + area.h - TITLE).max(area.y);
-  Some(Place { at: Point::new(x, y), size, zoomed: k.zoomed })
+  Some(Place { at: Point::new(x, y), size, zoomed: k.zoomed, scale: shown.scale })
 }
 
 /// No frame kept: the window's point `p` on the same point of the main display's visible frame.
 fn default(p: UnitPoint, displays: &[Display], cfg: &Config) -> Option<Place> {
-  let area = displays.first()?.visible_frame;
+  let main = displays.first()?;
+  let area = main.visible_frame;
   let size = fit(cfg.size, area, cfg);
   let (w, h) = (area.w - size.w, area.h - size.h - TITLE);
   let at = Point::new(area.x + w.max(0.0) * p.x, area.y + h.max(0.0) * p.y);
-  Some(Place { at, size, zoomed: false })
+  Some(Place { at, size, zoomed: false, scale: main.scale })
 }
 
 /// `size` within the window's least and largest and the visible frame `area`; a fixed window's
@@ -223,23 +253,28 @@ mod tests {
 
   /// A laptop with a monitor to its right, both under a menu bar of 30.
   fn displays() -> Vec<Display> {
-    let d = |name: &str, x: f32, w: f32, h: f32| {
-      let mut d = Display::default();
-      (d.name, d.frame, d.visible_frame) =
-        (name.into(), Rect::new(x, 0.0, w, h), Rect::new(x, 30.0, w, h - 30.0));
-      d
-    };
-    vec![d("Built-in", 0.0, 1440.0, 900.0), d("DELL", 1440.0, 2560.0, 1440.0)]
+    vec![display("Built-in", 0.0, 1440.0, 900.0, 1.0), display("DELL", 1440.0, 2560.0, 1440.0, 1.0)]
+  }
+
+  /// Display `name` at `x` of `w` by `h` points under a menu bar of 30, at `scale`.
+  fn display(name: &str, x: f32, w: f32, h: f32, scale: f32) -> Display {
+    let mut d = Display::default();
+    (d.name, d.frame, d.visible_frame) =
+      (name.into(), Rect::new(x, 0.0, w, h), Rect::new(x, 30.0, w, h - 30.0));
+    d.scale = scale;
+    d
   }
 
   fn kept(display: &str, x: f32, y: f32, w: f32, h: f32) -> Kept {
-    Kept { display: display.into(), at: Point::new(x, y), size: Size::new(w, h), zoomed: false }
+    let corner = Point::new(if display == "DELL" { 1440.0 } else { 0.0 }, 0.0);
+    let (at, size) = (Point::new(x, y), Size::new(w, h));
+    Kept { display: display.into(), corner, at, size, zoomed: false }
   }
 
   const CFG: Config = Config::new("", 600.0, 400.0);
 
   fn place(x: f32, y: f32, w: f32, h: f32) -> Option<Place> {
-    Some(Place { at: Point::new(x, y), size: Size::new(w, h), zoomed: false })
+    Some(Place { at: Point::new(x, y), size: Size::new(w, h), zoomed: false, scale: 1.0 })
   }
 
   /// A frame comes back as it was kept, through the settings' value too.
@@ -284,14 +319,30 @@ mod tests {
       zoomed,
       ..WindowState::default()
     };
-    let d = displays();
+    let (d, s) = (displays(), |x, zoomed| (s(x, zoomed), 1.0));
     let on_dell = keep(None, None, s(1500.0, false), &d);
     assert_eq!(on_dell, Some(kept("DELL", 60.0, 100.0, 600.0, 400.0)));
     assert_eq!(keep(on_dell.as_ref(), None, s(1500.0, false), &d), None, "the same");
     let zoomed = keep(on_dell.as_ref(), None, s(1440.0, true), &d);
     assert_eq!(zoomed, Some(Kept { zoomed: true, ..kept("DELL", 60.0, 100.0, 600.0, 400.0) }));
-    let full = WindowState { full_screen: true, ..s(0.0, false) };
+    let full = (WindowState { full_screen: true, ..s(0.0, false).0 }, 1.0);
     assert_eq!(keep(on_dell.as_ref(), None, full, &d), None);
+  }
+
+  /// Of two displays of one name, the frame comes back on the one it was kept on; where points
+  /// overlap (Windows' monitors of two scales), it is kept on the one of the window's scale.
+  #[test]
+  fn twin_displays_keep_their_windows() {
+    let d = [display("LG", 0.0, 1920.0, 1080.0, 1.0), display("LG", 960.0, 1280.0, 720.0, 2.0)];
+    let s = WindowState {
+      position: Some(Point::new(1000.0, 100.0)),
+      size: Size::new(400.0, 300.0),
+      ..WindowState::default()
+    };
+    let k = keep(None, None, (s, 2.0), &d).expect("a frame");
+    assert_eq!((k.corner, k.at), (Point::new(960.0, 0.0), Point::new(40.0, 100.0)));
+    let back = restore(&k, &d, &CFG).expect("a place");
+    assert_eq!((back.at, back.scale), (Point::new(1000.0, 100.0), 2.0));
   }
 
   /// A zoom told frame by frame on the way (AppKit's animation) keeps the frame that held before
@@ -308,6 +359,7 @@ mod tests {
     let resting = kept("Built-in", 100.0, 100.0, 600.0, 400.0);
     let mut w = Open { id: 1, name: "main", kept: Some(resting.clone()), since: t, under: None };
     let ms = |n: u64| t + Duration::from_secs(1) + Duration::from_millis(n);
+    let s = |x, w, zoomed| (s(x, w, zoomed), 1.0);
     assert!(w.told(s(90.0, 700.0, false), ms(0), &d).is_some(), "a frame on the way");
     w.told(s(50.0, 1000.0, false), ms(16), &d);
     let zoomed = w.told(s(0.0, 1440.0, true), ms(32), &d);

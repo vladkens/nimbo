@@ -46,6 +46,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   start(&mut Main::here());
   super::super::started();
   super::super::main_loop();
+  ending::let_term();
   shell::finish(|id| closed(id, false));
 
   super::super::reap();

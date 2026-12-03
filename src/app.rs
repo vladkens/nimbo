@@ -543,7 +543,7 @@ impl<A: App> Runtime<A> {
     }
 
     if let Some(name) = self.autosave {
-      frame_autosave::told(name, s);
+      frame_autosave::told(name, s, self.scale);
     }
 
     let used = self.app_event(&Event::Window(s)) | self.ui.window.read.get();
@@ -561,9 +561,9 @@ impl<A: App> Runtime<A> {
         self.hint = Some(Hint { text, from: now, until: now + shows, said: false });
         self.redraw();
       }
-      Control::Frame(at, size, zoomed) => {
+      Control::Frame(at, size, zoomed, scale) => {
         self.ui.resize = Some(size);
-        self.ui.window.ask(Control::Position(at));
+        self.ui.window.ask(Control::Place(at, scale));
         if zoomed {
           self.ui.window.ask(Control::Zoom);
         }

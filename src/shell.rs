@@ -508,7 +508,7 @@ impl Main {
     let hidden = Config { hidden: cfg.hidden || place.is_some(), ..*cfg };
     let id = imp::open(&hidden, Box::new(app), TypeId::of::<A>());
     if let Some(p) = place {
-      imp::control(id, Control::Frame(p.at, p.size, p.zoomed));
+      imp::control(id, Control::Frame(p.at, p.size, p.zoomed, p.scale));
     }
 
     if let Some(name) = autosave {

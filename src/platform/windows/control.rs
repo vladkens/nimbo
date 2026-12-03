@@ -166,7 +166,8 @@ pub(super) fn apply(hwnd: HWND) -> bool {
         let y = m.top + (m.bottom - m.top - (r.bottom - r.top)) / 2;
         unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
       }
-      Control::Position(at) if placed => move_to(hwnd, at),
+      Control::Position(at) if placed => move_to(hwnd, at, None),
+      Control::Place(at, k) if placed => move_to(hwnd, at, Some(k)),
       Control::Minimize if !overlay => _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) },
       Control::Zoom if !fixed && !full => zoom(hwnd, zoomed),
       Control::FullScreen if !fixed => full_screen(hwnd),
@@ -177,11 +178,11 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   any
 }
 
-/// Moves window `hwnd`'s top-left to `at`, at the scale of the display it is on, which the window
-/// may not be on yet.
-fn move_to(hwnd: HWND, at: Point) {
-  let on = displays().into_iter().find(|d| d.frame.contains(at));
-  let k = on.map_or(dpi(hwnd) as f32 / 96.0, |d| d.scale);
+/// Moves window `hwnd`'s top-left to `at`, at scale `k`, else that of the display it is on, which
+/// the window may not be on yet.
+fn move_to(hwnd: HWND, at: Point, k: Option<f32>) {
+  let on = || displays().into_iter().find(|d| d.frame.contains(at)).map(|d| d.scale);
+  let k = k.or_else(on).unwrap_or(dpi(hwnd) as f32 / 96.0);
   let (x, y) = ((at.x * k).round() as i32, (at.y * k).round() as i32);
   let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
   unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
