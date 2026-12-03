@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use super::super::dbus::{self, Gv, PORTAL, PORTAL_PATH, V};
 use super::super::dl::fns;
 use super::super::{FALSE, Fp, P, S, TRUE, gtk, lib};
+use crate::shell::QuitReply;
 use crate::{shell, t};
 
 fns!(Glib {
@@ -107,7 +108,8 @@ unsafe extern "C" fn changed(_: P, _: S, _: S, _: S, _: S, args: P, _: P) {
   match state {
     QUERY_END => {
       let session = args.child(0).str();
-      if HELD.with_borrow(Option::is_some) || shell::quit_requested() {
+      // Held already, or not to hold: yes, or no answered in the hook.
+      if HELD.with_borrow(Option::is_some) || shell::quit_requested() != QuitReply::Later {
         return respond(session);
       }
 

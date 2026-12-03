@@ -42,7 +42,7 @@ use super::{badge, bar, displays, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
-use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
+use crate::shell::{AppInfo, Main, Presence, QuitReply, UserAttentionType};
 use crate::tray::window;
 use crate::window::{Control, WindowState};
 use crate::{Config, shell, t};
@@ -360,8 +360,15 @@ fn query_end(lp: LPARAM) -> LRESULT {
 
   let shown = |&(_, h): &(u64, HWND)| unsafe { IsWindowVisible(h) } != 0;
   let Some((_, hwnd)) = shell(|s| s.windows.iter().copied().find(shown)) else { return 1 };
-  if lp as u32 & ENDSESSION_CRITICAL != 0 || shell::quit_requested() {
+  if lp as u32 & ENDSESSION_CRITICAL != 0 {
     return 1;
+  }
+
+  match shell::quit_requested() {
+    QuitReply::Now => return 1,
+    // No, answered in the hook: no block to lift later.
+    QuitReply::Cancel => return 0,
+    QuitReply::Later => {}
   }
 
   let name = name();

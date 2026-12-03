@@ -352,12 +352,24 @@ enum Asked {
   Held,
 }
 
-/// The app is asked to quit, by the user or the system: whether it may now, as its hook answers
-/// ([Main::on_quit_request]); yes with none. Asked again while the hook runs (a nested loop up the
-/// stack) or while the quit it held waits for the app's answer, no: as after `.terminateLater`.
-pub(crate) fn quit_requested() -> bool {
+/// The hook's answer to a quit ([quit_requested]), as AppKit's `NSApplicationTerminateReply`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum QuitReply {
+  /// It quits now.
+  Now,
+  /// Held: the app answers later ([Main::quit], [Main::cancel_quit]), the platform holding the
+  /// system's quit meanwhile.
+  Later,
+  /// No, the app answered in the hook: nothing to hold.
+  Cancel,
+}
+
+/// The app is asked to quit, by the user or the system: as its hook answers
+/// ([Main::on_quit_request]); now with none. Asked again while the hook runs (a nested loop up the
+/// stack) or while the quit it held waits for the app's answer, held: as after `.terminateLater`.
+pub(crate) fn quit_requested() -> QuitReply {
   if hooks(|h| h.asked != Asked::Not) {
-    return false;
+    return QuitReply::Later;
   }
 
   hooks(|h| h.asked = Asked::Running);
@@ -372,8 +384,13 @@ pub(crate) fn quit_requested() -> bool {
     None => true,
   };
 
-  hooks(|h| h.asked = if h.asked == Asked::Running && !yes { Asked::Held } else { Asked::Not });
-  yes
+  let held = hooks(|h| h.asked == Asked::Running && !yes);
+  hooks(|h| h.asked = if held { Asked::Held } else { Asked::Not });
+  match (yes, held) {
+    (true, _) => QuitReply::Now,
+    (false, true) => QuitReply::Later,
+    (false, false) => QuitReply::Cancel,
+  }
 }
 
 /// The app answered a quit ([Main::quit], [Main::cancel_quit]): the next asks the hook again.
@@ -392,7 +409,7 @@ pub(crate) fn quit_chosen(on: Option<u64>, key: bool) {
     return hint(on);
   }
 
-  if quit_requested() {
+  if quit_requested() == QuitReply::Now {
     imp::quit();
   }
 }
@@ -1252,19 +1269,19 @@ mod tests {
   /// asking it again.
   #[test]
   fn the_hook_answers_a_quit_once_at_a_time() {
-    assert!(quit_requested());
+    assert_eq!(quit_requested(), QuitReply::Now);
     let hook = |_: &mut Main| {
       seen("asked");
-      quit_requested()
+      quit_requested() == QuitReply::Now
     };
     hooks(|h| h.quit_request = Some(Box::new(hook)));
-    assert!(!quit_requested(), "no: the one inside was held");
-    assert!(!quit_requested(), "held till the app answers");
+    assert_eq!(quit_requested(), QuitReply::Later, "no: the one inside was held");
+    assert_eq!(quit_requested(), QuitReply::Later, "held till the app answers");
     assert_eq!(SEEN.take(), ["asked"]);
 
     quit_answered();
     hooks(|h| h.quit_request = Some(Box::new(|_| true)));
-    assert!(quit_requested());
+    assert_eq!(quit_requested(), QuitReply::Now);
 
     // Answered inside the hook: nothing held after it.
     hooks(|h| {
@@ -1273,7 +1290,7 @@ mod tests {
         false
       }))
     });
-    assert!(!quit_requested());
+    assert_eq!(quit_requested(), QuitReply::Cancel);
     assert_eq!(hooks(|h| h.asked), Asked::Not);
     HOOKS.take();
   }
