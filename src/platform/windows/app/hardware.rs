@@ -4,7 +4,8 @@
 //! from its property store (the COM interfaces called by vtable slot as in [super::super::text],
 //! the order of `mmdeviceapi.h` and `propsys.h`), the lid while it is watched, and their changes
 //! ([crate::system]): an `IMMNotificationClient` of our own and `GUID_LIDSWITCH_STATE_CHANGE`
-//! to the shell's window; the session's in [session] and the network's in [network].
+//! to the shell's window; the session's in [session], the network's in [network] and the
+//! displays' in [displays].
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -26,9 +27,10 @@ use windows_sys::core::{GUID, HRESULT, PCWSTR};
 
 use super::super::text::{Com, call, iid, out};
 use super::super::wide;
+pub use super::displays::displays;
 pub use super::network::online;
 pub use super::session::screen_locked;
-use super::{input_source, network, session};
+use super::{displays, input_source, network, session};
 use crate::hardware;
 use crate::hardware::Transport;
 use crate::system::{Change, notice};
@@ -208,6 +210,7 @@ pub fn watch(kind: Change) -> Result<(), String> {
     Change::InputSource => input_source::watch(),
     Change::Sleep | Change::Wake | Change::ScreenLock => session::watch(kind),
     Change::Network => network::watch(),
+    Change::Displays => displays::watch(),
   }
 }
 

@@ -293,6 +293,7 @@ fn tag(name: &str) -> String {
 pub fn watch() {
   let Some(a) = api() else { return };
   ZOOM.set(xft_zoom(a));
+  super::app::displays::zoomed(ZOOM.get());
   // SAFETY: GTK's calls; the callbacks have the signals' signatures.
   unsafe {
     let settings = (a.f.gtk_settings_get_default)();
@@ -318,6 +319,7 @@ unsafe extern "C" fn on_changed(_: P, _: P, _: P) {
 unsafe extern "C" fn on_dpi(_: P, _: P, _: P) {
   let z = api().map_or(1.0, xft_zoom);
   if ZOOM.replace(z) != z {
+    super::app::displays::zoomed(z);
     unsafe { refit(null_mut()) };
   }
 }

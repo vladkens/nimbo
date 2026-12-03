@@ -205,19 +205,30 @@ pub fn activate(win: u64, n: usize) {
 }
 
 /// A key nobody used in window `win`: the bar's item it is the shortcut of is chosen
-/// ([chosen_by]); whether one was.
+/// ([chosen_by]), Quit told it came by its key, its autorepeats choosing nothing; whether one
+/// was.
 pub fn key(win: u64, k: &KeyEvent) -> bool {
   let Some(n) = BAR.with_borrow(|b| chosen_by(b.as_ref()?, k)) else { return false };
-  activate(win, n);
+  let quit = BAR.with_borrow(|b| b.as_ref().and_then(|b| b.1.get(n).copied()));
+  let quit = quit == Some(Some(Standard::Quit));
+  if !(quit && k.repeat) {
+    let data = win << 32 | (quit as u64) << 31 | n as u64;
+    unsafe { (gtk().g_idle_add)(on_chosen as Fp, data as usize as P) };
+  }
+
   true
 }
 
-/// Item `data & 0xffffffff` of window `data >> 32`'s bar: the app's goes to its answer
-/// ([crate::Main::set_commands]), Close Window closes the window as its close button does, Quit
-/// quits, About shows GTK's about dialog, and Edit's item runs its command in the window, as its
-/// key would (from a timeout while the window is busy up the stack).
+/// [on_chosen]'s flag of an item chosen by its key.
+const BY_KEY: usize = 1 << 31;
+
+/// Item `data & 0x7fffffff` of window `data >> 32`'s bar, by its key with [BY_KEY]: the app's
+/// goes to its answer ([crate::Main::set_commands]), Close Window asks to close the window as its
+/// close button does, Quit quits once the app lets it ([app::quit_chosen]), About shows GTK's
+/// about dialog, and Edit's item runs its command in the window, as its key would (from a
+/// timeout while the window is busy up the stack).
 unsafe extern "C" fn on_chosen(data: P) -> c_int {
-  let (win, n) = (data as usize as u64 >> 32, data as usize & 0xffff_ffff);
+  let (win, n) = (data as usize as u64 >> 32, data as usize & 0x7fff_ffff);
   let Some(standard) = BAR.with_borrow(|b| b.as_ref()?.1.get(n).copied()) else { return FALSE };
   let Some(s) = standard else {
     app::chosen(n);
@@ -225,8 +236,8 @@ unsafe extern "C" fn on_chosen(data: P) -> c_int {
   };
 
   match s {
-    Standard::Close => shell::close(win),
-    Standard::Quit => shell::quit(),
+    Standard::Close if app::close_requested(win) => shell::close(win),
+    Standard::Quit => app::quit_chosen(Some(win), data as usize & BY_KEY != 0),
     Standard::About => about(slot(win, |s| s.window).unwrap_or(null_mut())),
     Standard::Edit(c) => run(win, c, data),
     _ => {}

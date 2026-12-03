@@ -45,6 +45,14 @@
 //!     content keeping its size, opened by Alt or F10 and the titles' access keys ([menu_bar]); a
 //!     key nobody used chooses the item it is the shortcut of ([menu_bar::chosen_by]), Close Window
 //!     closes the window, Exit or Quit quits, About shows the app's name;
+//!   - a close the user or the system asks for (the close button, Close Window, Alt-F4, the window
+//!     manager's) closes only when `crate::shell::close_requested(id)` says so; a window's
+//!     `Control::Close` closes it after the event or frame (`crate::shell::close_later(id)`); the
+//!     menu bar's Quit goes to `crate::shell::quit_chosen(key_window, by_key)`, its key's
+//!     autorepeats dropped; a quit the system asks for where the app may answer (macOS
+//!     `terminate:`, Windows `WM_QUERYENDSESSION` with a visible window, Linux the portal's session
+//!     monitor once `ask_at_session_end()` ran) asks `crate::shell::quit_requested()`, and a no
+//!     holds it until `quit()` goes on or `cancel_quit()` lets it go;
 //!   - `request_attention(UserAttentionType) -> Option<i64>` ([crate::Main::request_attention]),
 //!     `None` while the app is active (or nothing could show it), else the request's id for
 //!     `cancel_attention_request(id)`: AppKit's request (macOS); where the OS keeps no request,

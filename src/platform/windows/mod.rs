@@ -542,7 +542,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-  if let Some(r) = input::handle(hwnd, msg, wp, lp) {
+  if let Some(r) = input::handle(hwnd, msg, wp, lp).or_else(|| control::closing(hwnd, msg)) {
     return r;
   }
 

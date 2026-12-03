@@ -9,19 +9,22 @@
 //! a window between normal and fullscreen?"): its style without the frame, its placement kept to
 //! go back to.
 
+use std::cell::RefCell;
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, LRESULT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
   GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use super::app::displays::displays;
 use super::{Window, app, panel, place, wide, with, with_window};
 use crate::app::Event;
 use crate::platform::points;
 use crate::scene::{Point, Size};
+use crate::shell;
 use crate::window::{Control, WindowState};
 
 /// The window's style and placement before it went full screen, to go back to.
@@ -139,6 +142,12 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   };
 
   let any = !asked.is_empty();
+  // Closed once the rest is done, from the loop.
+  if asked.contains(&Control::Close)
+    && let Some(id) = app::shell::id(hwnd)
+  {
+    shell::close_later(id);
+  }
 
   for c in asked {
     let Some((full, style)) = with_window(hwnd, |w| (w.full.is_some(), w.style)) else {
@@ -157,21 +166,64 @@ pub(super) fn apply(hwnd: HWND) -> bool {
         let y = m.top + (m.bottom - m.top - (r.bottom - r.top)) / 2;
         unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
       }
-      Control::Position(at) if placed => {
-        let k = dpi(hwnd) as f32 / 96.0;
-        let (x, y) = ((at.x * k).round() as i32, (at.y * k).round() as i32);
-        unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
-      }
+      Control::Position(at) if placed => move_to(hwnd, at, None),
+      Control::Place(at, k) if placed => move_to(hwnd, at, Some(k)),
       Control::Minimize if !overlay => _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) },
-      Control::Zoom if !fixed && !full => {
-        _ = unsafe { ShowWindow(hwnd, if zoomed { SW_RESTORE } else { SW_MAXIMIZE }) }
-      }
+      Control::Zoom if !fixed && !full => zoom(hwnd, zoomed),
       Control::FullScreen if !fixed => full_screen(hwnd),
       _ => {}
     }
   }
 
   any
+}
+
+/// Moves window `hwnd`'s top-left to `at`, at scale `k`, else that of the display it is on, which
+/// the window may not be on yet.
+fn move_to(hwnd: HWND, at: Point, k: Option<f32>) {
+  let on = || displays().into_iter().find(|d| d.frame.contains(at)).map(|d| d.scale);
+  let k = k.or_else(on).unwrap_or(dpi(hwnd) as f32 / 96.0);
+  let (x, y) = ((at.x * k).round() as i32, (at.y * k).round() as i32);
+  let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+  unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
+}
+
+/// Maximizes window `hwnd`, or restores it when `zoomed`; hidden, it shows so later, as
+/// maximizing shows a window on Windows ([shows_zoomed]).
+fn zoom(hwnd: HWND, zoomed: bool) {
+  if unsafe { IsWindowVisible(hwnd) } == 0 {
+    return zoom_hidden(hwnd);
+  }
+
+  unsafe { ShowWindow(hwnd, if zoomed { SW_RESTORE } else { SW_MAXIMIZE }) };
+}
+
+thread_local! {
+  /// The hidden windows asked to zoom: maximizing shows a window on Windows, so they show
+  /// maximized ([shows_zoomed]).
+  static ZOOMED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Hidden window `hwnd` asked to zoom: it will show maximized, or no longer.
+fn zoom_hidden(hwnd: HWND) {
+  ZOOMED.with_borrow_mut(|z| match z.iter().position(|&h| h == hwnd as isize) {
+    Some(i) => _ = z.swap_remove(i),
+    None => z.push(hwnd as isize),
+  });
+}
+
+/// Whether window `hwnd`, showing, shows maximized ([zoom_hidden]): once.
+pub(super) fn shows_zoomed(hwnd: HWND) -> bool {
+  ZOOMED
+    .with_borrow_mut(|z| z.iter().position(|&h| h == hwnd as isize).map(|i| z.swap_remove(i)))
+    .is_some()
+}
+
+/// `WM_CLOSE` (the close button, Alt-F4, the system or taskbar menu's Close, Close Window): the
+/// app may keep the window ([shell::close_requested]); `None` lets DefWindowProc destroy it.
+pub(super) fn closing(hwnd: HWND, msg: u32) -> Option<LRESULT> {
+  let id = app::shell::id(hwnd).filter(|_| msg == WM_CLOSE)?;
+  (!shell::close_requested(id)).then_some(0)
 }
 
 /// The monitor window `hwnd` is on, or the nearest.

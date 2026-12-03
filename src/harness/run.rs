@@ -45,6 +45,8 @@ pub struct Harness<A> {
   /// and size before it zoomed or went full screen.
   title: String,
   before: Option<(Option<Point>, Size)>,
+  /// The app closed its window ([crate::WindowControl::close]).
+  closed: bool,
 }
 
 impl<A: App> Harness<A> {
@@ -57,7 +59,8 @@ impl<A: App> Harness<A> {
     // Centred on the screen, as a window opens.
     rt.ui.window.state = WindowState { position: Some(center(size)), size, ..Default::default() };
     let cpu = cpu::Renderer::new();
-    Self { rt, cpu, alerts: VecDeque::new(), title: String::new(), before: None }
+    let (title, before, closed) = (String::new(), None, false);
+    Self { rt, cpu, alerts: VecDeque::new(), title, before, closed }
   }
 
   /// The app, to read its state.
@@ -143,6 +146,12 @@ impl<A: App> Harness<A> {
   /// Zoomed and in full screen it fills the screen, then goes back as it was.
   pub fn window(&self) -> (WindowState, &str) {
     (self.rt.window_state(), &self.title)
+  }
+
+  /// The app closed its window ([crate::WindowControl::close]): a window would be gone, its app
+  /// dropped; the harness keeps both, to look at.
+  pub fn is_closed(&self) -> bool {
+    self.closed
   }
 
   /// Asks for a frame though nothing changed, as a window's expose does.
@@ -593,8 +602,9 @@ impl<A: App> Harness<A> {
           self.title = t;
         }
         Control::Center if placed => s.position = Some(center(s.size)),
-        Control::Position(at) if placed => s.position = Some(at),
+        Control::Position(at) | Control::Place(at, _) if placed => s.position = Some(at),
         Control::Minimize => s.minimized = true,
+        Control::Close => self.closed = true,
         Control::Zoom if !s.minimized && !s.full_screen => {
           s.zoomed = !s.zoomed;
           self.fill(s.zoomed, &mut s);

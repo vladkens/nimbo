@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::TitleBar;
+use crate::a11y::AccessibilityNotification;
 use crate::alert::Alert;
 pub use crate::clipboard::Clipboard;
 use crate::date::DateFormat;
@@ -20,13 +20,14 @@ use crate::spell::Make;
 use crate::text::TextSystem;
 use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
-  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, FocusDirection,
-  FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle, MenuPickerStyle,
-  MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
+  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, Float,
+  FocusDirection, FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle,
+  MenuPickerStyle, MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
   StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
-  TooltipHelpStyle, Ui, UiState, drags_window,
+  TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
 };
 use crate::window::{Control, WindowControl, WindowState};
+use crate::{TitleBar, frame_autosave};
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
 /// tree (`view`), by hand (`paint`), or both. A frame is built only when something changed.
@@ -264,6 +265,10 @@ pub(crate) struct Runtime<A> {
   /// The app heard an appearance: the first one reaches it even when it equals the default.
   told: bool,
   quit: bool,
+  /// The press-twice hint ([crate::Main::set_warn_before_quitting]) while it shows.
+  hint: Option<Hint>,
+  /// The name the window's frame is kept under ([crate::Config::frame_autosave_name]).
+  autosave: Option<&'static str>,
 }
 
 impl<A: App> Runtime<A> {
@@ -300,6 +305,8 @@ impl<A: App> Runtime<A> {
       asked: false,
       told: false,
       quit: false,
+      hint: None,
+      autosave: None,
     }
   }
 
@@ -474,6 +481,14 @@ impl<A: App> Runtime<A> {
       return self.told(s);
     }
 
+    // The app's alone: used, it redraws, the question it asks showing.
+    if ev == Event::CloseRequest {
+      let used = self.app_event(&ev);
+      self.ask(used);
+      self.stale |= used;
+      return used;
+    }
+
     let keys = matches!(ev, Event::KeyDown(_) | Event::Text(_) | Event::Command(_) | Event::Ime(_));
     let keys =
       keys || matches!(ev, Event::Modifier { .. } | Event::Menu { .. } | Event::Alert { .. });
@@ -527,6 +542,10 @@ impl<A: App> Runtime<A> {
       return false;
     }
 
+    if let Some(name) = self.autosave {
+      frame_autosave::told(name, s, self.scale);
+    }
+
     let used = self.app_event(&Event::Window(s)) | self.ui.window.read.get();
     self.ask(used);
     self.stale |= used;
@@ -534,9 +553,24 @@ impl<A: App> Runtime<A> {
   }
 
   /// Asks the window for `c` from outside it ([crate::Window]), as the app asks from inside
-  /// ([Ui::window]).
+  /// ([Ui::window]); a hint shows from now on, drawn by the runtime over the view.
   pub fn control(&mut self, c: Control) {
-    self.ui.window.ask(c);
+    match c {
+      Control::Hint(text, shows) => {
+        let now = self.clock.now();
+        self.hint = Some(Hint { text, from: now, until: now + shows, said: false });
+        self.redraw();
+      }
+      Control::Frame(at, size, zoomed, scale) => {
+        self.ui.resize = Some(size);
+        self.ui.window.ask(Control::Place(at, scale));
+        if zoomed {
+          self.ui.window.ask(Control::Zoom);
+        }
+      }
+      Control::Autosave(name) => self.autosave = Some(name),
+      c => self.ui.window.ask(c),
+    }
   }
 
   /// What the app asked of its window since the last call ([Ui::window]), in order, for the
@@ -823,9 +857,13 @@ impl<A: App> Runtime<A> {
       self.ui.after = None;
     }
 
-    // A flash that ended asks for no more frames.
+    // A flash that ended asks for no more frames, nor does a hint gone.
     if self.ui.input.flash.is_some_and(|(_, until)| until <= now) {
       self.ui.input.flash = None;
+    }
+
+    if self.hint.as_ref().is_some_and(|h| h.until <= now) {
+      self.hint = None;
     }
 
     self.ui.tick(now);
@@ -836,6 +874,10 @@ impl<A: App> Runtime<A> {
       let t0 = Instant::now();
       let mut ui = Ui::new(std::mem::take(&mut self.ui), size, self.mouse, now);
       run_view(&mut self.app, &mut self.text, &mut self.images, &mut ui);
+      if let Some(h) = &self.hint {
+        h.show(&mut ui);
+      }
+
       let t1 = Instant::now();
       ui.layout(&mut Sys { text: &mut self.text, images: &self.images, scale }, scale);
       let moved = ui.rehover();
@@ -849,6 +891,11 @@ impl<A: App> Runtime<A> {
 
       self.ui = if short { ui.relayout() } else { ui.discard() };
     };
+
+    // Read out with the first frame that shows it.
+    if let Some(h) = &mut self.hint {
+      h.said = true;
+    }
 
     let shifted = ui.shifted();
     let t2 = Instant::now();
@@ -889,6 +936,47 @@ impl<A: App> Runtime<A> {
     glyphs
   }
 }
+
+/// How long the quit hint takes to fade in, and out.
+const HINT_FADE: Duration = Duration::from_millis(150);
+
+/// The quit hint over the view ([Control::Hint]): its text, when it came and goes on the
+/// runtime's clock, and whether assistive technology heard it.
+struct Hint {
+  text: String,
+  from: Duration,
+  until: Duration,
+  said: bool,
+}
+
+impl Hint {
+  /// The theme's popup box as a pill of text in the middle of the window, fading in and out,
+  /// over everything and taking no input, as Chrome's "Press ⌘Q again to quit"; announced as
+  /// it first shows.
+  fn show(&self, ui: &mut Ui) {
+    let now = ui.now();
+    let part = |d: Duration| (d.as_secs_f32() / HINT_FADE.as_secs_f32()).min(1.0);
+    let opacity = part(now.saturating_sub(self.from)).min(part(self.until.saturating_sub(now)));
+    match opacity < 1.0 {
+      true => ui.request_frame(),
+      false => ui.request_frame_in(self.until.saturating_sub(now + HINT_FADE)),
+    }
+
+    if !self.said {
+      AccessibilityNotification::Announcement(self.text.clone()).post(ui);
+    }
+
+    let (t, size) = (ui.theme(), ui.size());
+    let pill = t.popup().pad_xy(18.0, 10.0).radius(20.0).opacity(opacity);
+    let (x, y) = (size.w / 2.0, size.h / 2.0);
+    let at = Float::window().anchor(UnitPoint::CENTER).offset(x, y).z(HINT_Z);
+    let ui = ui.with_id(Id::of("nimbo.quit-hint")).allows_hit_testing(false).float(at);
+    ui.row(pill, |ui| ui.text(&self.text, t.label()));
+  }
+}
+
+/// The hint's place among overlays: over the tooltips and the menus.
+const HINT_Z: i32 = 3000;
 
 /// The window's looks, System Settings': what the core and the headless widgets don't name.
 fn styled_defaults(ui: &mut UiState) {
@@ -1926,5 +2014,25 @@ mod tests {
     assert!(rt.needs_frame());
     rt.frame();
     assert_eq!(text(&rt, "line"), "loaded 42 rows");
+  }
+
+  /// The quit hint shows in the middle of the window over the view, fades in and out, and is gone
+  /// after its time, asking for no more frames.
+  #[test]
+  fn the_quit_hint_shows_for_its_time() {
+    let mut h = crate::Harness::new(Probe::default(), Size::new(400.0, 300.0), 1.0);
+    let ground = h.render().pixel(200.0, 150.0);
+    h.rt.control(Control::Hint("Press ⌘Q again to quit".into(), Duration::from_millis(1500)));
+    h.wait(Duration::from_millis(400));
+    let r = h.rect(Id::of("nimbo.quit-hint")).expect("the hint shows");
+    assert_eq!((r.x + r.w / 2.0, r.y + r.h / 2.0), (200.0, 150.0));
+    let shown = h.render().pixel(200.0, 150.0);
+    assert_ne!(shown, ground);
+    assert!(h.find(Role::StaticText, "Press ⌘Q again to quit").is_some());
+
+    h.wait(Duration::from_millis(1200));
+    assert!(h.rect(Id::of("nimbo.quit-hint")).is_none());
+    assert_eq!(h.render().pixel(200.0, 150.0), ground);
+    assert!(!h.needs_frame());
   }
 }

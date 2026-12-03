@@ -151,6 +151,9 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
+  b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
+  b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
+  b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
@@ -176,6 +179,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
+  b("Modifiers", "Displays", "NSScreen.screens: .frame, .visibleFrame, .backingScaleFactor, .localizedName; NSApplication.didChangeScreenParametersNotification (AppKit; SwiftUI's DisplayProxy is a placement's)", "for d in system::displays() { … d.visible_frame … }\nEvent::System(Change::Displays) => self.displays = system::displays()"),
   b("Modifiers", "Draggable", ".draggable(fileURL); .draggable(\"Hello\"); .draggable(image)", "ui.draggable(sunset_file()).row(chip, |ui| { … })\nui.draggable(\"Hello from nimbo\").row(chip, |ui| …)\nui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)"),
 ];
 }
@@ -1574,7 +1578,7 @@ mod pages {
 
     use nimbo::a11y::{AccessibilityNotification, AccessibilityTraits, LabeledPairRole};
     use nimbo::defaults::AppStorage;
-    use nimbo::system::{self, Change};
+    use nimbo::system::{self, Change, Display};
     use nimbo::{
       Align, Binding, CheckboxToggleStyle, Color, Command, Cursor, Enabled, EnvironmentValue, Icon,
       Id, Point, Shortcut, Style, Tone, Transfer, Ui, px,
@@ -1583,9 +1587,9 @@ mod pages {
     use super::super::SUNSET_PNG;
     use super::{Gallery, Shown};
 
-    /// The system's changes the gallery watches, which its block shows.
-    pub const WATCHED: [Change; 4] =
-      [Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network];
+    /// The system's changes the gallery watches, which its blocks show.
+    pub const WATCHED: [Change; 5] =
+      [Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network, Change::Displays];
     /// The changes the block lists, the last ones.
     pub const LOG: usize = 8;
 
@@ -1598,19 +1602,25 @@ mod pages {
       pub log: Vec<(Duration, &'static str)>,
       /// How a state is read again: [system::screen_locked] and [system::online]; a fake in tests.
       pub read: fn(Change) -> Option<bool>,
+      /// The displays block's, read again on each [Change::Displays].
+      pub displays: Vec<Display>,
+      /// How they are read: [system::displays]; a fake in tests.
+      pub list: fn() -> Vec<Display>,
     }
 
     impl Default for Watched {
       fn default() -> Self {
-        Self { locked: None, online: None, log: Vec::new(), read }
+        let (displays, list) = (Vec::new(), system::displays);
+        Self { locked: None, online: None, log: Vec::new(), read, displays, list }
       }
     }
 
     impl Watched {
-      /// Both states read, as watching starts.
+      /// Both states and the displays read, as watching starts.
       pub fn read_all(&mut self) {
         self.locked = (self.read)(Change::ScreenLock);
         self.online = (self.read)(Change::Network);
+        self.displays = (self.list)();
       }
 
       /// `change` came `at`: its state read again, and it logged.
@@ -1627,6 +1637,10 @@ mod pages {
           }
           Change::Sleep => "Sleep",
           Change::Wake => "Wake",
+          Change::Displays => {
+            self.displays = (self.list)();
+            "Displays"
+          }
           _ => "Other",
         };
 
@@ -1870,6 +1884,25 @@ mod pages {
             });
           }),
 
+          // Each display as the OS lays it out, read again as one comes, goes or moves.
+          "Displays" => Self::variants(ui, Shown::Alone, |ui| {
+            // Read as the gallery starts and in `Gallery::event`, on
+            // `Event::System(Change::Displays) => self.displays = system::displays()`.
+            let t = ui.theme();
+            ui.col(Style::new().gap(4.0), |ui| {
+              if self.system.displays.is_empty() {
+                ui.text("No display read", t.muted());
+              }
+
+              for d in &self.system.displays {
+                let (f, v) = (d.frame, d.visible_frame);
+                ui.text(format_args!("{} · @{}x", d.name, d.scale), t.label());
+                let at = format!("{} × {} at {}, {}", f.w, f.h, f.x, f.y);
+                ui.text(format_args!("{at} · windows in {} × {}", v.w, v.h), t.muted());
+              }
+            });
+          }),
+
           // A file, a text and an image, each dragged out of the window: the file to Finder,
           // Explorer or Files, the text to an editor, the image to an image app or a document.
           "Draggable" => Self::variants(ui, Shown::Alone, |ui| {
@@ -1934,6 +1967,38 @@ mod pages {
       Save,
       Discard,
       Keep,
+    }
+
+    impl Gallery {
+      /// A close request with unsaved changes asks ([Gallery::asking_close]): Don't Save closes
+      /// the window, Cancel keeps it.
+      pub fn ask_close(&mut self, ui: &mut Ui) {
+        let alert = Alert::new("Close the gallery with unsaved changes?")
+          .button("Don't Save", ButtonRole::Destructive, true)
+          .button("Cancel", ButtonRole::Cancel, false);
+        if alert.show(ui.id("close-request"), &mut self.asking_close).and_then(|a| a.action)
+          == Some(true)
+        {
+          ui.window().close();
+        }
+      }
+    }
+
+    /// The quit request block's answer: at once unless `ask`, else after an alert with no window,
+    /// which quits or stays.
+    fn quit_request(main: &mut Main, ask: bool) -> bool {
+      if !ask {
+        return true;
+      }
+
+      let alert = Alert::new("Quit the gallery?")
+        .button("Quit", ButtonRole::Destructive, true)
+        .button("Cancel", ButtonRole::Cancel, false);
+      main.alert(
+        alert,
+        |main, a| if a.action == Some(true) { main.quit() } else { main.cancel_quit() },
+      );
+      false
     }
 
     /// The alert block's last answer, as its line shows it.
@@ -2257,6 +2322,55 @@ mod pages {
             }
 
             ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
+          }),
+
+          // The gallery's window asks before it closes while the switch is on ([Gallery::closing]).
+          "Close request" => Self::variants(ui, Shown::Alone, |ui| {
+            // The gallery hears `Event::CloseRequest if self.unsaved => { self.asking_close =
+            // true; true }`, and on every page `alert.show(ui, &mut self.asking_close)` asks,
+            // Don't Save then `ui.window().close()` ([Gallery::ask_close]).
+            let t = ui.theme();
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.toggle(&mut self.unsaved, "Unsaved changes");
+              let said = match self.unsaved {
+                true => "Closing the window asks first",
+                false => "The window closes at once",
+              };
+
+              ui.text(said, t.muted().nowrap());
+            });
+          }),
+
+          // The app's answer to a quit, set from the main thread as the switches change.
+          "Quit request" => Self::variants(ui, Shown::Alone, |ui| {
+            // Asking, `quit_request` shows `main.alert(alert, |main, a| …)` and answers false,
+            // then `main.quit()` or `main.cancel_quit()`.
+            let (ask, warn) = (self.ask_quit, self.warn_quit);
+            ui.col(Style::new().gap(10.0), |ui| {
+              ui.toggle(&mut self.ask_quit, "Ask before quitting");
+              ui.toggle(&mut self.warn_quit, "Warn before quitting (press Quit's key twice)");
+            });
+
+            if self.ask_quit != ask {
+              let ask = self.ask_quit;
+              self.on_main(move |main| main.on_quit_request(move |main| quit_request(main, ask)));
+            }
+
+            if self.warn_quit != warn {
+              let on = self.warn_quit;
+              self.on_main(move |main| main.set_warn_before_quitting(on));
+            }
+          }),
+
+          "Frame autosave" => Self::variants(ui, Shown::Alone, |ui| {
+            // The gallery opens with `Config::new("Gallery", w, h)
+            // .frame_autosave_name("gallery").default_position(UnitPoint::TOP)`: where it was,
+            // else at the top of the main display.
+            let t = ui.theme();
+            ui.col(Style::new().gap(6.0), |ui| {
+              ui.text("Move, resize or zoom the gallery, then open it again:", t.label());
+              ui.text("it comes back as it was, on the same display.", t.label());
+            });
           }),
 
           // The gallery's own window: its title follows the field, the buttons ask the OS, and
@@ -2831,11 +2945,11 @@ use nimbo::activity::Activity;
 use nimbo::desktop::{self, DocumentType, Launcher};
 use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
-use nimbo::system::Change;
+use nimbo::system::{Change, Display};
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
-  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy,
-  Selection, Style, Tag, TextStyle, Ui, UserAttentionType, WindowId, grow, px,
+  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Rect,
+  Selection, Style, Tag, TextStyle, Ui, UnitPoint, UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -2939,6 +3053,12 @@ pub struct Gallery {
   pub proxy: Option<Proxy>,
   /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
   pub unread: u32,
+  /// The close request block's: the gallery has unsaved changes, and asks before it closes.
+  pub unsaved: bool,
+  pub asking_close: bool,
+  /// The quit request block's: the gallery asks before it quits, and warns on ⌘Q's first press.
+  pub ask_quit: bool,
+  pub warn_quit: bool,
   /// The alert block's: its alert asks, the last answer.
   pub closing: bool,
   pub closed: Option<AlertAnswer<Close>>,
@@ -3054,6 +3174,10 @@ impl Default for Gallery {
       asked: None,
       proxy: None,
       unread: 0,
+      unsaved: false,
+      asking_close: false,
+      ask_quit: false,
+      warn_quit: false,
       closing: false,
       closed: None,
       window: None,
@@ -3156,6 +3280,12 @@ impl App for Gallery {
       return true;
     }
 
+    // The close request block's unsaved changes: the window stays and asks ([Gallery::closing]).
+    if *ev == Event::CloseRequest && self.unsaved {
+      self.asking_close = true;
+      return true;
+    }
+
     self.page == CANVAS && self.pad_event(cx, ev)
   }
 
@@ -3163,6 +3293,7 @@ impl App for Gallery {
     // The system's look and the shell's tips, whatever a block set last frame.
     ui.follow_system();
     ui.set_environment::<&dyn HelpStyle>(None);
+    self.ask_close(ui);
     let t = ui.theme();
     if self.only {
       ui.fit_window_height(WIDTH, 1.0, 900.0);
@@ -3277,6 +3408,9 @@ fn main() {
   let app = Gallery::on(page.unwrap_or(0), only);
   let (w, h) = if only { (WIDTH, 300.0) } else { WINDOW };
   let cfg = Config::new("Gallery", w, h).localizations(&[("ru", RU)]);
+  // Where it was, else at the top: not for one block alone, opened for its picture.
+  let cfg =
+    if only { cfg } else { cfg.frame_autosave_name("gallery").default_position(UnitPoint::TOP) };
   example::run_with(cfg, app, rest, stage, |main, w| {
     let id = w.id();
     main.set_commands(&Gallery::menu_bar(), move |main, a| chosen(main, id, a));
@@ -3333,6 +3467,26 @@ fn opened(main: &mut Main, id: WindowId, items: Vec<Opened>) {
 
 /// Runs the menu bar's action `a` on the gallery in window `id`; while the window is busy (a
 /// nested loop), from the main loop once it is free.
+/// The displays block's laptop screen, its menu bar above its windows.
+fn laptop() -> Display {
+  let mut d = Display::default();
+  d.name = "Built-in Retina Display".into();
+  (d.frame, d.visible_frame) =
+    (Rect::new(0.0, 0.0, 1512.0, 982.0), Rect::new(0.0, 33.0, 1512.0, 949.0));
+  d.scale = 2.0;
+  d
+}
+
+/// The displays block's monitor, to the laptop's left and higher.
+fn monitor() -> Display {
+  let mut d = Display::default();
+  d.name = "DELL U2720Q".into();
+  (d.frame, d.visible_frame) =
+    (Rect::new(-2560.0, -458.0, 2560.0, 1440.0), Rect::new(-2560.0, -458.0, 2560.0, 1440.0));
+  d.scale = 1.0;
+  d
+}
+
 fn chosen(main: &mut Main, id: WindowId, a: Track) {
   let Some(w) = main.window::<Gallery>(id) else { return };
   if w.with(|g| g.chose(a)).is_none() {
@@ -3483,6 +3637,11 @@ pub fn stage(h: &mut Harness<Gallery>) {
         h.wait(Duration::from_secs_f32(after));
         h.event(Event::System(change));
       }
+    }
+    // The harness reads no displays: a laptop's screen with a monitor to its left.
+    Some("Displays") => {
+      h.app_mut().system.list = || vec![laptop(), monitor()];
+      h.app_mut().system.read_all();
     }
     Some("Time and relative date") => h.app_mut().now = DateTime::new(START, 9, 41, 5),
     _ => {}

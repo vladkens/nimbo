@@ -767,7 +767,7 @@ PLACES = {
     "ui": "ui",
     "ui/behavior": "headless",
     **{f"ui/{x}": "styled" for x in ("containers", "dialog.rs", "form.rs", "theme.rs", "widgets")},
-    **{x: "shell" for x in ("app.rs", "shell.rs", "tray", "platform")},
+    **{x: "shell" for x in ("app.rs", "frame_autosave.rs", "shell.rs", "tray", "platform")},
     "harness.rs": "harness",
     "harness": "harness",
     "lib.rs": "root",
@@ -785,12 +785,14 @@ PLACES = {
         for os, names in (
             (
                 "linux",
-                "activity autostart datactl desktop focus grab hardware hotkey input_source instance",
+                "activity autostart datactl desktop displays focus grab hardware hotkey input_source",
             ),
-            ("linux", "keychain network open paste post remote session toplevel uninstall vkbd wl write"),
-            ("macos", "activity autostart desktop focus hardware hotkey hotkey/carbon"),
+            ("linux", "instance keychain network open paste post remote session toplevel uninstall"),
+            ("linux", "vkbd wl write"),
+            ("macos", "activity autostart desktop displays focus hardware hotkey hotkey/carbon"),
             ("macos", "input_source keychain network open paste permissions post session uninstall"),
-            ("windows", "activity autostart desktop focus hardware hotkey input_source instance"),
+            ("windows", "activity autostart desktop displays focus hardware hotkey input_source"),
+            ("windows", "instance"),
             ("windows", "keychain network open paste post session uninstall"),
         )
         for x in (f"{n}.rs" for n in names.split())

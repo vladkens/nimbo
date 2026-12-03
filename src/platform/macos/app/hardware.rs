@@ -4,7 +4,7 @@
 //! properties) and the lid (IOPMrootDomain's `AppleClamshellState`, absent on a desktop), and
 //! their changes ([crate::system]): CoreAudio's property listeners on the system object and
 //! IOPMrootDomain's clamshell message; the input source's in [input_source], the session's in
-//! [session] and the network's in [network]. Declared by hand: the
+//! [session], the network's in [network] and the displays' in [displays]. Declared by hand: the
 //! objc2 crates for them would add crates for a few calls, and AppKit loads both frameworks anyway.
 //! Constants from MacOSX.sdk 27.0 (`AudioHardware.h`, `IOKitLib.h`, `pwr_mgt/IOPM.h`), read
 //! 2026-10-30.
@@ -18,9 +18,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType};
 
+pub use super::displays::displays;
 pub use super::network::online;
 pub use super::session::screen_locked;
-use super::{input_source, network, session};
+use super::{displays, input_source, network, session};
 use crate::hardware;
 use crate::hardware::Transport;
 use crate::system::{Change, notice, refused};
@@ -193,6 +194,7 @@ pub fn watch(kind: Change) -> Result<(), String> {
     Change::InputSource => return input_source::watch(),
     Change::Sleep | Change::Wake | Change::ScreenLock => return session::watch(kind),
     Change::Network => return network::watch(),
+    Change::Displays => return displays::watch(),
     _ => {}
   }
 
@@ -236,6 +238,7 @@ fn watch_lid() -> Result<(), String> {
 pub fn unwatch() {
   input_source::unwatch();
   session::unwatch();
+  displays::unwatch();
 
   // Nothing was added without the queue: none made for the loop's end.
   let Some(audio) = QUEUE.get() else { return unwatch_lid() };

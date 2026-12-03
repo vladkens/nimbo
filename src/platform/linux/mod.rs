@@ -58,7 +58,7 @@ use super::points;
 use crate::app::{App, Clock, Event, Runtime};
 use crate::cpu::Renderer;
 use crate::scene::{Point, Size};
-use crate::shell::token as activation_token;
+use crate::shell::{close_requested, token as activation_token};
 use crate::ui::Cursor;
 use crate::{Anchor, Config};
 
@@ -1020,10 +1020,13 @@ unsafe extern "C" fn on_event(area: P, ev: P, data: P) -> c_int {
   as_window(id_of(data), || unsafe { input::on_event(area, ev, null_mut()) })
 }
 
-/// The window's close button: it closes through the shell (its close callback runs), destroyed
-/// after this callback.
+/// The window's close button: unless the app keeps the window, it closes through the shell (its
+/// close callback runs), destroyed after this callback.
 unsafe extern "C" fn on_delete(_: P, _: P, data: P) -> c_int {
-  shell::close(id_of(data));
+  if close_requested(id_of(data)) {
+    shell::close(id_of(data));
+  }
+
   TRUE
 }
 

@@ -13,10 +13,12 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::super::app::menu::popup;
 use super::super::input::{button, flags_mods};
+use super::super::shell::id_of;
 use super::super::{alert, files, overlay, panel};
 use super::View;
 use crate::app::Event;
 use crate::scene::{Point, Size};
+use crate::shell::close_later;
 use crate::window::{Control, WindowState};
 
 impl View {
@@ -45,6 +47,13 @@ impl View {
       _ => return,
     };
 
+    // Closed once the rest is done, from the loop.
+    if asked.contains(&Control::Close)
+      && let Some(id) = id_of(&window)
+    {
+      close_later(id);
+    }
+
     let overlay = self.ivars().overlay.get().is_some();
     for c in asked {
       let s = state(&window);
@@ -56,7 +65,7 @@ impl View {
           self.wake();
         }
         Control::Center if placed => window.center(),
-        Control::Position(at) if placed => {
+        Control::Position(at) | Control::Place(at, _) if placed => {
           window.setFrameTopLeftPoint(NSPoint::new(at.x as f64, top(&window) - at.y as f64))
         }
         Control::Minimize if !overlay => window.miniaturize(None),

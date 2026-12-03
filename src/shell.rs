@@ -17,11 +17,12 @@ use std::io;
 use std::marker::PhantomData;
 use std::mem::replace;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::geom::Point;
 pub use crate::info::{AppInfo, Presence};
 use crate::instance::{Instance, Message, OPEN, QUIT};
+use crate::keys::Shortcut;
 use crate::locale::{self, Locale, Localizations};
 #[cfg(doc)]
 use crate::open::OPEN_ARG;
@@ -35,8 +36,8 @@ pub use crate::window::Anchor;
 use crate::window::WindowControl;
 use crate::window::{Control, WindowState};
 use crate::{
-  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, paste, paths,
-  runloop,
+  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, frame_autosave,
+  paste, paths, runloop, t,
 };
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
@@ -47,7 +48,8 @@ use crate::{
 /// The app's cleanup goes into [Main::on_quit], not after `app`: when the system quits the app
 /// (macOS: the Dock's Quit, logout, all `terminate:`; Windows: the session ends), the hook runs
 /// from the loop and the process exits after it, so `app` does not return. After [Main::quit]
-/// the hook runs once the loop has stopped, then `app` returns.
+/// the hook runs once the loop has stopped, then `app` returns, as it does at Linux's session end
+/// and on SIGTERM.
 pub fn app(info: AppInfo, start: impl FnOnce(&mut Main)) {
   defaults::start(paths::config_dir(info.id).join("settings.json"));
   running(|| {
@@ -75,6 +77,7 @@ type OnReopen = Box<dyn FnMut(&mut Main)>;
 type OnOpen = Box<dyn FnMut(&mut Main, &[Opened])>;
 type OnMessage = Box<dyn FnMut(&mut Main, &Message)>;
 type OnChange = Box<dyn FnMut(&mut Main, Change)>;
+type OnQuitRequest = Box<dyn FnMut(&mut Main) -> bool>;
 /// A system alert's answer with no window: the number of the button chosen, or none, and the
 /// check box.
 pub(crate) type OnAlert = Box<dyn FnOnce(Option<usize>, bool)>;
@@ -84,7 +87,8 @@ pub(crate) type OnAlert = Box<dyn FnOnce(Option<usize>, bool)>;
 /// whether it runs, the instance served with its handler, the messages that came while one runs,
 /// the activation token of the one it handles (and whether a window used it), the hook of the
 /// system's changes and those that came meanwhile, the app icon's count, the alerts with no window
-/// waiting to show, and the answer to the menu bar's items with those chosen while it runs.
+/// waiting to show, the answer to the menu bar's items with those chosen while it runs, and the
+/// answer to a quit asked for with the press-twice guard's state.
 #[derive(Default)]
 struct Hooks {
   windows: Vec<(u64, TypeId, Option<OnMain>)>,
@@ -104,6 +108,12 @@ struct Hooks {
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
   chosen: Option<OnChosen>,
   picked: Option<VecDeque<usize>>,
+  /// [Main::on_quit_request]'s hook, and whether it runs now.
+  quit_request: Option<OnQuitRequest>,
+  asking: bool,
+  /// [Main::set_warn_before_quitting], and until when a first press waits for the second.
+  warn: bool,
+  pressed: Option<Instant>,
 }
 
 thread_local! {
@@ -145,6 +155,7 @@ fn windows() -> Vec<u64> {
 /// Window `id` closes: it is no longer open, and its close callback is given back, for the
 /// platform to run once it has let the window go.
 pub(crate) fn closed(id: u64) -> Option<OnMain> {
+  frame_autosave::closed(id);
   hooks(|h| {
     let i = h.windows.iter().position(|w| w.0 == id)?;
     h.windows.remove(i).2
@@ -328,6 +339,107 @@ fn show_alert() {
   }
 }
 
+/// The app is asked to quit, by the user or the system: whether it may now, as its hook answers
+/// ([Main::on_quit_request]); yes with none. Asked again while the hook runs (a nested loop up the
+/// stack, its question showing), no: the first answer goes for both.
+pub(crate) fn quit_requested() -> bool {
+  if hooks(|h| replace(&mut h.asking, true)) {
+    return false;
+  }
+
+  let yes = match hooks(|h| h.quit_request.take()) {
+    Some(mut f) => {
+      let yes = f(&mut Main::here());
+      // Kept unless it set another.
+      hooks(|h| _ = h.quit_request.get_or_insert(f));
+      yes
+    }
+    None => true,
+  };
+
+  hooks(|h| h.asking = false);
+  yes
+}
+
+/// How long the press-twice hint shows, and the second press may come.
+const WARN: Duration = Duration::from_millis(1500);
+
+/// The menu bar's Quit chosen, by its key or not (the platform drops autorepeats), window `on` the
+/// key one: with [Main::set_warn_before_quitting], the key's first press only shows the hint; else
+/// the hook answers ([quit_requested]), then the app quits.
+pub(crate) fn quit_chosen(on: Option<u64>, key: bool) {
+  if key && !pressed_again(Instant::now()) {
+    return hint(on);
+  }
+
+  if quit_requested() {
+    imp::quit();
+  }
+}
+
+/// Whether a press of Quit's key at `now` quits: with the warning on, only a second press within
+/// [WARN] of the first, which starts the wait.
+fn pressed_again(now: Instant) -> bool {
+  hooks(|h| match h.pressed.take() {
+    _ if !h.warn => true,
+    Some(until) if now < until => true,
+    _ => {
+      h.pressed = Some(now + WARN);
+      false
+    }
+  })
+}
+
+/// The overlay the hint shows on with no window: a HUD in the middle of the screen with the
+/// pointer, transparent but for the hint.
+const HUD: Config = Config::new("", 480.0, 120.0).overlay(Anchor::Center);
+
+/// The app of [HUD]'s window: the runtime draws the hint over its empty view.
+struct Hud;
+
+impl App for Hud {}
+
+/// The press-twice hint over window `on`, or with none (macOS, where the menu bar stays) over an
+/// overlay of its own, which closes as the hint goes.
+fn hint(on: Option<u64>) {
+  let shortcut = Shortcut::char('q').cmd().label();
+  let text = t!("Press {shortcut} again to quit", shortcut);
+  let id = on.unwrap_or_else(|| {
+    let id = Main::here().open(&HUD, Hud).id.0;
+    post(WARN, Box::new(move || imp::close(id)));
+    id
+  });
+  imp::control(id, Control::Hint(text, WARN));
+}
+
+/// The user or the system asks to close window `id` ([Event::CloseRequest]): whether it closes
+/// now. While its runtime is busy up the stack it stays open and is asked again after [RETRY],
+/// closing then unless its app keeps it.
+pub(crate) fn close_requested(id: u64) -> bool {
+  ask_close(id, imp::send, post, imp::close)
+}
+
+/// [close_requested] with the platform's `send`, the loop's `post` and the platform's `close`.
+fn ask_close(id: u64, send: SendFn, post: PostFn, close: fn(u64)) -> bool {
+  let Some(used) = send(id, Event::CloseRequest) else {
+    let again = move || {
+      if is_open(id) && ask_close(id, send, post, close) {
+        close(id);
+      }
+    };
+    post(RETRY, Box::new(again));
+    return false;
+  };
+
+  !used
+}
+
+/// Closes window `id` from the loop, once the event or frame that asked is done
+/// ([crate::WindowControl::close]).
+pub(crate) fn close_later(id: u64) {
+  post(Duration::ZERO, Box::new(move || imp::close(id)));
+}
+
 /// The activation token of the message being handled, for a window that shows or comes to the
 /// front meanwhile: used by it.
 #[cfg_attr(
@@ -391,7 +503,27 @@ impl Main {
   /// [hidden](Config::hidden).
   pub fn open<A: App + 'static>(&mut self, cfg: &Config, app: A) -> Window<A> {
     locale::provide(cfg.localizations);
-    let id = imp::open(cfg, Box::new(app), TypeId::of::<A>());
+    let (place, autosave) = frame_autosave::open(cfg);
+    // Placed before it shows.
+    let hidden = Config { hidden: cfg.hidden || place.is_some(), ..*cfg };
+    let id = imp::open(&hidden, Box::new(app), TypeId::of::<A>());
+    if let Some(p) = place {
+      imp::control(id, Control::Frame(p.at, p.size, p.zoomed, p.scale));
+    }
+
+    if let Some(name) = autosave {
+      frame_autosave::opened(name, id);
+      imp::control(id, Control::Autosave(name));
+    }
+
+    // Zoomed, it shows from the loop: a menu bar the app sets next takes its room in the frame
+    // it comes back to before the window manager keeps that frame (X11's, as it maps).
+    match place {
+      Some(p) if p.zoomed && !cfg.hidden => post(Duration::ZERO, Box::new(move || imp::front(id))),
+      Some(_) if !cfg.hidden => imp::front(id),
+      _ => {}
+    }
+
     Window::new(WindowId(id))
   }
 
@@ -557,6 +689,8 @@ impl Main {
   }
 
   /// Closes the windows and ends the loop once the work already queued is done: [app] returns.
+  /// Never asks ([Main::on_quit_request]): it is also the yes to a quit the hook held, and the
+  /// system's quit that waits for it goes on (macOS: the logout; there `app` doesn't return).
   pub fn quit(&mut self) {
     imp::quit();
   }
@@ -571,9 +705,42 @@ impl Main {
 
   /// `f` runs once as the app ends, before its windows close (replacing an earlier one): after
   /// [Main::quit] once the loop has stopped, or on a quit the system asks for, after which the
-  /// process exits (see [app]). The place for the app's cleanup.
+  /// process exits (see [app]); once the quit is decided, as AppKit's `applicationWillTerminate`
+  /// ([Main::on_quit_request] decides). The place for the app's cleanup.
   pub fn on_quit(&mut self, f: impl FnOnce(&mut Main) + 'static) {
     hooks(|h| h.quit = Some(Box::new(f)));
+  }
+
+  /// `f` answers whether the app may quit when the user or the system asks, before anything
+  /// closes (replacing an earlier one), as AppKit's `applicationShouldTerminate(_:)`: the menu
+  /// bar's Quit and its key, the Dock's Quit, a logout or shutdown where the OS asks (macOS;
+  /// Windows from a visible window; Linux through the portal's session monitor, GNOME's, for a
+  /// logout it doesn't confirm itself: one confirmed in its dialog goes on regardless). True
+  /// quits now; false holds the quit, as `.terminateLater`: the app asks its question (an
+  /// [Main::alert] about unsaved work), then answers with [Main::quit] to go on or
+  /// [Main::cancel_quit] to stay. Asked once for a quit, not per window; with none the app
+  /// quits. Not asked for [Main::quit], the tray's own items or a session's end that can't wait
+  /// (Windows' critical one, SIGTERM): [Main::on_quit] runs then.
+  pub fn on_quit_request(&mut self, f: impl FnMut(&mut Main) -> bool + 'static) {
+    hooks(|h| h.quit_request = Some(Box::new(f)));
+    imp::ask_at_session_end();
+  }
+
+  /// Answers a quit the hook held ([Main::on_quit_request]) with no: the app stays, and the
+  /// system's quit that waits for it is cancelled (macOS the logout, as "… cancelled logout";
+  /// Windows the block on the session's end lifted, Linux the portal's inhibitor let go, their
+  /// own screens left for the user to cancel). Nothing when no quit is held.
+  pub fn cancel_quit(&mut self) {
+    imp::cancel_quit();
+  }
+
+  /// Chrome's "Warn Before Quitting", by pressing twice: the first press of the Quit item's
+  /// key shows "Press ⌘Q again to quit" over the key window (macOS with none, over the screen)
+  /// for 1.5 s and quits nothing; a second press within that goes on as a quit
+  /// ([Main::on_quit_request]). A click on Quit, the Dock's Quit and the system's quits are never
+  /// held, nor is an autorepeat taken for a press. Off by default; Windows' Exit has no key.
+  pub fn set_warn_before_quitting(&mut self, on: bool) {
+    hooks(|h| (h.warn, h.pressed) = (on, None));
   }
 
   /// The system asked the app to quit: [Main::on_quit]'s hook runs next and the process exits.
@@ -1055,6 +1222,62 @@ mod tests {
 
     assert_eq!(SEEN.take(), ["Some(3)", "None", "Some(12)"]);
     assert_eq!(hooks(|h| h.badge), Some(12));
+    HOOKS.take();
+  }
+
+  /// With no hook the app quits; the hook's answer goes, and a quit asked while it runs (a nested
+  /// loop up the stack) is held without asking it again.
+  #[test]
+  fn the_hook_answers_a_quit_once_at_a_time() {
+    assert!(quit_requested());
+    let hook = |_: &mut Main| {
+      seen("asked");
+      quit_requested()
+    };
+    hooks(|h| h.quit_request = Some(Box::new(hook)));
+    assert!(!quit_requested(), "no: the one inside was held");
+    assert_eq!(SEEN.take(), ["asked"]);
+    hooks(|h| h.quit_request = Some(Box::new(|_| true)));
+    assert!(quit_requested());
+    HOOKS.take();
+  }
+
+  /// Off, every press quits; on, a press only quits within [WARN] of the one before, which a
+  /// press after that starts again.
+  #[test]
+  fn quit_s_key_goes_on_when_pressed_twice() {
+    let t0 = Instant::now();
+    assert!(pressed_again(t0) && pressed_again(t0));
+    Main::here().set_warn_before_quitting(true);
+    let at = |ms| t0 + Duration::from_millis(ms);
+    assert!(!pressed_again(at(0)));
+    assert!(pressed_again(at(1400)));
+    assert!(!pressed_again(at(2000)), "the wait ended with the quit");
+    assert!(!pressed_again(at(3600)), "too late: a first press again");
+    assert!(pressed_again(at(3700)));
+    HOOKS.take();
+  }
+
+  /// An unused request closes the window, a used one keeps it; a busy window is asked again after
+  /// [RETRY] and closed then, unless it closed meanwhile.
+  #[test]
+  fn a_close_request_the_app_can_refuse() {
+    two_windows();
+    assert!(ask_close(1, |_, _| Some(false), post_later, |_| {}));
+    assert!(!ask_close(1, |_, _| Some(true), post_later, |_| {}));
+
+    BUSY.set(1);
+    let close = |id| seen(format!("close {id}"));
+    let send = |id, ev| send_busy(id, ev).map(|_| false);
+    assert!(!ask_close(2, send, post_later, close));
+    assert_eq!(run_posted(), [RETRY]);
+    assert_eq!(SEEN.take(), ["2 CloseRequest", "2 CloseRequest", "close 2"]);
+
+    BUSY.set(1);
+    assert!(!ask_close(2, send, post_later, close));
+    closed(2);
+    run_posted();
+    assert_eq!(SEEN.take(), ["2 CloseRequest"], "closed meanwhile: not asked again");
     HOOKS.take();
   }
 

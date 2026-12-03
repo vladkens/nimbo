@@ -22,6 +22,7 @@ use super::{
 use crate::Anchor;
 use crate::app::Event;
 use crate::scene::{Point, Size};
+use crate::shell::close_later;
 use crate::window::{Control, WindowState};
 
 fns!(Gtk {
@@ -134,7 +135,7 @@ impl Win {
           Control::Center if placed => {
             overlay::place(self.window, self.rt.size, Anchor::Center, false, self.zoom)
           }
-          Control::Position(at) if placed => {
+          Control::Position(at) | Control::Place(at, _) if placed => {
             let (x, y) = ((at.x * self.zoom).round(), (at.y * self.zoom).round());
             (ours.gtk_window_move)(self.window, x as c_int, y as c_int);
           }
@@ -147,6 +148,7 @@ impl Win {
             true => (ours.gtk_window_unfullscreen)(self.window),
             false => (ours.gtk_window_fullscreen)(self.window),
           },
+          Control::Close => close_later(self.id),
           _ => {}
         }
       }

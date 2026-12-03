@@ -4,7 +4,8 @@
 //! platform's windows by handle, and a hidden top-level window of the shell's own (never shown,
 //! out of the taskbar) that runs posted work ([post]: a message carrying the boxed closure, or a
 //! timer for a delay), takes the tray's callbacks and the broadcasts only top-level windows get:
-//! the session ending (`WM_ENDSESSION`, which runs the quit hook and exits), `TaskbarCreated`
+//! the session ending (`WM_QUERYENDSESSION`, which asks the app ([query_end]), and
+//! `WM_ENDSESSION`, which runs the quit hook and exits), `TaskbarCreated`
 //! (Explorer restarted: the tray icons are added again) and colour changes (the icons retinted,
 //! the menus' mode refreshed: [settings::menus_follow]);
 //! the lid's power setting while it is watched ([hardware]), sleep and wake, and the session's
@@ -17,7 +18,7 @@
 //! (the reopen hook never runs yet).
 
 use std::any::TypeId;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -25,6 +26,7 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::POWERBROADCAST_SETTING;
+use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -33,15 +35,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
-use super::super::{Timer, create, panel, run_loop, settings, show_overlay, wide, with_window};
-use super::{badge, bar, hardware, host, paste, session, tray};
+use super::super::{
+  Timer, control, create, panel, run_loop, settings, show_overlay, wide, with_window,
+};
+use super::{badge, bar, displays, hardware, host, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
 use crate::tray::window;
 use crate::window::{Control, WindowState};
-use crate::{Config, shell};
+use crate::{Config, shell, t};
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -151,6 +155,7 @@ pub fn overlay_takes_focus() -> bool {
 }
 
 pub fn quit() {
+  unblock();
   let looping = shell(|s| !std::mem::replace(&mut s.quitting, true) && s.looping);
   if looping {
     unsafe { PostQuitMessage(0) };
@@ -248,6 +253,7 @@ fn later(delay: Duration, f: Job) {
 /// The shell's window: posted work, delays, the tray, the app coming to the front, power and the
 /// session, colour changes.
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+  displays::changed(msg, wp);
   match msg {
     WM_POST => {
       // SAFETY: `post` boxed it for this message, which is taken once.
@@ -307,8 +313,13 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
       0
     }
 
-    WM_QUERYENDSESSION => 1,
-    WM_ENDSESSION if wp != 0 => {
+    WM_QUERYENDSESSION => query_end(lp),
+    WM_ENDSESSION if wp == 0 => {
+      unblock();
+      0
+    }
+
+    WM_ENDSESSION => {
       // The session ends: the process may be ended at any moment after this returns.
       shell(|s| s.terminating = true);
       shell::finish(close);
@@ -329,6 +340,54 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
   }
 }
+
+// MARK: The session's end
+
+thread_local! {
+  /// The window that says why the app holds the session's end, while it does.
+  static HELD: Cell<HWND> = const { Cell::new(null_mut()) };
+}
+
+/// `WM_QUERYENDSESSION` with `lp`'s flags: whether the session may end, as the app's hook answers
+/// ([crate::Main::on_quit_request]), once per end. Held, the app's first visible window says why
+/// (`ShutdownBlockReasonCreate`) and Windows lists the app on its screen of those that keep it
+/// from signing out or shutting down, with its button to go on anyway. An app with no visible
+/// window can't hold it (Windows ends it anyway), nor can any a critical end: not asked then.
+fn query_end(lp: LPARAM) -> LRESULT {
+  if !HELD.get().is_null() {
+    return 0;
+  }
+
+  let shown = |&(_, h): &(u64, HWND)| unsafe { IsWindowVisible(h) } != 0;
+  let Some((_, hwnd)) = shell(|s| s.windows.iter().copied().find(shown)) else { return 1 };
+  if lp as u32 & ENDSESSION_CRITICAL != 0 || shell::quit_requested() {
+    return 1;
+  }
+
+  let name = name();
+  let why = t!("{name} is asking a question before it quits", name);
+  unsafe { ShutdownBlockReasonCreate(hwnd, wide(&why).as_ptr()) };
+  HELD.set(hwnd);
+  0
+}
+
+/// The app answered the end it held ([quit], [cancel_quit]), or the end was cancelled: the block
+/// goes; once the app quits, Windows goes on by itself.
+fn unblock() {
+  let hwnd = HELD.replace(null_mut());
+  if !hwnd.is_null() {
+    unsafe { ShutdownBlockReasonDestroy(hwnd) };
+  }
+}
+
+/// A quit the app held: the session's end it held is let go, the screen that lists the app left
+/// for the user to cancel.
+pub fn cancel_quit() {
+  unblock();
+}
+
+/// Windows asks at every session's end: nothing to set up.
+pub fn ask_at_session_end() {}
 
 // MARK: Windows
 
@@ -374,7 +433,12 @@ pub fn front(id: u64) {
     return panel::show(hwnd);
   }
 
-  let show = if unsafe { IsIconic(hwnd) } != 0 { SW_RESTORE } else { SW_SHOW };
+  let show = match () {
+    _ if unsafe { IsIconic(hwnd) } != 0 => SW_RESTORE,
+    _ if control::shows_zoomed(hwnd) => SW_SHOWMAXIMIZED,
+    _ => SW_SHOW,
+  };
+
   super::super::shown(hwnd);
   unsafe {
     ShowWindow(hwnd, show);
@@ -399,6 +463,8 @@ pub fn close(id: u64) {
 /// Window `hwnd` was destroyed: its entry goes, then its close callback runs. Nothing for a
 /// window the shell didn't open.
 pub(in super::super) fn destroyed(hwnd: HWND) {
+  // A zoom asked while hidden goes with it, not to a window that gets its handle next.
+  control::shows_zoomed(hwnd);
   let id = shell(|s| {
     let i = s.windows.iter().position(|w| w.1 == hwnd)?;
     Some(s.windows.remove(i).0)
@@ -426,7 +492,7 @@ pub fn control(id: u64, c: Control) {
   with_window(hwnd, |w| c.take().map(|c| w.rt.control(c)));
   match c {
     Some(c) => post(Duration::from_millis(16), Box::new(move || control(id, c))),
-    None => _ = super::super::control::apply(hwnd),
+    None => _ = super::super::control::apply_resize(hwnd) | super::super::control::apply(hwnd),
   }
 }
 

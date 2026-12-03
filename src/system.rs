@@ -63,18 +63,23 @@
 //! | macOS | `NSWorkspace`'s `willSleep`, `didWake` | `com.apple.screenIsLocked`, `NSWorkspace`'s session resigned; `CGSessionCopyCurrentDictionary` | `NWPathMonitor` |
 //! | Windows | `WM_POWERBROADCAST`'s `PBT_APMSUSPEND`, `PBT_APMRESUME*` | `WTSRegisterSessionNotification`; `WTSSessionInfoEx` | `INetworkListManagerEvents` |
 //! | Linux | logind's `PrepareForSleep`, a delay inhibitor held | logind's `LockedHint`, else the screensaver's `ActiveChanged` | GIO's `GNetworkMonitor` (netlink, NetworkManager or the portal) |
+//!
+//! The displays ([displays]): macOS `NSApplicationDidChangeScreenParametersNotification`, Windows
+//! `WM_DISPLAYCHANGE` and `WM_SETTINGCHANGE` of the work area, Linux GdkScreen's
+//! `monitors-changed` and `size-changed`.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::geom::Rect;
 use crate::platform::hardware as imp;
 #[cfg(doc)]
 use crate::{App, Event, Main};
 use crate::{platform, runloop};
 
-/// A kind of change in the system: what to read again, or a moment (sleep, wake). More kinds come
-/// (displays), so a `match` on it keeps a `_` arm.
+/// A kind of change in the system: what to read again, or a moment (sleep, wake). More kinds may
+/// come, so a `match` on it keeps a `_` arm.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Change {
@@ -100,6 +105,9 @@ pub enum Change {
   ScreenLock,
   /// The network went down or came back ([online]).
   Network,
+  /// A display came or went, or was rearranged, resized or rescaled, or its visible frame
+  /// changed (the Dock or the taskbar moved) ([displays]).
+  Displays,
 }
 
 /// A state the OS tells, kept to notice only when it flips.
@@ -137,6 +145,7 @@ impl Change {
     Change::Wake,
     Change::ScreenLock,
     Change::Network,
+    Change::Displays,
   ];
 
   fn bit(self) -> u32 {
@@ -388,6 +397,36 @@ pub fn online() -> bool {
   imp::online()
 }
 
+/// A display as the OS lays it out ([displays]), as AppKit's `NSScreen`; `Default` for a test's
+/// own, its fields set one by one.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Display {
+  /// As the OS names it: `DELL U2720Q`, `Built-in Retina Display`.
+  pub name: String,
+  /// In points from the primary display's top-left corner, y down, as
+  /// [crate::WindowState::position] has a window's place.
+  pub frame: Rect,
+  /// The frame less the menu bar, the Dock, the taskbar and the panels: where windows go.
+  pub visible_frame: Rect,
+  /// Pixels per point.
+  pub scale: f32,
+}
+
+/// The displays now, the primary first (its frame's corner at 0, 0), as AppKit's
+/// `NSScreen.screens`; [Change::Displays] tells their changes. On the main thread while the app
+/// runs, empty elsewhere. Windows gives each monitor's rects in pixels over its own scale, as a
+/// window's place on it is told, so monitors of different scales may leave a gap or overlap;
+/// Linux's frames are X11's root window's, whose corner the primary may not be at, its scale
+/// GTK 3's whole number times the desktop's text scale, and Wayland tells no primary (GDK's
+/// first comes first) nor panels, so the visible frame is the frame.
+pub fn displays() -> Vec<Display> {
+  match platform::shell::is_main() {
+    true => imp::displays(),
+    false => Vec::new(),
+  }
+}
+
 /// Watches each of `kinds` not watched yet, on the main thread; `Err` names those the OS
 /// refused, the rest watched.
 pub(crate) fn watch(kinds: &[Change], deliver: fn(Change)) -> Result<(), String> {
@@ -451,6 +490,22 @@ mod tests {
   use super::*;
 
   const MS: u64 = 1_000_000;
+
+  /// Off the main thread, where AppKit and GDK can't be asked, there are none.
+  #[test]
+  fn no_displays_off_the_main_thread() {
+    assert_eq!(std::thread::spawn(displays).join().unwrap(), []);
+  }
+
+  /// A burst of display changes (a monitor plugged: a mode set, then the arrangement) is one.
+  #[test]
+  fn display_changes_come_as_one() {
+    let w = watcher(&[Change::Displays]);
+    assert!(w.notice(Change::Displays, 0));
+    assert!(!w.notice(Change::Displays, 100 * MS));
+    assert_eq!(w.take(200 * MS), (vec![], Some(Duration::from_millis(150))));
+    assert_eq!(w.take(350 * MS).0, [Change::Displays]);
+  }
 
   /// [Change::ALL] in the enum's order: a kind's index is its bit and its slot.
   #[test]

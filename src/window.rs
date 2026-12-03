@@ -6,10 +6,12 @@
 //! tells it ([WindowState]).
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::geom::{Point, Rect, Size};
 use crate::locale::Localizations;
 use crate::png::Png;
+use crate::ui::UnitPoint;
 #[cfg(doc)]
 use crate::{AppInfo, Cx, Event, Main, Ui, Window, locale};
 
@@ -101,6 +103,10 @@ pub struct Config {
   pub(crate) localizations: Localizations,
   /// A tray window and its icon's frame ([Config::tray_window]); `None` for any other.
   pub(crate) tray: Option<Rect>,
+  /// The name its frame is kept under ([Config::frame_autosave_name]).
+  pub(crate) autosave: Option<&'static str>,
+  /// Where it opens with no frame kept ([Config::default_position]); `None` centres it.
+  pub(crate) position: Option<UnitPoint>,
 }
 
 impl Config {
@@ -123,6 +129,8 @@ impl Config {
       png_icon: None,
       localizations: &[],
       tray: None,
+      autosave: None,
+      position: None,
     }
   }
 
@@ -164,6 +172,30 @@ impl Config {
   /// The app's translations ([Config::localizations]).
   pub const fn get_localizations(&self) -> Localizations {
     self.localizations
+  }
+
+  /// Keeps the window's frame in the app's settings ([crate::defaults]) under `name`, as AppKit's
+  /// `setFrameAutosaveName(_:)`: saved as it moves, resizes or zooms, restored as it opens and
+  /// held to the displays there are then. Its display (by name), its place on it, its size and
+  /// whether it is zoomed; not full screen nor minimized, nor its place on Wayland, where the
+  /// compositor places windows. A display gone, it opens on the main one, centred. One window per
+  /// name: another opened while one is open opens at its default place and keeps nothing.
+  /// Overlays and tray windows keep none.
+  pub const fn frame_autosave_name(self, name: &'static str) -> Self {
+    Self { autosave: Some(name), ..self }
+  }
+
+  /// The name the window's frame is kept under ([Config::frame_autosave_name]).
+  pub const fn autosave_name(&self) -> Option<&'static str> {
+    self.autosave
+  }
+
+  /// Where the window opens with no frame kept, as SwiftUI's `defaultPosition(_:)`: its own
+  /// point `p` on the same point of the main display's visible frame (the screen less the menu
+  /// bar, the Dock, the taskbar), [UnitPoint::TOP] at the top edge's middle. Centred by default
+  /// (macOS a little above the middle, as AppKit's `center()`). Not on Wayland.
+  pub const fn default_position(self, p: UnitPoint) -> Self {
+    Self { position: Some(p), ..self }
   }
 
   /// The least content size the user can resize the window to, [Config::MIN_SIZE] unless set.
@@ -293,9 +325,21 @@ pub(crate) enum Control {
   Title(String),
   Center,
   Position(Point),
+  /// A place on a display of this scale ([Control::Frame]): Windows, whose displays' points may
+  /// overlap ([crate::system::displays]), takes it at that scale.
+  Place(Point, f32),
   Minimize,
   Zoom,
   FullScreen,
+  Close,
+  /// The frame a window opens with ([Config::frame_autosave_name]): its top-left, content size,
+  /// zoom and its display's scale, asked as the app would ask them; then its frame kept under the
+  /// name, if any.
+  Frame(Point, Size, bool, f32),
+  Autosave(&'static str),
+  /// The press-twice hint ([crate::Main::set_warn_before_quitting]) over the window for so
+  /// long: the runtime draws it, the platform never sees it.
+  Hint(String, Duration),
 }
 
 /// The window the app runs in, from inside it ([Ui::window], [Cx::window]), as AppKit's
@@ -361,6 +405,13 @@ impl WindowControl {
   /// manager's). Nothing for a fixed window ([Config::fixed]).
   pub fn toggle_full_screen(&mut self) {
     self.asked.push(Control::FullScreen);
+  }
+
+  /// Closes the window once this event or frame is done, without asking, as AppKit's `close()`:
+  /// its app drops and its close callback runs ([Window::on_close]). The answer to a close the
+  /// app held ([Event::CloseRequest]).
+  pub fn close(&mut self) {
+    self.asked.push(Control::Close);
   }
 
   /// Asks `c` for an app outside the window ([Window]), as the app itself would.
