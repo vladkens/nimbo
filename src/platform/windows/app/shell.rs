@@ -463,6 +463,8 @@ pub fn close(id: u64) {
 /// Window `hwnd` was destroyed: its entry goes, then its close callback runs. Nothing for a
 /// window the shell didn't open.
 pub(in super::super) fn destroyed(hwnd: HWND) {
+  // A zoom asked while hidden goes with it, not to a window that gets its handle next.
+  control::shows_zoomed(hwnd);
   let id = shell(|s| {
     let i = s.windows.iter().position(|w| w.1 == hwnd)?;
     Some(s.windows.remove(i).0)

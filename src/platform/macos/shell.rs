@@ -161,12 +161,17 @@ define_class!(
       }
     }
 
-    /// The app menu's Quit, by its key (not its autorepeats) or a click: the app's answer, then
-    /// [quit] ([shell::quit_chosen]).
+    /// The app menu's Quit, by its key (not its autorepeats, nor Return in the open menu) or
+    /// otherwise: the app's answer, then [quit] ([shell::quit_chosen]).
     #[unsafe(method(quit:))]
     fn quit_item(&self, _sender: Option<&AnyObject>) {
       let ns_app = NSApplication::sharedApplication(mtm());
-      let event = ns_app.currentEvent().filter(|e| e.r#type() == NSEventType::KeyDown);
+      // Its key equivalent holds ⌘; Return in the open menu doesn't.
+      let by_key = |e: &NSEvent| {
+        e.r#type() == NSEventType::KeyDown
+          && e.modifierFlags().contains(NSEventModifierFlags::Command)
+      };
+      let event = ns_app.currentEvent().filter(|e| by_key(e));
       if event.as_ref().is_some_and(|e| e.isARepeat()) {
         return;
       }
