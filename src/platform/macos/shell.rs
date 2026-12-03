@@ -47,7 +47,7 @@ use crate::geom::Rect;
 use crate::open::Opened;
 use crate::shell::{Anchor, AppInfo, Main, Presence, QuitReply};
 use crate::window::{Control, WindowState};
-use crate::{Config, shell, tray};
+use crate::{Config, runloop, shell, tray};
 
 struct Win {
   id: u64,
@@ -303,7 +303,7 @@ pub fn quit() {
   // which is stopped again a moment later, once the alert has closed (a menu held over it keeps
   // its loop going until then).
   if ns_app.modalWindow().is_some() {
-    post(Duration::from_millis(16), Box::new(quit));
+    runloop::after(Duration::from_millis(16), quit);
   }
 
   ns_app.stop(None);
