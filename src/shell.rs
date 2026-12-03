@@ -108,9 +108,9 @@ struct Hooks {
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
   chosen: Option<OnChosen>,
   picked: Option<VecDeque<usize>>,
-  /// [Main::on_quit_request]'s hook, and whether it runs now.
+  /// [Main::on_quit_request]'s hook, and where a quit asked of it is.
   quit_request: Option<OnQuitRequest>,
-  asking: bool,
+  asked: Asked,
   /// [Main::set_warn_before_quitting], and until when a first press waits for the second.
   warn: bool,
   pressed: Option<Instant>,
@@ -339,13 +339,28 @@ fn show_alert() {
   }
 }
 
+/// Where a quit asked of the hook ([Main::on_quit_request]) is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Asked {
+  #[default]
+  Not,
+  /// The hook runs.
+  Running,
+  /// The hook runs, and the app answered already.
+  Answered,
+  /// The hook said no: held until the app answers ([quit_answered]).
+  Held,
+}
+
 /// The app is asked to quit, by the user or the system: whether it may now, as its hook answers
 /// ([Main::on_quit_request]); yes with none. Asked again while the hook runs (a nested loop up the
-/// stack, its question showing), no: the first answer goes for both.
+/// stack) or while the quit it held waits for the app's answer, no: as after `.terminateLater`.
 pub(crate) fn quit_requested() -> bool {
-  if hooks(|h| replace(&mut h.asking, true)) {
+  if hooks(|h| h.asked != Asked::Not) {
     return false;
   }
+
+  hooks(|h| h.asked = Asked::Running);
 
   let yes = match hooks(|h| h.quit_request.take()) {
     Some(mut f) => {
@@ -357,8 +372,13 @@ pub(crate) fn quit_requested() -> bool {
     None => true,
   };
 
-  hooks(|h| h.asking = false);
+  hooks(|h| h.asked = if h.asked == Asked::Running && !yes { Asked::Held } else { Asked::Not });
   yes
+}
+
+/// The app answered a quit ([Main::quit], [Main::cancel_quit]): the next asks the hook again.
+fn quit_answered() {
+  hooks(|h| h.asked = if h.asked == Asked::Running { Asked::Answered } else { Asked::Not });
 }
 
 /// How long the press-twice hint shows, and the second press may come.
@@ -692,6 +712,7 @@ impl Main {
   /// Never asks ([Main::on_quit_request]): it is also the yes to a quit the hook held, and the
   /// system's quit that waits for it goes on (macOS: the logout; there `app` doesn't return).
   pub fn quit(&mut self) {
+    quit_answered();
     imp::quit();
   }
 
@@ -731,6 +752,7 @@ impl Main {
   /// Windows the block on the session's end lifted, Linux the portal's inhibitor let go, their
   /// own screens left for the user to cancel). Nothing when no quit is held.
   pub fn cancel_quit(&mut self) {
+    quit_answered();
     imp::cancel_quit();
   }
 
@@ -1226,7 +1248,8 @@ mod tests {
   }
 
   /// With no hook the app quits; the hook's answer goes, and a quit asked while it runs (a nested
-  /// loop up the stack) is held without asking it again.
+  /// loop up the stack) or while the quit it held waits for the app's answer is held without
+  /// asking it again.
   #[test]
   fn the_hook_answers_a_quit_once_at_a_time() {
     assert!(quit_requested());
@@ -1236,9 +1259,22 @@ mod tests {
     };
     hooks(|h| h.quit_request = Some(Box::new(hook)));
     assert!(!quit_requested(), "no: the one inside was held");
+    assert!(!quit_requested(), "held till the app answers");
     assert_eq!(SEEN.take(), ["asked"]);
+
+    quit_answered();
     hooks(|h| h.quit_request = Some(Box::new(|_| true)));
     assert!(quit_requested());
+
+    // Answered inside the hook: nothing held after it.
+    hooks(|h| {
+      h.quit_request = Some(Box::new(|_| {
+        quit_answered();
+        false
+      }))
+    });
+    assert!(!quit_requested());
+    assert_eq!(hooks(|h| h.asked), Asked::Not);
     HOOKS.take();
   }
 
