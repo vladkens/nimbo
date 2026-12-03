@@ -8,8 +8,8 @@
 //! GNOME lists as busy with its button to go on anyway, until the app answers or the user cancels
 //! the end; then `QueryEndResponse`, due within a second, a moment after an inhibitor: GNOME's
 //! portal hands it on to the session manager behind its answer, which would otherwise come first
-//! and end the session. Ending, or on SIGTERM, the app quits as [crate::Main::quit] does. Where the portal has no monitor (KDE's,
-//! wlroots'), the app isn't asked: SIGTERM quits it.
+//! and end the session. Ending, or on SIGTERM, the app quits as [crate::Main::quit] does. Where the
+//! portal has no monitor (KDE's, wlroots'), the app isn't asked: SIGTERM quits it.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
