@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
 use std::marker::PhantomData;
-use std::mem::replace;
+use std::mem::{replace, take};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -385,7 +385,7 @@ pub(crate) fn quit_requested() -> QuitReply {
   };
 
   // The app's answer in the hook goes over the hook's no.
-  let asked = hooks(|h| std::mem::take(&mut h.asked));
+  let asked = hooks(|h| take(&mut h.asked));
   match (yes, asked) {
     (true, _) | (false, Asked::Answered(true)) => QuitReply::Now,
     (false, Asked::Answered(false)) => QuitReply::Cancel,
@@ -498,7 +498,7 @@ pub(crate) fn token() -> Option<String> {
 /// [Main::set_badge] with the platform's `apply`, a fake in tests: called only with a change.
 fn set_badge(count: Option<u32>, apply: fn(Option<u32>)) {
   let count = count.filter(|&n| n > 0);
-  if hooks(|h| std::mem::replace(&mut h.badge, count)) != count {
+  if hooks(|h| replace(&mut h.badge, count)) != count {
     apply(count);
   }
 }
