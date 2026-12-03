@@ -561,6 +561,7 @@ impl<A: App> Runtime<A> {
         self.hint = Some(Hint { text, from: now, until: now + shows, said: false });
         self.redraw();
       }
+
       Control::Frame(at, size, zoomed, scale) => {
         self.ui.resize = Some(size);
         self.ui.window.ask(Control::Place(at, scale));
@@ -568,7 +569,12 @@ impl<A: App> Runtime<A> {
           self.ui.window.ask(Control::Zoom);
         }
       }
-      Control::Autosave(name) => self.autosave = Some(name),
+
+      Control::Autosave(name) => {
+        self.autosave = Some(name);
+        frame_autosave::began(name, self.ui.window.state, self.scale);
+      }
+
       c => self.ui.window.ask(c),
     }
   }

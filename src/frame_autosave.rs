@@ -94,6 +94,16 @@ impl Open {
     (self.kept, self.since) = (Some(next.clone()), now);
     Some(next)
   }
+
+  /// State `s` told before the window kept its frame: with none kept, the frame a first zoom
+  /// comes back to, written only with it.
+  fn began(&mut self, s: Told, displays: &[Display]) {
+    let (st, _) = s;
+    let normal = !(st.minimized || st.full_screen || st.zoomed) && st.size.w > 0.0;
+    if self.under.is_none() && normal {
+      self.under = keep(None, None, s, displays);
+    }
+  }
 }
 
 /// A window's state as told ([WindowState]), and its scale.
@@ -162,6 +172,15 @@ pub(crate) fn told(name: &str, s: WindowState, scale: f32) {
   if let Some(next) = next {
     UserDefaults::standard().keep(&key(name), next.to_value());
   }
+}
+
+/// The window kept under `name` begins to keep it in state `s` at `scale`, as the OS told it
+/// before ([Open::began]).
+pub(crate) fn began(name: &str, s: WindowState, scale: f32) {
+  let displays = displays(Instant::now());
+  OPEN.with_borrow_mut(|o| {
+    o.iter_mut().filter(|w| w.name == name).for_each(|w| w.began((s, scale), &displays));
+  });
 }
 
 /// The displays at `now`: those read less than [FRESH] before, else read again.
@@ -363,6 +382,12 @@ mod tests {
     assert!(w.told(s(90.0, 700.0, false), ms(0), &d).is_some(), "a frame on the way");
     w.told(s(50.0, 1000.0, false), ms(16), &d);
     let zoomed = w.told(s(0.0, 1440.0, true), ms(32), &d);
+    assert_eq!(zoomed, Some(Kept { zoomed: true, ..resting.clone() }));
+
+    // None kept yet: a zoom first keeps the frame told before it kept any.
+    let mut w = Open { id: 2, name: "new", kept: None, since: t, under: None };
+    w.began(s(100.0, 600.0, false), &d);
+    let zoomed = w.told(s(0.0, 1440.0, true), ms(0), &d);
     assert_eq!(zoomed, Some(Kept { zoomed: true, ..resting }));
   }
 
