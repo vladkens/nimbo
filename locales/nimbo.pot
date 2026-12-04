@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:08+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,11 +16,12 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-msgid "Settings…"
+msgid "OK"
 msgstr ""
 
-#. Translators: the menu bar's menus, as macOS names them.
+#. Translators: the menu bar's menus.
 msgid "File"
 msgstr ""
 
@@ -34,6 +35,12 @@ msgid "Window"
 msgstr ""
 
 msgid "Help"
+msgstr ""
+
+msgid "Preferences"
+msgstr ""
+
+msgid "Settings…"
 msgstr ""
 
 #, rust-format
@@ -55,6 +62,14 @@ msgstr ""
 
 #, rust-format
 msgid "Quit {name}"
+msgstr ""
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr ""
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
 msgstr ""
 
 msgid "Close Window"
@@ -90,14 +105,117 @@ msgstr ""
 msgid "Bring All to Front"
 msgstr ""
 
-msgid "Emoji & Symbols"
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
 msgstr ""
 
-msgid "OK"
+msgid "yesterday"
 msgstr ""
 
-msgid "Cancel"
+msgid "tomorrow"
 msgstr ""
+
+msgid "last week"
+msgstr ""
+
+msgid "next week"
+msgstr ""
+
+msgid "last month"
+msgstr ""
+
+msgid "next month"
+msgstr ""
+
+msgid "last year"
+msgstr ""
+
+msgid "next year"
+msgstr ""
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Settings"
 msgstr ""
@@ -160,4 +278,36 @@ msgid "Close"
 msgstr ""
 
 msgid "Accessibility"
+msgstr ""
+
+msgid "Emoji & Symbols"
+msgstr ""
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr ""
+
+msgid "toggle switch"
+msgstr ""
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] ""
+msgstr[1] ""
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr ""
+
+msgid "No Guesses Found"
+msgstr ""
+
+msgid "Ignore Spelling"
+msgstr ""
+
+msgid "Learn Spelling"
+msgstr ""
+
+msgid "Cancel"
 msgstr ""

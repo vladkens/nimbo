@@ -1,30 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Harness tests for `examples/gallery.rs`: every block has a page that builds, named by the
-//! block; the sidebar turns the pages and keeps its selection under a header's press; a block's
-//! disabled variant reads disabled, its texts dimmed, and its sizes differ; a block alone is as
-//! high as its variants;
-//! in each appearance the widgets work and draw in its theme (a check box checks in its accent, a
-//! switch slides, the slider drags, a picker chooses by letters, a segment picks, a tooltip shows,
-//! a recorder records and its ⊗ clears, the alert asks in its theme, Escape closes it, its action
-//! counts), the search field draws in its theme and clears from its ⊗, the emoji button (only
-//! where the OS has a picker) and the field's edit menu ask for the system's picker for the
-//! focused field, whose pick comes in at the caret; the date picker takes digits, the arrows and
-//! its stepper within its range; a stepped slider lands on its steps from the pointer and the keys
-//! and marks them with dots and labels; a row's footer spans its row; End in a custom list shows
-//! its last row whole; assistive technology reads each widget by its role, the ⊗ marks beside
-//! their controls; `docs/api.md` is the gallery's, and so are its pictures on the
-//! `assets` branch when its worktree is there. Each block's code is its own closure, cut from the
-//! source and coloured by kind; the row and column blocks align their boxes as their labels say,
-//! the grid's keys are as far apart across as down, the chat opens at its newest message and the
-//! shortcut block counts ⌘K on its focused box; the split's line drags its panes' shares, the
-//! identity tiles keep their counts as they rotate, Tab focuses the focus block's tile, the frame
-//! request block draws every frame, the staged scroll indicators show their knob and the menu
-//! bar's actions count in its block, and disabled, the segments and the custom chips keep the
-//! accent, dimmed. The Canvas
-//! page follows the blocks, draws its
-//! shapes and text and shows the raw pointer and keys on its page only; the pacing scene moves,
-//! then stands still.
+//! Harness tests for `examples/gallery.rs`: every block's page builds and its widgets work and
+//! draw in light and dark, a screen reader reads each by its role, and `docs/api.md` with its
+//! pictures is the gallery's. Each test is named by what it checks.
 
 #[path = "../examples/gallery.rs"]
 #[expect(dead_code, reason = "its main and what this file doesn't use")]

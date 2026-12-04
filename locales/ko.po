@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -13,6 +13,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "OK"
+msgstr "확인"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -97,11 +100,6 @@ msgstr "확대/축소"
 
 msgid "Bring All to Front"
 msgstr "모두 앞으로 가져오기"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "새 알림 {n}개"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -201,24 +199,6 @@ msgid "in {n} year"
 msgid_plural "in {n} years"
 msgstr[0] "{n}년 후"
 
-msgid "Emoji & Symbols"
-msgstr "이모티콘 및 기호"
-
-msgid "No Guesses Found"
-msgstr "발견된 유사어 없음"
-
-msgid "Ignore Spelling"
-msgstr "맞춤법 무시"
-
-msgid "Learn Spelling"
-msgstr "맞춤법 학습"
-
-msgid "OK"
-msgstr "확인"
-
-msgid "Cancel"
-msgstr "취소"
-
 msgid "Settings"
 msgstr "설정"
 
@@ -281,3 +261,34 @@ msgstr "닫기"
 
 msgid "Accessibility"
 msgstr "손쉬운 사용"
+
+msgid "Emoji & Symbols"
+msgstr "이모티콘 및 기호"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name} 앱이 종료하기 전에 확인을 요청하고 있습니다"
+
+msgid "toggle switch"
+msgstr "토글 스위치"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "새 알림 {n}개"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "종료하려면 {shortcut} 키를 다시 누르세요"
+
+msgid "No Guesses Found"
+msgstr "발견된 유사어 없음"
+
+msgid "Ignore Spelling"
+msgstr "맞춤법 무시"
+
+msgid "Learn Spelling"
+msgstr "맞춤법 학습"
+
+msgid "Cancel"
+msgstr "취소"

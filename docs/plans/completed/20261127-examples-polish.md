@@ -1,5 +1,7 @@
 # The examples, polished
 
+Done: 2026-12-04
+
 The owner ran #123's examples in real windows on 2026-11-27 and found them broken or crude. Everything below is to be fixed and checked by the manager itself: harness tests for logic, shots at real size in light and dark looked at closely, and timings measured, not only `make check` and `make test`. The work lands in #123 (branch `examples`): library fixes as their own commits (one unit each, only `src/` plus its tests, the gallery's table and `docs/api.md`), example changes as their own.
 
 ## Library
@@ -26,7 +28,7 @@ The owner ran #123's examples in real windows on 2026-11-27 and found them broke
 - [x] Checked on a macOS 27 VM (trivm): the Dock brings back a minimized counter; the emoji picker opens at the caret and its pick lands there; a click elsewhere clears the gallery's selected code
 - [x] `character_palette::available` returns `nimbo::Error` as `autostart::available` does, not a `String`
 
-- [ ] A count on the app's icon, as Telegram's unread count (macOS `NSDockTile.badgeLabel`, Windows `ITaskbarList3::SetOverlayIcon`, Linux Unity's `LauncherEntry`), missed in the first pass; for 1.0
+- [x] A count on the app's icon, as Telegram's unread count (macOS `NSDockTile.badgeLabel`, Windows `ITaskbarList3::SetOverlayIcon`, Linux Unity's `LauncherEntry`), missed in the first pass; for 1.0: [nimbo#139]
 
 ## Gallery
 
@@ -62,7 +64,7 @@ The owner ran #123's examples in real windows on 2026-11-27 and found them broke
 
 - [x] Reviewed on shots: text on a selected row reads, a search selects its first match and gives the old one back, the graph column keeps its place
 - [x] Checked on the VM: the system's title bar showed above its own tabs; the window is unified now, the tabs right of the traffic lights, the empty band moving the window (a double click zooms it)
-- [ ] Library gaps it worked around: `Split` and the search field have no style; a field style has no slot beside the text; nothing scrolls an item to the top (SwiftUI `scrollTo(id, anchor: .top)`); menus have no style; a custom-icon button has no accessible name; a disclosure reads as a check box
+- [x] Library gaps it worked around: `Split` and the search field have no style; a field style has no slot beside the text; nothing scrolls an item to the top (SwiftUI `scrollTo(id, anchor: .top)`); menus have no style; a custom-icon button has no accessible name; a disclosure reads as a check box: `SplitStyle` ([nimbo#133]), `scroll_to` at an anchor ([nimbo#134]), `MenuStyle` ([nimbo#136]), an icon's label and `DisclosureGroup` ([nimbo#137]), field accessories and a styled search field ([nimbo#140])
 
 ## Messenger
 
@@ -76,5 +78,20 @@ The owner ran #123's examples in real windows on 2026-11-27 and found them broke
 
 ## Other
 
-- [ ] A disabled segmented picker keeps a dimmed accent while the gallery's custom chips go grey; one rule for both is open
+- [x] A disabled segmented picker keeps a dimmed accent while the gallery's custom chips go grey; one rule for both is open: both keep the accent, dimmed; marks lose it ([nimbo#135])
 - [x] `cargo` warned that `package.homepage` is redundant: a build in `.worktrees/` read the main checkout's manifest above it; `Cargo.toml` is a workspace of its own now ([nimbo#132](https://github.com/vladkens/nimbo/pull/132))
+
+## Result
+
+The examples landed in [nimbo#123], the library fixes with them in #128–#131 and the gaps after in
+#132–#140. Left for later: styled text's font runs right to left in logical order (no bidi
+reordering) and a glyph over two colour runs taking its first run's colour.
+
+[nimbo#123]: https://github.com/vladkens/nimbo/pull/123
+[nimbo#133]: https://github.com/vladkens/nimbo/pull/133
+[nimbo#134]: https://github.com/vladkens/nimbo/pull/134
+[nimbo#135]: https://github.com/vladkens/nimbo/pull/135
+[nimbo#136]: https://github.com/vladkens/nimbo/pull/136
+[nimbo#137]: https://github.com/vladkens/nimbo/pull/137
+[nimbo#139]: https://github.com/vladkens/nimbo/pull/139
+[nimbo#140]: https://github.com/vladkens/nimbo/pull/140
