@@ -535,9 +535,9 @@ fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, 
     Err(e) => return Err(e),
   }
 
-  // Another writer's store put there meanwhile: its values go on.
+  // Another writer's store put there meanwhile: back in its place, its values go on.
   if let Ok(values) = read(&to) {
-    _ = std::fs::remove_file(&to);
+    _ = std::fs::rename(&to, path);
     return Ok(values);
   }
 
