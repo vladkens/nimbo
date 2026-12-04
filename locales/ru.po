@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-15 04:28+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -14,6 +14,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "OK"
+msgstr "ОК"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -98,13 +101,6 @@ msgstr "Изменить масштаб"
 
 msgid "Bring All to Front"
 msgstr "Все окна — на передний план"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "{n} новое уведомление"
-msgstr[1] "{n} новых уведомления"
-msgstr[2] "{n} новых уведомлений"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -232,24 +228,6 @@ msgstr[0] "через {n} год"
 msgstr[1] "через {n} года"
 msgstr[2] "через {n} лет"
 
-msgid "Emoji & Symbols"
-msgstr "Эмодзи и символы"
-
-msgid "No Guesses Found"
-msgstr "Предположения не найдены"
-
-msgid "Ignore Spelling"
-msgstr "Игнорировать правописание"
-
-msgid "Learn Spelling"
-msgstr "Запомнить правописание"
-
-msgid "OK"
-msgstr "ОК"
-
-msgid "Cancel"
-msgstr "Отменить"
-
 msgid "Settings"
 msgstr "Настройки"
 
@@ -312,3 +290,36 @@ msgstr "Закрыть"
 
 msgid "Accessibility"
 msgstr "Универсальный доступ"
+
+msgid "Emoji & Symbols"
+msgstr "Эмодзи и символы"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name} задаёт вопрос перед выходом"
+
+msgid "toggle switch"
+msgstr "переключатель"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} новое уведомление"
+msgstr[1] "{n} новых уведомления"
+msgstr[2] "{n} новых уведомлений"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "Нажмите {shortcut} ещё раз, чтобы выйти"
+
+msgid "No Guesses Found"
+msgstr "Предположения не найдены"
+
+msgid "Ignore Spelling"
+msgstr "Игнорировать правописание"
+
+msgid "Learn Spelling"
+msgstr "Запомнить правописание"
+
+msgid "Cancel"
+msgstr "Отменить"

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -13,6 +13,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "OK"
+msgstr "OK"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -97,11 +100,6 @@ msgstr "拡大／縮小"
 
 msgid "Bring All to Front"
 msgstr "すべてを手前に移動"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "{n} 件の新しい通知"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -201,24 +199,6 @@ msgid "in {n} year"
 msgid_plural "in {n} years"
 msgstr[0] "{n} 年後"
 
-msgid "Emoji & Symbols"
-msgstr "絵文字と記号"
-
-msgid "No Guesses Found"
-msgstr "候補が見つかりません"
-
-msgid "Ignore Spelling"
-msgstr "スペルを無視"
-
-msgid "Learn Spelling"
-msgstr "スペルを追加"
-
-msgid "OK"
-msgstr "OK"
-
-msgid "Cancel"
-msgstr "キャンセル"
-
 msgid "Settings"
 msgstr "設定"
 
@@ -281,3 +261,34 @@ msgstr "閉じる"
 
 msgid "Accessibility"
 msgstr "アクセシビリティ"
+
+msgid "Emoji & Symbols"
+msgstr "絵文字と記号"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name}は終了する前に確認を求めています"
+
+msgid "toggle switch"
+msgstr "トグルスイッチ"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} 件の新しい通知"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "終了するにはもう一度{shortcut}を押してください"
+
+msgid "No Guesses Found"
+msgstr "候補が見つかりません"
+
+msgid "Ignore Spelling"
+msgstr "スペルを無視"
+
+msgid "Learn Spelling"
+msgstr "スペルを追加"
+
+msgid "Cancel"
+msgstr "キャンセル"

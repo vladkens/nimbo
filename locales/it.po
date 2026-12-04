@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -13,6 +13,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "OK"
+msgstr "OK"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -97,12 +100,6 @@ msgstr "Ridimensiona"
 
 msgid "Bring All to Front"
 msgstr "Porta tutto in primo piano"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "{n} nuova notifica"
-msgstr[1] "{n} nuove notifiche"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -216,24 +213,6 @@ msgid_plural "in {n} years"
 msgstr[0] "tra {n} anno"
 msgstr[1] "tra {n} anni"
 
-msgid "Emoji & Symbols"
-msgstr "Emoji e simboli"
-
-msgid "No Guesses Found"
-msgstr "Nessun suggerimento trovato"
-
-msgid "Ignore Spelling"
-msgstr "Ignora parola"
-
-msgid "Learn Spelling"
-msgstr "Aggiungi parola"
-
-msgid "OK"
-msgstr "OK"
-
-msgid "Cancel"
-msgstr "Annulla"
-
 msgid "Settings"
 msgstr "Impostazioni"
 
@@ -296,3 +275,35 @@ msgstr "Chiudi"
 
 msgid "Accessibility"
 msgstr "Accessibilità"
+
+msgid "Emoji & Symbols"
+msgstr "Emoji e simboli"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name} sta facendo una domanda prima di chiudersi"
+
+msgid "toggle switch"
+msgstr "interruttore"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} nuova notifica"
+msgstr[1] "{n} nuove notifiche"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "Premi di nuovo {shortcut} per uscire"
+
+msgid "No Guesses Found"
+msgstr "Nessun suggerimento trovato"
+
+msgid "Ignore Spelling"
+msgstr "Ignora parola"
+
+msgid "Learn Spelling"
+msgstr "Aggiungi parola"
+
+msgid "Cancel"
+msgstr "Annulla"

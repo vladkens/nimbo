@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -13,6 +13,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "OK"
+msgstr "OK"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -97,12 +100,6 @@ msgstr "Réduire/agrandir"
 
 msgid "Bring All to Front"
 msgstr "Tout ramener au premier plan"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "{n} nouvelle notification"
-msgstr[1] "{n} nouvelles notifications"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -216,24 +213,6 @@ msgid_plural "in {n} years"
 msgstr[0] "dans {n} an"
 msgstr[1] "dans {n} ans"
 
-msgid "Emoji & Symbols"
-msgstr "Emoji et symboles"
-
-msgid "No Guesses Found"
-msgstr "Aucune proposition trouvée"
-
-msgid "Ignore Spelling"
-msgstr "Ignorer l’orthographe"
-
-msgid "Learn Spelling"
-msgstr "Mémoriser l’orthographe"
-
-msgid "OK"
-msgstr "OK"
-
-msgid "Cancel"
-msgstr "Annuler"
-
 msgid "Settings"
 msgstr "Réglages"
 
@@ -296,3 +275,35 @@ msgstr "Fermer"
 
 msgid "Accessibility"
 msgstr "Accessibilité"
+
+msgid "Emoji & Symbols"
+msgstr "Emoji et symboles"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name} pose une question avant de quitter"
+
+msgid "toggle switch"
+msgstr "bouton bascule"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} nouvelle notification"
+msgstr[1] "{n} nouvelles notifications"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "Appuyez à nouveau sur {shortcut} pour quitter"
+
+msgid "No Guesses Found"
+msgstr "Aucune proposition trouvée"
+
+msgid "Ignore Spelling"
+msgstr "Ignorer l’orthographe"
+
+msgid "Learn Spelling"
+msgstr "Mémoriser l’orthographe"
+
+msgid "Cancel"
+msgstr "Annuler"

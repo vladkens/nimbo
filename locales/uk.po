@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"POT-Creation-Date: 2026-12-04 06:36+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -14,6 +14,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "OK"
+msgstr "OK"
 
 #. Translators: the menu bar's menus.
 msgid "File"
@@ -98,13 +101,6 @@ msgstr "Масштабувати"
 
 msgid "Bring All to Front"
 msgstr "Усі на передній план"
-
-#, rust-format
-msgid "{n} new notification"
-msgid_plural "{n} new notifications"
-msgstr[0] "{n} нове сповіщення"
-msgstr[1] "{n} нові сповіщення"
-msgstr[2] "{n} нових сповіщень"
 
 #. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
 msgid "now"
@@ -232,24 +228,6 @@ msgstr[0] "через {n} рік"
 msgstr[1] "через {n} роки"
 msgstr[2] "через {n} років"
 
-msgid "Emoji & Symbols"
-msgstr "Емодзі та символи"
-
-msgid "No Guesses Found"
-msgstr "Не знайдено варіантів"
-
-msgid "Ignore Spelling"
-msgstr "Ігнорувати правопис"
-
-msgid "Learn Spelling"
-msgstr "Запамʼятати правопис"
-
-msgid "OK"
-msgstr "OK"
-
-msgid "Cancel"
-msgstr "Скасувати"
-
 msgid "Settings"
 msgstr "Параметри"
 
@@ -312,3 +290,36 @@ msgstr "Закрити"
 
 msgid "Accessibility"
 msgstr "Доступність"
+
+msgid "Emoji & Symbols"
+msgstr "Емодзі та символи"
+
+#, rust-format
+msgid "{name} is asking a question before it quits"
+msgstr "{name} ставить запитання перед виходом"
+
+msgid "toggle switch"
+msgstr "перемикач"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} нове сповіщення"
+msgstr[1] "{n} нові сповіщення"
+msgstr[2] "{n} нових сповіщень"
+
+#, rust-format
+msgid "Press {shortcut} again to quit"
+msgstr "Натисніть {shortcut} ще раз, щоб вийти"
+
+msgid "No Guesses Found"
+msgstr "Не знайдено варіантів"
+
+msgid "Ignore Spelling"
+msgstr "Ігнорувати правопис"
+
+msgid "Learn Spelling"
+msgstr "Запамʼятати правопис"
+
+msgid "Cancel"
+msgstr "Скасувати"
