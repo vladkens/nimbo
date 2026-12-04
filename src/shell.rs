@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
 use std::marker::PhantomData;
-use std::mem::replace;
+use std::mem::{replace, take};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -108,9 +108,9 @@ struct Hooks {
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
   chosen: Option<OnChosen>,
   picked: Option<VecDeque<usize>>,
-  /// [Main::on_quit_request]'s hook, and whether it runs now.
+  /// [Main::on_quit_request]'s hook, and where a quit asked of it is.
   quit_request: Option<OnQuitRequest>,
-  asking: bool,
+  asked: Asked,
   /// [Main::set_warn_before_quitting], and until when a first press waits for the second.
   warn: bool,
   pressed: Option<Instant>,
@@ -339,13 +339,40 @@ fn show_alert() {
   }
 }
 
-/// The app is asked to quit, by the user or the system: whether it may now, as its hook answers
-/// ([Main::on_quit_request]); yes with none. Asked again while the hook runs (a nested loop up the
-/// stack, its question showing), no: the first answer goes for both.
-pub(crate) fn quit_requested() -> bool {
-  if hooks(|h| replace(&mut h.asking, true)) {
-    return false;
+/// Where a quit asked of the hook ([Main::on_quit_request]) is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Asked {
+  #[default]
+  Not,
+  /// The hook runs.
+  Running,
+  /// The hook runs, and the app answered already: yes ([Main::quit]) or no.
+  Answered(bool),
+  /// The hook said no: held until the app answers ([quit_answered]).
+  Held,
+}
+
+/// The hook's answer to a quit ([quit_requested]), as AppKit's `NSApplicationTerminateReply`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum QuitReply {
+  /// It quits now.
+  Now,
+  /// Held: the app answers later ([Main::quit], [Main::cancel_quit]), the platform holding the
+  /// system's quit meanwhile.
+  Later,
+  /// No, answered in the hook: nothing to hold.
+  Cancel,
+}
+
+/// The app is asked to quit, by the user or the system: as its hook answers
+/// ([Main::on_quit_request]); now with none. Asked again while the hook runs (a nested loop up the
+/// stack) or while the quit it held waits for the app's answer, held: as after `.terminateLater`.
+pub(crate) fn quit_requested() -> QuitReply {
+  if hooks(|h| h.asked != Asked::Not) {
+    return QuitReply::Later;
   }
+
+  hooks(|h| h.asked = Asked::Running);
 
   let yes = match hooks(|h| h.quit_request.take()) {
     Some(mut f) => {
@@ -357,8 +384,22 @@ pub(crate) fn quit_requested() -> bool {
     None => true,
   };
 
-  hooks(|h| h.asking = false);
-  yes
+  // The app's answer in the hook goes over the hook's no.
+  let asked = hooks(|h| take(&mut h.asked));
+  match (yes, asked) {
+    (true, _) | (false, Asked::Answered(true)) => QuitReply::Now,
+    (false, Asked::Answered(false)) => QuitReply::Cancel,
+    (false, _) => {
+      hooks(|h| h.asked = Asked::Held);
+      QuitReply::Later
+    }
+  }
+}
+
+/// The app answered a quit with `yes` ([Main::quit]) or no ([Main::cancel_quit]): the next asks
+/// the hook again.
+fn quit_answered(yes: bool) {
+  hooks(|h| h.asked = if h.asked == Asked::Running { Asked::Answered(yes) } else { Asked::Not });
 }
 
 /// How long the press-twice hint shows, and the second press may come.
@@ -372,7 +413,7 @@ pub(crate) fn quit_chosen(on: Option<u64>, key: bool) {
     return hint(on);
   }
 
-  if quit_requested() {
+  if quit_requested() == QuitReply::Now {
     imp::quit();
   }
 }
@@ -457,7 +498,7 @@ pub(crate) fn token() -> Option<String> {
 /// [Main::set_badge] with the platform's `apply`, a fake in tests: called only with a change.
 fn set_badge(count: Option<u32>, apply: fn(Option<u32>)) {
   let count = count.filter(|&n| n > 0);
-  if hooks(|h| std::mem::replace(&mut h.badge, count)) != count {
+  if hooks(|h| replace(&mut h.badge, count)) != count {
     apply(count);
   }
 }
@@ -692,6 +733,7 @@ impl Main {
   /// Never asks ([Main::on_quit_request]): it is also the yes to a quit the hook held, and the
   /// system's quit that waits for it goes on (macOS: the logout; there `app` doesn't return).
   pub fn quit(&mut self) {
+    quit_answered(true);
     imp::quit();
   }
 
@@ -731,6 +773,7 @@ impl Main {
   /// Windows the block on the session's end lifted, Linux the portal's inhibitor let go, their
   /// own screens left for the user to cancel). Nothing when no quit is held.
   pub fn cancel_quit(&mut self) {
+    quit_answered(false);
     imp::cancel_quit();
   }
 
@@ -1226,19 +1269,36 @@ mod tests {
   }
 
   /// With no hook the app quits; the hook's answer goes, and a quit asked while it runs (a nested
-  /// loop up the stack) is held without asking it again.
+  /// loop up the stack) or while the quit it held waits for the app's answer is held without
+  /// asking it again.
   #[test]
   fn the_hook_answers_a_quit_once_at_a_time() {
-    assert!(quit_requested());
+    assert_eq!(quit_requested(), QuitReply::Now);
     let hook = |_: &mut Main| {
       seen("asked");
-      quit_requested()
+      quit_requested() == QuitReply::Now
     };
     hooks(|h| h.quit_request = Some(Box::new(hook)));
-    assert!(!quit_requested(), "no: the one inside was held");
+    assert_eq!(quit_requested(), QuitReply::Later, "no: the one inside was held");
+    assert_eq!(quit_requested(), QuitReply::Later, "held till the app answers");
     assert_eq!(SEEN.take(), ["asked"]);
+
+    quit_answered(false);
     hooks(|h| h.quit_request = Some(Box::new(|_| true)));
-    assert!(quit_requested());
+    assert_eq!(quit_requested(), QuitReply::Now);
+
+    // Answered inside the hook: that answer goes, nothing held after it.
+    for (yes, reply) in [(false, QuitReply::Cancel), (true, QuitReply::Now)] {
+      hooks(|h| {
+        h.quit_request = Some(Box::new(move |_| {
+          quit_answered(yes);
+          false
+        }))
+      });
+      assert_eq!(quit_requested(), reply);
+      assert_eq!(hooks(|h| h.asked), Asked::Not);
+    }
+
     HOOKS.take();
   }
 

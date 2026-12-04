@@ -45,7 +45,7 @@ use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::geom::Rect;
 use crate::open::Opened;
-use crate::shell::{Anchor, AppInfo, Main, Presence};
+use crate::shell::{Anchor, AppInfo, Main, Presence, QuitReply};
 use crate::window::{Control, WindowState};
 use crate::{Config, shell, tray};
 
@@ -119,7 +119,7 @@ define_class!(
       }
 
       defer(|| {
-        if shell(|s| s.held) && shell::quit_requested() {
+        if shell(|s| s.held) && shell::quit_requested() == QuitReply::Now {
           terminate();
         }
       });

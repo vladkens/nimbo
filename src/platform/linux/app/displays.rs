@@ -4,7 +4,9 @@
 //! geometry and work area in points, GDK's over the desktop's zoom as a window's place is
 //! (handed in, [zoomed]; Wayland's work area is the whole monitor: it tells no panels), named by
 //! their model; their changes from the default screen's `monitors-changed` and
-//! `size-changed`, connected once, as the screen lives as long as the display.
+//! `size-changed`, connected once, as the screen lives as long as the display, and on X11 from
+//! the root window's work area properties (a panel moved or resized), which GDK reads as asked
+//! and signals nothing for.
 
 use std::cell::Cell;
 use std::ffi::{CStr, c_int, c_ulong};
@@ -12,7 +14,7 @@ use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
 use super::super::dl::fns;
-use super::super::{Fp, P, S, lib};
+use super::super::{Fp, P, S, display as backend, lib};
 use crate::geom::Rect;
 use crate::system::{Change, Display, notice};
 
@@ -29,7 +31,30 @@ fns!(Gdk {
   fn gdk_monitor_get_manufacturer(monitor: P) -> S;
   fn g_signal_connect_data(obj: P, signal: S, cb: Fp, data: P, free: Fp, flags: c_int)
     -> c_ulong;
+  fn gdk_screen_get_root_window(screen: P) -> P;
+  fn gdk_window_get_events(w: P) -> c_int;
+  fn gdk_window_set_events(w: P, mask: c_int);
+  fn gdk_window_add_filter(w: P, f: Fp, data: P);
 });
+
+/// `PropertyNotify`, and GDK's `GDK_STRUCTURE_MASK` and `GDK_PROPERTY_CHANGE_MASK`.
+const PROPERTY_NOTIFY: c_int = 28;
+const STRUCTURE: c_int = 1 << 15;
+const PROPERTY_CHANGE: c_int = 1 << 16;
+
+/// `XPropertyEvent`, up to the atom.
+#[repr(C)]
+struct Property {
+  kind: c_int,
+  serial: c_ulong,
+  send_event: c_int,
+  display: P,
+  window: c_ulong,
+  atom: c_ulong,
+}
+
+/// `gdk_x11_get_xatom_name_for_display`, X11's alone.
+type AtomName = unsafe extern "C" fn(P, c_ulong) -> S;
 
 fn gdk() -> Option<&'static Gdk> {
   static GDK: OnceLock<Option<Gdk>> = OnceLock::new();
@@ -106,8 +131,38 @@ pub fn watch() -> Result<(), String> {
     };
   }
 
+  if !backend::wayland() {
+    // GDK selects only the structure's events on the root (RandR's and XSettings'): kept.
+    let root = unsafe { (g.gdk_screen_get_root_window)(screen) };
+    let mask = unsafe { (g.gdk_window_get_events)(root) } | STRUCTURE | PROPERTY_CHANGE;
+    unsafe { (g.gdk_window_set_events)(root, mask) };
+    // SAFETY: a `GdkFilterFunc` on the root window, with the display for its data.
+    unsafe { (g.gdk_window_add_filter)(root, on_root as Fp, display) };
+  }
+
   CONNECTED.set(true);
   Ok(())
+}
+
+/// `GdkFilterFunc` of the root window's X events: a change of the work area (EWMH's, or GTK's
+/// per monitor of a desktop, as Mutter sets them) is one of the displays'; GTK handles each.
+unsafe extern "C" fn on_root(event: P, _: P, display: P) -> c_int {
+  static NAME: OnceLock<Option<AtomName>> = OnceLock::new();
+  // SAFETY: an `XEvent`, its type the first int, and of this type an `XPropertyEvent`.
+  let e = unsafe { &*event.cast::<Property>() };
+  let name = NAME.get_or_init(|| unsafe { lib()?.sym("gdk_x11_get_xatom_name_for_display\0") });
+  if e.kind != PROPERTY_NOTIFY {
+    return 0;
+  }
+
+  // SAFETY: GDK's name of an atom it interned, kept by it.
+  let s = name.map_or(null(), |f| unsafe { f(display, e.atom) });
+  let s = (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) }.to_bytes());
+  if s.is_some_and(|s| s == b"_NET_WORKAREA" || s.starts_with(b"_GTK_WORKAREAS")) {
+    notice(Change::Displays);
+  }
+
+  0
 }
 
 /// The desktop's zoom is `z` from now ([super::super::settings::zoom]): the displays in points

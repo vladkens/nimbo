@@ -19,7 +19,6 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::app::displays::displays;
 use super::{Window, app, panel, place, wide, with, with_window};
 use crate::app::Event;
 use crate::platform::points;
@@ -178,11 +177,10 @@ pub(super) fn apply(hwnd: HWND) -> bool {
   any
 }
 
-/// Moves window `hwnd`'s top-left to `at`, at scale `k`, else that of the display it is on, which
-/// the window may not be on yet.
+/// Moves window `hwnd`'s top-left to `at`, at scale `k` (a display's, [Control::Place]), else the
+/// window's own, as [WindowState::position] tells it: displays' points overlap at mixed scales.
 fn move_to(hwnd: HWND, at: Point, k: Option<f32>) {
-  let on = || displays().into_iter().find(|d| d.frame.contains(at)).map(|d| d.scale);
-  let k = k.or_else(on).unwrap_or(dpi(hwnd) as f32 / 96.0);
+  let k = k.unwrap_or(dpi(hwnd) as f32 / 96.0);
   let (x, y) = ((at.x * k).round() as i32, (at.y * k).round() as i32);
   let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
   unsafe { SetWindowPos(hwnd, null_mut(), x, y, 0, 0, flags) };
