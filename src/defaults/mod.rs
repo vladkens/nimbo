@@ -494,24 +494,7 @@ fn read(path: &Path) -> io::Result<BTreeMap<String, Value>> {
 fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()> {
   let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
   let mut values = match read(path) {
-    Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-      // A name of its own, so one kept aside before stays; another writer may have moved it.
-      let aside = (0..)
-        .map(|n| match n {
-          0 => format!("{name}.unreadable"),
-          n => format!("{name}.unreadable.{n}"),
-        })
-        .map(|n| path.with_file_name(n))
-        .find(|p| !p.exists())
-        .unwrap_or_default();
-      match std::fs::rename(path, &aside) {
-        Ok(()) => eprintln!("settings: {}: {e}; moved to {}", path.display(), aside.display()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-      }
-
-      BTreeMap::new()
-    }
+    Err(e) if e.kind() == io::ErrorKind::InvalidData => aside(path, &name, &e)?,
     read => read?,
   };
 
@@ -533,6 +516,38 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
   }
 
   done
+}
+
+/// The values to write over the file at `path` that read as no store (`e`): it is moved aside
+/// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, by a link that never replaces
+/// one kept before, so none is lost. If another writer put its store there meanwhile, the link
+/// took that one: its values go on.
+fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, Value>> {
+  for n in 0.. {
+    let to = match n {
+      0 => path.with_file_name(format!("{name}.unreadable")),
+      n => path.with_file_name(format!("{name}.unreadable.{n}")),
+    };
+
+    match std::fs::hard_link(path, &to) {
+      Ok(()) => {}
+      Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+      // Another writer moved it aside first.
+      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
+      Err(e) => return Err(e),
+    }
+
+    _ = std::fs::remove_file(path);
+    if let Ok(values) = read(&to) {
+      _ = std::fs::remove_file(&to);
+      return Ok(values);
+    }
+
+    eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display());
+    break;
+  }
+
+  Ok(BTreeMap::new())
 }
 
 /// `text` written to a new file at `path` and flushed to the disk.
