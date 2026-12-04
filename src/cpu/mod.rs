@@ -10,10 +10,12 @@
 pub mod pool;
 pub mod raster;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use self::pool::Pool;
 use self::raster::{IRect, Target, Tex};
+#[cfg(test)]
+use crate::scene::ImageId;
 use crate::scene::{Images, Rect, Scene, Size};
 use crate::text::{ATLAS_SIZE, COLOR_ATLAS_SIZE, TextSystem, Upload};
 
@@ -50,7 +52,8 @@ struct Item {
   opaque: IRect,
 }
 
-/// BGRA pixels of a frame (premultiplied), top row first.
+/// BGRA pixels of a frame (premultiplied), top row first: a harness shot's ([crate::harness]).
+#[non_exhaustive]
 pub struct Pixels {
   pub w: usize,
   pub h: usize,
@@ -60,7 +63,7 @@ pub struct Pixels {
 struct Image {
   w: usize,
   h: usize,
-  data: Vec<u8>,
+  data: Arc<Vec<u8>>,
 }
 
 pub struct Renderer {
@@ -168,6 +171,12 @@ impl Renderer {
     }
   }
 
+  /// The pixels kept for image `id`, for tests that it shares its bitmap's.
+  #[cfg(test)]
+  pub(crate) fn image_pixels(&self, id: ImageId) -> Option<&Arc<Vec<u8>>> {
+    self.images.get(id.0 as usize)?.as_ref().map(|i| &i.data)
+  }
+
   /// The frame size in pixels for a view of `size` points.
   pub fn pixel_size(size: Size, scale: f32) -> (usize, usize) {
     (((size.w * scale) as usize).max(1), ((size.h * scale) as usize).max(1))
@@ -221,6 +230,7 @@ impl Renderer {
     self.bins.resize_with(bands, Vec::new);
     self.bins.truncate(bands);
     self.bins.iter_mut().for_each(Vec::clear);
+
     let (tw, th) = (w.div_ceil(TILE as usize), h.div_ceil(TILE as usize));
     self.tiles_w = tw;
     self.tiles.clear();
@@ -312,6 +322,7 @@ impl Renderer {
     let (items, images, scale) = (&self.items, &self.images, self.scale);
     let clear = if self.transparent { 0 } else { CLEAR };
     let job = Job { scene, items, images, atlas, color, scale, clear };
+
     let rows = BAND as usize * stride;
     let px = &mut px[..stride * (h - 1) + w];
     let bands: Vec<(usize, &mut [u32])> = px.chunks_mut(rows).enumerate().collect();
@@ -320,6 +331,7 @@ impl Renderer {
       rects.iter().any(|r| r.overlaps(band))
     };
     let bands: Vec<_> = bands.into_iter().filter(|(b, _)| todo(*b)).collect();
+
     let run = |(b, px): (usize, &mut [u32])| {
       let y0 = b as i32 * BAND;
       let band = IRect::new(0, y0, w as i32, (y0 + BAND).min(h as i32));
@@ -347,6 +359,7 @@ impl Renderer {
   }
 
   /// Draws the whole prepared frame.
+  #[cfg(test)]
   pub fn draw_full(&mut self, scene: &Scene, px: &mut [u32], stride: usize) {
     let r = IRect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
     self.draw(scene, px, stride, &[r]);
@@ -357,6 +370,37 @@ impl Renderer {
     let mut c = Canvas::default();
     c.draw(self, scene, size, scale, false);
     c.pixels()
+  }
+
+  /// Renders the part of the frame under `rect` (points, cut to the frame) into new pixels,
+  /// its corners of `radii` cut out transparent: a drag's image of its element
+  /// ([crate::Ui::draggable]). Only that part is drawn, into a frame's buffer as the bands need.
+  pub fn snapshot_rect(
+    &mut self,
+    scene: &Scene,
+    size: Size,
+    scale: f32,
+    rect: Rect,
+    radii: [f32; 4],
+  ) -> Pixels {
+    self.prepare(scene, size, scale);
+    let (w, h) = self.size;
+    let r = scissor(rect, scale, IRect::new(0, 0, w as i32, h as i32));
+    let mut px = vec![0; w * h];
+    self.draw(scene, &mut px, w, &[r]);
+
+    let round = radii != [0.0; 4];
+    let mut data = Vec::with_capacity(r.area() * 4);
+    for y in r.y0..r.y1 {
+      for x in r.x0..r.x1 {
+        let at = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        let k = if round { raster::rounded_coverage(rect, radii, at, scale) } else { 1.0 };
+        let p = px[y as usize * w + x as usize].to_le_bytes();
+        data.extend(p.map(|c| (c as f32 * k).round() as u8));
+      }
+    }
+
+    Pixels { w: (r.x1 - r.x0) as usize, h: (r.y1 - r.y0) as usize, data }
   }
 }
 
@@ -491,6 +535,7 @@ fn item_hash(scene: &Scene, it: &Item) -> u64 {
   let i = it.idx as usize;
   let r = it.rect;
   let h = Hash(it.kind as u64).add(r.x0 as u64).add(r.y0 as u64).add(r.x1 as u64).add(r.y1 as u64);
+
   let rect = |r: Rect| [r.x, r.y, r.w, r.h];
   let h = match it.kind {
     Kind::Quad => {
@@ -518,7 +563,8 @@ fn item_hash(scene: &Scene, it: &Item) -> u64 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::scene::{Point, Quad, Segment};
+  use crate::scene::{LineCap, Point, Quad, Segment};
+  use crate::ui::Axis;
 
   /// Panels, a moving rounded card with a border and a shadow, a clip and a line.
   fn scene(t: f32) -> Scene {
@@ -530,14 +576,8 @@ mod tests {
     s.quad(Quad::new(card, [0.3, 0.5, 0.9, 1.0]).radius(8.0).border(1.0, [1.0, 1.0, 1.0, 0.6]));
     s.push_clip(Rect::new(20.0, 120.0, 150.0 + t, 50.0));
     let a = Point::new(10.0, 160.0);
-    s.segment(Segment {
-      a,
-      b: Point::new(250.0, 125.0 + t),
-      color: [0.9, 0.7, 0.2, 1.0],
-      width: 1.5,
-      round: 1.0,
-      _pad: [0.0; 2],
-    });
+    let b = Point::new(250.0, 125.0 + t);
+    s.segment(Segment::new(a, b, [0.9, 0.7, 0.2, 1.0], 1.5, LineCap::Round));
     s.quad(Quad::new(Rect::new(30.0, 130.0, 40.0, 20.0), [1.0, 0.2, 0.2, 0.7]));
     s.pop_clip();
     s
@@ -552,6 +592,7 @@ mod tests {
     let mut r = Renderer::new();
     let size = Size::new(20.0, 10.0);
     let opaque = r.snapshot(&s, size, 1.0);
+
     let mut c = Canvas::default();
     c.draw(&mut r, &s, size, 1.0, false);
     r.transparent = true;
@@ -559,6 +600,7 @@ mod tests {
     // A canvas drawn opaque is drawn again, all of it.
     assert_eq!(c.draw(&mut r, &s, size, 1.0, true), 20 * 10);
     assert_eq!(c.pixels().data, px.data);
+
     let at = |p: &Pixels, x: usize| p.data[x * 4..x * 4 + 4].to_vec();
     assert_eq!(at(&opaque, 15), [0, 0, 0, 255]);
     assert_eq!(at(&px, 15), [0, 0, 0, 0]);
@@ -618,7 +660,7 @@ mod tests {
     // The same pixel size, items and bounds, but the gradient spans twice the pixels.
     let mut s = Scene::default();
     let q = Quad::new(Rect::new(0.0, 0.0, 128.0, 128.0), [1.0, 0.0, 0.0, 1.0]);
-    s.quad(q.gradient([0.0, 0.0, 1.0, 1.0], true));
+    s.quad(q.gradient([0.0, 0.0, 1.0, 1.0], Axis::Vertical));
     let mut r = Renderer::new();
     let mut c = Canvas::default();
     c.draw(&mut r, &s, Size::new(64.0, 64.0), 1.0, false);

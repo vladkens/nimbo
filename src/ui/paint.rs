@@ -5,11 +5,12 @@
 //! children, clipped when it clips. Overlays follow, each in a new layer, by z. Elements outside
 //! the window or their clip are skipped; text by where its ink reaches, not its box.
 
-use super::layout::{ELLIPSIS, Kind, Tree};
+use super::attributed::{Attributes, fonts, pieces};
+use super::layout::{ELLIPSIS, Elide, Kind, Line, Tree};
 use super::textlayout::{Edit, TextLayout};
-use super::{Canvas, Clip, FocusRing, Style};
+use super::{Axis, Canvas, Clip, ContentMode, FocusRing, LinePattern, Run, Style, TextStyle};
 use crate::scene::{Color, Frame, Quad, Rect};
-use crate::text::Ink;
+use crate::text::{Ink, Line as Shaped};
 
 /// Paints `t`; `ring` rings node `.0`, the focused one.
 pub(super) fn paint(
@@ -49,8 +50,8 @@ pub(super) fn paint(
 /// as strong as the content is scrolled away from it, full at `len` points.
 fn edge_fade(t: &Tree, p: usize, color: Color, len: f32, alpha: f32, f: &mut Frame) {
   let n = &t.nodes[p];
-  let (r, off) = (n.rect, n.scroll.y);
-  let max = (n.content[1] - r.h).max(0.0);
+  let (r, off) = (n.rect, n.scroll[1] as f32);
+  let max = (n.content[1] as f32 - r.h).max(0.0);
   let len = len.min(r.h / 2.0);
   if len <= 0.0 {
     return;
@@ -64,8 +65,10 @@ fn edge_fade(t: &Tree, p: usize, color: Color, len: f32, alpha: f32, f: &mut Fra
 
     let (solid, clear) = (fade(color, a), fade(color, 0.0));
     let q = match k {
-      0 => Quad::new(Rect::new(r.x, r.y, r.w, len), solid).gradient(clear, true),
-      _ => Quad::new(Rect::new(r.x, r.y + r.h - len, r.w, len), clear).gradient(solid, true),
+      0 => Quad::new(Rect::new(r.x, r.y, r.w, len), solid).gradient(clear, Axis::Vertical),
+      _ => {
+        Quad::new(Rect::new(r.x, r.y + r.h - len, r.w, len), clear).gradient(solid, Axis::Vertical)
+      }
     };
 
     f.quad(q);
@@ -135,12 +138,9 @@ fn node(
 
   match n.kind {
     Kind::Box => {}
-    Kind::Text { range, style, lines, baseline, line_h } => {
+    Kind::Text { style, lines, baseline, line_h, range } => {
       let edit = t.edit(i as u32).map(|k| &t.edits[k]);
-      if let Some(e) = edit {
-        selection(t, i, e, alpha, f);
-      }
-
+      let runs = t.runs(i as u32);
       let color = fade(style.color, alpha);
       let (mut first, mut last) = lines;
       if last - first > 1 {
@@ -152,24 +152,71 @@ fn node(
           lines.0 + ((clip.y + clip.h + ink.up - top) / line_h + 1.0).floor().clamp(0.0, n) as u32;
       }
 
-      for k in first..last {
-        let l = &t.lines[k as usize];
-        let y = r.y + (k - lines.0) as f32 * line_h + baseline;
-        let mut w = f.text(r.x, y, t.str(l.start, l.end), style.font, color);
-        if style.ellipsis && lines.1 - lines.0 == 1 && l.end < range.1 {
-          w += f.text(r.x + w, y, ELLIPSIS, style.font, color);
-        }
-
-        if style.strike && w > 0.0 {
-          strike(r.x, y, w, style.font.size, color, f);
-        }
+      // A styled text's grounds under its selection, and its runs: the lines whose box, not
+      // ink, reaches into the clip.
+      let styled = Styled { t, base: range.0, runs, style };
+      let n = (lines.1 - lines.0) as f32;
+      let boxed = |y: f32| lines.0 + ((y - r.y) / line_h).clamp(0.0, n) as u32;
+      let (top, end) = (boxed(clip.y), boxed(clip.y + clip.h + line_h - 0.001));
+      for k in (top..end).filter(|_| !runs.is_empty()) {
+        let top = r.y + (k - lines.0) as f32 * line_h;
+        styled.walk(&t.lines[k as usize], f, |f, p| {
+          for (x0, x1, _, ground) in styled.runs(p) {
+            if let Some(g) = ground {
+              f.rect(Rect::new(r.x + x0, top, x1 - x0, line_h), fade(g, alpha), 0.0);
+            }
+          }
+        });
       }
 
       if let Some(e) = edit {
+        selection(t, i, e, alpha, f);
+      }
+
+      for k in first..last {
+        let l = &t.lines[k as usize];
+        let y = r.y + (k - lines.0) as f32 * line_h + baseline;
+        if !runs.is_empty() {
+          styled.walk(l, f, |f, p| {
+            f.glyphs(r.x + p.x, y, p.line, |at| fade(styled.color(p, at), alpha));
+            for (x0, x1, st, _) in styled.runs(p) {
+              rule(r.x + x0, y, x1 - x0, st, fade(st.color, alpha), f);
+            }
+          });
+          continue;
+        }
+
+        let body = t.str(l.start, l.end);
+        let parts = match l.elide {
+          Elide::None => [body, "", ""],
+          Elide::Tail => [body, ELLIPSIS, ""],
+          Elide::Head => [ELLIPSIS, body, ""],
+          Elide::Middle(a, b) => [t.str(l.start, a), ELLIPSIS, t.str(b, l.end)],
+        };
+
+        let mut w = 0.0;
+        for s in parts.into_iter().filter(|s| !s.is_empty()) {
+          w += f.text(r.x + w, y, s, style.font, color);
+        }
+
+        rule(r.x, y, w, style, color, f);
+      }
+
+      if let Some(e) = edit {
+        let shown = (first < last).then(|| {
+          let (a, b) = (t.lines[first as usize].start, t.lines[last as usize - 1].end);
+          (a - range.0, b - range.0)
+        });
+        misspellings(t, i, e, style, baseline, shown, alpha, f);
         caret(t, i, e, style.color, baseline, alpha, f);
       }
     }
-    Kind::Image(id) => f.image(id, r, alpha),
+    Kind::Image(id, mode) => {
+      if let Some((w, h)) = f.images().size(id) {
+        let (rect, uv) = placed(mode, r, w as f32, h as f32);
+        f.image_part(id, rect, uv, alpha);
+      }
+    }
     Kind::Fade { color, len } => edge_fade(t, n.parent as usize, color, len, alpha, f),
     Kind::Canvas(k) => {
       if let Some(paint) = canvases[k as usize].take() {
@@ -204,6 +251,132 @@ fn node(
   if s.clip != Clip::None {
     f.pop_clip();
   }
+}
+
+/// A styled text's lines drawn by its runs ([super::AttributedString]): each piece in its run's
+/// style over the text's, the runs side by side in one font shaped as one.
+struct Styled<'t> {
+  t: &'t Tree,
+  /// Where its text starts in the tree's, which its runs' ends are from.
+  base: u32,
+  runs: &'t [Run],
+  style: TextStyle,
+}
+
+/// A piece of a styled line shaped as one, in one font: `line`, drawn `x` from the line's start,
+/// of `range` of the text; or the ellipsis, in the attributes `dots` where it cuts.
+struct Piece<'l> {
+  line: &'l Shaped,
+  x: f32,
+  range: (usize, usize),
+  dots: Option<Attributes>,
+}
+
+impl Styled<'_> {
+  /// The attributes at `at` of its text: its run's, the text's own past the last.
+  fn attrs(&self, at: usize) -> Attributes {
+    let k = self.runs.partition_point(|r| r.end as usize <= at);
+    self.runs.get(k).map_or(Attributes::new(), |r| r.attrs)
+  }
+
+  /// Calls `each(f, piece)` for each piece of line `l` in order, the ellipsis of a line cut to
+  /// fit in the run where it is cut.
+  fn walk(&self, l: &Line, f: &mut Frame, mut each: impl FnMut(&mut Frame, &Piece)) {
+    let rel = |at: u32| (at - self.base) as usize;
+    let (text, cut) = (|a, b| Some((rel(a), rel(b))), |at| (None, Some(self.attrs(rel(at)))));
+    let parts = match l.elide {
+      Elide::None => [(text(l.start, l.end), None), (None, None), (None, None)],
+      Elide::Tail => [(text(l.start, l.end), None), cut(l.end), (None, None)],
+      Elide::Head => [cut(l.start), (text(l.start, l.end), None), (None, None)],
+      Elide::Middle(a, b) => [(text(l.start, a), None), cut(a), (text(b, l.end), None)],
+    };
+
+    let (base, mut x) = (self.base as usize, 0.0);
+    for part in parts {
+      match part {
+        (Some(range), _) => {
+          for (a, b, font) in fonts(self.runs, range, self.style.font) {
+            let line = f.text.layout(&self.t.text[base + a..base + b], font);
+            each(f, &Piece { line: &line, x, range: (a, b), dots: None });
+            x += line.width;
+          }
+        }
+        (None, Some(attrs)) => {
+          let line = f.text.layout(ELLIPSIS, attrs.font(self.style.font));
+          each(f, &Piece { line: &line, x, range: (0, 0), dots: Some(attrs) });
+          x += line.width;
+        }
+        (None, None) => {}
+      }
+    }
+  }
+
+  /// The runs in piece `p`: where each starts and ends from the line's start, as it was shaped
+  /// (left to right, as the caret stops), its style and its ground.
+  fn runs(&self, p: &Piece) -> Vec<(f32, f32, TextStyle, Option<Color>)> {
+    let len = (p.range.1 - p.range.0) as u32;
+    // Where each cluster ends: the next one's start in the text.
+    let mut ends = p.line.clusters.clone();
+    ends.push(len);
+    ends.sort_unstable();
+    ends.dedup();
+
+    let rel = |k: usize| (k - p.range.0) as u32;
+    let runs: Vec<_> =
+      pieces(self.runs, p.range).map(|(a, b, at)| ((rel(a), rel(b)), at)).collect();
+    let bounds: Vec<_> = runs.iter().map(|r| r.0).collect();
+    let spans = extents(p.line, &ends, &bounds);
+
+    let dots = p.dots.map(|at| ([0.0, p.line.width], at));
+    let runs = spans.into_iter().zip(runs).map(|(span, (_, at))| (span, at));
+    let at_x = |([x0, x1], at): ([f32; 2], Attributes)| {
+      let (st, ground) = at.style(self.style);
+      (p.x + x0, p.x + x1, st, ground)
+    };
+    dots.into_iter().chain(runs).map(at_x).collect()
+  }
+
+  /// The colour of the glyph of piece `p` whose cluster starts at `at` of it.
+  fn color(&self, p: &Piece, at: u32) -> Color {
+    let attrs = p.dots.unwrap_or_else(|| self.attrs(p.range.0 + at as usize));
+    attrs.style(self.style).0.color
+  }
+}
+
+/// For each of `runs`, bytes `a..b` of `line` in order, its leftmost to rightmost pen either way
+/// (RTL shapes right to left), `ends` where its clusters end; in a ligature (`fi`), its share by
+/// bytes, as AppKit's caret goes. One pass over the glyphs, however many runs.
+fn extents(line: &Shaped, ends: &[u32], runs: &[(u32, u32)]) -> Vec<[f32; 2]> {
+  if runs.is_empty() {
+    return Vec::new();
+  }
+
+  // A glyph's pen ends where the next one right of it starts: Core Text lists right-to-left
+  // glyphs left to right, DirectWrite in their text's order.
+  let g = &line.glyphs;
+  let mut order: Vec<usize> = (0..g.len()).collect();
+  order.sort_by(|&i, &j| g[i].x.total_cmp(&g[j].x));
+  let mut right = vec![line.width; g.len()];
+  for w in order.windows(2) {
+    right[w[0]] = g[w[1]].x;
+  }
+
+  let mut spans = vec![[f32::INFINITY, f32::NEG_INFINITY]; runs.len()];
+  for (i, &c) in line.clusters.iter().enumerate() {
+    let e = ends[ends.partition_point(|&v| v <= c)];
+    let (x0, x1) = (g[i].x, right[i]);
+    let at = |v: u32| x0 + (x1 - x0) * (v.clamp(c, e) - c) as f32 / (e - c) as f32;
+    let first = runs.partition_point(|r| r.1 <= c);
+    for (span, &(a, b)) in spans[first..].iter_mut().zip(&runs[first..]) {
+      if a >= e {
+        break;
+      }
+
+      *span = [span[0].min(at(a)), span[1].max(at(b))];
+    }
+  }
+
+  spans.into_iter().map(|s| if s[0] > s[1] { [0.0; 2] } else { s }).collect()
 }
 
 /// The farthest the ink of lines `lines` of [Tree::lines] reaches past their pens: `right` past
@@ -265,12 +438,61 @@ fn caret(t: &Tree, i: usize, e: &Edit, text: Color, baseline: f32, alpha: f32, f
   }
 }
 
-/// A strikethrough `w` wide from `x` over a line with its baseline at `y`: at half the
-/// x-height (about 0.53 em in SF Pro), a point thick up to 14 points, on whole pixels.
-fn strike(x: f32, y: f32, w: f32, size: f32, color: Color, f: &mut Frame) {
-  let h = (size / 14.0).max(1.0);
-  let top = ((y - size * 0.27 - h / 2.0) * f.scale).round() / f.scale;
-  f.rect(Rect::new(x, top, w, h), color, 0.0);
+/// Dots under the misspelled words of an editable text ([crate::Ui::spell_checking]) on the
+/// lines shown, `shown` of its text: [LinePattern::Dot] under the baseline, as an underline.
+#[expect(clippy::too_many_arguments, reason = "the text's paint state, passed down")]
+fn misspellings(
+  t: &Tree,
+  i: usize,
+  e: &Edit,
+  style: TextStyle,
+  baseline: f32,
+  shown: Option<(u32, u32)>,
+  alpha: f32,
+  f: &mut Frame,
+) {
+  let marks = &t.misspelled[e.misspelled.0 as usize..e.misspelled.1 as usize];
+  let (Some((a, b)), false) = (shown, marks.is_empty()) else { return };
+  let Some(lay) = TextLayout::at(t, i as u32) else { return };
+  let s = TextStyle { strikethrough: None, ..style.underline(LinePattern::Dot) };
+  let color = fade(e.misspelling, alpha);
+  let from = marks.partition_point(|m| m.1 <= a);
+  for &(x, y) in marks[from..].iter().take_while(|m| m.0 < b) {
+    lay.rects(x as usize..y as usize, |r| rule(r.x, r.y + baseline, r.w, s, color, f));
+  }
+}
+
+/// The lines of a text's line `w` wide from `x` with its baseline at `y`: its strikethrough
+/// ([TextStyle::strikethrough]) at half the x-height (about 0.53 em in SF Pro) and its underline
+/// ([TextStyle::underline]) a sixth of an em under the baseline, a point thick up to 14 points,
+/// in their patterns ([LinePattern]). Each mark on whole pixels, so dots are even at any scale
+/// and offset.
+fn rule(x: f32, y: f32, w: f32, s: TextStyle, color: Color, f: &mut Frame) {
+  let sc = f.scale;
+  let snap = move |v: f32| (v * sc).round() / sc;
+  let (size, h) = (s.font.size, snap((s.font.size / 14.0).max(1.0)));
+  for (p, dy) in [(s.strikethrough, -size * 0.27 - h / 2.0), (s.underline, size / 6.0)] {
+    let Some(p) = p.filter(|_| w > 0.0) else { continue };
+    let marks = p.marks();
+    if marks.is_empty() {
+      f.rect(Rect::new(snap(x), snap(y + dy), w, h), color, 0.0);
+      continue;
+    }
+
+    // Marks and gaps in turn, a mark at every even place of the pattern, until the line ends.
+    let (mut at, mut k) = (0.0, 0);
+    while at < w {
+      // A dash ends with the line; a dot stays whole.
+      let m = marks[k % marks.len()];
+      let len = m * h;
+      if k % 2 == 0 {
+        let cut = if m > 1.0 { len.min(w - at) } else { len };
+        f.rect(Rect::new(snap(x + at), snap(y + dy), cut, h), color, 0.0);
+      }
+
+      (at, k) = (at + len, k + 1);
+    }
+  }
 }
 
 /// Shadow, background and border.
@@ -288,14 +510,65 @@ fn decorate(s: &Style, r: Rect, alpha: f32, f: &mut Frame) {
   }
 }
 
+/// Where an image of `w` × `h` pixels draws in its box `r` as `mode` says, and the part of it
+/// shown there (in pixels).
+pub(crate) fn placed(mode: Option<ContentMode>, r: Rect, w: f32, h: f32) -> (Rect, Rect) {
+  let all = Rect::new(0.0, 0.0, w, h);
+  let (sx, sy) = (r.w / w, r.h / h);
+  match mode {
+    None => (r, all),
+    Some(ContentMode::Fit) => {
+      let (dw, dh) = (w * sx.min(sy), h * sx.min(sy));
+      (Rect::new(r.x + (r.w - dw) / 2.0, r.y + (r.h - dh) / 2.0, dw, dh), all)
+    }
+    Some(ContentMode::Fill) => {
+      let (uw, uh) = (r.w / sx.max(sy), r.h / sx.max(sy));
+      (r, Rect::new((w - uw) / 2.0, (h - uh) / 2.0, uw, uh))
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use std::time::Duration;
 
   use super::*;
-  use crate::scene::{Images, Scene, Size};
-  use crate::text::{Font, TextSystem};
-  use crate::ui::{Float, Id, Sys, TextStyle, Ui, UiState, px};
+  use crate::scene::{Images, Point, Scene, Size};
+  use crate::text::{Font, Glyph, TextSystem};
+  use crate::ui::{
+    Float, Id, LinePattern, Shadow, Sys, TextStyle, Ui, UiState, UnitPoint, grow, input, px,
+  };
+
+  /// A shaped line of glyphs at `x`, each starting the cluster at `clusters`, `width` wide.
+  fn shaped(x: &[f32], clusters: &[u32], width: f32) -> Shaped {
+    let glyphs = x.iter().map(|&x| Glyph { face: 0, id: 0, x, y: 0.0 }).collect();
+    Shaped { glyphs, clusters: clusters.to_vec(), width, ink: Ink::default() }
+  }
+
+  /// A run inside a ligature takes its share of it: `f` and `i` as one glyph `fi`, then `x`.
+  #[test]
+  fn a_run_inside_a_ligature_is_its_share() {
+    let line = shaped(&[0.0, 10.0], &[0, 2], 16.0);
+    let ends = [2, 3];
+    assert_eq!(extents(&line, &ends, &[(0, 1), (1, 3)]), [[0.0, 5.0], [5.0, 16.0]]);
+  }
+
+  /// Right to left, a run spans its own glyphs: the first two of four letters, two bytes each,
+  /// drawn at the right.
+  #[test]
+  fn a_run_right_to_left_spans_its_glyphs() {
+    let line = shaped(&[0.0, 10.0, 20.0, 30.0], &[6, 4, 2, 0], 40.0);
+    let ends = [2, 4, 6, 8];
+    assert_eq!(extents(&line, &ends, &[(0, 4), (4, 8)]), [[20.0, 40.0], [0.0, 20.0]]);
+  }
+
+  /// The same with the glyphs in the text's order, right to left, as DirectWrite lists them.
+  #[test]
+  fn a_run_right_to_left_in_text_order_spans_its_glyphs() {
+    let line = shaped(&[30.0, 20.0, 10.0, 0.0], &[0, 2, 4, 6], 40.0);
+    let ends = [2, 4, 6, 8];
+    assert_eq!(extents(&line, &ends, &[(0, 4), (4, 8)]), [[20.0, 40.0], [0.0, 20.0]]);
+  }
 
   #[test]
   fn paints_tree_then_overlays() {
@@ -306,18 +579,16 @@ mod tests {
     let mut drawn = None;
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
     let panel = Style::new().w(px(100.0)).h(px(50.0)).bg([0.2, 0.2, 0.2, 1.0]);
-    ui.id("panel").col(
-      panel.shadow(crate::ui::Shadow::new(2.0, 4.0, [0.0, 0.0, 0.0, 0.5])).clip(),
-      |ui| {
-        ui.text("hi", label);
-        ui.float(Float::parent().attach(1.0, 0.0)).col(panel.opacity(0.5), |ui| {
-          ui.text("tip", label);
-        });
-        ui.canvas(Style::new().w(px(10.0)).h(px(10.0)), |_, r| drawn = Some(r));
-      },
-    );
+    ui.id("panel").col(panel.shadow(Shadow::new(2.0, 4.0, [0.0, 0.0, 0.0, 0.5])).clip(), |ui| {
+      ui.text("hi", label);
+      ui.float(Float::parent().attach(UnitPoint::TOP_TRAILING)).col(panel.opacity(0.5), |ui| {
+        ui.text("tip", label);
+      });
+      ui.canvas(Style::new().w(px(10.0)).h(px(10.0)), |_, r| drawn = Some(r));
+    });
     // Outside the window: not painted.
     ui.float(Float::window().offset(500.0, 0.0)).text("away", label);
+
     let mut sys = Sys { text: &mut text, images: &images, scale };
     ui.layout(&mut sys, scale);
     let mut f = Frame {
@@ -394,7 +665,7 @@ mod tests {
       (Scene::default(), TextSystem::new(scale), Images::default());
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
     // 12 above the window, 10 high, its shadow 4 lower with no blur: 2 rows of it show.
-    let shadow = crate::ui::Shadow::new(4.0, 0.0, [0.0, 0.0, 0.0, 1.0]);
+    let shadow = Shadow::new(4.0, 0.0, [0.0, 0.0, 0.0, 1.0]);
     let s = Style::new().w(px(20.0)).h(px(10.0)).bg([1.0; 4]).shadow(shadow);
     ui.float(Float::window().offset(0.0, -12.0)).el(s);
     ui.float(Float::window().offset(0.0, -40.0)).el(s);
@@ -424,8 +695,9 @@ mod tests {
       (Scene::default(), TextSystem::new(scale), Images::default());
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
     let black = [0.0, 0.0, 0.0, 1.0];
-    let shadow = crate::ui::Shadow::new(4.0, 0.0, black);
+    let shadow = Shadow::new(4.0, 0.0, black);
     ui.id("box").el(Style::new().w(px(20.0)).h(px(10.0)).bg([1.0; 4]).shadow(shadow));
+
     let mut sys = Sys { text: &mut text, images: &images, scale };
     ui.layout(&mut sys, scale);
     let mut f = Frame {
@@ -438,6 +710,7 @@ mod tests {
       images: &mut images,
       animate: false,
     };
+
     let i = ui.st.tree.find(Id::of("box")).unwrap() as usize;
     let ring = FocusRing::new([1.0, 0.0, 0.0, 1.0]);
     paint(&ui.st.tree, &mut ui.canvases, Some((i, ring)), &mut f);
@@ -457,8 +730,9 @@ mod tests {
     ui.col(Style::new().w(px(60.0)), |ui| {
       ui.id("plain").text("Buy milk", plain);
       // Wraps to two lines at 60 points.
-      ui.id("done").text("Buy milk and eggs", plain.strike());
+      ui.id("done").text("Buy milk and eggs", plain.strikethrough(LinePattern::Solid));
     });
+
     let mut sys = Sys { text: &mut text, images: &images, scale };
     ui.layout(&mut sys, scale);
     let mut f = Frame {
@@ -472,6 +746,7 @@ mod tests {
       animate: false,
     };
     let st = ui.paint(&mut f);
+
     let quads = &scene.layers()[0].quads;
     assert_eq!(quads.len(), 2);
     let done = st.last.get(Id::of("done")).unwrap();
@@ -487,6 +762,127 @@ mod tests {
   }
 
   #[test]
+  fn dotted_text_gets_dots_under_its_baseline() {
+    let (size, scale) = (Size::new(200.0, 100.0), 2.0);
+    let (mut scene, mut text, mut images) =
+      (Scene::default(), TextSystem::new(scale), Images::default());
+    let plain = TextStyle::new(Font::ui(11.0), [1.0, 0.0, 0.0, 1.0]);
+    let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
+    ui.col(Style::new(), |ui| ui.id("wer").text("WER 4.5%", plain.underline(LinePattern::Dot)));
+
+    let mut sys = Sys { text: &mut text, images: &images, scale };
+    ui.layout(&mut sys, scale);
+    let mut f = Frame {
+      size,
+      scale,
+      mouse: None,
+      now: Duration::ZERO,
+      scene: &mut scene,
+      text: &mut text,
+      images: &mut images,
+      animate: false,
+    };
+    let st = ui.paint(&mut f);
+
+    let quads = &scene.layers()[0].quads;
+    let wer = st.last.get(Id::of("wer")).unwrap();
+    let Kind::Text { baseline, .. } = wer.kind else { panic!() };
+    let base = wer.rect.y + baseline;
+    // A point square every two from the text's left, under its baseline, as far as its ink.
+    assert!(quads.len() > 10, "{} dots", quads.len());
+    for (k, q) in quads.iter().enumerate() {
+      assert_eq!((q.rect.x, q.rect.w, q.rect.h), (wer.rect.x + 2.0 * k as f32, 1.0, 1.0));
+      assert!(q.rect.y > base && q.rect.y < base + 3.0, "{:?} under {base}", q.rect);
+      assert_eq!(q.color, plain.color);
+    }
+
+    assert!(quads.last().unwrap().rect.x < wer.rect.x + wer.rect.w);
+  }
+
+  /// Each pattern's marks and gaps in line thicknesses, at 1×: a dash three dots long, a gap a
+  /// dot, repeating until the line ends.
+  #[test]
+  fn line_patterns_alternate_marks_and_gaps() {
+    let size = Size::new(300.0, 60.0);
+    let marks = |p: LinePattern| {
+      let (mut scene, mut text, mut images) =
+        (Scene::default(), TextSystem::new(1.0), Images::default());
+      let s = TextStyle::new(Font::ui(13.0), [1.0, 0.0, 0.0, 1.0]).underline(p);
+      let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
+      ui.col(Style::new(), |ui| ui.text("Patterned text", s));
+      let mut sys = Sys { text: &mut text, images: &images, scale: 1.0 };
+      ui.layout(&mut sys, 1.0);
+      let mut f = Frame {
+        size,
+        scale: 1.0,
+        mouse: None,
+        now: Duration::ZERO,
+        scene: &mut scene,
+        text: &mut text,
+        images: &mut images,
+        animate: false,
+      };
+      ui.paint(&mut f);
+      let q: Vec<(f32, f32)> =
+        scene.layers()[0].quads.iter().map(|q| (q.rect.x, q.rect.w)).collect();
+      q
+    };
+
+    let widths = |p| marks(p).iter().take(6).map(|q| q.1).collect::<Vec<_>>();
+    assert_eq!(marks(LinePattern::Solid).len(), 1);
+    assert_eq!(widths(LinePattern::Dot), [1.0; 6]);
+    assert_eq!(widths(LinePattern::Dash), [3.0; 6]);
+    assert_eq!(widths(LinePattern::DashDot), [3.0, 1.0, 3.0, 1.0, 3.0, 1.0]);
+    assert_eq!(widths(LinePattern::DashDotDot), [3.0, 1.0, 1.0, 3.0, 1.0, 1.0]);
+    // A dot's gap after a dash.
+    let dd = marks(LinePattern::DashDot);
+    assert_eq!(dd[1].0 - dd[0].0, 4.0);
+  }
+
+  /// At 1.5× from a fractional x, struck and dotted: the line once, the dots on whole pixels,
+  /// as wide and as far apart in each.
+  #[test]
+  fn dots_keep_to_whole_pixels_with_a_strike() {
+    let (size, scale) = (Size::new(200.0, 100.0), 1.5);
+    let (mut scene, mut text, mut images) =
+      (Scene::default(), TextSystem::new(scale), Images::default());
+    let both = TextStyle::new(Font::ui(11.0), [1.0, 0.0, 0.0, 1.0])
+      .underline(LinePattern::Dot)
+      .strikethrough(LinePattern::Solid);
+    let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
+    ui.row(Style::new().pads([0.0, 0.0, 0.0, 10.3]), |ui| ui.id("t").text("WER 4.5%", both));
+
+    let mut sys = Sys { text: &mut text, images: &images, scale };
+    ui.layout(&mut sys, scale);
+    let mut f = Frame {
+      size,
+      scale,
+      mouse: None,
+      now: Duration::ZERO,
+      scene: &mut scene,
+      text: &mut text,
+      images: &mut images,
+      animate: false,
+    };
+    ui.paint(&mut f);
+
+    let quads = &scene.layers()[0].quads;
+    let (line, dots) = quads.split_first().unwrap();
+    assert!(line.rect.w > 20.0, "the strike: {:?}", line.rect);
+
+    let px = |v: f32| v * scale;
+    let whole = |v: f32| (px(v) - px(v).round()).abs() < 1e-3;
+    assert!(dots.len() > 10);
+    for (k, q) in dots.iter().enumerate() {
+      assert!(whole(q.rect.x) && whole(q.rect.y) && whole(q.rect.w) && whole(q.rect.h), "{q:?}");
+      assert_eq!((px(q.rect.w).round(), px(q.rect.h).round()), (2.0, 2.0));
+      if k > 0 {
+        assert_eq!(px(q.rect.x - dots[k - 1].rect.x).round(), 4.0, "dot {k}");
+      }
+    }
+  }
+
+  #[test]
   fn canvas_children_lay_out_and_paint_over_it() {
     let (size, scale) = (Size::new(200.0, 100.0), 1.0);
     let (mut scene, mut text, mut images) =
@@ -497,9 +893,10 @@ mod tests {
       f.text(r.x + 12.0, r.y + 24.0, "chart", Font::ui(13.0), [1.0; 4]);
     };
     ui.id("chart").canvas_row(Style::new().w(px(120.0)).h(px(80.0)).pad(10.0), paint, |ui| {
-      ui.id("plot").el(Style::new().w(crate::ui::grow()).h(crate::ui::grow()).bg([1.0; 4]));
-      ui.id("axis").el(Style::new().w(px(30.0)).h(crate::ui::grow()));
+      ui.id("plot").el(Style::new().w(grow()).h(grow()).bg([1.0; 4]));
+      ui.id("axis").el(Style::new().w(px(30.0)).h(grow()));
     });
+
     let mut sys = Sys { text: &mut text, images: &images, scale };
     ui.layout(&mut sys, scale);
     let mut f = Frame {
@@ -515,6 +912,7 @@ mod tests {
     let st = ui.paint(&mut f);
     assert_eq!(st.last.rect(Id::of("plot")), Some(Rect::new(10.0, 10.0, 70.0, 60.0)));
     assert_eq!(st.last.rect(Id::of("axis")), Some(Rect::new(80.0, 10.0, 30.0, 60.0)));
+
     // The canvas first, over its whole box, its text with it; then the children in a layer over
     // it, so the plot's ground covers the canvas's text too.
     let layers = scene.layers();
@@ -526,9 +924,35 @@ mod tests {
       (Rect::new(0.0, 0.0, 120.0, 80.0), [0.0, 0.0, 1.0, 1.0])
     );
     assert_eq!((layers[1].quads.len(), layers[1].quads[0].color), (1, [1.0; 4]));
+
     // Children take the pointer, innermost first.
     let mut hits = Vec::new();
-    crate::ui::hit(&st.last, crate::scene::Point::new(20.0, 20.0), &mut hits);
+    input::hit(&st.last, Point::new(20.0, 20.0), &mut hits);
     assert_eq!(hits, [Id::of("plot"), Id::of("chart")]);
+  }
+
+  struct Ringed(Option<FocusRing>);
+
+  impl crate::App for Ringed {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.set_focus_ring(self.0);
+      ui.col(Style::new().pad(10.0), |ui| {
+        ui.id("box").el(Style::new().w(px(20.0)).h(px(10.0)).focusable());
+      });
+    }
+  }
+
+  /// The ring [Ui::set_focus_ring] sets goes round the focused box; `None`, none does.
+  #[test]
+  fn the_focus_ring_set_is_painted() {
+    let red = [1.0, 0.0, 0.0, 1.0];
+    let mut h = crate::Harness::new(Ringed(Some(FocusRing::new(red))), Size::new(50.0, 40.0), 1.0);
+    h.set_focus(Some(Id::of("box")));
+    h.frame();
+    let ring = h.render().pixel(8.5, 15.0);
+    h.app_mut().0 = None;
+    h.frame();
+    assert_eq!(ring, [255, 0, 0, 255]);
+    assert_ne!(h.render().pixel(8.5, 15.0), ring);
   }
 }

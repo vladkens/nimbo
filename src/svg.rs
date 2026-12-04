@@ -1,12 +1,13 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! SVG path data (`d`) into polylines: the reader the widget icons stroke or fill
-//! ([crate::ui::widgets::icon]) and the tray fills ([crate::tray::TrayIcon]), and the spans a
+//! ([crate::Icon]) and the tray fills ([crate::tray::TrayIcon]), and the spans a
 //! scanline fills ([spans]). SVG's whole path syntax (`M L H V C S Q T A Z`, absolute and
 //! relative, implicit repeats); curves and arcs in pieces of about 2 pixels. [document] reads an
 //! icon file's `<path>`s into one path.
 
-use crate::scene::Point;
+use crate::Error;
+use crate::geom::Point;
 
 /// Reads path data: commands, numbers and arc flags.
 struct Cur<'a> {
@@ -85,8 +86,13 @@ impl Cur<'_> {
 }
 
 /// Flattens SVG path data into polylines in view box units, one per subpath (a closed one ends
-/// at its start); curves in pieces of about 2 pixels at `px` pixels per unit.
-pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String> {
+/// at its start); curves in pieces of about 2 pixels at `px` pixels per unit; [Error::Invalid]
+/// where the data doesn't parse.
+pub(crate) fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), Error> {
+  path(d, px, out).map_err(Error::Invalid)
+}
+
+fn path(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String> {
   let mut c = Cur { s: d.as_bytes(), i: 0 };
   let (mut at, mut start) = (Point::new(0.0, 0.0), Point::new(0.0, 0.0));
   // The last control point, for S and T, and the command it came from.
@@ -100,6 +106,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
 
     cur.clear();
   };
+
   loop {
     let rel = cmd.is_ascii_lowercase();
     let base = if rel { at } else { Point::new(0.0, 0.0) };
@@ -112,6 +119,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
       true => Point::new(2.0 * at.x - ctrl.x, 2.0 * at.y - ctrl.y),
       false => at,
     };
+
     match cmd.to_ascii_uppercase() {
       b'M' => {
         finish(&mut cur, out);
@@ -124,20 +132,24 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
           continue;
         }
       }
+
       b'L' => {
         at = pt(&mut c)?;
         cur.push(at);
       }
+
       b'H' => {
         let x = c.num()?;
         at = Point::new(if rel { at.x + x } else { x }, at.y);
         cur.push(at);
       }
+
       b'V' => {
         let y = c.num()?;
         at = Point::new(at.x, if rel { at.y + y } else { y });
         cur.push(at);
       }
+
       u @ (b'C' | b'S') => {
         let c1 = if u == b'C' { pt(&mut c)? } else { mirror(*b"CS") };
         let c2 = pt(&mut c)?;
@@ -145,6 +157,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
         cubic(&mut cur, [at, c1, c2, end], px);
         (ctrl, at) = (c2, end);
       }
+
       u @ (b'Q' | b'T') => {
         let q = if u == b'Q' { pt(&mut c)? } else { mirror(*b"QT") };
         let end = pt(&mut c)?;
@@ -154,6 +167,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
         cubic(&mut cur, [at, c1, c2, end], px);
         (ctrl, at) = (q, end);
       }
+
       b'A' => {
         let (rx, ry, rot) = (c.num()?, c.num()?, c.num()?);
         let (large, sweep) = (c.flag()?, c.flag()?);
@@ -161,6 +175,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
         arc(&mut cur, at, [rx, ry, rot], [large, sweep], end, px);
         at = end;
       }
+
       b'Z' => {
         if cur.last() != Some(&start) && !cur.is_empty() {
           cur.push(start);
@@ -170,6 +185,7 @@ pub fn flatten(d: &str, px: f32, out: &mut Vec<Vec<Point>>) -> Result<(), String
         at = start;
         cur.push(at);
       }
+
       _ => return Err(format!("unknown command {:?}", cmd as char)),
     }
 
@@ -268,7 +284,7 @@ fn arc(
 /// Calls `span` with each stretch, left to right, of the horizontal line at `y` inside the
 /// closed polylines `polys`, by the non-zero rule or `even_odd`; `xs` is scratch for the
 /// crossings. What the tray icons and the filled widget icons fill.
-pub fn spans(
+pub(crate) fn spans(
   polys: &[Vec<Point>],
   y: f32,
   even_odd: bool,
@@ -313,8 +329,12 @@ pub fn spans(
 /// `0 0`, and paths filled by one rule (`fill-rule="evenodd"`, on each or a group around them,
 /// or none) that don't overlap (joined, they fill as one path); groups, titles and comments are
 /// passed over. Any other element, a `transform` or `style`, an unfilled path (`fill="none"` on
-/// it or a group around it) or data that doesn't parse is an error.
-pub fn document(svg: &str) -> Result<(f32, String, bool), String> {
+/// it or a group around it) or data that doesn't parse is an [Error::Invalid].
+pub(crate) fn document(svg: &str) -> Result<(f32, String, bool), Error> {
+  read(svg).map_err(Error::Invalid)
+}
+
+fn read(svg: &str) -> Result<(f32, String, bool), String> {
   let (mut size, mut paths, mut rules) = (None, Vec::new(), Vec::new());
   // Each open element's fill and fill rule, which the elements in it inherit.
   let mut fills = vec![(true, false)];
@@ -377,7 +397,7 @@ pub fn document(svg: &str) -> Result<(f32, String, bool), String> {
           return Err("a <path> not filled".into());
         }
 
-        flatten(d, 1.0, &mut Vec::new())?;
+        path(d, 1.0, &mut Vec::new())?;
         // A path's first `m` is from the origin, not from where the path before it ended.
         paths.push(if d.trim_start().starts_with('m') { format!("M0 0{d}") } else { d.into() });
         rules.push(fill.1);
@@ -468,7 +488,7 @@ mod tests {
       (r#"<path d="M1 1h2"/>"#.into(), "no <svg>"),
       (one("<path d=\"M1 1h2\""), "unclosed"),
     ] {
-      let e = document(&bad).unwrap_err();
+      let e = document(&bad).unwrap_err().to_string();
       assert!(e.contains(why), "{bad}: {e}");
     }
   }
@@ -529,11 +549,13 @@ mod tests {
       assert!((r - 10.0).abs() < 1e-3, "{p:?}");
       assert!(p.y >= 12.0 - 1e-3, "below the centre: {p:?}");
     }
+
     // A cubic ends at its end; S mirrors the last control point.
     let l = lines("M0 0C0 10 10 10 10 0S20-10 20 0");
     assert!(near(*l[0].last().unwrap(), 20.0, 0.0));
     let mid = l[0][l[0].len() * 3 / 4];
     assert!(mid.y < 0.0, "the mirrored half bows up: {mid:?}");
+
     // A chord longer than the radii allow: they grow to a half circle.
     let l = lines("M0 0A1 1 0 0 1 10 0");
     assert!(l[0].iter().any(|p| (p.y + 5.0).abs() < 0.1), "{:?}", l[0]);

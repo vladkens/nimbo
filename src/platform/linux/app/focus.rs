@@ -3,23 +3,32 @@
 //! Where the user types on Linux ([crate::focus]): on X11 the window manager's
 //! `_NET_ACTIVE_WINDOW` and its `_NET_WM_PID` (EWMH, `libX11` loaded at run time), the name from
 //! `/proc`; Wayland shows no app another's windows, nor does an X server under it (XWayland sees
-//! only X clients): there is none.
+//! only X clients): there is none, but where the compositor tells its windows ([super::toplevel]:
+//! wlroots', Hyprland).
 
-use std::ffi::{CStr, c_int, c_ulong};
+use std::ffi::{CStr, c_ulong};
 use std::ptr::{null, null_mut};
-use std::sync::Mutex;
 
-use super::super::{Fp, P};
-use super::{X11, x11};
+use super::super::P;
+use super::{X11, trap, x11};
 use crate::focus::{self, Focused};
 
-/// An X window's id.
+/// An X window's id, or the number [super::toplevel] gave a Wayland window.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Window(c_ulong);
+pub struct Window(pub(super) c_ulong);
+
+/// Wayland, unless the compositor tells its windows ([super::toplevel]).
+pub fn hidden() -> bool {
+  wayland() && !super::toplevel::known()
+}
+
+fn wayland() -> bool {
+  std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
 
 pub fn current() -> Option<Focused> {
-  if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-    return None;
+  if wayland() {
+    return super::toplevel::current();
   }
 
   let x = x11()?;
@@ -28,19 +37,13 @@ pub fn current() -> Option<Focused> {
     return None;
   }
 
-  // A window gone meanwhile is a BadWindow error, on which Xlib's default handler exits: errors
-  // are ignored while asking (the handler is the process's, put back after; one query at a time).
-  static ASKING: Mutex<()> = Mutex::new(());
-  let _asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
-  let handler = unsafe { (x.XSetErrorHandler)(ignore as Fp) };
-  let root = unsafe { (x.XDefaultRootWindow)(d) };
-  let active = property(x, d, root, c"_NET_ACTIVE_WINDOW");
-  let pid = active.filter(|&w| w != 0).and_then(|w| property(x, d, w, c"_NET_WM_PID"));
-  unsafe {
-    (x.XSync)(d, 0);
-    (x.XSetErrorHandler)(handler);
-    (x.XCloseDisplay)(d);
-  }
+  // A window gone meanwhile is a BadWindow error, on which Xlib's default handler exits.
+  let ((active, pid), _) = trap(x, d, || {
+    let root = unsafe { (x.XDefaultRootWindow)(d) };
+    let active = property(x, d, root, c"_NET_ACTIVE_WINDOW");
+    (active, active.filter(|&w| w != 0).and_then(|w| property(x, d, w, c"_NET_WM_PID")))
+  });
+  unsafe { (x.XCloseDisplay)(d) };
 
   let (active, pid) = (active?, pid.unwrap_or(0) as u32);
   let name = match pid {
@@ -54,10 +57,6 @@ pub fn current() -> Option<Focused> {
     window: Ok((active != 0).then_some(focus::Window(Window(active)))),
     secure: Ok(false),
   })
-}
-
-unsafe extern "C" fn ignore(_d: P, _error: P) -> c_int {
-  0
 }
 
 /// The first 32-bit value (a window, a cardinal) of `w`'s property `name`, which Xlib hands out

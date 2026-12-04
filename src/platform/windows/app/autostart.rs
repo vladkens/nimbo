@@ -35,7 +35,7 @@ fn turned_off(record: &[u8]) -> bool {
 }
 
 /// Value `name` under HKCU `key` of type `ty`: its bytes, `None` when missing.
-fn value(key: &str, name: &str, ty: u32) -> Option<Vec<u8>> {
+pub(super) fn value(key: &str, name: &str, ty: u32) -> Option<Vec<u8>> {
   let (key, name) = (wide(key), wide(name));
   let mut len = 0u32;
   let get = |buf: *mut u8, len: &mut u32| unsafe {

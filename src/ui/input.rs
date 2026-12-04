@@ -12,12 +12,13 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use keyboard_types::Modifiers;
-
 use super::layout::{Node, Tree};
 use super::{Focus, Id, Ui, UiState};
+use crate::Modifiers;
 use crate::app::{Event, MouseButton, Phase};
+use crate::keys::Os;
 use crate::scene::{Point, Rect, Size};
+use crate::ui::{Axes, CoordinateSpace, UnitPoint};
 
 /// Time constant of wheel momentum: a wheel step's distance is covered exponentially, 95% of it
 /// in three of these.
@@ -25,6 +26,7 @@ const WHEEL_TAU: f32 = 0.05;
 
 /// A press and release on the same element.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Click {
   pub id: Id,
   pub button: MouseButton,
@@ -39,6 +41,7 @@ pub struct Click {
 
 /// A button held down since it was pressed on `id`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Press {
   pub id: Id,
   pub button: MouseButton,
@@ -53,6 +56,7 @@ pub struct Press {
 
 /// A scroll container's position, for scrollbars: `offset` of `content` shown in `viewport`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Scroll {
   pub offset: Point,
   pub content: Size,
@@ -69,11 +73,59 @@ impl Scroll {
 /// A scroll container's state in the store.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ScrollState {
-  pub offset: Point,
+  /// `f64`, as [super::layout::Node::scroll].
+  pub offset: [f64; 2],
   /// Wheel distance still to cover.
   pub pending: Point,
   /// When `pending` last moved.
   pub t: Duration,
+  /// Where the content keeps its place ([Ui::default_scroll_anchor]), as its last build said.
+  pub anchor: Option<UnitPoint>,
+  /// Laid out once: the anchor's initial offset is behind it.
+  pub laid: bool,
+  /// `offset` was asked for ([Ui::scroll_to]) since the last layout.
+  pub asked: bool,
+  /// The offset the last layout left, which input and the view move on from.
+  pub at: [f64; 2],
+  /// Per axis, the last layout left the offset at the content's end and nothing moved it back:
+  /// an anchor at that end keeps it there.
+  pub stuck: [bool; 2],
+}
+
+impl ScrollState {
+  /// Per axis, the fraction of the overflow the layout puts the offset at, if the anchor says:
+  /// its own before the first layout; the end while the offset is stuck there and has not
+  /// moved or been asked for since, so the content can grow or shrink under it.
+  pub fn pin(&self) -> [Option<f32>; 2] {
+    let Some(a) = self.anchor else { return [None; 2] };
+    [0, 1].map(|ax| match self.laid {
+      false => Some(a.at(ax)).filter(|&f| f > 0.0),
+      true => {
+        let moved = self.asked || self.offset[ax] != self.at[ax];
+        let held = a.at(ax) >= 1.0 && self.stuck[ax] && !moved;
+        held.then_some(1.0)
+      }
+    })
+  }
+
+  /// Whether the next layout puts the vertical offset where the anchor says ([Self::pin]).
+  pub fn held(&self) -> bool {
+    self.pin()[1].is_some()
+  }
+
+  /// After a layout that left the offset at `off` of at most `max`, from `pin`: it sticks at
+  /// the end (within a pixel's snap) pinned, moved down there or kept there, not clamped there
+  /// as the content shrank under it (a lazy column's guesses replaced, which moves it back
+  /// itself).
+  pub fn laid_out(&mut self, off: [f64; 2], max: [f64; 2], pin: [Option<f32>; 2]) {
+    for ax in 0..2 {
+      let (req, end) = (self.offset[ax], off[ax] >= max[ax] - 1.0);
+      let kept = req == self.at[ax] && self.stuck[ax];
+      self.stuck[ax] = end && (pin[ax].is_some() || req > self.at[ax] || kept);
+    }
+
+    (self.offset, self.at, self.laid, self.asked) = (off, off, true, false);
+  }
 }
 
 /// A key, text or command being delivered to an element in a view pass.
@@ -110,7 +162,27 @@ pub(crate) struct Input {
   pub ended: Option<(Press, Point)>,
   /// The view asked for every pointer move ([super::Ui::track_moves]).
   pub moves: bool,
+  /// The pointer is hidden until the mouse moves ([UiState::hide_pointer]): the runtime shows it
+  /// again at a move, a press or the pointer leaving.
+  pub hidden: bool,
+  /// It was hidden since the platform last asked ([crate::Runtime::take_pointer_hidden]).
+  pub hid: bool,
+  /// Typing into a field leaves the pointer as it is: the OS's setting says so
+  /// ([crate::Runtime::set_hide_pointer_while_typing]).
+  pub typing_shows: bool,
+  /// A Control-click is down on the Mac: the right button's until it is let go.
+  control: bool,
   scratch: Vec<Id>,
+}
+
+impl Input {
+  /// A left click on `id` at `pos` with no press seen before it, counted as one: assistive
+  /// technology's press ([crate::Event::A11y]).
+  pub(crate) fn click_at(&mut self, id: Id, pos: Point) -> Click {
+    self.presses += 1;
+    let (button, mods, seq) = (MouseButton::Left, Modifiers::empty(), self.presses);
+    Click { id, button, clicks: 1, pos, mods, seq }
+  }
 }
 
 // MARK: Hit testing
@@ -118,7 +190,7 @@ pub(crate) struct Input {
 /// The interactive elements under `p`, innermost first: the topmost hit (overlays from the top
 /// by z, then the tree back to front, inside every clip on the way) and its interactive
 /// ancestors.
-pub fn hit(t: &Tree, p: Point, out: &mut Vec<Id>) {
+pub(crate) fn hit(t: &Tree, p: Point, out: &mut Vec<Id>) {
   out.clear();
   let Some(mut i) = top(t, p) else { return };
   loop {
@@ -135,19 +207,103 @@ pub fn hit(t: &Tree, p: Point, out: &mut Vec<Id>) {
   }
 }
 
-/// The topmost interactive node under `p`: overlays from the top by z, then the tree; none
-/// outside the window (a release after a drag out of it), where nothing shows.
+/// Whether a press at `p` moves the window ([super::Ui::drags_window]): it is on an element that
+/// drags it, shown there, and the pointer reaches nothing else there ([top]): neither an overlay
+/// over it nor anything built inside it that doesn't drag the window itself.
+pub(crate) fn drags_window(t: &Tree, p: Point) -> bool {
+  let own = |i: u32| t.drags.binary_search(&i).is_ok();
+  bar_layer(t, p).is_some() && top(t, p).is_none_or(own)
+}
+
+/// The highest paint layer of the elements that drag the window shown at `p` ([layer]); `None`
+/// where there is none. A bar reaches a point past its sides, so two columns' bars are one over
+/// the divider between them.
+fn bar_layer(t: &Tree, p: Point) -> Option<Option<usize>> {
+  let reach = |r: Rect| Rect::new(r.x - 1.0, r.y, r.w + 2.0, r.h).contains(p);
+  let bars = t.drags.iter().filter(|&&d| reach(t.nodes[d as usize].rect) && shown_at(t, d, p));
+  bars.map(|&d| layer(t, d)).max()
+}
+
+/// The overlay node `i` is in, by its place in the paint order; `None` for the tree under them.
+fn layer(t: &Tree, i: u32) -> Option<usize> {
+  let mut k = i;
+  while k != 0 && t.nodes[k as usize].float.is_none() {
+    k = t.nodes[k as usize].parent;
+  }
+
+  t.floats.iter().position(|&f| f == k)
+}
+
+/// Whether node `a` is `i` or one of its ancestors.
+fn holds(t: &Tree, a: u32, i: u32) -> bool {
+  let mut k = i;
+  loop {
+    if k == a {
+      return true;
+    }
+
+    if k == 0 {
+      return false;
+    }
+
+    k = t.nodes[k as usize].parent;
+  }
+}
+
+/// Whether node `i` shows at `p`, a point of its rect: inside every clip around it, up to an
+/// overlay that draws outside its ancestors' clips.
+fn shown_at(t: &Tree, i: u32, p: Point) -> bool {
+  let mut k = i;
+  while k != 0 {
+    let n = &t.nodes[k as usize];
+    if n.float.is_some_and(|f| !f.clip) {
+      return true;
+    }
+
+    k = n.parent;
+    let a = &t.nodes[k as usize];
+    if a.style.clip_rect(a.rect).is_some_and(|c| !c.contains(p)) {
+      return false;
+    }
+  }
+
+  true
+}
+
+/// The topmost interactive node the pointer reaches at `p`, for its hover, cursor and presses. An
+/// element that moves the window ([super::Ui::drags_window]: a unified window's title bar) is a
+/// layer over the content, as AppKit's title bar is: where it shows, only what is built inside
+/// it (its toolbar's items) and the overlays over it (an open menu's backdrop) are reached; the
+/// content under it is not, and a press there moves the window.
 fn top(t: &Tree, p: Point) -> Option<u32> {
+  let i = under(t, p, false)?;
+  let Some(bar) = bar_layer(t, p) else { return Some(i) };
+  let inside = t.drags.iter().any(|&d| holds(t, d, i));
+  (inside || layer(t, i) > bar).then_some(i)
+}
+
+/// The topmost interactive node under `p`, the bars aside: overlays from the top by z, then the
+/// tree; none outside the window (a release after a drag out of it), where nothing shows. The
+/// wheel scrolls what is under it, under a title bar too: `through_bars` passes over the title
+/// bar and its items to the content under them.
+fn under(t: &Tree, p: Point, through_bars: bool) -> Option<u32> {
   if t.nodes.len() <= 1 || !t.nodes[0].rect.contains(p) {
     return None;
   }
 
+  let keep = |i: u32| !through_bars || !in_bar(t, i);
   t.floats
     .iter()
     .rev()
     .filter(|&&f| t.float_clip(f).is_none_or(|c| c.contains(p)))
-    .find_map(|&f| top_in(t, f, p))
-    .or_else(|| top_in(t, 0, p))
+    .find_map(|&f| top_in(t, f, p, keep))
+    .or_else(|| top_in(t, 0, p, keep))
+}
+
+/// Whether node `i` is part of an element that moves the window (a title bar, its items), in its
+/// layer: an overlay opened from an item (a menu) is not.
+fn in_bar(t: &Tree, i: u32) -> bool {
+  t.drags.iter().any(|&d| holds(t, d, i) && layer(t, d) == layer(t, i))
 }
 
 /// The scroll containers a wheel at `p` moves, innermost first: those around the topmost
@@ -155,14 +311,14 @@ fn top(t: &Tree, p: Point) -> Option<u32> {
 /// under it.
 fn scroll_chain(t: &Tree, p: Point, out: &mut Vec<Id>) {
   out.clear();
-  let Some(mut i) = top(t, p) else { return };
+  let Some(mut i) = under(t, p, true) else { return };
   loop {
     let n = &t.nodes[i as usize];
     if scrolls(n) {
       out.push(n.id);
     }
 
-    if i == 0 || n.float.is_some_and(|f| f.window) {
+    if i == 0 || n.float.is_some_and(|f| f.space == CoordinateSpace::Global) {
       return;
     }
 
@@ -170,16 +326,16 @@ fn scroll_chain(t: &Tree, p: Point, out: &mut Vec<Id>) {
   }
 }
 
-/// The last interactive node in paint order under `p` in the subtree at `root`, leaving out
-/// overlays nested in it.
-fn top_in(t: &Tree, root: u32, p: Point) -> Option<u32> {
+/// The last interactive node in paint order under `p` in the subtree at `root` that `keep` keeps,
+/// leaving out overlays nested in it.
+fn top_in(t: &Tree, root: u32, p: Point, keep: impl Fn(u32) -> bool) -> Option<u32> {
   let end = t.nodes[root as usize].end;
   let (a, b) = (t.hits.partition_point(|&i| i < root), t.hits.partition_point(|&i| i < end));
   t.hits[a..b]
     .iter()
     .rev()
     .copied()
-    .find(|&i| t.nodes[i as usize].rect.contains(p) && reaches(t, i, root, p))
+    .find(|&i| t.nodes[i as usize].rect.contains(p) && reaches(t, i, root, p) && keep(i))
 }
 
 /// Whether `p` on node `i` gets through every clip up to `root`, with no overlay between.
@@ -202,13 +358,13 @@ fn reaches(t: &Tree, i: u32, root: u32, p: Point) -> bool {
 }
 
 fn scrolls(n: &Node) -> bool {
-  n.style.scroll[0] || n.style.scroll[1]
+  !n.style.scroll.is_empty()
 }
 
 /// How far a scroll container can scroll on each axis.
-pub(super) fn max_scroll(n: &Node) -> [f32; 2] {
-  let m = |ax: usize, view: f32| match n.style.scroll[ax] {
-    true => (n.content[ax] - view).max(0.0),
+pub(super) fn max_scroll(n: &Node) -> [f64; 2] {
+  let m = |ax: usize, view: f32| match n.style.scroll.at(ax) {
+    true => (n.content[ax] - f64::from(view)).max(0.0),
     false => 0.0,
   };
   [m(0, n.rect.w), m(1, n.rect.h)]
@@ -229,6 +385,43 @@ impl Ui<'_> {
     self.st.input.moves = true;
   }
 
+  /// Hides the pointer until the mouse moves, a press or it leaving, as AppKit's
+  /// `NSCursor.setHiddenUntilMouseMoves` (a video in full screen after a while with no moves):
+  /// over every window on macOS, over this one elsewhere. A text field hides it as a key types
+  /// into it, as the OS's fields do (on Windows as "Hide pointer while typing" says).
+  pub fn hide_pointer_until_mouse_moves(&mut self) {
+    self.st.hide_pointer(false);
+  }
+
+  /// Where a secondary press (the right button) on `id` or inside it opens `id`'s context menu,
+  /// once a press: as it goes down, or as it is let go when no view saw it down, as AppKit and
+  /// GTK open one; on Windows as it is let go (`WM_CONTEXTMENU` follows `WM_RBUTTONUP`, as in
+  /// Explorer). The innermost element with a menu, by the last frame's parent chain, takes it;
+  /// `id` has one from this call (a context menu built over it).
+  pub fn context_press(&mut self, id: Id) -> Option<Point> {
+    self.st.tree.menus.push(id);
+    let input = &self.st.input;
+    let right = MouseButton::Right;
+    let up = input.click.filter(|c| c.button == right).map(|c| (c.id, c.pos, c.seq));
+    let down = input.press.filter(|p| p.button == right && self.st.os != Os::Windows);
+    let down = down.map(|p| (p.id, p.pos, p.seq));
+    let (on, at, seq) = down.or(up).filter(|p| p.2 != self.st.menu_seq)?;
+
+    let t = &self.st.last;
+    let mut i = t.find(on)?;
+    while t.nodes[i as usize].id != id {
+      let n = &t.nodes[i as usize];
+      if i == 0 || t.menus.contains(&n.id) {
+        return None;
+      }
+
+      i = n.parent;
+    }
+
+    self.st.menu_seq = seq;
+    Some(at)
+  }
+
   /// Runs the view again before this frame is painted if the layout moves or resizes `id` or
   /// its content from what [Ui::rect] and [Ui::scroll] read of the last frame, or `id` wasn't
   /// laid out then: a split's panes fitted to its size, a scrollbar's thumb to its content.
@@ -241,25 +434,61 @@ impl Ui<'_> {
 // MARK: Routing
 
 impl UiState {
+  /// Hides the pointer until the mouse moves; for a key `typing` into a text field, unless the
+  /// OS's setting keeps it then.
+  pub(crate) fn hide_pointer(&mut self, typing: bool) {
+    if !(typing && self.input.typing_shows) {
+      (self.input.hidden, self.input.hid) = (true, true);
+    }
+  }
+
   /// Ends the press without a click: the OS took the pointer mid-press, and the release that
   /// follows isn't the user's. Returns whether there was one.
   pub(crate) fn cancel_press(&mut self) -> bool {
     self.input.press.take().is_some()
   }
 
+  /// On the Mac a Control-click (with other modifiers too) is the secondary
+  /// click from its press to its release: the right button's, so no left press or release
+  /// reaches a field or a button under it.
+  pub(crate) fn secondary(&mut self, ev: Event) -> Event {
+    let ctrl = |m: Modifiers| self.os == Os::Mac && m.contains(Modifiers::CONTROL);
+    match ev {
+      Event::MouseDown { pos, button: MouseButton::Left, clicks, mods } if ctrl(mods) => {
+        self.input.control = true;
+        Event::MouseDown { pos, button: MouseButton::Right, clicks, mods }
+      }
+      Event::MouseUp { pos, button: MouseButton::Left, mods } if self.input.control => {
+        self.input.control = false;
+        Event::MouseUp { pos, button: MouseButton::Right, mods }
+      }
+      ev => ev,
+    }
+  }
+
   /// Routes a pointer event through the last frame's tree: hover, press, click, focus and
   /// scrolling. Returns whether anything a view can show changed.
   pub(crate) fn pointer(&mut self, ev: &Event, now: Duration) -> bool {
     match *ev {
-      // A move with a button held is a drag, which the view follows.
+      // A move with a button held is a drag, which the view follows, or one out of the window.
       Event::MouseMove { pos, .. } => {
-        self.hover_at(Some(pos), false) | self.input.press.is_some() | self.input.moves
+        let out = self.drag_out(pos);
+        self.hover_at(Some(pos), false) | self.input.press.is_some() | self.input.moves | out
       }
-      Event::Magnify { pos, .. } => self.hover_at(Some(pos), false),
-      Event::MouseExit => self.hover_at(None, false),
+      Event::Magnify { pos, .. } | Event::DragOver { pos, .. } | Event::Drop { pos, .. } => {
+        self.hover_at(Some(pos), false)
+      }
+      Event::MouseExit | Event::DragExit => self.hover_at(None, false),
       Event::MouseDown { pos, button, clicks, mods } => {
         let mut changed = self.hover_at(Some(pos), false);
-        let top = self.input.hover.first().copied();
+        // A tip's element only shows its tip: the left press is the element's around it, its
+        // own with none (which hides the tip). Other buttons keep the innermost, where a
+        // context menu's owner is found up its parents.
+        let tip = |id| self.last.find(id).is_some_and(|i| self.last.tips.binary_search(&i).is_ok());
+        let left = button == MouseButton::Left;
+        let hover = &self.input.hover;
+        let top = hover.iter().copied().find(|&id| !(left && tip(id))).or(hover.first().copied());
+
         // Another button pressed meanwhile leaves the press to the first one's release.
         if self.input.press.is_none_or(|p| p.button == button) {
           self.input.presses += 1;
@@ -352,14 +581,15 @@ impl UiState {
     for &id in &self.input.latch {
       let Some(n) = self.last.get(id) else { continue };
       let max = max_scroll(n);
+
       // A mouse wheel over a horizontal strip scrolls it sideways.
-      let sideways = !precise && n.style.scroll == [true, false] && want[0] == 0.0;
+      let sideways = !precise && n.style.scroll == Axes::HORIZONTAL && want[0] == 0.0;
       let src = if sideways { [1, 1] } else { [0, 1] };
       let s = self.store.raw::<ScrollState>(id);
-      let (mut off, mut pend) = ([s.offset.x, s.offset.y], [s.pending.x, s.pending.y]);
+      let (mut off, mut pend) = (s.offset, [s.pending.x, s.pending.y]);
       for ax in 0..2 {
         let w = want[src[ax]];
-        if !n.style.scroll[ax] || w == 0.0 {
+        if !n.style.scroll.at(ax) || w == 0.0 {
           continue;
         }
 
@@ -370,14 +600,14 @@ impl UiState {
 
         // An offset set since the last layout ([Ui::scroll_to]) may be past the content.
         off[ax] = off[ax].clamp(0.0, max[ax]);
-        let from = off[ax] + pend[ax];
-        let used = (from + w).clamp(0.0, max[ax]) - from;
+        let from = off[ax] + f64::from(pend[ax]);
+        let used = ((from + f64::from(w)).clamp(0.0, max[ax]) - from) as f32;
         if used == 0.0 {
           continue;
         }
 
         match precise {
-          true => off[ax] += used,
+          true => off[ax] += f64::from(used),
           false => pend[ax] += used,
         }
 
@@ -395,7 +625,7 @@ impl UiState {
         }
       }
 
-      (s.offset, s.pending) = (Point::new(off[0], off[1]), Point::new(pend[0], pend[1]));
+      (s.offset, s.pending) = (off, Point::new(pend[0], pend[1]));
     }
 
     changed
@@ -427,16 +657,16 @@ impl UiState {
       let s = self.store.raw::<ScrollState>(id);
       let k = 1.0 - (-now.saturating_sub(s.t).as_secs_f32() / WHEEL_TAU).exp();
       s.t = now;
-      let (mut off, mut pend) = ([s.offset.x, s.offset.y], [s.pending.x, s.pending.y]);
+      let (mut off, mut pend) = (s.offset, [s.pending.x, s.pending.y]);
       for ax in 0..2 {
         // The last half point goes in one step.
         let step = if (pend[ax] * (1.0 - k)).abs() < 0.5 { pend[ax] } else { pend[ax] * k };
-        let to = (off[ax] + step).clamp(0.0, max[ax]);
-        pend[ax] = if to == off[ax] + step { pend[ax] - step } else { 0.0 };
+        let to = (off[ax] + f64::from(step)).clamp(0.0, max[ax]);
+        pend[ax] = if to == off[ax] + f64::from(step) { pend[ax] - step } else { 0.0 };
         off[ax] = to;
       }
 
-      (s.offset, s.pending) = (Point::new(off[0], off[1]), Point::new(pend[0], pend[1]));
+      (s.offset, s.pending) = (off, Point::new(pend[0], pend[1]));
       pend != [0.0; 2]
     });
     self.input.moving = moving;
@@ -445,19 +675,120 @@ impl UiState {
   /// A scroll container's offset, content and viewport, as of the last frame and the input
   /// since.
   pub fn scroll(&self, id: Id) -> Option<Scroll> {
+    let ([x, y], viewport) = self.scroll_exact(id)?;
+    let n = self.last.get(id)?;
+    let content = Size::new(n.content[0] as f32, n.content[1] as f32);
+    Some(Scroll { offset: Point::new(x as f32, y as f32), content, viewport })
+  }
+
+  /// A scroll container's offset in `f64` ([super::layout::Node::scroll]) and its viewport, as
+  /// [UiState::scroll].
+  pub(crate) fn scroll_exact(&self, id: Id) -> Option<([f64; 2], Rect)> {
     let n = self.last.get(id).filter(|n| scrolls(n))?;
     let off = self.store.peek::<ScrollState>(id).map_or(n.scroll, |s| s.offset);
     let max = max_scroll(n);
-    let offset = Point::new(off.x.clamp(0.0, max[0]), off.y.clamp(0.0, max[1]));
-    Some(Scroll { offset, content: Size::new(n.content[0], n.content[1]), viewport: n.rect })
+    Some(([off[0].clamp(0.0, max[0]), off[1].clamp(0.0, max[1])], n.rect))
   }
+
+  /// Scrolls every scroll container around `id` the least that shows it, innermost first, by
+  /// the last frame's rects, up to an overlay placed on the window, which their offsets don't
+  /// move; an overlay on its parent skips that parent's, which doesn't move it either.
+  pub(crate) fn reveal_in_scrolls(&mut self, id: Id) {
+    let t = &self.last;
+    let Some(mut i) = t.find(id) else { return };
+    let mut r = t.nodes[i as usize].rect;
+    while i != 0 && !t.nodes[i as usize].float.is_some_and(|f| f.space == CoordinateSpace::Global) {
+      let float = t.nodes[i as usize].float.is_some();
+      i = t.nodes[i as usize].parent;
+      let n = &t.nodes[i as usize];
+      if float || n.style.scroll.is_empty() {
+        continue;
+      }
+
+      // In the container's content, then its offset after showing it.
+      let (x, y) = (f64::from(r.x - n.rect.x), f64::from(r.y - n.rect.y));
+      let c = [x + n.scroll[0], y + n.scroll[1], r.w.into(), r.h.into()];
+      let off = reveal_offset(n.scroll, n.rect, c, [None; 2]);
+      let s = self.store.raw::<ScrollState>(n.id);
+      (s.offset, s.pending) = (off, Point::default());
+      let d = [(off[0] - n.scroll[0]) as f32, (off[1] - n.scroll[1]) as f32];
+      r = Rect::new(r.x - d[0], r.y - d[1], r.w, r.h);
+    }
+  }
+}
+
+impl UiState {
+  /// Scrolls the scroll container `id` by `d` points from where it is, clamped to its content,
+  /// stopping wheel momentum: assistive technology's scroll ([crate::a11y::Action::ScrollBy]).
+  pub(crate) fn scroll_by_points(&mut self, id: Id, d: [f64; 2]) {
+    let Some(((off, _), n)) = self.scroll_exact(id).zip(self.last.get(id)) else { return };
+    let max = max_scroll(n);
+    let s = self.store.raw::<ScrollState>(id);
+    s.offset = [0, 1].map(|ax| (off[ax] + d[ax]).clamp(0.0, max[ax]));
+    s.pending = Point::default();
+  }
+}
+
+// MARK: Scrolling
+
+impl Ui<'_> {
+  /// A scroll container's offset, content and viewport as of the last frame and the input
+  /// since: what a scrollbar draws.
+  pub fn scroll(&self, id: Id) -> Option<Scroll> {
+    self.st.scroll(id)
+  }
+
+  /// Scrolls `id` to `offset`, clamped by the layout; stops wheel momentum.
+  pub fn scroll_to(&mut self, id: Id, offset: Point) {
+    self.scroll_exact(id, [offset.x.into(), offset.y.into()]);
+  }
+
+  /// [Ui::scroll_to] in `f64`: content past `f32`'s whole numbers (a virtual list of a million
+  /// rows) scrolls to the point.
+  pub(crate) fn scroll_exact(&mut self, id: Id, offset: [f64; 2]) {
+    let s = self.state::<ScrollState>(id);
+    // Asked before the first layout, it opens there, not at its anchor.
+    (s.offset, s.pending, s.laid, s.asked) = (offset, Point::default(), true, true);
+  }
+
+  /// Scrolls `id` to show `r` of its content ((0, 0) its top-left at offset 0) by the last frame's
+  /// viewport, as SwiftUI's `ScrollViewProxy.scrollTo(_:anchor:)`: with no `anchor`, the least
+  /// (a caret kept in view); with one, that point of `r` on the viewport's (`UnitPoint::TOP`: its
+  /// top at the top, centred across), as far as the content lets it.
+  pub fn reveal(&mut self, id: Id, r: Rect, anchor: Option<UnitPoint>) {
+    let at = [anchor.map(|a| a.x), anchor.map(|a| a.y)];
+    self.reveal_exact(id, [r.x.into(), r.y.into(), r.w.into(), r.h.into()], at);
+  }
+
+  /// [Ui::reveal] of x, y, width and height in `f64`, as [Ui::scroll_exact], anchored on each
+  /// axis on its own: the anchor's fraction along it, `None` for the least scroll.
+  pub(crate) fn reveal_exact(&mut self, id: Id, r: [f64; 4], anchor: [Option<f32>; 2]) {
+    let Some((off, viewport)) = self.st.scroll_exact(id) else { return };
+    self.scroll_exact(id, reveal_offset(off, viewport, r, anchor));
+  }
+}
+
+/// The offset of a scroll container showing `viewport` at `off` that shows `r` (x, y, width and
+/// height of its content): on an axis with no anchor, moving the least; with one, the anchor's
+/// fraction of `r` on the viewport's, not before the content's start (the layout clamps its end).
+fn reveal_offset(off: [f64; 2], viewport: Rect, r: [f64; 4], anchor: [Option<f32>; 2]) -> [f64; 2] {
+  let fit = |ax: usize, view: f32| {
+    let (off, lo, len, view) = (off[ax], r[ax], r[ax + 2], f64::from(view));
+    match anchor[ax].map(f64::from) {
+      Some(a) => (lo + a * (len - view)).max(0.0),
+      None if lo < off => lo,
+      None if lo + len > off + view => (lo + len - view).min(lo),
+      None => off,
+    }
+  };
+  [fit(0, viewport.w), fit(1, viewport.h)]
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::ui::layout::tests::Fake;
-  use crate::ui::{Float, Style, Ui, px};
+  use crate::ui::{Cursor, Float, FocusDirection, Style, Ui, UnitPoint, px};
 
   /// A frame of a 200 x 100 window built by `f`.
   fn frame(st: UiState, f: impl FnOnce(&mut Ui)) -> UiState {
@@ -501,6 +832,7 @@ mod tests {
     let (a, b) = (Id::of("a"), Id::of("b"));
     let st = frame(UiState::default(), |ui| _ = ui.id("a").autofocus().el(field));
     assert_eq!(st.focus(), Some(a));
+
     // Built again it doesn't take focus back; a new one does, and the view sees it at once.
     let mut st = frame(st, |ui| _ = ui.id("a").autofocus().el(field));
     st.set_focus(None);
@@ -512,12 +844,14 @@ mod tests {
       ui.with_id(b).el(field);
     });
     assert_eq!((st.focus(), seen), (Some(b), true));
+
     // The flag goes with the element after it, not further.
     let st = frame(UiState::default(), |ui| {
       ui.autofocus().el(Style::new());
       ui.id("a").el(field);
     });
     assert_eq!(st.focus(), None);
+
     // A disabled widget doesn't take it, named before its behaviour as a button is, or given
     // its id: the focus stays where it was.
     let mut st = frame(UiState::default(), |ui| _ = ui.id("a").el(field));
@@ -526,13 +860,14 @@ mod tests {
       ui.id("a").el(field);
       let id = ui.autofocus().disabled(true).id("b").take_id();
       let off = ui.button_behavior(id);
-      ui.with_id(id).el(off.style(field));
+      ui.control(&off).el(field);
     });
     assert_eq!(st.focus(), Some(a));
+
     let st = frame(st, |ui| {
       ui.id("a").el(field);
       let off = ui.disabled(true).autofocus().button_behavior(Id::of("c"));
-      ui.with_id(Id::of("c")).el(off.style(field));
+      ui.control(&off).el(field);
     });
     assert_eq!(st.focus(), Some(a));
   }
@@ -552,6 +887,21 @@ mod tests {
     assert!(st.input.click.is_none());
   }
 
+  /// A container that takes no pointer input, though its style asks for it, is not among a
+  /// hovered child's interactive ancestors.
+  #[test]
+  fn no_hit_testing_leaves_a_container_out_of_hover() {
+    let box_ = |w: f32, h: f32| Style::new().w(px(w)).h(px(h));
+    let st = frame(UiState::default(), |ui| {
+      ui.id("panel").row(box_(100.0, 50.0), |ui| {
+        ui.id("box").allows_hit_testing(false).row(box_(60.0, 50.0).hit(), |ui| {
+          ui.id("child").el(box_(60.0, 50.0));
+        });
+      });
+    });
+    assert_eq!(at(&st, 10.0, 10.0), [Id::of("child"), Id::of("panel")]);
+  }
+
   #[test]
   fn hit_respects_order_clips_and_opt_in() {
     let box_ = |w: f32, h: f32| Style::new().w(px(w)).h(px(h));
@@ -565,6 +915,7 @@ mod tests {
       // An overlay with a hit area, over `a`.
       ui.id("pop").float(Float::window().offset(40.0, 0.0)).el(box_(10.0, 10.0));
     });
+
     let (panel, a, b, pop) = (Id::of("panel"), Id::of("a"), Id::of("b"), Id::of("pop"));
     assert_eq!(at(&st, 15.0, 15.0), [a, panel]);
     assert_eq!(at(&st, 70.0, 5.0), [b, panel]);
@@ -609,6 +960,7 @@ mod tests {
     assert!(st.pressed(btn) && !st.pressed(row));
     // The button is focused through its focusable row.
     assert_eq!(st.input.focus, Some(row));
+
     // Released elsewhere: no click; on it: one, to the innermost.
     ev(&mut st, up(50.0, 5.0));
     assert_eq!(st.input.click, None);
@@ -617,6 +969,7 @@ mod tests {
     assert!(st.held(btn) && !st.pressed(btn));
     ev(&mut st, up(6.0, 6.0));
     assert_eq!(st.input.click.map(|c| (c.id, c.pos)), Some((btn, Point::new(6.0, 6.0))));
+
     // Outside: hover clears, focus goes.
     ev(&mut st, down(150.0, 80.0));
     assert_eq!((st.input.hover.len(), st.input.focus), (0, None));
@@ -650,8 +1003,85 @@ mod tests {
     // A click on the button leaves the field focused; Tab reaches the button.
     ev(&mut st, down(5.0, 25.0));
     assert_eq!(st.focus(), Some(field));
-    st.focus_next(true);
+    st.focus_next(FocusDirection::Next);
     assert_eq!(st.focus(), Some(btn));
+  }
+
+  /// `focusable(false)` takes the focus a style asks for away, `focusable(true)` gives Tab's to
+  /// a plain element; each the next element's only.
+  #[test]
+  fn focusable_overrides_the_style() {
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
+    let mut st = frame(UiState::default(), |ui| {
+      ui.id("asks").focusable(false).el(sq.focusable());
+      ui.id("plain").focusable(true).el(sq);
+      ui.id("after").el(sq);
+    });
+    let plain = Id::of("plain");
+
+    // A click on the one that asked takes no focus, nor on the plain one: Tab's only.
+    ev(&mut st, down(5.0, 5.0));
+    ev(&mut st, down(25.0, 5.0));
+    assert_eq!(st.focus(), None);
+
+    st.focus_next(FocusDirection::Next);
+    assert_eq!(st.focus(), Some(plain));
+    st.focus_next(FocusDirection::Next);
+    assert_eq!(st.focus(), Some(plain), "the only one in Tab order");
+  }
+
+  /// A plain element made not focusable while it has the focus gives it up.
+  #[test]
+  fn focusable_false_takes_the_focus_away() {
+    let sq = Style::new().w(px(20.0)).h(px(20.0)).focusable();
+    let mut st = frame(UiState::default(), |ui| _ = ui.id("a").el(sq));
+    st.set_focus(Some(Id::of("a")));
+    let st = frame(st, |ui| _ = ui.id("a").el(sq));
+    assert_eq!(st.focus(), Some(Id::of("a")));
+
+    let st = frame(st, |ui| _ = ui.id("a").focusable(false).el(sq));
+    assert_eq!(st.focus(), None);
+  }
+
+  /// `pointer_style` sets the pointer over the next element over its style's, and makes a plain
+  /// one take the pointer to show it.
+  #[test]
+  fn pointer_style_overrides_the_style() {
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
+    let mut st = frame(UiState::default(), |ui| {
+      ui.row(Style::new().cursor(Cursor::Text), |ui| {
+        ui.pointer_style(Cursor::Pointer).el(sq);
+        ui.pointer_style(Cursor::Inherit).el(sq.cursor(Cursor::Crosshair));
+        ui.el(sq.cursor(Cursor::Grab));
+      });
+    });
+    let mut over = |x: f32| {
+      ev(&mut st, Event::MouseMove { pos: Point::new(x, 5.0), mods: Modifiers::empty() });
+      st.cursor()
+    };
+    assert_eq!(over(5.0), Cursor::Pointer);
+    assert_eq!(over(25.0), Cursor::Text, "the parent's");
+    assert_eq!(over(45.0), Cursor::Grab, "the next element's only");
+  }
+
+  /// An area with the pointer hidden hides it over what inherits, and an element inside it that
+  /// sets a shape shows that, as CSS's `cursor: none` does.
+  #[test]
+  fn a_hidden_pointer_is_inherited_and_overridden() {
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
+    let mut st = frame(UiState::default(), |ui| {
+      ui.pointer_style(Cursor::Hidden).row(Style::new(), |ui| {
+        ui.id("plain").el(sq);
+        ui.pointer_style(Cursor::Pointer).el(sq);
+      });
+    });
+    let mut over = |x: f32| {
+      ev(&mut st, Event::MouseMove { pos: Point::new(x, 5.0), mods: Modifiers::empty() });
+      st.cursor()
+    };
+    assert_eq!(over(5.0), Cursor::Hidden);
+    assert_eq!(over(25.0), Cursor::Pointer);
+    assert_eq!(over(60.0), Cursor::Arrow, "outside");
   }
 
   #[test]
@@ -674,8 +1104,8 @@ mod tests {
   /// scrolling 4 rows of 25 (100 content) at its top.
   fn nested(st: UiState) -> UiState {
     frame(st, |ui| {
-      ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll_y(), |ui| {
-        ui.id("inner").col(Style::new().w(px(100.0)).h(px(50.0)).scroll_y(), |ui| {
+      ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.id("inner").col(Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
           for _ in 0..4 {
             ui.el(Style::new().w(px(100.0)).h(px(25.0)));
           }
@@ -709,6 +1139,7 @@ mod tests {
     let st2 = nested(std::mem::take(&mut st));
     assert_eq!(st2.last.rect(Id::of("inner")).unwrap().y, -30.0);
     st = st2;
+
     // Past the end: clamped, and at the limit nothing changes; then back to the top.
     ev(&mut st, wheel(10.0, 60.0, 0.0, -1000.0, true, Phase::None));
     assert_eq!(offset(&st, "outer"), 190.0);
@@ -723,7 +1154,7 @@ mod tests {
   #[test]
   fn a_scroll_after_an_offset_past_the_end_starts_from_it() {
     let mut st = nested(UiState::default());
-    st.store.raw::<ScrollState>(Id::of("inner")).offset.y = 500.0;
+    st.store.raw::<ScrollState>(Id::of("inner")).offset[1] = 500.0;
     ev(&mut st, wheel(10.0, 10.0, 0.0, 5.0, true, Phase::None));
     assert_eq!((offset(&st, "inner"), offset(&st, "outer")), (45.0, 0.0));
   }
@@ -752,7 +1183,7 @@ mod tests {
     // Back 20 by trackpad: from where the content is, down to the top, the wheel's rest gone.
     ev(&mut st, wheel(10.0, 80.0, 0.0, 20.0, true, Phase::None));
     let s = st.store.peek::<ScrollState>(outer).unwrap();
-    assert_eq!((s.offset.y, s.pending.y), (0.0, 0.0));
+    assert_eq!((s.offset[1], s.pending.y), (0.0, 0.0));
     st.tick(Duration::from_secs(1));
     assert_eq!(offset(&st, "outer"), 0.0);
   }
@@ -761,7 +1192,7 @@ mod tests {
   fn a_grid_scrolls() {
     let grid = |st| {
       frame(st, |ui| {
-        ui.id("g").grid(2, Style::new().w(px(100.0)).h(px(50.0)).scroll_y(), |ui| {
+        ui.id("g").grid(2, Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
           for k in 0..6 {
             ui.id(("c", k)).el(Style::new().w(px(50.0)).h(px(20.0)));
           }
@@ -781,7 +1212,7 @@ mod tests {
   fn a_grid_scrolls_sideways() {
     let grid = |st| {
       frame(st, |ui| {
-        ui.id("g").grid(1, Style::new().w(px(100.0)).h(px(50.0)).scroll_x(), |ui| {
+        ui.id("g").grid(1, Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::HORIZONTAL), |ui| {
           ui.id("wide").el(Style::new().w(px(300.0)).h(px(20.0)));
         });
       })
@@ -789,6 +1220,7 @@ mod tests {
     let mut st = grid(UiState::default());
     let g = st.scroll(Id::of("g")).unwrap();
     assert_eq!((g.content.w, g.max().x), (300.0, 200.0));
+
     // A wheel moves it, and the layout applies it; past the end clamped.
     ev(&mut st, wheel(10.0, 10.0, -50.0, 0.0, true, Phase::None));
     st = grid(st);
@@ -805,7 +1237,7 @@ mod tests {
     let list = |n: usize| {
       move |st| {
         frame(st, |ui| {
-          ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll_y(), |ui| {
+          ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
             for _ in 0..n {
               ui.el(Style::new().w(px(50.0)).h(px(30.0)));
             }
@@ -813,6 +1245,7 @@ mod tests {
         })
       }
     };
+
     let mut st = list(10)(UiState::default());
     ev(&mut st, wheel(10.0, 10.0, 0.0, -150.0, true, Phase::None));
     st = list(10)(st);
@@ -828,17 +1261,21 @@ mod tests {
     let rows = |n: usize| {
       move |st| {
         frame(st, |ui| {
-          ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll_y(), |ui| {
-            ui.id("inner").col(Style::new().w(px(100.0)).h(px(50.0)).scroll_y(), |ui| {
-              for _ in 0..n {
-                ui.el(Style::new().w(px(100.0)).h(px(25.0)));
-              }
-            });
+          ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+            ui.id("inner").col(
+              Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL),
+              |ui| {
+                for _ in 0..n {
+                  ui.el(Style::new().w(px(100.0)).h(px(25.0)));
+                }
+              },
+            );
             ui.el(Style::new().w(px(100.0)).h(px(300.0)));
           });
         })
       }
     };
+
     // The inner column at 10 with 40 of the wheel to run, then its end moves from 50 to 25.
     let mut st = rows(4)(UiState::default());
     ev(&mut st, wheel(10.0, 10.0, 0.0, -10.0, true, Phase::None));
@@ -867,7 +1304,7 @@ mod tests {
     assert!((last - 36.0).abs() < 1e-3 && st.input.moving.is_empty(), "{last}");
     // A horizontal strip scrolls sideways under a wheel.
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("strip").row(Style::new().w(px(100.0)).h(px(20.0)).scroll_x(), |ui| {
+      ui.id("strip").row(Style::new().w(px(100.0)).h(px(20.0)).scroll(Axes::HORIZONTAL), |ui| {
         ui.el(Style::new().w(px(300.0)).h(px(20.0)));
       });
     });
@@ -886,7 +1323,7 @@ mod tests {
 
         if show {
           ui.id("tab").col(Style::new(), |ui| {
-            ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll_y(), |ui| {
+            ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
               ui.el(Style::new().w(px(50.0)).h(px(500.0)));
             });
           });
@@ -895,6 +1332,7 @@ mod tests {
     };
     let mut st = frame(UiState::default(), tab(true, false));
     ev(&mut st, wheel(10.0, 10.0, 0.0, -70.0, true, Phase::None));
+
     // Hidden two frames but retained: the offset is there when it shows again.
     st = frame(st, tab(false, true));
     st = frame(st, tab(false, true));
@@ -923,7 +1361,7 @@ mod tests {
   #[test]
   fn tab_focus_reveals_the_focused_element() {
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll_y(), |ui| {
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
         for i in 0..10 {
           ui.id(("item", i)).el(Style::new().w(px(50.0)).h(px(30.0)).focusable());
         }
@@ -931,15 +1369,16 @@ mod tests {
     };
     let mut st = frame(UiState::default(), list);
     for _ in 0..5 {
-      st.focus_next(true);
+      st.focus_next(FocusDirection::Next);
     }
     // The fifth item, 120..150, shows at the bottom of the 100 high list.
     assert_eq!(st.focus(), Some(Id::of(("item", 4))));
     st = frame(st, list);
     assert_eq!(offset(&st, "list"), 50.0);
-    st.focus_next(false);
-    st.focus_next(false);
-    st.focus_next(false);
+
+    st.focus_next(FocusDirection::Previous);
+    st.focus_next(FocusDirection::Previous);
+    st.focus_next(FocusDirection::Previous);
     st = frame(st, list);
     assert_eq!(offset(&st, "list"), 30.0);
   }
@@ -948,9 +1387,9 @@ mod tests {
   fn tab_focus_in_a_window_overlay_leaves_the_scroll_under_it() {
     // A popup on the window, built in a 50-high list, scrolling two items in one's height.
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll_y(), |ui| {
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
         ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
-        let pop = Style::new().w(px(50.0)).h(px(20.0)).scroll_y();
+        let pop = Style::new().w(px(50.0)).h(px(20.0)).scroll(Axes::VERTICAL);
         ui.id("pop").float(Float::window().offset(100.0, 70.0)).col(pop, |ui| {
           for i in 0..2 {
             ui.id(("item", i)).el(Style::new().w(px(50.0)).h(px(20.0)).focusable());
@@ -958,9 +1397,10 @@ mod tests {
         });
       });
     };
+
     let mut st = frame(UiState::default(), list);
-    st.focus_next(true);
-    st.focus_next(true);
+    st.focus_next(FocusDirection::Next);
+    st.focus_next(FocusDirection::Next);
     st = frame(st, list);
     assert_eq!(st.focus(), Some(Id::of(("item", 1))));
     assert_eq!((offset(&st, "list"), offset(&st, "pop")), (0.0, 20.0));
@@ -971,19 +1411,20 @@ mod tests {
     // A popup below a 100-high scrolling panel, in a 50-high scroll: the panel's offset can't
     // move it, the outer one shows it.
     let view = |ui: &mut Ui| {
-      ui.id("outer").col(Style::new().w(px(50.0)).h(px(50.0)).scroll_y(), |ui| {
-        ui.id("panel").col(Style::new().w(px(50.0)).h(px(100.0)).scroll_y(), |ui| {
+      ui.id("outer").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.id("panel").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
           ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
           let pop = Style::new().w(px(50.0)).h(px(20.0));
-          ui.id("pop").float(Float::parent().attach(0.0, 1.0)).col(pop, |ui| {
+          ui.id("pop").float(Float::parent().attach(UnitPoint::BOTTOM_LEADING)).col(pop, |ui| {
             ui.id("item").el(Style::new().w(px(50.0)).h(px(20.0)).focusable());
           });
         });
         ui.el(Style::new().w(px(50.0)).h(px(100.0)));
       });
     };
+
     let mut st = frame(UiState::default(), view);
-    st.focus_next(true);
+    st.focus_next(FocusDirection::Next);
     st = frame(st, view);
     assert_eq!(st.focus(), Some(Id::of("item")));
     assert_eq!((offset(&st, "panel"), offset(&st, "outer")), (0.0, 70.0));
@@ -992,7 +1433,7 @@ mod tests {
   #[test]
   fn reveal_scrolls_the_least() {
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll_y(), |ui| {
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
         ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
       });
     };
@@ -1000,10 +1441,37 @@ mod tests {
     let mut st = frame(UiState::default(), list);
     for (r, want) in [((300.0, 20.0), 220.0), ((250.0, 20.0), 220.0), ((100.0, 20.0), 100.0)] {
       st = frame(st, |ui| {
-        ui.reveal(id, Rect::new(0.0, r.0, 10.0, r.1));
+        ui.reveal(id, Rect::new(0.0, r.0, 10.0, r.1), None);
         list(ui);
       });
       assert_eq!(offset(&st, "list"), want, "{r:?}");
+    }
+  }
+
+  /// Anchored, the anchor's point of the rect goes on the viewport's, as far as the content
+  /// goes: across too, where the area scrolls both ways.
+  #[test]
+  fn reveal_puts_the_anchor_on_the_viewports() {
+    let area = |ui: &mut Ui| {
+      let s = Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::ALL);
+      ui.id("area").col(s, |ui| _ = ui.el(Style::new().w(px(1000.0)).h(px(1000.0))));
+    };
+    let id = Id::of("area");
+    let mut st = frame(UiState::default(), area);
+    let cases = [
+      (UnitPoint::TOP, (300.0, 20.0), [260.0, 300.0]),
+      (UnitPoint::CENTER, (300.0, 20.0), [260.0, 260.0]),
+      (UnitPoint::BOTTOM_TRAILING, (300.0, 20.0), [220.0, 220.0]),
+      (UnitPoint::TOP_LEADING, (990.0, 10.0), [900.0, 900.0]),
+      (UnitPoint::BOTTOM, (10.0, 10.0), [0.0, 0.0]),
+    ];
+    for (anchor, (y, h), want) in cases {
+      st = frame(st, |ui| {
+        ui.reveal(id, Rect::new(y, y, h, h), Some(anchor));
+        area(ui);
+      });
+      let off = st.scroll(id).unwrap().offset;
+      assert_eq!([off.x, off.y], want, "{anchor:?} at {y}");
     }
   }
 }

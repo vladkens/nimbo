@@ -1,0 +1,298 @@
+# nimbo's own strings in Portuguese (Brazil), as macOS names them (`make i18n` merges the code's changes).
+# MIT License, as nimbo.
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: \n"
+"Language-Team: none\n"
+"Language: pt-BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#. Translators: the menu bar's menus.
+msgid "File"
+msgstr "Arquivo"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "View"
+msgstr "Visualizar"
+
+msgid "Window"
+msgstr "Janela"
+
+msgid "Help"
+msgstr "Ajuda"
+
+msgid "Preferences"
+msgstr "Preferências"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+#, rust-format
+msgid "About {name}"
+msgstr "Sobre {name}"
+
+msgid "Services"
+msgstr "Serviços"
+
+#, rust-format
+msgid "Hide {name}"
+msgstr "Ocultar {name}"
+
+msgid "Hide Others"
+msgstr "Ocultar Outros"
+
+msgid "Show All"
+msgstr "Mostrar Tudo"
+
+#, rust-format
+msgid "Quit {name}"
+msgstr "Encerrar {name}"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Sair"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Sair"
+
+msgid "Close Window"
+msgstr "Fechar Janela"
+
+msgid "Undo"
+msgstr "Desfazer"
+
+msgid "Redo"
+msgstr "Refazer"
+
+msgid "Cut"
+msgstr "Recortar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Paste"
+msgstr "Colar"
+
+msgid "Select All"
+msgstr "Selecionar Tudo"
+
+msgid "Enter Full Screen"
+msgstr "Usar Tela Cheia"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Bring All to Front"
+msgstr "Trazer Todas para a Frente"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} nova notificação"
+msgstr[1] "{n} novas notificações"
+
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "agora"
+
+msgid "yesterday"
+msgstr "ontem"
+
+msgid "tomorrow"
+msgstr "amanhã"
+
+msgid "last week"
+msgstr "semana passada"
+
+msgid "next week"
+msgstr "próxima semana"
+
+msgid "last month"
+msgstr "mês passado"
+
+msgid "next month"
+msgstr "próximo mês"
+
+msgid "last year"
+msgstr "ano passado"
+
+msgid "next year"
+msgstr "próximo ano"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "há {n} segundo"
+msgstr[1] "há {n} segundos"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "em {n} segundo"
+msgstr[1] "em {n} segundos"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "há {n} minuto"
+msgstr[1] "há {n} minutos"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "em {n} minuto"
+msgstr[1] "em {n} minutos"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "há {n} hora"
+msgstr[1] "há {n} horas"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "em {n} hora"
+msgstr[1] "em {n} horas"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "há {n} dia"
+msgstr[1] "há {n} dias"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "em {n} dia"
+msgstr[1] "em {n} dias"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "há {n} semana"
+msgstr[1] "há {n} semanas"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "em {n} semana"
+msgstr[1] "em {n} semanas"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "há {n} mês"
+msgstr[1] "há {n} meses"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "em {n} mês"
+msgstr[1] "em {n} meses"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "há {n} ano"
+msgstr[1] "há {n} anos"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "em {n} ano"
+msgstr[1] "em {n} anos"
+
+msgid "Emoji & Symbols"
+msgstr "Emojis e Símbolos"
+
+msgid "No Guesses Found"
+msgstr "Nenhuma Sugestão Encontrada"
+
+msgid "Ignore Spelling"
+msgstr "Ignorar Ortografia"
+
+msgid "Learn Spelling"
+msgstr "Aprender Ortografia"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Options"
+msgstr "Opções"
+
+msgid "Info"
+msgstr "Informações"
+
+msgid "Warning"
+msgstr "Aviso"
+
+msgid "Reset"
+msgstr "Redefinir"
+
+msgid "Delete"
+msgstr "Apagar"
+
+msgid "Folder"
+msgstr "Pasta"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Done"
+msgstr "OK"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Play"
+msgstr "Reproduzir"
+
+msgid "Clear"
+msgstr "Limpar"
+
+msgid "Download"
+msgstr "Baixar"
+
+msgid "History"
+msgstr "Histórico"
+
+msgid "Stop"
+msgstr "Parar"
+
+msgid "Dictate"
+msgstr "Ditar"
+
+msgid "Sidebar"
+msgstr "Barra Lateral"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Accessibility"
+msgstr "Acessibilidade"

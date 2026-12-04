@@ -8,19 +8,25 @@
 //! to its anchor in the work area of the monitor with the pointer at each show. Wayland lets no
 //! app place itself: with `libgtk-layer-shell` (the wlroots compositors, KDE) it is a layer
 //! surface on the overlay layer, anchored to the edge with its margin, without the keyboard, on
-//! the output the compositor picks (usually the focused one); without it (GNOME) a borderless
-//! toplevel that the compositor places, and may focus and stack, as any window.
+//! the output the compositor picks (usually the focused one). Without it (GNOME) a Wayland
+//! toplevel would take the focus while it shows: GTK 3 sends Wayland nothing of `accept_focus` or
+//! `focus_on_map` (no-ops in `gdkwindow-wayland.c`, gtk-3-24, as of 2026-10), and GNOME 46
+//! focuses it. So there it is X11's popup again, on XWayland's display (`DISPLAY`, opened once):
+//! the compositor gives an override-redirect window no focus, and it is placed as on X11 (the
+//! pointer as XWayland last saw it; drawn at XWayland's scale, which GNOME may enlarge on a HiDPI
+//! output). With no XWayland, a borderless toplevel that the compositor places, focuses and
+//! stacks. It is shown, never presented (`gtk_window_present` asks for activation).
 
 use std::ffi::c_int;
 use std::sync::OnceLock;
 
+use super::display::{is_wayland, wayland, xdisplay};
 use super::dl::{Lib, fns};
 use super::{FALSE, P, S, TRUE, lib};
 use crate::scene::Size;
 use crate::shell::Anchor;
 
 fns!(Gdk {
-  fn g_type_check_instance_is_a(instance: P, ty: usize) -> c_int;
   fn gtk_widget_get_screen(w: P) -> P;
   fn gdk_screen_get_rgba_visual(screen: P) -> P;
   fn gtk_widget_set_visual(w: P, visual: P);
@@ -38,8 +44,11 @@ fns!(Gdk {
   fn gtk_window_set_type_hint(w: P, hint: c_int);
   fn gtk_window_move(w: P, x: c_int, y: c_int);
   fn gtk_widget_get_window(w: P) -> P;
+  fn gdk_window_move(w: P, x: c_int, y: c_int);
   fn gdk_window_raise(w: P);
-  fn gdk_display_get_default() -> P;
+  fn gdk_display_get_default_screen(display: P) -> P;
+  fn gtk_window_set_screen(w: P, screen: P);
+  fn gtk_widget_get_display(w: P) -> P;
   fn gdk_display_get_default_seat(display: P) -> P;
   fn gdk_seat_get_pointer(seat: P) -> P;
   fn gdk_device_get_position(device: P, screen: *mut P, x: *mut c_int, y: *mut c_int);
@@ -72,15 +81,9 @@ fn gdk() -> &'static Gdk {
   GDK.get_or_init(|| Gdk::load(&lib()?)).as_ref().expect("GTK is loaded before a window opens")
 }
 
-/// The display is Wayland's: GDK's Wayland backend is built in and opened it.
-fn wayland() -> bool {
-  let Some(lib) = lib() else { return false };
-  // SAFETY: GObject's type getter of GDK's Wayland display, a `GType` (a `gsize`).
-  let get = unsafe { lib.sym::<unsafe extern "C" fn() -> usize>("gdk_wayland_display_get_type\0") };
-  let g = gdk();
-  get.is_some_and(
-    |f| unsafe { (g.g_type_check_instance_is_a)((g.gdk_display_get_default)(), f()) } != 0,
-  )
+/// XWayland's display, for an overlay on Wayland without the layer shell.
+fn xwayland() -> Option<P> {
+  xdisplay().filter(|_| wayland() && layer_shell().is_none())
 }
 
 /// The layer shell, where the compositor has it (Wayland only).
@@ -90,16 +93,26 @@ fn layer_shell() -> Option<&'static LayerShell> {
   ls.as_ref().filter(|ls| unsafe { (ls.gtk_layer_is_supported)() } != 0)
 }
 
-/// The kind of GtkWindow an overlay is: a popup on X11, a toplevel on Wayland.
-pub fn kind() -> c_int {
-  if wayland() { super::WINDOW_TOPLEVEL } else { POPUP }
+/// The overlay is a Wayland toplevel the compositor focuses: neither the layer shell nor XWayland.
+pub fn takes_focus() -> bool {
+  wayland() && layer_shell().is_none() && xwayland().is_none()
 }
 
-/// Sets overlay `window` up before it shows: see the module docs.
-pub fn setup(window: P, anchor: Anchor) {
+/// The kind of GtkWindow an overlay is: a popup on X11 and XWayland, else a toplevel.
+pub fn kind() -> c_int {
+  if wayland() && xwayland().is_none() { super::WINDOW_TOPLEVEL } else { POPUP }
+}
+
+/// Sets overlay `window` up before it shows, at `zoom` ([super::settings::zoom]): see the module
+/// docs.
+pub fn setup(window: P, anchor: Anchor, zoom: f32) {
   let g = gdk();
   // SAFETY: GTK's calls on a window of ours not shown yet.
   unsafe {
+    if let Some(x) = xwayland() {
+      (g.gtk_window_set_screen)(window, (g.gdk_display_get_default_screen)(x));
+    }
+
     let visual = (g.gdk_screen_get_rgba_visual)((g.gtk_widget_get_screen)(window));
     if !visual.is_null() {
       (g.gtk_widget_set_visual)(window, visual);
@@ -127,16 +140,28 @@ pub fn setup(window: P, anchor: Anchor) {
     (ls.gtk_layer_set_namespace)(window, c"overlay".as_ptr());
     (ls.gtk_layer_set_layer)(window, OVERLAY);
     (ls.gtk_layer_set_keyboard_interactivity)(window, FALSE);
-    let edge = match anchor {
-      Anchor::Top(m) => Some((TOP, m)),
-      Anchor::Center => None,
-      Anchor::Bottom(m) => Some((BOTTOM, m)),
-    };
-
-    if let Some((edge, margin)) = edge {
+    if let Some((edge, _)) = edge(anchor) {
       (ls.gtk_layer_set_anchor)(window, edge, TRUE);
-      (ls.gtk_layer_set_margin)(window, edge, margin.round() as c_int);
     }
+  }
+
+  margin(window, anchor, zoom);
+}
+
+/// Sets a layer surface's margin from its edge to `anchor`'s at `zoom`; nothing for the others.
+pub fn margin(window: P, anchor: Anchor, zoom: f32) {
+  let Some(ls) = wayland().then(layer_shell).flatten() else { return };
+  if let Some((edge, m)) = edge(anchor) {
+    unsafe { (ls.gtk_layer_set_margin)(window, edge, (m * zoom).round() as c_int) };
+  }
+}
+
+/// The layer shell's edge of `anchor`, and its margin in points.
+fn edge(anchor: Anchor) -> Option<(c_int, f32)> {
+  match anchor {
+    Anchor::Top(m) => Some((TOP, m)),
+    Anchor::Center => None,
+    Anchor::Bottom(m) => Some((BOTTOM, m)),
   }
 }
 
@@ -150,17 +175,18 @@ pub fn raise(window: P) {
 }
 
 /// Moves overlay `window` of `size` to `anchor` in the work area of the monitor with the
-/// pointer, or of its own unless `pointer`; nothing on Wayland, where the compositor places it.
-pub fn place(window: P, size: Size, anchor: Anchor, pointer: bool) {
-  if wayland() {
+/// pointer, or of its own unless `pointer`, at `zoom`; nothing on Wayland, where the compositor
+/// places it.
+pub fn place(window: P, size: Size, anchor: Anchor, pointer: bool, zoom: f32) {
+  let g = gdk();
+  let display = unsafe { (g.gtk_widget_get_display)(window) };
+  if is_wayland(display) {
     return;
   }
 
-  let g = gdk();
   let mut area = [0; 4];
-  // SAFETY: GDK's calls on the default display and a window of ours; out-pointers to locals.
+  // SAFETY: GDK's calls on the window's display and the window; out-pointers to locals.
   unsafe {
-    let display = (g.gdk_display_get_default)();
     let monitor = match pointer {
       true => {
         let pointer = (g.gdk_seat_get_pointer)((g.gdk_display_get_default_seat)(display));
@@ -181,7 +207,18 @@ pub fn place(window: P, size: Size, anchor: Anchor, pointer: bool) {
     (g.gdk_monitor_get_workarea)(monitor, &mut area);
   }
 
-  let [x, y, w, h] = area;
-  let at = anchor.offset(Size::new(w as f32, h as f32), size);
-  unsafe { (g.gtk_window_move)(window, x + at.x as c_int, y + at.y as c_int) };
+  // The work area in points at the zoom, the offset back in GTK's units.
+  let ([x, y, w, h], z) = (area, zoom);
+  let at = anchor.offset(Size::new(w as f32 / z, h as f32 / z), size);
+  let (x, y) = (x + (at.x * z) as c_int, y + (at.y * z) as c_int);
+  // SAFETY: GTK's and GDK's calls on a window of ours.
+  unsafe {
+    (g.gtk_window_move)(window, x, y);
+    // GTK moves a shown window without noting it (`info->last`, gtkwindow.c, gtk-3-24): hidden,
+    // asked its last noted place again, it moves nothing as it shows. Its GDK window goes now.
+    let w = (g.gtk_widget_get_window)(window);
+    if !w.is_null() {
+      (g.gdk_window_move)(w, x, y);
+    }
+  }
 }

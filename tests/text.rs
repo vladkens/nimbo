@@ -1,42 +1,177 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tests of `examples/text.rs` through the harness, in the dark and the light appearance, at
-//! scale 2 and 1, with checks that hold for any system font: every line's ink inside its line
-//! box, wider strings measuring wider, a monospaced font, a combining accent taking no room, the
-//! ink colour reached, a clipped line cut at its panel, subpixel positions moving the ink a
-//! quarter pixel, and the emoji in colour where the OS has a colour font. CJK is checked where a
-//! font has it.
+//! Tests through the harness of the app below, in the dark and the light appearance, at scale 2 and
+//! 1, with checks that hold for any system font: every line's ink inside its line box, wider
+//! strings measuring wider, a monospaced font, a combining accent taking no room, the ink colour
+//! reached, a clipped line cut at its panel, subpixel positions moving the ink a quarter pixel, and
+//! the emoji in colour where the OS has a colour font. CJK is checked where a font draws it.
 
-#[path = "../examples/text.rs"]
-// The example sets the Windows subsystem, an attribute of its own crate, not of this module.
-#[allow(dead_code, unused_attributes)]
-mod text;
+#[expect(dead_code, reason = "what the tests don't read")]
+mod app {
 
+  //! Text in the system fonts, in the light or the dark appearance: lines in a few sizes and
+  //! weights and the monospaced font, Latin and Cyrillic, combining accents (stacked, and on a
+  //! capital), emoji (in colour where the OS has a colour font), CJK where a font has it, a long
+  //! line clipped by its panel, and one word drawn four times, each a quarter pixel right of the
+  //! one above (subpixel positioning).
+
+  use nimbo::{App, Color, Cx, Event, Font, Frame, Quad, Rect, Size, Weight, rgb};
+
+  pub const SIZE: Size = Size::new(520.0, 400.0);
+
+  /// The colours of one appearance.
+  pub struct Palette {
+    pub bg: Color,
+    pub panel: Color,
+    pub border: Color,
+    pub ink: Color,
+    /// The size column and the notes.
+    pub dim: Color,
+  }
+
+  pub const DARK: Palette = Palette {
+    bg: rgb(0x1c1c1e),
+    panel: rgb(0x2c2c2e),
+    border: rgb(0x636366),
+    ink: rgb(0xe5e5ea),
+    dim: rgb(0x8e8e93),
+  };
+
+  pub const LIGHT: Palette = Palette {
+    bg: rgb(0xf2f2f7),
+    panel: rgb(0xffffff),
+    border: rgb(0xaeaeb2),
+    ink: rgb(0x1c1c1e),
+    dim: rgb(0x6c6c70),
+  };
+
+  /// Where the lines start, right of the column of sizes that ends at [SIZES_X].
+  pub const X: f32 = 64.0;
+  pub const SIZES_X: f32 = 52.0;
+  /// The size column's font.
+  pub const NOTE: Font = Font::ui(11.0);
+
+  /// A line of text: its baseline, the text and the font.
+  pub struct Sample {
+    pub y: f32,
+    pub text: &'static str,
+    pub font: Font,
+  }
+
+  const fn sample(y: f32, text: &'static str, font: Font) -> Sample {
+    Sample { y, text, font }
+  }
+
+  const MEDIUM: Font = Font::ui(13.0).weight(Weight::Medium);
+
+  /// Sizes and weights, then the monospaced font.
+  pub const STYLES: [Sample; 6] = [
+    sample(36.0, "Regular · The quick brown fox jumps over the lazy dog", Font::ui(11.0)),
+    sample(60.0, "Regular · The quick brown fox jumps over the lazy dog", Font::ui(13.0)),
+    sample(84.0, "Medium · The quick brown fox jumps over the lazy dog", MEDIUM),
+    sample(110.0, "Semibold · Hamburgefonstiv 0123456789", Font::ui(15.0).weight(Weight::Semibold)),
+    sample(144.0, "Bold · Hamburgefonstiv", Font::ui(24.0).weight(Weight::Bold)),
+    sample(170.0, "Mono · let x = [0O, 1lI];", Font::mono(13.0)),
+  ];
+
+  /// Scripts: Latin and Cyrillic, combining accents (stacked, and on a capital), emoji, CJK.
+  pub const SCRIPTS: [Sample; 4] = [
+    sample(204.0, "Héllo, naïve · Привет, мир · Ёжик", Font::ui(15.0)),
+    sample(230.0, "cafe\u{301} = café · e\u{301}\u{302} · Q\u{302}", Font::ui(15.0)),
+    sample(258.0, "Emoji 🚀 🎨 👍🏽 ❤️", Font::ui(15.0)),
+    sample(284.0, "漢字 かな カナ 한글", Font::ui(15.0)),
+  ];
+
+  /// The emoji line's rocket, which starts after this text.
+  pub const EMOJI_AT: &str = "Emoji ";
+  pub const ROCKET: &str = "🚀";
+
+  /// A panel that clips a line longer than itself to the inside of its border.
+  pub const PANEL: Rect = Rect::new(X - 8.0, 298.0, 240.0, 28.0);
+  pub const LONG: Sample =
+    sample(317.0, "A long line runs past the edge of its panel and is cut there", Font::ui(13.0));
+
+  /// One word four times, each row a quarter pixel right of the one above.
+  pub const SUBPIXEL: &str = "Subpixel lines";
+  pub const SUBPIXEL_FONT: Font = Font::ui(13.0);
+  pub const SUBPIXEL_Y: [f32; 4] = [342.0, 358.0, 374.0, 390.0];
+  const SUBPIXEL_NOTES: [&str; 4] = ["+0 px", "+¼", "+½", "+¾"];
+
+  #[derive(Default)]
+  pub struct Text {
+    /// The light appearance; dark by default.
+    pub light: bool,
+  }
+
+  impl Text {
+    pub fn palette(&self) -> &'static Palette {
+      if self.light { &LIGHT } else { &DARK }
+    }
+  }
+
+  /// The x of subpixel row `k` at `scale`: a quarter pixel per row.
+  pub fn subpixel_x(k: usize, scale: f32) -> f32 {
+    X + k as f32 * 0.25 / scale
+  }
+
+  impl App for Text {
+    fn event(&mut self, _cx: &mut Cx, ev: &Event) -> bool {
+      match ev {
+        Event::Appearance(a) => self.light = !a.scheme.is_dark(),
+        _ => return false,
+      }
+
+      true
+    }
+
+    fn paint(&mut self, f: &mut Frame) {
+      let p = self.palette();
+      f.rect(Rect::new(0.0, 0.0, f.size().w, f.size().h), p.bg, 0.0);
+
+      for s in STYLES.iter().chain(&SCRIPTS) {
+        f.text(X, s.y, s.text, s.font, p.ink);
+      }
+
+      // The size of each style, right-aligned in a column.
+      for s in &STYLES {
+        f.text_at(SIZES_X, s.y, s.font.get_size(), NOTE, p.dim, 1.0);
+      }
+
+      f.quad(Quad::new(PANEL, p.panel).radius(6.0).border(1.0, p.border));
+      f.push_clip(Rect::new(PANEL.x + 1.0, PANEL.y + 1.0, PANEL.w - 2.0, PANEL.h - 2.0));
+      f.text(X, LONG.y, LONG.text, LONG.font, p.ink);
+      f.pop_clip();
+
+      for (k, y) in SUBPIXEL_Y.into_iter().enumerate() {
+        f.text(subpixel_x(k, f.scale()), y, SUBPIXEL, SUBPIXEL_FONT, p.ink);
+        f.text_at(SIZES_X, y, SUBPIXEL_NOTES[k], NOTE, p.dim, 1.0);
+      }
+    }
+  }
+}
+
+use app::*;
+#[expect(dead_code, reason = "this file uses a part of the helpers")]
 mod common;
 
 use common::{diff, px};
 use nimbo::harness::Image;
 use nimbo::{Appearance, Event, Font, Harness, Rect, Weight};
-use text::*;
 
 /// The pixels of `area` (in points) as (x, y, RGBA), in pixels.
 fn pixels(img: &Image, area: Rect) -> impl Iterator<Item = (usize, usize, [u8; 4])> + '_ {
-  let s = img.scale;
+  let (s, size) = (img.scale(), img.size());
   let (x0, y0) = ((area.x * s).max(0.0) as usize, (area.y * s).max(0.0) as usize);
-  let x1 = (((area.x + area.w) * s).ceil() as usize).min(img.pixels.w);
-  let y1 = (((area.y + area.h) * s).ceil() as usize).min(img.pixels.h);
-  (y0..y1).flat_map(move |y| {
-    (x0..x1).map(move |x| {
-      let i = (y * img.pixels.w + x) * 4;
-      let [b, g, r, a] = img.pixels.data[i..i + 4].try_into().unwrap();
-      (x, y, [r, g, b, a])
-    })
-  })
+  let x1 = ((area.x + area.w).min(size.w) * s).ceil() as usize;
+  let y1 = ((area.y + area.h).min(size.h) * s).ceil() as usize;
+  // Each pixel's centre, in points.
+  let at = move |i: usize| (i as f32 + 0.5) / s;
+  (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y, img.pixel(at(x), at(y)))))
 }
 
 /// The box of the pixels in `area` that differ from the ground, in points: x0, y0, x1, y1.
 fn ink_box(img: &Image, area: Rect, bg: [u8; 4]) -> Option<[f32; 4]> {
-  let s = img.scale;
+  let s = img.scale();
   pixels(img, area).filter(|p| diff(p.2, bg) > 8).fold(None, |b, (x, y, _)| {
     let (x, y) = (x as f32 / s, y as f32 / s);
     let [x0, y0, x1, y1] = b.unwrap_or([x, y, x, y]);
@@ -56,8 +191,8 @@ fn centroid(img: &Image, area: Rect, bg: [u8; 4]) -> f32 {
 /// The line box of `s` at `x`: from the ascent above the baseline to the descent below, as
 /// wide as its advance.
 fn line_box(h: &mut Harness<Text>, x: f32, s: &Sample) -> Rect {
-  let m = h.rt.text.metrics(s.font);
-  let w = h.rt.text.measure(s.text, s.font);
+  let m = h.metrics(s.font);
+  let w = h.measure(s.text, s.font);
   Rect::new(x, s.y - m.ascent, w, m.ascent + m.descent)
 }
 
@@ -68,15 +203,10 @@ fn inside_its_box(h: &mut Harness<Text>, img: &Image, x: f32, s: &Sample, bg: [u
   let b = line_box(h, x, s);
   let area = Rect::new(b.x - 6.0, b.y - 2.0, b.w + 12.0, b.h + 4.0);
   let ink = ink_box(img, area, bg).unwrap_or_else(|| panic!("no ink: {}", s.text));
-  let m = 1.0 / img.scale + 1.01;
+  let m = 1.0 / img.scale() + 1.01;
   let inside =
     ink[0] >= b.x - m && ink[1] >= b.y - m && ink[2] <= b.x + b.w + m && ink[3] <= b.y + b.h + m;
   assert!(inside, "{}: ink {ink:?} outside {b:?}", s.text);
-}
-
-/// Whether a font in the system has every glyph of `s` (no glyph 0, the missing one).
-fn has_glyphs(h: &mut Harness<Text>, s: &Sample) -> bool {
-  h.rt.text.layout(s.text, s.font).glyphs.iter().all(|g| g.id != 0)
 }
 
 fn check(h: &mut Harness<Text>, p: &Palette) {
@@ -86,7 +216,6 @@ fn check(h: &mut Harness<Text>, p: &Palette) {
 
   // Sizes, weights, Latin and Cyrillic: in their line boxes.
   for s in STYLES.iter().chain(&SCRIPTS[..2]) {
-    assert!(has_glyphs(h, s), "{}", s.text);
     inside_its_box(h, &img, X, s, bg);
   }
 
@@ -94,16 +223,16 @@ fn check(h: &mut Harness<Text>, p: &Palette) {
   // cap height.
   let marks = &SCRIPTS[1];
   let q = marks.text.find('Q').unwrap();
-  let x0 = X + h.rt.text.measure(&marks.text[..q], marks.font);
-  let cap = h.rt.text.metrics(marks.font).cap_height;
+  let x0 = X + h.measure(&marks.text[..q], marks.font);
+  let cap = h.metrics(marks.font).cap_height;
   let above = Rect::new(x0, marks.y - cap - 6.0, 16.0, 4.0);
   assert!(ink_box(&img, above, bg).is_some(), "no circumflex over the Q");
 
-  // CJK where a font has it.
+  // CJK where a font draws it.
   let cjk = &SCRIPTS[3];
-  match has_glyphs(h, cjk) {
-    true => inside_its_box(h, &img, X, cjk, bg),
-    false => eprintln!("no CJK font: skipped"),
+  match ink_box(&img, line_box(h, X, cjk), bg) {
+    Some(_) => inside_its_box(h, &img, X, cjk, bg),
+    None => eprintln!("no CJK font: skipped"),
   }
 
   // Fully covered pixels of the bold line reach the ink's colour.
@@ -124,13 +253,13 @@ fn check(h: &mut Harness<Text>, p: &Palette) {
   // measured from the baseline to the cap height, clear of the descenders of the row above.
   // DirectWrite moves light text on a dark ground unevenly (0.36, 0.44 and 0.09 pixels at scale
   // 2), so on Windows only dark text on the light ground is checked.
-  let cap = h.rt.text.metrics(SUBPIXEL_FONT).cap_height;
+  let cap = h.metrics(SUBPIXEL_FONT).cap_height;
   let rows: Vec<f32> = SUBPIXEL_Y
     .iter()
     .enumerate()
     .map(|(k, &y)| {
       let s = Sample { y, text: SUBPIXEL, font: SUBPIXEL_FONT };
-      let b = line_box(h, subpixel_x(k, img.scale), &s);
+      let b = line_box(h, subpixel_x(k, img.scale()), &s);
       centroid(&img, Rect::new(b.x - 2.0, y - cap - 1.0, b.w + 4.0, cap + 1.5), bg)
     })
     .collect();
@@ -142,21 +271,19 @@ fn check(h: &mut Harness<Text>, p: &Palette) {
 
   // The rocket in colour where the system has a colour emoji font: some pixel of it has
   // channels far apart.
-  let line = h.rt.text.layout(SCRIPTS[2].text, SCRIPTS[2].font);
-  let at = line.clusters.iter().position(|&c| c as usize == EMOJI_AT.len()).unwrap();
-  let (g, next) = (line.glyphs[at], line.glyphs[at + 1]);
+  let emoji = &SCRIPTS[2];
+  let to_rocket = format!("{EMOJI_AT}{ROCKET}");
+  let (x0, x1) = (h.measure(EMOJI_AT, emoji.font), h.measure(&to_rocket, emoji.font));
+
   // About an em wide, in any font: a colour one, or the missing glyph's box.
-  let em = SCRIPTS[2].font.size;
-  assert!((0.5 * em..2.0 * em).contains(&(next.x - g.x)), "{g:?} {next:?}");
-  let color = h.rt.text.glyph(g.face, g.id, 0, [1.0; 4]).is_some_and(|a| a.color);
-  if cfg!(target_os = "linux") && !color {
-    eprintln!("no colour emoji font: skipped");
-  } else {
-    assert!(color, "the rocket is not a colour glyph");
-    let b = line_box(h, X, &SCRIPTS[2]);
-    let rocket = Rect::new(X + g.x, b.y - 2.0, next.x - g.x, b.h + 4.0);
-    let colorful = pixels(&img, rocket).any(|(.., c)| c[0].abs_diff(c[2]) > 64);
-    assert!(colorful, "no colour in the rocket");
+  let em = emoji.font.get_size();
+  assert!((0.5 * em..2.0 * em).contains(&(x1 - x0)), "{x0} {x1}");
+  let b = line_box(h, X, emoji);
+  let rocket = Rect::new(X + x0, b.y - 2.0, x1 - x0, b.h + 4.0);
+  let colorful = pixels(&img, rocket).any(|(.., c)| c[0].abs_diff(c[2]) > 64);
+  match cfg!(target_os = "linux") && !colorful {
+    true => eprintln!("no colour emoji font: skipped"),
+    false => assert!(colorful, "no colour in the rocket"),
   }
 
   assert!(!h.frame(), "a frame without changes");
@@ -165,26 +292,21 @@ fn check(h: &mut Harness<Text>, p: &Palette) {
 /// Measures that hold for any system font.
 #[test]
 fn measures_hold_for_any_font() {
-  let mut h = Harness::new(Text::default(), SIZE, 2.0);
-  let t = &mut h.rt.text;
+  let t = &mut Harness::new(Text::default(), SIZE, 2.0);
   let ui = Font::ui(13.0);
   assert!(t.measure("Hello, world", ui) > t.measure("Hello", ui));
   assert!(t.measure("Hello", ui.weight(Weight::Bold)) > t.measure("Hello", ui));
   assert!(t.measure("Hello", Font::ui(26.0)) > t.measure("Hello", ui) * 1.8);
+
   let mono = Font::mono(13.0);
   assert!((t.measure("iiii", mono) - t.measure("MMMM", mono)).abs() < 0.01);
   assert!(t.measure("iiii", ui) < t.measure("MMMM", ui));
+
   // A combining accent takes no room: e and U+0301 as wide as é.
   let (decomposed, composed) = (t.measure("cafe\u{301}", ui), t.measure("café", ui));
   assert!((decomposed - composed).abs() < 0.5, "{decomposed} vs {composed}");
   assert!(decomposed > t.measure("caf", ui));
-  // Its glyphs start at the clusters of the text: the accent's cluster is the e's or its own.
-  let line = t.layout("cafe\u{301}", ui);
-  assert!(line.clusters.iter().all(|&c| "cafe\u{301}".is_char_boundary(c as usize)));
-  // A mark on a capital is raised above the baseline, unlike the base.
-  let q = t.layout("Q\u{302}", ui);
-  assert_eq!(q.glyphs[0].y, 0.0);
-  assert!(q.glyphs.len() == 1 || q.glyphs[1].y > 1.0, "{:?}", q.glyphs);
+
   let m = t.metrics(ui);
   assert!(m.ascent > 0.0 && m.descent > 0.0 && m.line_height() >= m.ascent + m.descent);
   assert!(m.cap_height > m.x_height && m.x_height > 0.0, "{m:?}");

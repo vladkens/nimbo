@@ -5,13 +5,14 @@
 //! the rest as `#<n>`; GDI handles (bitmaps, metafiles, palettes) and private formats aren't
 //! memory and count as missing, and the ones the system makes from another (ANSI text from
 //! Unicode, `CF_DIB` from `CF_DIBV5`) are left for it to make again. The window's plain text
-//! ([super::super::WinClipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
+//! ([super::super::clipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
 //! with a callback is delayed rendering: the text set as null and rendered at `WM_RENDERFORMAT`
 //! (the first read: the system keeps it then), or at `WM_RENDERALLFORMATS` as the app quits;
 //! `WM_DESTROYCLIPBOARD` (anyone emptying the clipboard) ends the offer.
 
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
@@ -24,7 +25,7 @@ use windows_sys::Win32::System::Memory::{
 };
 
 use super::super::{CF_TEXT_UTF16, wide};
-use super::shell::host;
+use super::host;
 use crate::clipboard::Snapshot;
 
 /// `CF_BITMAP`, `CF_METAFILEPICT`, `CF_PALETTE`, `CF_ENHMETAFILE` and their display forms: GDI
@@ -58,8 +59,11 @@ impl Open {
     Self::by(host())
   }
 
+  /// Open for `owner`, tried a few times: another process may hold it a moment (a VM's clipboard
+  /// sync opens it after every change), as Chromium tries 5 times 5 ms apart.
   pub fn by(owner: HWND) -> Option<Self> {
-    (!owner.is_null() && unsafe { OpenClipboard(owner) } != 0).then_some(Open)
+    let mut tries = (0..5u64).map(|i| std::thread::sleep(Duration::from_millis(5 * i.min(1))));
+    tries.any(|()| !owner.is_null() && unsafe { OpenClipboard(owner) } != 0).then_some(Open)
   }
 }
 
@@ -77,8 +81,16 @@ pub fn holds(id: u64) -> bool {
   OFFER.with_borrow(|o| o.as_ref().is_some_and(|o| o.id == id))
 }
 
+pub fn reaches(_: u64) -> bool {
+  true
+}
+
 pub fn readable() -> bool {
   true
+}
+
+pub fn offer_only() -> bool {
+  false
 }
 
 pub fn snapshot() -> Option<Snapshot> {
@@ -220,7 +232,7 @@ fn name(format: u32) -> String {
 }
 
 /// The format [name] gave.
-fn format(name: &str) -> u32 {
+pub(in super::super) fn format(name: &str) -> u32 {
   match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
     Some(n) => n,
     None => unsafe { RegisterClipboardFormatW(wide(name).as_ptr()) },

@@ -1,0 +1,298 @@
+# nimbo's own strings in Turkish, as macOS names them (`make i18n` merges the code's changes).
+# MIT License, as nimbo.
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: \n"
+"Language-Team: none\n"
+"Language: tr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Translators: the menu bar's menus.
+msgid "File"
+msgstr "Dosya"
+
+msgid "Edit"
+msgstr "Düzen"
+
+msgid "View"
+msgstr "Görüntü"
+
+msgid "Window"
+msgstr "Pencere"
+
+msgid "Help"
+msgstr "Yardım"
+
+msgid "Preferences"
+msgstr "Tercihler"
+
+msgid "Settings…"
+msgstr "Ayarlar…"
+
+#, rust-format
+msgid "About {name}"
+msgstr "{name} Hakkında"
+
+msgid "Services"
+msgstr "Servisler"
+
+#, rust-format
+msgid "Hide {name}"
+msgstr "{name} Uygulamasını Gizle"
+
+msgid "Hide Others"
+msgstr "Diğerlerini Gizle"
+
+msgid "Show All"
+msgstr "Tümünü Göster"
+
+#, rust-format
+msgid "Quit {name}"
+msgstr "{name} Uygulamasından Çık"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Çıkış"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Çık"
+
+msgid "Close Window"
+msgstr "Pencereyi Kapat"
+
+msgid "Undo"
+msgstr "Geri Al"
+
+msgid "Redo"
+msgstr "Yinele"
+
+msgid "Cut"
+msgstr "Kes"
+
+msgid "Copy"
+msgstr "Kopyala"
+
+msgid "Paste"
+msgstr "Yapıştır"
+
+msgid "Select All"
+msgstr "Tümünü Seç"
+
+msgid "Enter Full Screen"
+msgstr "Tam Ekrana Geç"
+
+msgid "Minimize"
+msgstr "Küçült"
+
+msgid "Zoom"
+msgstr "Büyüt/Küçült"
+
+msgid "Bring All to Front"
+msgstr "Tümünü Öne Getir"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} yeni bildirim"
+msgstr[1] "{n} yeni bildirim"
+
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "şimdi"
+
+msgid "yesterday"
+msgstr "dün"
+
+msgid "tomorrow"
+msgstr "yarın"
+
+msgid "last week"
+msgstr "geçen hafta"
+
+msgid "next week"
+msgstr "gelecek hafta"
+
+msgid "last month"
+msgstr "geçen ay"
+
+msgid "next month"
+msgstr "gelecek ay"
+
+msgid "last year"
+msgstr "geçen yıl"
+
+msgid "next year"
+msgstr "gelecek yıl"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} saniye önce"
+msgstr[1] "{n} saniye önce"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "{n} saniye sonra"
+msgstr[1] "{n} saniye sonra"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} dakika önce"
+msgstr[1] "{n} dakika önce"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "{n} dakika sonra"
+msgstr[1] "{n} dakika sonra"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} saat önce"
+msgstr[1] "{n} saat önce"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "{n} saat sonra"
+msgstr[1] "{n} saat sonra"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} gün önce"
+msgstr[1] "{n} gün önce"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "{n} gün sonra"
+msgstr[1] "{n} gün sonra"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} hafta önce"
+msgstr[1] "{n} hafta önce"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "{n} hafta sonra"
+msgstr[1] "{n} hafta sonra"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} ay önce"
+msgstr[1] "{n} ay önce"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "{n} ay sonra"
+msgstr[1] "{n} ay sonra"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} yıl önce"
+msgstr[1] "{n} yıl önce"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "{n} yıl sonra"
+msgstr[1] "{n} yıl sonra"
+
+msgid "Emoji & Symbols"
+msgstr "Emoji ve Semboller"
+
+msgid "No Guesses Found"
+msgstr "Tahmin Bulunamadı"
+
+msgid "Ignore Spelling"
+msgstr "Yazımı Yok Say"
+
+msgid "Learn Spelling"
+msgstr "Yazımı Öğren"
+
+msgid "OK"
+msgstr "Tamam"
+
+msgid "Cancel"
+msgstr "Vazgeç"
+
+msgid "Settings"
+msgstr "Ayarlar"
+
+msgid "Appearance"
+msgstr "Görünüm"
+
+msgid "Options"
+msgstr "Seçenekler"
+
+msgid "Info"
+msgstr "Bilgi"
+
+msgid "Warning"
+msgstr "Uyarı"
+
+msgid "Reset"
+msgstr "Sıfırla"
+
+msgid "Delete"
+msgstr "Sil"
+
+msgid "Folder"
+msgstr "Klasör"
+
+msgid "Document"
+msgstr "Belge"
+
+msgid "Open"
+msgstr "Aç"
+
+msgid "Done"
+msgstr "Bitti"
+
+msgid "Search"
+msgstr "Ara"
+
+msgid "Play"
+msgstr "Oynat"
+
+msgid "Clear"
+msgstr "Temizle"
+
+msgid "Download"
+msgstr "İndir"
+
+msgid "History"
+msgstr "Geçmiş"
+
+msgid "Stop"
+msgstr "Durdur"
+
+msgid "Dictate"
+msgstr "Dikte Et"
+
+msgid "Sidebar"
+msgstr "Kenar Çubuğu"
+
+msgid "Close"
+msgstr "Kapat"
+
+msgid "Accessibility"
+msgstr "Erişilebilirlik"

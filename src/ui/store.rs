@@ -28,7 +28,7 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub struct Store {
+pub(crate) struct Store {
   map: HashMap<(Id, TypeId), Entry, BuildHasherDefault<FxHasher>>,
   frame: u64,
   retained: Vec<Id>,
@@ -91,6 +91,7 @@ impl Store {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Ease {
   #[default]
   Linear,
@@ -104,8 +105,8 @@ pub enum Ease {
 /// Transition::smooth(6.0)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
-  pub speed: f32,
-  pub ease: Ease,
+  pub(crate) speed: f32,
+  pub(crate) ease: Ease,
 }
 
 impl Transition {

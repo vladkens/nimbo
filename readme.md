@@ -2,7 +2,7 @@
 
 <img src="docs/brand/header-iris.png" alt="nimbo" width="600" />
 
-**A small, fast desktop UI toolkit for Rust, with one look on macOS, Windows and Linux**
+**A small, fast, custom-drawn desktop UI toolkit for Rust**
 
 [<img src="https://badges.ws/crates/v/nimbo" alt="version" />](https://crates.io/crates/nimbo)
 [<img src="https://badges.ws/crates/docs/nimbo" alt="docs" />](https://docs.rs/nimbo)
@@ -11,38 +11,61 @@
 
 </div>
 
-`nimbo` draws its own widgets, in the look of macOS System Settings, and leaves the rest to the system: the window to AppKit, Win32 or GTK, the text to CoreText, DirectWrite or FreeType with HarfBuzz. It draws on the CPU, with no GPU stack to build or start, and pulls in a handful of crates. Besides windows it has what a menu bar app needs: a tray icon, global hotkeys, overlays over other apps and launch at login.
+`nimbo` is a desktop UI toolkit for Rust that draws every widget itself, on the CPU, over a thin native layer for the window, the input and the text: AppKit and CoreText on macOS, Win32 and DirectWrite on Windows, GTK 3 with FreeType and HarfBuzz on Linux. The look follows macOS System Settings, measured from its screenshots, in light and dark. A settings window, a tray app or a HUD takes a few hundred lines and 13 crates, and the whole toolkit builds from scratch in about 10 seconds.
+
+## 🌟 Features
+
+- 🖌️ **One look on three systems**, measured from macOS System Settings, in light and dark and the system's accent colour
+- 🔤 **The system's text stack**: CoreText, DirectWrite or FreeType with HarfBuzz shape the text and rasterize each glyph once into an atlas; subpixel positioning, colour emoji, input methods
+- 🖥️ **A CPU renderer**: draws the whole window, the glyphs from that atlas too, and hands the frame to the system's 2D path (an IOSurface, a GDI bitmap, a cairo surface); no GPU API, shaders or drivers; frames paced to the display, an idle window asleep
+- 🧩 **Widgets as headless behaviours** plus a theme: buttons, switches, fields, selects, tabs, splits, dialogs, lists and form pages of 500k rows built in view only; or your own look over the same behaviour, read by VoiceOver either way
+- 🛎️ **Tray and HUD apps**: a tray menu, global hotkeys, launch at login, overlays that never take the focus, the system's permissions
+- 📂 **Files and photos**: the system's open and save panels, files dragged onto a window, photos (JPEG, PNG, GIF; HEIC and WebP where the system has their decoders) decoded by the system at the size they show
+- 🌐 **Translations**: strings marked with `t!` and `tn!`, translated from gettext `.po` catalogs (`xgettext`, `msgmerge`, Poedit) with each language's plural forms, in the system's language or the app's choice; a pseudo language finds the strings left unmarked
+- 🧪 **A headless harness**: every example renders to a PNG without a window; tests click, type and check pixels and what a screen reader reads, in parallel
+- 📦 **13 crates on macOS, 2 on Windows, none on Linux**: GTK is loaded at run time, nothing to link
 
 <div align="center">
-  <img src="docs/gallery.png" alt="The gallery example: buttons, check boxes, switches, a slider, selects, a segmented control, progress bars, badges, shortcut recorders, search fields and icons, in the light theme and the dark one side by side" />
+  <img src="docs/settings.png" alt="a settings window drawn by nimbo on macOS" width="700" />
 </div>
 
-## Features
+## 🧭 Why nimbo
 
-- 🎨 **One look everywhere.** Widgets drawn by nimbo, the same on every OS, light or dark and in the accent colour the system has.
-- 🔤 **The system's own text.** Native shaping and fonts, font fallback, colour emoji, subpixel positioning and input methods (Pinyin, Japanese) composing in place.
-- 🪶 **Small.** 13 dependencies on macOS (keyboard-types and the objc2 family), 4 on Windows (windows-sys in place of objc2), 2 on Linux, where GTK and the text libraries load at run time and nothing is linked. The counter example builds from scratch in 10 s (release, M2) into a 1.1 MB binary.
-- ⚡ **Repaints only what changed.** Frames keep to the display's refresh, and a still window sleeps until something happens.
-- 🧩 **Widgets.** Buttons, check boxes, switches, sliders, selects, segmented controls, text fields, search fields, progress bars, badges, tooltips, icons and a shortcut recorder; virtualized lists, menus, tabs, split views and scroll areas; a settings form and a modal dialog.
-- 📐 **Layout in code.** The view is built every frame as a tree with flex and grid layout; nimbo keeps each element's state (focus, hover, scroll, animations) by its id.
-- 🛎️ **Menu bar apps.** An app without a window that opens windows on demand, a tray icon with a menu, global hotkeys (a modifier key alone too), HUD overlays that never take the focus, launch at login, the app's folders and alerts.
-- 🔗 **Other apps.** Open links and files, reveal them in the file manager, check macOS permissions, see which app has the focus, post a shortcut to it, and paste through the clipboard and put it back.
-- 🧪 **Headless.** Any app renders to a PNG without a window, and tests drive it with clicks, keys and virtual time, then check its state and pixels.
+nimbo grew out of [wavo-app](https://github.com/vladkens/wavo-app), the dictation app I use about 400 times a day. I wanted it to take little memory, react fast and run as one process, with no Electron or webview:
 
-## Platforms
+- **Tauri** (Handy, the app it replaces): **565 MB** at idle.
+- **GPUI**, directly and through GPUI Kit: a decent base, but a zoo of dependencies (**465 crates** for the UI alone, **619** with the Kit) and slow rebuilds.
+- **egui**: the best of the two, lighter in binary and memory, but hard to customise and far from native.
+- **Native controls on each system**: the lightest on memory, but the controls differ everywhere, the design came out different on each system, and every feature was written three times.
+- **The Sublime Text and Sublime Merge way**: a small UI I draw myself over the system's window, input and text. The middle ground, and this library came out of it.
 
-- **macOS 14** or later. Build apps with `MACOSX_DEPLOYMENT_TARGET=14.0`, as this repository does in [`.cargo/config.toml`](.cargo/config.toml).
-- **Windows 10 1809** or later. Put `#![cfg_attr(windows, windows_subsystem = "windows")]` at the top of `main.rs`, as the examples do, so that no console opens next to the window.
-- **Linux** on Wayland or X11 with GTK 3 (`libgtk-3.so.0`), fontconfig, FreeType and HarfBuzz, all loaded at run time. A tray icon needs a panel that hosts StatusNotifierItems (KDE Plasma, Xfce, LXQt, Cinnamon, MATE; GNOME with the AppIndicator extension), global hotkeys the GlobalShortcuts portal (KDE, GNOME 48+, Hyprland). On Wayland an overlay sits at its anchor above other windows through `libgtk-layer-shell` (wlroots compositors, KDE); without it (GNOME) the compositor places it as any window.
+## 🤖 How it's made
 
-## Usage
+nimbo is written by AI agents (Claude Code, Codex) following [agents.md](agents.md); I choose what to build, review every pull request and check every visual change in a shot. I've written software by hand for years ([macmon](https://github.com/vladkens/macmon), [twscrape](https://github.com/vladkens/twscrape), [ecloop](https://github.com/vladkens/ecloop)); agents are how I build now.
+
+## 📥 Installation
+
+nimbo isn't released yet; take it from git:
 
 ```sh
-cargo add nimbo
+cargo add nimbo --git https://github.com/vladkens/nimbo
 ```
 
+<details>
+<summary>Requirements per OS</summary>
+
+- **macOS** 14 or later: an app sets `MACOSX_DEPLOYMENT_TARGET=14.0`, as `.cargo/config.toml` here does.
+- **Windows**: `#![cfg_attr(windows, windows_subsystem = "windows")]` in `main.rs`, so no console opens with the window.
+- **Linux**: GTK 3 at run time (every desktop has it), on Wayland or X11. Overlays on Wayland need `libgtk-layer-shell`, the tray icon a panel with StatusNotifierItems, file panels the desktop's portals (GNOME, KDE), and on Wayland hotkeys and a paste into another app the portals too (X11 grabs the hotkey and types with XTest).
+
+</details>
+
+## 🚀 Usage
+
+An app builds its frame as an element tree in `view`, and reads clicks where it builds the buttons:
+
 ```rust
-use nimbo::{App, Config, Font, Id, Style, TextStyle, Ui};
+use nimbo::{App, AppInfo, Config, Font, Main, Style, TextStyle, Ui};
 
 #[derive(Default)]
 struct Counter {
@@ -52,9 +75,9 @@ struct Counter {
 impl App for Counter {
   fn view(&mut self, ui: &mut Ui) {
     let t = ui.theme();
-    ui.col(Style::new().grow().center().gap(12.0).bg(t.bg), |ui| {
-      ui.text(self.count, TextStyle::new(Font::ui(48.0), t.text));
-      if ui.id("plus").button("+1").clicked {
+    ui.col(Style::new().grow().center().gap(16.0).bg(t.bg()), |ui| {
+      ui.text(self.count, TextStyle::new(Font::ui(48.0), t.text()));
+      if ui.button("Add one").clicked {
         self.count += 1;
       }
     });
@@ -62,62 +85,62 @@ impl App for Counter {
 }
 
 fn main() {
-  // `cargo run` opens a window; `cargo run -- --shot counter.png` renders it headless instead,
-  // after this script: a frame and a click on +1.
-  nimbo::run(Config::new("Counter", 320.0, 240.0), Counter::default(), |h| {
-    h.frame();
-    h.click_id(Id::of("plus"));
+  nimbo::app(AppInfo::new("com.example.counter", "Counter"), |main| {
+    let cfg = Config::new("Counter", 320.0, 240.0);
+    main.open(&cfg, Counter::default()).on_close(Main::quit);
   });
 }
 ```
 
-`nimbo::run` opens a window, or with `--shot <file.png>` renders the app in the harness instead: dark unless `--appearance light`, at the window's size unless `--size <w>x<h>`, at `--scale 2` by default. Tests drive the same harness:
+`nimbo::app` runs the app, which opens its window and quits when it closes.
 
-```rust
-#[test]
-fn plus_counts() {
-  let mut h = nimbo::Harness::new(Counter::default(), nimbo::Size::new(320.0, 240.0), 2.0);
-  h.frame();
-  h.click_id(Id::of("plus"));
-  assert_eq!(h.app().count, 1);
-}
-```
+### How a frame is built
 
-An app that lives in the menu bar starts with `nimbo::app` instead: it opens windows when it needs them (`Main::open`), shows a tray icon (`nimbo::tray`) and listens to global hotkeys (`nimbo::hotkey`), as the [tray](examples/tray.rs) example does. The [API docs](https://docs.rs/nimbo) have the rest.
+The API is immediate-mode, like egui: `view` builds the whole tree from the app's state, and a widget answers right where it's built. There are no signals, no `Rc<RefCell>` and no message enums: the state is a plain struct, a switch gets `&mut self.field`. What keeps the cost down:
 
-## Examples
+- **`view` runs only on frames that redraw**: after input, during an animation, when a timer is due. An idle window runs and draws nothing.
+- **What lives between frames**: the last laid-out tree (for hit testing), each widget's own state by its id (scroll, focus, caret, animations), shaped text lines.
+- **Long content is built in view only**: a form of 500,000 rows takes about 0.4 ms of view and layout per frame on an M2.
+
+It suits settings windows, tray and HUD apps and tools with long lists. A change runs the whole `view` again, where a reactive toolkit (SwiftUI, Xilem) would rebuild one branch. So heavy work belongs in the app's state or on a thread, and `view` only reads its result.
+
+### Examples
 
 ```sh
-cargo run --release --example gallery                     # in a window
-cargo run --release --example gallery -- --shot out.png   # or headless, to a PNG
+cargo run --release --example gallery                          # every building block beside SwiftUI's
+cargo run --release --example gallery -- --shot gallery.png    # the same, rendered without a window
 ```
 
-| Example | What it shows |
-|---|---|
-| [`gallery`](examples/gallery.rs) | Every widget, in the light and the dark theme side by side |
-| [`settings`](examples/settings.rs) | A settings window in the System Settings look: toolbar tabs over pages of grey plates |
-| [`counter`](examples/counter.rs) | Buttons and a count: hover, press, Tab focus |
-| [`lists`](examples/lists.rs) | A virtualized list of 100,000 rows beside tabs in a split, menus and a scroll area |
-| [`fields`](examples/fields.rs) | Text fields, a password, notes over several lines, selectable text, input methods |
-| [`text`](examples/text.rs) | System fonts: sizes and weights, Cyrillic, accents, emoji, CJK, subpixel positioning |
-| [`shapes`](examples/shapes.rs) | The drawing primitives: rounded rects, borders, shadows, gradients, images, lines, clips |
-| [`input`](examples/input.rs) | Dragging, the wheel, arrow keys, cursors and the clipboard |
-| [`tray`](examples/tray.rs) | A tray app with no window of its own: a menu, a global hotkey, launch at login |
-| [`hud`](examples/hud.rs) | An overlay over every app that never takes the focus: a recording pill |
-| [`pace`](examples/pace.rs) | Frame pacing, measured by `make pace` |
+Every example takes `--shot <file.png>` (with `--appearance light`, `--locale <tag>`) to render its window to a file ([examples/common/example.rs](examples/common/example.rs)). Each building block beside its SwiftUI counterpart, with a picture: [docs/api.md](docs/api.md), made from the gallery's table ([examples/gallery.rs](examples/gallery.rs)) by `make api-shots`.
 
-## How it's made
+- `counter`: buttons, hover, focus
+- `7guis`: the 7GUIs tasks 2–7 (converter, booker, timer, CRUD, circles, cells) on tabs
+- `custom-look`: a dense dark-first triage tool in a look of its own over the style traits
+- `gallery`: every building block beside SwiftUI's in its variants; a Canvas page; the pacing scene
+- `messenger`: chats with bots, a lazy list of 3,000, files, a tray icon, settings, ru/en
 
-nimbo is written by AI agents (Claude Code, Codex) following [agents.md](agents.md); I choose what to build and review every pull request. The examples are tested headless down to their pixels, each part of the code has a size budget that CI checks (`make size`), and frame pacing is measured on each backend whose event loop a change touches (`make pace`). nimbo is young: the API will change before 1.0, and screen readers aren't supported yet.
+## 📏 Size
 
-## License
+Measured on an Apple M2, rustc 1.99, 2026-10-25, without a compiler cache:
+
+- **10.1 s** a clean release build of the `counter` example (8.3 s debug)
+- **1.1 MB** its release binary (0.87 MB stripped)
+- **13 / 2 / 0** crates in the build on macOS / Windows / Linux, nimbo excluded
+
+## 🤝 Contributing
+
+Pull requests are welcome, and so are your agents: point them at [agents.md](agents.md). `make check` and `make test` pass before a commit; `make prepare` formats the code.
+
+## 🙏 Credits
+
+- [dwrite-hlsl](https://github.com/lhecker/dwrite-hlsl) (MIT): DirectWrite's gamma ratios, used to blend text on Windows.
+
+## 📝 License
 
 Distributed under the [MIT License](LICENSE).
 
-## See also
+## 🔍 See also
 
-- [egui](https://github.com/emilk/egui) – Immediate-mode GUI on the GPU, also for the web.
-- [iced](https://github.com/iced-rs/iced) – Elm-inspired GUI with a GPU and a CPU renderer.
-- [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) – Zed's GPU-accelerated UI framework.
-- [Slint](https://github.com/slint-ui/slint) – Declarative GUI with its own markup language, for desktop and embedded.
-- [Tauri](https://github.com/tauri-apps/tauri) – Desktop apps with a web UI in the system's webview.
+- [zed-industries/zed](https://github.com/zed-industries/zed) – GPUI, the GPU-drawn toolkit of the Zed editor.
+- [emilk/egui](https://github.com/emilk/egui) – An immediate-mode GUI in Rust, for the web and native.
+- [iced-rs/iced](https://github.com/iced-rs/iced) – A cross-platform GUI library in Rust, inspired by Elm.

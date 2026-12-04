@@ -1,20 +1,27 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! D-Bus over GIO's GDBus, loaded at run time ([super::dl]): the session bus, calls, signals,
-//! exported objects, and GVariants built from an owned tree ([V]), so what the tray and the
-//! portals get is plain Rust data until it goes out (and testable without a bus).
+//! D-Bus over GIO's GDBus, loaded at run time ([super::dl]): the session bus, calls (with a file
+//! descriptor in the reply), signals, exported objects, the XDG desktop portal's requests, and
+//! GVariants built from an owned tree ([V]), so what the tray and the portals get is plain Rust
+//! data until it goes out (and testable without a bus).
 
+use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::ptr::{null, null_mut};
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use super::dl::fns;
 use super::{Fp, P, S, lib};
 
-/// `G_BUS_TYPE_SESSION`.
+/// `G_BUS_TYPE_SYSTEM` and `G_BUS_TYPE_SESSION`.
+const SYSTEM: c_int = 1;
 const SESSION: c_int = 2;
+/// `G_DBUS_CALL_FLAGS_NO_AUTO_START`.
+const NO_AUTO_START: c_int = 1;
 
 fns!(Gio {
   fn g_bus_get_sync(bus: c_int, cancel: P, err: *mut P) -> P;
@@ -30,9 +37,12 @@ fns!(Gio {
   fn g_bus_unwatch_name(id: c_uint);
   fn g_dbus_connection_get_unique_name(c: P) -> S;
   fn g_dbus_connection_close_sync(c: P, cancel: P, err: *mut P) -> c_int;
+  fn g_object_ref(obj: P) -> P;
   fn g_object_unref(obj: P);
-  fn g_dbus_connection_call_sync(c: P, name: S, path: S, iface: S, method: S, args: P,
-    reply: P, flags: c_int, ms: c_int, cancel: P, err: *mut P) -> P;
+  fn g_dbus_connection_call_with_unix_fd_list_sync(c: P, name: S, path: S, iface: S,
+    method: S, args: P, reply: P, flags: c_int, ms: c_int, fds: P, out_fds: *mut P, cancel: P,
+    err: *mut P) -> P;
+  fn g_unix_fd_list_get(list: P, i: c_int, err: *mut P) -> c_int;
   fn g_dbus_connection_signal_subscribe(c: P, sender: S, iface: S, member: S, path: S, arg0: S,
     flags: c_int, cb: Fp, data: P, free: Fp) -> c_uint;
   fn g_dbus_connection_signal_unsubscribe(c: P, id: c_uint);
@@ -46,6 +56,7 @@ fns!(Gio {
   fn g_dbus_method_invocation_return_value(inv: P, v: P);
   fn g_dbus_method_invocation_return_dbus_error(inv: P, name: S, msg: S);
   fn g_variant_new_int32(v: i32) -> P;
+  fn g_variant_new_int64(v: i64) -> P;
   fn g_variant_new_uint32(v: u32) -> P;
   fn g_variant_new_boolean(v: c_int) -> P;
   fn g_variant_new_string(v: S) -> P;
@@ -64,7 +75,14 @@ fns!(Gio {
   fn g_variant_get_double(v: P) -> f64;
   fn g_variant_get_boolean(v: P) -> c_int;
   fn g_variant_get_string(v: P, len: *mut usize) -> S;
+  fn g_variant_get_handle(v: P) -> i32;
   fn g_variant_lookup_value(dict: P, key: S, ty: S) -> P;
+  fn g_variant_get_fixed_array(v: P, n: *mut usize, size: usize) -> *const c_void;
+  fn g_main_context_new() -> P;
+  fn g_main_context_push_thread_default(ctx: P);
+  fn g_main_context_pop_thread_default(ctx: P);
+  fn g_main_context_iteration(ctx: P, block: c_int) -> c_int;
+  fn g_main_context_unref(ctx: P);
   fn g_variant_ref_sink(v: P) -> P;
   fn g_variant_unref(v: P);
   fn g_error_free(e: P);
@@ -129,20 +147,30 @@ pub fn error(err: P) -> String {
 /// with GIO's reason.
 pub fn session() -> Result<P, String> {
   static BUS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-  let bus = BUS.load(Ordering::Acquire);
+  shared(SESSION, &BUS)
+}
+
+/// The system bus, as [session].
+pub fn system() -> Result<P, String> {
+  static BUS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+  shared(SYSTEM, &BUS)
+}
+
+fn shared(kind: c_int, slot: &AtomicPtr<c_void>) -> Result<P, String> {
+  let bus = slot.load(Ordering::Acquire);
   if !bus.is_null() {
     return Ok(bus);
   }
 
   let gio = gio().ok_or("GTK 3's GIO did not load")?;
   let mut err = null_mut();
-  let bus = unsafe { (gio.g_bus_get_sync)(SESSION, null_mut(), &mut err) };
+  let bus = unsafe { (gio.g_bus_get_sync)(kind, null_mut(), &mut err) };
   if bus.is_null() {
-    return Err(format!("no session bus: {}", error(err)));
+    return Err(format!("no D-Bus bus {kind}: {}", error(err)));
   }
 
   // Another thread's reference, if it got there first, is GIO's shared connection too.
-  BUS.store(bus, Ordering::Release);
+  slot.store(bus, Ordering::Release);
   Ok(bus)
 }
 
@@ -179,6 +207,17 @@ pub fn close(bus: P) {
   unsafe { (f().g_object_unref)(bus) };
 }
 
+/// Another reference to connection `bus` (as a number, to move to another thread, which GDBus
+/// allows), for work that may outlive its owner's: closed meanwhile, its calls fail. [release]
+/// lets it go.
+pub fn retain(bus: P) -> usize {
+  unsafe { (f().g_object_ref)(bus) as usize }
+}
+
+pub fn release(bus: usize) {
+  unsafe { (f().g_object_unref)(bus as P) };
+}
+
 /// This connection's unique name (`:1.42`).
 pub fn unique_name(bus: P) -> String {
   text(unsafe { (f().g_dbus_connection_get_unique_name)(bus) })
@@ -194,11 +233,60 @@ pub fn call(
   args: V,
   ms: c_int,
 ) -> Result<Gv, String> {
-  let (d, p, i, m) = (cstr(dest), cstr(path), cstr(iface), cstr(method));
+  call_with(bus, [dest, path, iface, method], args, ms, 0, null_mut())
+}
+
+/// The properties of `iface` at `dest`'s `path` (`GetAll`'s `a{sv}`), waiting at most `ms`,
+/// without starting `dest` when it isn't running.
+pub fn properties(bus: P, dest: &str, path: &str, iface: &str, ms: c_int) -> Result<Gv, String> {
+  let names = [dest, path, "org.freedesktop.DBus.Properties", "GetAll"];
+  let args = V::Tuple(vec![V::s(iface)]);
+  Ok(call_with(bus, names, args, ms, NO_AUTO_START, null_mut())?.child(0))
+}
+
+/// Calls `method`, whose reply is a file descriptor (`h`, as the clipboard portal's
+/// `SelectionRead`): the descriptor, owned.
+pub fn call_fd(
+  bus: P,
+  dest: &str,
+  path: &str,
+  iface: &str,
+  method: &str,
+  args: V,
+  ms: c_int,
+) -> Result<OwnedFd, String> {
+  let mut fds = null_mut();
+  let reply = call_with(bus, [dest, path, iface, method], args, ms, 0, &mut fds)?;
+  if fds.is_null() {
+    return Err(format!("{method} gave no file descriptor"));
+  }
+
+  let mut err = null_mut();
+  let i = unsafe { (f().g_variant_get_handle)(reply.child(0).0) };
+  // A duplicate of the list's, which goes with its last reference.
+  let fd = unsafe { (f().g_unix_fd_list_get)(fds, i, &mut err) };
+  unsafe { (f().g_object_unref)(fds) };
+  match fd {
+    -1 => Err(format!("{method}: {}", error(err))),
+    // SAFETY: GIO's duplicate, ours alone.
+    fd => Ok(unsafe { OwnedFd::from_raw_fd(fd) }),
+  }
+}
+
+/// [call] with `flags` (`GDBusCallFlags`), the reply's file descriptors in `fds` unless it is null.
+fn call_with(
+  bus: P,
+  names: [&str; 4],
+  args: V,
+  ms: c_int,
+  flags: c_int,
+  fds: *mut P,
+) -> Result<Gv, String> {
+  let [d, p, i, m] = names.map(cstr);
   let mut err = null_mut();
   let args = args.build();
   let reply = unsafe {
-    (f().g_dbus_connection_call_sync)(
+    (f().g_dbus_connection_call_with_unix_fd_list_sync)(
       bus,
       d.as_ptr(),
       p.as_ptr(),
@@ -206,8 +294,10 @@ pub fn call(
       m.as_ptr(),
       args,
       null_mut(),
-      0,
+      flags,
       ms,
+      null_mut(),
+      fds,
       null_mut(),
       &mut err,
     )
@@ -216,6 +306,47 @@ pub fn call(
     true => Err(error(err)),
     false => Ok(Gv(reply)),
   }
+}
+
+/// Calls `method`, then waits at most `wait` for `dest`'s signal `member` of `iface` on `path`
+/// (subscribed first): its parameters, `None` when none came. Only a main context of the thread's
+/// own runs meanwhile, nothing of the app's: for a wait for the user (the Secret Service's prompt).
+pub fn call_until(
+  bus: P,
+  names: [&str; 4],
+  args: V,
+  member: &str,
+  wait: Duration,
+) -> Result<Option<Gv>, String> {
+  unsafe extern "C" fn came(_: P, _: S, _: S, _: S, _: S, params: P, data: P) {
+    let slot = unsafe { &*(data as *const RefCell<Option<Gv>>) };
+    slot.replace(Some(Gv::borrowed(params)));
+  }
+
+  let g = f();
+  let [dest, path, iface, method] = names;
+  let got = RefCell::new(None::<Gv>);
+  let ctx = unsafe { (g.g_main_context_new)() };
+  unsafe { (g.g_main_context_push_thread_default)(ctx) };
+  // `got` outlives the subscription, which ends before it goes: nothing to free.
+  let data = (&got as *const RefCell<Option<Gv>>) as P;
+  let sub = subscribe(bus, dest, iface, member, Some(path), came as Fp, (data, null()));
+  let out = call(bus, dest, path, iface, method, args, MS).map(|_| {
+    let end = Instant::now() + wait;
+    while got.borrow().is_none() && Instant::now() < end {
+      if unsafe { (g.g_main_context_iteration)(ctx, 0) } == 0 {
+        std::thread::sleep(Duration::from_millis(10));
+      }
+    }
+  });
+
+  unsubscribe(bus, sub);
+  unsafe {
+    (g.g_main_context_pop_thread_default)(ctx);
+    (g.g_main_context_unref)(ctx);
+  }
+
+  out.map(|_| got.take())
 }
 
 /// Subscribes `cb` (`GDBusSignalCallback`) to `member` of `iface` from `sender` only (GDBus
@@ -345,12 +476,69 @@ pub fn fail(inv: P, name: &str, msg: &str) {
   unsafe { (f().g_dbus_method_invocation_return_dbus_error)(inv, n.as_ptr(), m.as_ptr()) };
 }
 
+// MARK: Portals
+
+/// The XDG desktop portal's name and object.
+pub const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+const MS: c_int = 2000;
+
+/// A connection of the app's own to the portals, its `id` registered with
+/// `org.freedesktop.host.portal.Registry` (xdg-desktop-portal 1.19+), which the backend keeps
+/// what the user allowed under; older portals have no registry and take the id from the
+/// process's systemd scope.
+pub fn portal(id: &str) -> Result<P, String> {
+  let bus = private_session()?;
+  let args = V::Tuple(vec![V::s(id), V::dict(Vec::new())]);
+  let registry = "org.freedesktop.host.portal.Registry";
+  let _ = call(bus, PORTAL, PORTAL_PATH, registry, "Register", args, MS);
+  Ok(bus)
+}
+
+/// Calls portal `iface`'s `method` on `bus` with `args` and options last: `opts`, a fresh
+/// `handle_token` (and for a session its `session_handle_token`); `done` gets the request's
+/// `Response` (its code, 0 for success, and results) with `data`. The `Response`'s subscription,
+/// to end once it came.
+pub fn request(
+  bus: P,
+  iface: &str,
+  method: &str,
+  mut args: Vec<V>,
+  mut opts: Vec<(&str, V)>,
+  done: Fp,
+  data: (P, Fp),
+) -> Result<c_uint, String> {
+  static TOKENS: AtomicU32 = AtomicU32::new(0);
+  let token = format!("nimbo{}_{}", std::process::id(), TOKENS.fetch_add(1, Ordering::Relaxed));
+  // The request's object path, as the spec makes it: the sender's unique name without the
+  // colon, dots as underscores.
+  let sender = unique_name(bus).trim_start_matches(':').replace('.', "_");
+  let path = format!("{PORTAL_PATH}/request/{sender}/{token}");
+  opts.push(("handle_token", V::S(token.clone())));
+  if method == "CreateSession" {
+    opts.push(("session_handle_token", V::S(token)));
+  }
+
+  args.push(V::dict(opts));
+  // Subscribed first: the response may come before the call returns.
+  let request = "org.freedesktop.portal.Request";
+  let sub = subscribe(bus, PORTAL, request, "Response", Some(&path), done, data);
+  match call(bus, PORTAL, PORTAL_PATH, iface, method, V::Tuple(args), MS) {
+    Ok(_) => Ok(sub),
+    Err(e) => {
+      unsubscribe(bus, sub);
+      Err(format!("{method}: {e}"))
+    }
+  }
+}
+
 // MARK: Values
 
 /// A GVariant to send, as owned data: built into one ([V::build]) only as it goes out.
 #[derive(Clone, Debug, PartialEq)]
 pub enum V {
   I(i32),
+  X(i64),
   U(u32),
   B(bool),
   S(String),
@@ -384,6 +572,7 @@ impl V {
   pub fn ty(&self) -> String {
     match self {
       V::I(_) => "i".into(),
+      V::X(_) => "x".into(),
       V::U(_) => "u".into(),
       V::B(_) => "b".into(),
       V::S(_) => "s".into(),
@@ -403,6 +592,7 @@ impl V {
     unsafe {
       match self {
         V::I(v) => (g.g_variant_new_int32)(*v),
+        V::X(v) => (g.g_variant_new_int64)(*v),
         V::U(v) => (g.g_variant_new_uint32)(*v),
         V::B(v) => (g.g_variant_new_boolean)(*v as c_int),
         V::S(s) => (g.g_variant_new_string)(cstr(s).as_ptr()),
@@ -477,6 +667,25 @@ impl Gv {
 
   pub fn bool(&self) -> bool {
     self.ty() == "b" && unsafe { (f().g_variant_get_boolean)(self.0) } != 0
+  }
+
+  /// The bytes of an `ay`; empty for anything else.
+  pub fn bytes(&self) -> Vec<u8> {
+    if self.ty() != "ay" {
+      return Vec::new();
+    }
+
+    let mut n = 0;
+    let p = unsafe { (f().g_variant_get_fixed_array)(self.0, &mut n, 1) };
+    match p.is_null() || n == 0 {
+      true => Vec::new(),
+      false => unsafe { std::slice::from_raw_parts(p.cast::<u8>(), n) }.to_vec(),
+    }
+  }
+
+  /// The strings or object paths of an array (`as`, `ao`).
+  pub fn strs(&self) -> Vec<String> {
+    (0..self.len()).map(|i| self.child(i).str()).collect()
   }
 
   /// A string or an object path; empty for anything else.

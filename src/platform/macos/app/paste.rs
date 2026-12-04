@@ -7,7 +7,7 @@
 //! once and keeps the data). Owners live a few offers longer than their promise: AppKit may still
 //! tell one that it lost the pasteboard after that.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
 use objc2::rc::Retained;
@@ -19,6 +19,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSData, NSObject, NSObjectProtocol, NSString};
 
+use super::super::{READ_WAIT, within};
 use crate::clipboard::Snapshot;
 
 /// Owners kept alive after their offer (see the module docs).
@@ -29,6 +30,9 @@ type OnRead = Box<dyn FnMut()>;
 
 thread_local! {
   static OWNERS: RefCell<VecDeque<Retained<Owner>>> = const { RefCell::new(VecDeque::new()) };
+  /// The general pasteboard's change count at the app's last promise: it holds the promise while
+  /// the count is the same (a read handing the text out leaves it).
+  static PROMISED: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 pub struct OwnerIvars {
@@ -94,8 +98,16 @@ pub fn holds(count: u64) -> bool {
   change_count() == Some(count)
 }
 
+pub fn reaches(_: u64) -> bool {
+  true
+}
+
 pub fn readable() -> bool {
   may_read(&general())
+}
+
+pub fn offer_only() -> bool {
+  false
 }
 
 /// `accessBehavior` is macOS 15.4's: before it, reading never asks.
@@ -106,12 +118,30 @@ fn may_read(pasteboard: &NSPasteboard) -> bool {
     || !matches!(pasteboard.accessBehavior(), Behavior::Ask | Behavior::AlwaysDeny)
 }
 
+/// As [read]: `None` when an app that promised its data doesn't answer within [READ_WAIT], so the
+/// paste goes without a restore.
 pub fn snapshot() -> Option<Snapshot> {
-  Some(take(&general()))
+  read(|| take(&general()))
+}
+
+/// `f`'s read of the general pasteboard: on the main thread while it holds the app's own promise,
+/// whose owner answers there (AppKit's objects aren't for other threads), and in process, never
+/// waiting on another app; off it within [READ_WAIT] otherwise.
+pub(crate) fn read<T: Send + 'static>(f: fn() -> T) -> Option<T> {
+  match PROMISED.get() == change_count() {
+    true => Some(f()),
+    false => within(READ_WAIT, f),
+  }
 }
 
 pub fn restore(snapshot: Snapshot) -> bool {
   put(&general(), &snapshot)
+}
+
+/// Replaces the general pasteboard's contents with `items`, each its types (UTIs with their
+/// bytes), none to empty it: a window's typed write ([super::super::clipboard]).
+pub(crate) fn write(items: Vec<Vec<(String, Vec<u8>)>>) {
+  put(&general(), &Snapshot { items, missing: 0 });
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
@@ -180,6 +210,10 @@ fn offer_on(pasteboard: &NSPasteboard, text: &str, on_read: Option<OnRead>) -> u
   // SAFETY: the owner provides every declared type and lives while its promise is on the
   // pasteboard (and a few offers longer: [OWNERS]).
   let count = unsafe { pasteboard.declareTypes_owner(&types, Some(object)) };
+  if std::ptr::eq(pasteboard, &*general()) {
+    PROMISED.set(Some(count as u64));
+  }
+
   OWNERS.with_borrow_mut(|owners| {
     owners.push_back(owner);
     if owners.len() > KEPT {
@@ -230,6 +264,11 @@ mod tests {
     };
     assert!(put(&pb.0, &want));
     assert_eq!(take(&pb.0), want, "byte for byte");
+    let name = pb.0.name().to_string();
+    let off_main = within(READ_WAIT, move || {
+      take(&NSPasteboard::pasteboardWithName(&NSString::from_str(&name)))
+    });
+    assert_eq!(off_main.as_ref(), Some(&want), "as [snapshot] reads it");
     assert!(may_read(&pb.0), "a pasteboard of its own may be read");
 
     let before = pb.0.changeCount();
@@ -269,6 +308,7 @@ mod tests {
     assert_eq!(pb.0.stringForType(string).map(|s| s.to_string()).as_deref(), Some("текст"));
     let types = pb.0.types().unwrap().iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert!(MARKERS.iter().all(|m| types.iter().any(|t| t == m)), "{types:?}");
+
     assert!(put(&pb.0, &Snapshot::default()));
     assert_eq!(pb.0.stringForType(string), None);
     assert!(owner.ivars().on_read.borrow().is_none(), "the promise went with the restore");

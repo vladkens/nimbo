@@ -2,25 +2,29 @@
 
 //! The tray on Windows: a notification area icon (`Shell_NotifyIconW`, `NOTIFYICON_VERSION_4`)
 //! whose callbacks reach the shell's hidden window ([super::shell::WM_TRAY]), and a popup menu
-//! built from [Menu] that a left or right click opens with `TrackPopupMenuEx`, after the app's
-//! `on_open`. The chosen item comes back as its command id, one more than its index in
-//! [choices]. The icon is the template drawn white on a dark taskbar and black on a light one
+//! built from [Menu] ([super::menu]) that a left or right click opens, after the app's
+//! `on_open`. The icon is the template drawn white on a dark taskbar and black on a light one
 //! (`SystemUsesLightTheme`), at the small icon size of the system DPI; it is drawn again when
 //! the colours change, and added again when Explorer restarts (`TaskbarCreated`).
 
 use std::cell::{Cell, RefCell};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::super::{settings, wide};
-use super::shell::{WM_TRAY, host};
-use crate::tray::{Item, Menu, State, TrayIcon, choices};
+use super::super::panel::{points, scale_at};
+use super::super::{hicon, settings, wide};
+use super::host;
+use super::menu::{Popup, build, track};
+use super::shell::WM_TRAY;
+use crate::Menu;
+use crate::geom::Rect;
+use crate::tray::{Set, State, TrayIcon, window};
 
 /// `NIN_KEYSELECT`: the icon chosen with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
@@ -35,9 +39,8 @@ struct Inner {
   /// The icon's side in pixels.
   side: Cell<i32>,
   tip: RefCell<String>,
-  /// The menu as built, and the ids of its choices by command id less one.
-  hmenu: Cell<HMENU>,
-  ids: RefCell<Vec<String>>,
+  /// The menu as built.
+  popup: RefCell<Popup>,
   /// Open while the menu shows.
   state: State,
 }
@@ -48,10 +51,7 @@ impl Drop for Inner {
       notify_icon(NIM_DELETE, self);
     }
 
-    unsafe {
-      DestroyIcon(self.hicon.get());
-      DestroyMenu(self.hmenu.get());
-    }
+    unsafe { DestroyIcon(self.hicon.get()) };
   }
 }
 
@@ -97,13 +97,11 @@ impl Tray {
       hicon: Cell::new(null_mut()),
       side: Cell::new(0),
       tip: RefCell::new(tooltip.into()),
-      hmenu: Cell::new(null_mut()),
-      ids: RefCell::default(),
+      popup: RefCell::new(build(&[], 1.0)),
       state: State::default(),
     };
     let tray = Self(Rc::new(inner));
     tray.draw_icon();
-    tray.build(&Menu::default());
     tray
   }
 
@@ -144,17 +142,47 @@ impl Tray {
     }
   }
 
-  pub fn set_menu(&self, menu: &Menu) {
-    if !self.0.state.hold(menu) {
+  /// Nothing to change: the callbacks of a click say which it was ([notify]).
+  pub fn clicks(&self) {}
+
+  /// The icon's frame (`Shell_NotifyIconGetRect`) in points of its monitor; in the overflow's
+  /// flyout while hidden there.
+  pub fn frame(&self) -> Option<Rect> {
+    if self.0.detached {
+      return None;
+    }
+
+    let id = NOTIFYICONIDENTIFIER {
+      cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+      hWnd: host(),
+      uID: self.0.id,
+      ..unsafe { std::mem::zeroed() }
+    };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { Shell_NotifyIconGetRect(&id, &mut r) } < 0 {
+      return None;
+    }
+
+    Some(points(r, scale_at(r)))
+  }
+
+  /// The notification area has no text beside an icon.
+  pub fn set_title(&self, _title: &str) {}
+
+  pub fn set_menu(&self, menu: &Menu<usize>) {
+    if let Set::Build = self.0.state.set_menu(menu, false) {
       self.build(menu);
     }
   }
 
-  fn build(&self, menu: &Menu) {
-    let mut next = 0;
-    let hmenu = build(&menu.items, &mut next);
-    unsafe { DestroyMenu(self.0.hmenu.replace(hmenu)) };
-    *self.0.ids.borrow_mut() = choices(menu);
+  /// The menu built anew, its icons at the system DPI's scale, where the menu shows.
+  fn build(&self, menu: &Menu<usize>) {
+    let scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
+    *self.0.popup.borrow_mut() = build(&menu.items, scale);
+  }
+
+  fn hmenu(&self) -> HMENU {
+    self.0.popup.borrow().menu
   }
 
   pub fn state(&self) -> &State {
@@ -167,34 +195,29 @@ impl Tray {
     self.0.state.set_open(true);
   }
 
-  /// The menu closed: the one set while it was open is built.
+  /// The menu closed: the app's `on_close` runs and the one set while it was open is built.
   pub fn closing(&self) {
-    self.0.state.set_open(false);
-    if let Some(menu) = self.0.state.released() {
+    if let Some(menu) = self.0.state.closed(self) {
       self.build(&menu);
     }
   }
 
-  /// The id of command `cmd` in the menu built now.
-  fn id_of(&self, cmd: u32) -> Option<String> {
-    self.0.ids.borrow().get((cmd as usize).wrapping_sub(1)).cloned()
-  }
-
-  /// Runs `on_item` with the id of command `cmd`.
+  /// Runs `on_item` with the action of command `cmd`.
   fn chosen(&self, cmd: u32) {
-    self.run(self.id_of(cmd));
+    self.run((cmd as usize).checked_sub(1));
   }
 
-  /// Runs `on_item` with `id`; nothing for none (the menu dismissed), the callback kept.
-  fn run(&self, id: Option<String>) {
-    if let Some(id) = id {
-      self.0.state.chosen(self, &id);
+  /// Runs `on_item` with action number `n`; nothing for none (the menu dismissed), the callback
+  /// kept.
+  fn run(&self, n: Option<usize>) {
+    if let Some(n) = n {
+      self.0.state.chosen(self, n);
     }
   }
 
   pub fn choose(&self, path: &[usize]) {
     let Some((last, parents)) = path.split_last() else { return };
-    let mut menu = self.0.hmenu.get();
+    let mut menu = self.hmenu();
     for &i in parents {
       menu = unsafe { GetSubMenu(menu, i as i32) };
     }
@@ -208,32 +231,31 @@ impl Tray {
   /// Opens the menu at `x`, `y` (screen pixels), as a click on the icon does, and runs the app's
   /// callbacks around it.
   fn show(&self, x: i32, y: i32) {
+    window::close_all();
     self.opening();
     let host = host();
-    let align =
-      if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 { TPM_RIGHTALIGN } else { 0 };
-    let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | align;
+    let flags = TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
     // The menu closes when the user clicks elsewhere only if its window is in front (the docs of
     // TrackPopupMenu), and needs a message after to settle.
     let cmd = unsafe {
       SetForegroundWindow(host);
       // Its loop runs the messages: the app's windows keep drawing from their timers.
       super::super::modal(1);
-      let cmd = TrackPopupMenuEx(self.0.hmenu.get(), flags, x, y, host, null());
+      let cmd = track(self.hmenu(), flags, POINT { x, y }, host);
       super::super::modal(-1);
       PostMessageW(host, WM_NULL, 0, 0);
       cmd
     };
-    // The item chosen in the menu shown, before a menu set meanwhile replaces it.
-    let id = (cmd > 0).then(|| self.id_of(cmd as u32)).flatten();
+    // The item chosen, run by the actions of the menu shown, before closing builds one set
+    // meanwhile (or by the app now), whose actions go with it.
+    self.run((cmd as usize).checked_sub(1));
     self.closing();
-    self.run(id);
   }
 
   pub fn describe(&self) -> Vec<String> {
     let side = self.0.side.get();
     let mut out = vec![format!("icon {side}x{side}")];
-    describe(self.0.hmenu.get(), 0, &mut out);
+    describe(self.hmenu(), 0, &mut out);
     out
   }
 }
@@ -254,7 +276,8 @@ fn notify_icon(op: NOTIFY_ICON_MESSAGE, t: &Inner) -> bool {
 }
 
 /// A callback of icon `HIWORD(lp)`: a click or the keyboard opens its menu at the anchor in
-/// `wp`.
+/// `wp`; a left click (or Enter, Space) goes to the app instead once it takes clicks, the right
+/// one (`WM_CONTEXTMENU`, the menu key) still opening the menu.
 pub(super) fn notify(wp: WPARAM, lp: LPARAM) {
   let (event, id) = ((lp & 0xFFFF) as u32, (lp >> 16 & 0xFFFF) as u32);
   if !matches!(event, NIN_SELECT | NIN_KEYSELECT | WM_CONTEXTMENU) {
@@ -262,8 +285,12 @@ pub(super) fn notify(wp: WPARAM, lp: LPARAM) {
   }
 
   let (x, y) = ((wp & 0xFFFF) as i16 as i32, (wp >> 16 & 0xFFFF) as i16 as i32);
-  if let Some(t) = trays().into_iter().find(|t| t.0.id == id) {
-    t.show(x, y);
+  let Some(t) = trays().into_iter().find(|t| t.0.id == id) else { return };
+  match event {
+    NIN_SELECT | NIN_KEYSELECT if t.0.state.clicks() => {
+      t.0.state.clicked(&t, t.frame().unwrap_or_default())
+    }
+    _ => t.show(x, y),
   }
 }
 
@@ -305,97 +332,6 @@ fn taskbar_light() -> bool {
   settings::dword(key, "SystemUsesLightTheme") == Some(1)
 }
 
-/// An icon of straight RGBA `px`, `side` pixels square: a 32-bit colour bitmap with its alpha,
-/// and an empty mask.
-fn hicon(side: i32, px: &[u8]) -> HICON {
-  let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
-  info.bmiHeader = BITMAPINFOHEADER {
-    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-    biWidth: side,
-    biHeight: -side,
-    biPlanes: 1,
-    biBitCount: 32,
-    biCompression: BI_RGB,
-    ..unsafe { std::mem::zeroed() }
-  };
-  let mut bits = null_mut();
-  // SAFETY: a new section of `side²` pixels, filled before it is used.
-  unsafe {
-    let color = CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-    if color.is_null() {
-      return null_mut();
-    }
-
-    let dst = std::slice::from_raw_parts_mut(bits.cast::<u8>(), px.len());
-    for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(px.as_chunks::<4>().0) {
-      *d = [s[2], s[1], s[0], s[3]];
-    }
-
-    // The mask is unused with an alpha channel, but must hold defined bits: rows of whole words.
-    let mask_bits = vec![0u8; (side as usize).div_ceil(16) * 2 * side as usize];
-    let mask = CreateBitmap(side, side, 1, 1, mask_bits.as_ptr().cast());
-    let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-    let icon = CreateIconIndirect(&ii);
-    DeleteObject(mask);
-    DeleteObject(color);
-    icon
-  }
-}
-
-/// A popup menu of `items`, their commands numbered from `next` + 1 in [choices]' order.
-fn build(items: &[Item], next: &mut u32) -> HMENU {
-  let menu = unsafe { CreatePopupMenu() };
-  for it in items {
-    let text = wide(&text(it));
-    let flags = flags(it);
-    // A separator is only that, whatever else it carries.
-    let id = match &it.submenu {
-      _ if it.separator => 0,
-      Some(sub) => build(&sub.items, next) as usize,
-      None => {
-        *next += 1;
-        *next as usize
-      }
-    };
-
-    unsafe { AppendMenuW(menu, flags, id, if it.separator { null() } else { text.as_ptr() }) };
-  }
-
-  menu
-}
-
-/// What an item is to `AppendMenuW`: a separator, a submenu, checked, greyed.
-fn flags(it: &Item) -> MENU_ITEM_FLAGS {
-  if it.separator {
-    return MF_SEPARATOR;
-  }
-
-  let mut f = MF_STRING;
-  if it.submenu.is_some() {
-    f |= MF_POPUP;
-  }
-
-  if it.checked {
-    f |= MF_CHECKED;
-  }
-
-  if !it.enabled {
-    f |= MF_GRAYED;
-  }
-
-  f
-}
-
-/// An item's text: its label with `&` doubled (one alone marks the access key), then its key
-/// after a tab, which menus show right-aligned.
-fn text(it: &Item) -> String {
-  let label = it.label.replace('&', "&&");
-  match it.key_label() {
-    key if key.is_empty() => label,
-    key => format!("{label}\t{key}"),
-  }
-}
-
 /// `menu`'s items in the tray's shared format, a submenu's indented by `depth`.
 fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
   let pad = "  ".repeat(depth);
@@ -403,7 +339,7 @@ fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
     let mut buf = [0u16; 256];
     let mut mi: MENUITEMINFOW = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
-    mi.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_SUBMENU | MIIM_STRING;
+    mi.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP;
     mi.dwTypeData = buf.as_mut_ptr();
     mi.cch = buf.len() as u32 - 1;
     if unsafe { GetMenuItemInfoW(menu, i, 1, &mut mi) } == 0 {
@@ -419,7 +355,16 @@ fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
     let (label, key) = s.split_once('\t').unwrap_or((&s, ""));
     let on = if mi.fState & MFS_CHECKED != 0 { "on" } else { "off" };
     let enabled = if mi.fState & MFS_DISABLED != 0 { "disabled" } else { "enabled" };
-    out.push(format!("{pad}{label}|{key}|{on}|{enabled}"));
+    let head = if mi.wID == 0 && mi.hSubMenu.is_null() { "|header" } else { "" };
+    let mut bm: BITMAP = unsafe { std::mem::zeroed() };
+    let size = size_of::<BITMAP>() as i32;
+    let icon = match !mi.hbmpItem.is_null()
+      && unsafe { GetObjectW(mi.hbmpItem, size, (&raw mut bm).cast()) } != 0
+    {
+      true => format!("|icon {}x{}", bm.bmWidth, bm.bmHeight),
+      false => String::new(),
+    };
+    out.push(format!("{pad}{label}|{key}|{on}|{enabled}{head}{icon}"));
     if !mi.hSubMenu.is_null() {
       describe(mi.hSubMenu, depth + 1, out);
     }
@@ -429,41 +374,18 @@ fn describe(menu: HMENU, depth: usize, out: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn items_become_flags_and_text() {
-    let quit = Item::new("quit", "Save & Quit").key("cmd+q");
-    assert_eq!(text(&quit), "Save && Quit\tCtrl+Q");
-    assert_eq!(flags(&quit), MF_STRING);
-    assert_eq!(
-      flags(&Item::new("a", "A").checked(true).enabled(false)),
-      MF_STRING | MF_CHECKED | MF_GRAYED
-    );
-    assert_eq!(flags(&Item::separator()), MF_SEPARATOR);
-    assert_eq!(flags(&Item::new("s", "S").submenu(Menu::default())), MF_STRING | MF_POPUP);
-  }
-
-  /// A separator's submenu, which [Item] says is ignored, takes no command numbers.
-  #[test]
-  fn a_separator_numbers_nothing() {
-    let sep = Item { submenu: Some(Menu::new(vec![Item::new("x", "X")])), ..Item::separator() };
-    let tray = Tray::detached(crate::tray::TrayIcon::path(4.0, "M0 0H4V4Z"), "t");
-    tray.set_menu(&Menu::new(vec![sep, Item::new("quit", "Quit")]));
-    let got = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let g = got.clone();
-    crate::tray::Tray(tray.clone()).on_item(move |_, _, id| g.borrow_mut().push(id.to_owned()));
-    tray.choose(&[1]);
-    assert_eq!(*got.borrow(), ["quit"]);
-  }
+  use crate::Item;
+  use crate::tray::{self, TrayIcon};
 
   /// A menu dismissed (Escape, a click outside) chooses nothing and keeps the callback.
   #[test]
   fn a_dismissed_menu_keeps_the_callback() {
-    let tray = Tray::detached(crate::tray::TrayIcon::path(4.0, "M0 0H4V4Z"), "t");
-    tray.set_menu(&Menu::new(vec![Item::new("a", "A")]));
+    let tray = Tray::detached(TrayIcon::path(4.0, "M0 0H4V4Z"), "t");
+    let t = tray::Tray(tray.clone(), std::marker::PhantomData);
+    t.set_menu(&Menu::new(vec![Item::button("a", "A")]));
     let got = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let g = got.clone();
-    crate::tray::Tray(tray.clone()).on_item(move |_, _, id| g.borrow_mut().push(id.to_owned()));
+    t.on_item(move |_, _, id: &str| g.borrow_mut().push(id.to_owned()));
     tray.run(None);
     tray.choose(&[0]);
     assert_eq!(*got.borrow(), ["a"]);

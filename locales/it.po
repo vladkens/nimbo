@@ -1,0 +1,298 @@
+# nimbo's own strings in Italian, as macOS names them (`make i18n` merges the code's changes).
+# MIT License, as nimbo.
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: \n"
+"Language-Team: none\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Translators: the menu bar's menus.
+msgid "File"
+msgstr "File"
+
+msgid "Edit"
+msgstr "Composizione"
+
+msgid "View"
+msgstr "Vista"
+
+msgid "Window"
+msgstr "Finestra"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Preferences"
+msgstr "Preferenze"
+
+msgid "Settings…"
+msgstr "Impostazioni…"
+
+#, rust-format
+msgid "About {name}"
+msgstr "Informazioni su {name}"
+
+msgid "Services"
+msgstr "Servizi"
+
+#, rust-format
+msgid "Hide {name}"
+msgstr "Nascondi {name}"
+
+msgid "Hide Others"
+msgstr "Nascondi altre"
+
+msgid "Show All"
+msgstr "Mostra tutte"
+
+#, rust-format
+msgid "Quit {name}"
+msgstr "Esci da {name}"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Esci"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Redo"
+msgstr "Ripristina"
+
+msgid "Cut"
+msgstr "Taglia"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Paste"
+msgstr "Incolla"
+
+msgid "Select All"
+msgstr "Seleziona tutto"
+
+msgid "Enter Full Screen"
+msgstr "Attiva modalità a tutto schermo"
+
+msgid "Minimize"
+msgstr "Contrai"
+
+msgid "Zoom"
+msgstr "Ridimensiona"
+
+msgid "Bring All to Front"
+msgstr "Porta tutto in primo piano"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} nuova notifica"
+msgstr[1] "{n} nuove notifiche"
+
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "ora"
+
+msgid "yesterday"
+msgstr "ieri"
+
+msgid "tomorrow"
+msgstr "domani"
+
+msgid "last week"
+msgstr "settimana scorsa"
+
+msgid "next week"
+msgstr "settimana prossima"
+
+msgid "last month"
+msgstr "mese scorso"
+
+msgid "next month"
+msgstr "mese prossimo"
+
+msgid "last year"
+msgstr "anno scorso"
+
+msgid "next year"
+msgstr "anno prossimo"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} secondo fa"
+msgstr[1] "{n} secondi fa"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "tra {n} secondo"
+msgstr[1] "tra {n} secondi"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} minuto fa"
+msgstr[1] "{n} minuti fa"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "tra {n} minuto"
+msgstr[1] "tra {n} minuti"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} ora fa"
+msgstr[1] "{n} ore fa"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "tra {n} ora"
+msgstr[1] "tra {n} ore"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} giorno fa"
+msgstr[1] "{n} giorni fa"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "tra {n} giorno"
+msgstr[1] "tra {n} giorni"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} settimana fa"
+msgstr[1] "{n} settimane fa"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "tra {n} settimana"
+msgstr[1] "tra {n} settimane"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} mese fa"
+msgstr[1] "{n} mesi fa"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "tra {n} mese"
+msgstr[1] "tra {n} mesi"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} anno fa"
+msgstr[1] "{n} anni fa"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "tra {n} anno"
+msgstr[1] "tra {n} anni"
+
+msgid "Emoji & Symbols"
+msgstr "Emoji e simboli"
+
+msgid "No Guesses Found"
+msgstr "Nessun suggerimento trovato"
+
+msgid "Ignore Spelling"
+msgstr "Ignora parola"
+
+msgid "Learn Spelling"
+msgstr "Aggiungi parola"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "Options"
+msgstr "Opzioni"
+
+msgid "Info"
+msgstr "Info"
+
+msgid "Warning"
+msgstr "Avviso"
+
+msgid "Reset"
+msgstr "Ripristina"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Done"
+msgstr "Fine"
+
+msgid "Search"
+msgstr "Cerca"
+
+msgid "Play"
+msgstr "Riproduci"
+
+msgid "Clear"
+msgstr "Cancella"
+
+msgid "Download"
+msgstr "Scarica"
+
+msgid "History"
+msgstr "Cronologia"
+
+msgid "Stop"
+msgstr "Interrompi"
+
+msgid "Dictate"
+msgstr "Detta"
+
+msgid "Sidebar"
+msgstr "Barra laterale"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Accessibility"
+msgstr "Accessibilità"

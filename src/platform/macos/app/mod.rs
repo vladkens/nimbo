@@ -1,31 +1,47 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and
-//! its menu ([tray]), global hotkeys ([hotkey]: an event tap with Carbon's hotkeys as the
-//! fallback), launch at login ([autostart]: SMAppService), work from other threads on the main
-//! queue ([post()]), and the Dock ([Presence]); links and files opened ([open]), Accessibility,
-//! Secure Input and the microphone ([permissions]), shortcuts posted to the app in focus
-//! ([post]), where the user types ([focus]), the pasteboard for a paste ([paste]) and alerts
-//! ([alert]).
+//! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and its
+//! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
+//! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
+//! on the main queue ([post()]), and the Dock ([Presence], its icon bouncing for attention, its
+//! badge); links and files opened ([open]), Accessibility, Secure Input and the microphone
+//! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
+//! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
+//! pasteboard for a paste ([paste]), what an uninstall resets ([uninstall]), and a microphone's
+//! transport and the lid and their changes ([hardware]), with the session's sleep and lock
+//! ([session]), the network ([network]) and the displays ([displays]).
 
+pub mod activity;
 pub mod autostart;
+pub mod desktop;
+mod displays;
 pub mod focus;
+pub mod hardware;
 pub mod hotkey;
+pub mod input_source;
+pub mod keychain;
+pub mod menu;
+mod network;
 pub mod open;
 pub mod paste;
 pub mod permissions;
 pub mod post;
+mod session;
+pub mod spell;
 pub mod tray;
+pub mod uninstall;
 
 use std::cell::Cell;
 use std::time::Duration;
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType};
+use objc2_core_graphics::CGEventFlags;
 use objc2_foundation::NSString;
 
-use crate::shell::Presence;
+use crate::shell::{Presence, UserAttentionType};
+use crate::{Event, Modifiers};
 
 thread_local! {
   static PRESENCE: Cell<Presence> = const { Cell::new(Presence::Regular) };
@@ -50,6 +66,38 @@ pub(super) fn sync_presence() {
   }
 }
 
+/// The Dock icon bounces, AppKit's request's number to cancel it by; `None` while the app is
+/// active, where AppKit asks nothing.
+pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
+  let ns_app = NSApplication::sharedApplication(super::mtm());
+  if ns_app.isActive() {
+    return None;
+  }
+
+  let kind = match kind {
+    UserAttentionType::Critical => NSRequestUserAttentionType::CriticalRequest,
+    UserAttentionType::Informational => NSRequestUserAttentionType::InformationalRequest,
+  };
+
+  Some(ns_app.requestUserAttention(kind) as i64)
+}
+
+pub fn cancel_attention_request(id: i64) {
+  NSApplication::sharedApplication(super::mtm()).cancelUserAttentionRequest(id as isize);
+}
+
+/// The Dock icon's badge: the number as its label, which the Dock draws in its red badge.
+pub fn set_badge(count: Option<u32>) {
+  let label = count.map(|n| NSString::from_str(&n.to_string()));
+  let tile = NSApplication::sharedApplication(super::mtm()).dockTile();
+  tile.setBadgeLabel(label.as_deref());
+}
+
+/// Sends `ev` to window `id`'s runtime; `None` when it is busy up the stack or gone.
+pub fn send(id: u64, ev: Event) -> Option<bool> {
+  super::shell::view(id).filter(|v| !v.busy()).map(|v| v.send(ev))
+}
+
 pub fn is_main() -> bool {
   MainThreadMarker::new().is_some()
 }
@@ -64,12 +112,16 @@ pub fn post(delay: Duration, f: Box<dyn FnOnce() + Send>) {
   let _ = DispatchQueue::main().after(when, f);
 }
 
-/// An `NSAlert`, the app activated so it shows in front.
-pub fn alert(title: &str, message: &str) {
-  let mtm = super::mtm();
-  let alert = NSAlert::new(mtm);
-  alert.setMessageText(&NSString::from_str(title));
-  alert.setInformativeText(&NSString::from_str(message));
-  NSApplication::sharedApplication(mtm).activate();
-  alert.runModal();
+/// The posted events' source user data: the hotkey tap passes them on unjudged.
+const POSTED: i64 = u32::from_be_bytes(*b"nmbo") as i64;
+
+/// The event tap's modifier flags for a chord's modifiers.
+fn tap_flags(mods: Modifiers) -> u64 {
+  let flags = [
+    (Modifiers::CONTROL, CGEventFlags::MaskControl),
+    (Modifiers::ALT, CGEventFlags::MaskAlternate),
+    (Modifiers::SHIFT, CGEventFlags::MaskShift),
+    (Modifiers::META, CGEventFlags::MaskCommand),
+  ];
+  flags.iter().filter(|(m, _)| mods.contains(*m)).fold(0, |all, (_, f)| all | f.0)
 }

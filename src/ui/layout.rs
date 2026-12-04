@@ -7,14 +7,23 @@
 
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
+use std::num::NonZeroU8;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod wrap;
+
+pub(crate) use self::wrap::{Kept, wrapped_size};
+use self::wrap::{Span, text_width, wrap};
+use super::a11y::Records;
+use super::attributed::Run;
 use super::textlayout::{Edit, Stop, reveal};
-use super::{Align, Clip, Dim, Float, Id, Style, TextStyle};
+use super::{Align, Axes, Clip, Dim, Float, Id, Style, TextLines, TextStyle, TruncationMode};
 use crate::keys::Binding;
-use crate::scene::{Color, ImageId, Images, Point, Rect, Size};
-use crate::text::edit::{graphemes, next_grapheme};
-use crate::text::{Font, FxHasher, Ink, Metrics, TextSystem};
+use crate::scene::{Color, ImageId, Images, Rect, Size};
+use crate::text::edit::next_grapheme;
+use crate::text::{Font, FxHasher, Ink, LONG, Metrics, Pieces, TextSystem, whole};
+use crate::transfer::Transfer;
+use crate::ui::CoordinateSpace;
 
 /// Slack for float sums when comparing sizes, in points.
 const EPS: f32 = 0.01;
@@ -23,7 +32,7 @@ const EPS: f32 = 0.01;
 pub const ELLIPSIS: &str = "…";
 
 /// Text and image sizes for the layout; the runtime's measures with CoreText, tests fake it.
-pub trait Measure {
+pub(crate) trait Measure {
   /// Advance width of `s` in points.
   fn width(&mut self, s: &str, font: Font) -> f32;
   /// The advance width of `s` as a line and how far its ink reaches, which the paint pass culls
@@ -48,10 +57,16 @@ pub trait Measure {
       i = next_grapheme(s, i);
     }
   }
+
+  /// The pieces a long line is measured in, side by side ([TextSystem::pieces]): its stops are
+  /// kept per piece, so an edit finds those of the piece it is in again. By default one.
+  fn pieces(&mut self, s: &str) -> Pieces {
+    whole(s.len())
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Kind {
+pub(crate) enum Kind {
   Box,
   /// `range` is the text in [Tree::text]; the layout fills the rest.
   Text {
@@ -63,7 +78,8 @@ pub enum Kind {
     baseline: f32,
     line_h: f32,
   },
-  Image(ImageId),
+  /// An image and how it fills its box ([super::Ui::aspect_ratio]; stretched without one).
+  Image(ImageId, Option<ContentMode>),
   /// The index of its paint callback.
   Canvas(u32),
   /// Over a scroll container ([super::Ui::fade_edges]): its content fading into `color` under
@@ -78,41 +94,81 @@ pub enum Kind {
 /// lines of an editable text cover it all: a soft-wrapped line keeps the spaces it broke at, and
 /// its caret stops start at `stop` in [Tree::stops].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Line {
+pub(crate) struct Line {
   pub start: u32,
   pub end: u32,
   pub width: f32,
   pub ink: Ink,
   pub stop: u32,
+  /// What of it is cut to fit, drawn as "…" ([super::TextLines::Limit]).
+  pub elide: Elide,
+}
+
+/// Where a line cut to fit shows "…": not cut; after or before its text; or between offsets
+/// `.0` and `.1` of it, the text between them left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Elide {
+  #[default]
+  None,
+  Tail,
+  Head,
+  Middle(u32, u32),
+}
+
+/// How a container lays out its children: along x ([super::Ui::row]), along y
+/// ([super::Ui::col]), or in equal columns ([super::Ui::grid]), left to right and wrapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Flow {
+  Row,
+  Column,
+  Grid(NonZeroU8),
+}
+
+impl Flow {
+  /// The axis its children go along, as an index: a grid's rows go along x.
+  pub fn axis(self) -> usize {
+    match self {
+      Flow::Column => 1,
+      _ => 0,
+    }
+  }
+
+  /// A grid's columns; 1 for anything else.
+  pub fn cols(self) -> u32 {
+    if let Flow::Grid(n) = self { n.get().into() } else { 1 }
+  }
+
+  pub fn grid(self) -> bool {
+    matches!(self, Flow::Grid(_))
+  }
 }
 
 #[derive(Clone, Debug)]
-pub struct Node {
+pub(crate) struct Node {
   pub id: Id,
   pub kind: Kind,
   pub style: Style,
-  /// 0 for a row (children along x), 1 for a column.
-  pub axis: u8,
+  /// How its children are laid out: a row, a column or a grid.
+  pub flow: Flow,
   pub float: Option<Float>,
   pub parent: u32,
   /// One past the last node of the subtree. Nodes are in pre-order: the first child of `i` is
   /// `i + 1` and each next one starts at the previous one's `end`.
   pub end: u32,
-  /// Columns of a grid ([super::Ui::grid]); 0 for a row or column.
-  pub cols: u8,
   /// Columns it takes in a grid ([super::Ui::span]), at least 1.
   pub span: u8,
-  /// Moves the children back by this much (scroll containers).
-  pub scroll: Point,
+  /// Moves the children back by this much (scroll containers): `f64`, as content may run past
+  /// `f32`'s whole numbers (a virtual list of a million rows).
+  pub scroll: [f64; 2],
   /// The laid-out box, edges snapped to pixels.
   pub rect: Rect,
   /// Width and height of the content (children, gaps and padding, or text lines); more than
   /// the box when it overflows.
-  pub content: [f32; 2],
-  size: [f32; 2],
+  pub content: [f64; 2],
+  pub(super) size: [f64; 2],
   /// The least the box can shrink to: the content's minimum (the longest word of a text).
-  min: [f32; 2],
-  pub(super) pos: [f32; 2],
+  min: [f64; 2],
+  pub(super) pos: [f64; 2],
   /// Grow distribution: the size is final.
   frozen: bool,
 }
@@ -122,7 +178,7 @@ impl Node {
     id: Id,
     kind: Kind,
     style: Style,
-    axis: u8,
+    flow: Flow,
     float: Option<Float>,
     parent: u32,
     end: u32,
@@ -131,13 +187,12 @@ impl Node {
       id,
       kind,
       style,
-      axis,
+      flow,
       float,
       parent,
       end,
-      cols: 0,
       span: 1,
-      scroll: Point::default(),
+      scroll: [0.0; 2],
       rect: Rect::default(),
       content: [0.0; 2],
       size: [0.0; 2],
@@ -149,11 +204,11 @@ impl Node {
 }
 
 /// A box and its content's size, as a view saw them ([Tree::settle]).
-pub type Seen = (Rect, [f32; 2]);
+pub type Seen = (Rect, [f64; 2]);
 
 /// One frame's elements; node 0 is the root, the window.
 #[derive(Default)]
-pub struct Tree {
+pub(crate) struct Tree {
   pub nodes: Vec<Node>,
   /// The text of every text element, back to back.
   pub text: String,
@@ -164,21 +219,42 @@ pub struct Tree {
   pub hits: Vec<u32>,
   /// Scroll containers, in tree order.
   pub scrolls: Vec<u32>,
+  /// Scroll containers whose offset goes, along an axis, to a fraction of the overflow instead
+  /// ([super::Ui::layout]): a scroll anchor's.
+  pub pins: Vec<(u32, [Option<f32>; 2])>,
+  /// Elements that move the window when pressed ([super::Ui::drags_window]), in tree order.
+  pub drags: Vec<u32>,
+  /// Elements dragged out of the window ([super::Ui::draggable]) and what each carries.
+  pub transfers: Vec<(Id, Transfer)>,
+  /// Elements hit for their tip alone ([super::Ui::help]), in tree order: hovered, but a press
+  /// goes on to the interactive element around them.
+  pub tips: Vec<u32>,
   /// Elements with key bindings, in tree order.
   pub keymaps: Vec<(u32, &'static [Binding])>,
-  /// Content built only in part (a virtual list's rows in view): its scroll container and the
-  /// span of its content built ([super::Ui::partial_short]).
-  pub partial: Vec<(u32, f32, f32)>,
+  /// Elements with a context menu ([super::Ui::context_press]).
+  pub menus: Vec<Id>,
+  /// Content built only in part (a virtual list's rows in view): its scroll container, the block
+  /// built in part (the container itself, or a column inside it) and the span built, from the
+  /// block's top ([super::Ui::partial_short]).
+  pub partial: Vec<(u32, u32, f64, f64)>,
   /// Elements whose last-frame box and content the view drew from, as it saw them
   /// ([super::Ui::settle]).
   pub settle: Vec<(Id, Option<Seen>)>,
+  /// The runs of styled texts ([super::AttributedString]), their ends from their text's start.
+  pub runs: Vec<Run>,
+  /// The styled texts, in tree order: each one's node and its runs in `runs`.
+  pub styled: Vec<(u32, u32, u32)>,
   /// The selections of editable and selectable text elements, in tree order.
   pub edits: Vec<Edit>,
   /// Caret stops of the editable texts' lines.
   pub stops: Vec<Stop>,
+  /// The misspelled words of the editable texts, as byte ranges of each one's text, in order.
+  pub misspelled: Vec<(u32, u32)>,
+  /// What the elements are to assistive technology, by id ([super::Ui::a11y]).
+  pub a11y: Records,
   index: HashMap<Id, u32, BuildHasherDefault<FxHasher>>,
   /// A grid's row heights while it is laid out.
-  rows: Vec<f32>,
+  rows: Vec<f64>,
 }
 
 impl Tree {
@@ -187,22 +263,39 @@ impl Tree {
     self.nodes.clear();
     self.text.clear();
     self.lines.clear();
+
     self.floats.clear();
     self.hits.clear();
     self.scrolls.clear();
+    self.pins.clear();
+    self.drags.clear();
+    self.transfers.clear();
+    self.tips.clear();
     self.keymaps.clear();
+    self.menus.clear();
+
     self.partial.clear();
     self.settle.clear();
+    self.runs.clear();
+    self.styled.clear();
     self.edits.clear();
     self.stops.clear();
+    self.misspelled.clear();
+    self.a11y.clear();
     self.index.clear();
+
     let root = Style::new().w(Dim::Px(size.w)).h(Dim::Px(size.h));
-    self.nodes.push(Node::new(Id::ROOT, Kind::Box, root, 1, None, 0, 1));
+    self.nodes.push(Node::new(Id::ROOT, Kind::Box, root, Flow::Column, None, 0, 1));
   }
 
   /// A node by id, once laid out.
   pub fn get(&self, id: Id) -> Option<&Node> {
     self.index.get(&id).map(|&i| &self.nodes[i as usize])
+  }
+
+  /// Node `i`'s pin ([Self::pins]).
+  pub fn pin(&self, i: u32) -> [Option<f32>; 2] {
+    self.pins.iter().find(|p| p.0 == i).map_or([None; 2], |p| p.1)
   }
 
   pub fn rect(&self, id: Id) -> Option<Rect> {
@@ -214,6 +307,20 @@ impl Tree {
     self.index.get(&id).copied()
   }
 
+  /// Whether the node `on` is `id` or inside it.
+  pub fn within(&self, on: Id, id: Id) -> bool {
+    let Some(mut i) = self.find(on) else { return false };
+    while self.nodes[i as usize].id != id {
+      if i == 0 {
+        return false;
+      }
+
+      i = self.nodes[i as usize].parent;
+    }
+
+    true
+  }
+
   /// The index in [Tree::edits] of node `i`'s selection, when it is an editable text.
   pub fn edit(&self, i: u32) -> Option<usize> {
     if self.edits.is_empty() {
@@ -221,6 +328,22 @@ impl Tree {
     }
 
     self.edits.binary_search_by_key(&i, |e| e.node).ok()
+  }
+
+  /// Marks text node `i` styled by the runs pushed since `first`, if any.
+  pub fn styled(&mut self, i: u32, first: u32) {
+    let last = self.runs.len() as u32;
+    if last > first {
+      self.styled.push((i, first, last));
+    }
+  }
+
+  /// The runs of text node `i`; none when it is plain.
+  pub fn runs(&self, i: u32) -> &[Run] {
+    match self.styled.binary_search_by_key(&i, |s| s.0) {
+      Ok(k) => &self.runs[self.styled[k].1 as usize..self.styled[k].2 as usize],
+      Err(_) => &[],
+    }
   }
 
   /// The key bindings of node `i`.
@@ -272,23 +395,28 @@ impl Tree {
 /// Lays out `t` in a window of `win`, snapping edges to pixels at `scale` (0 doesn't snap),
 /// sorts the overlays by z and indexes the nodes by id. Returns the height the root's content
 /// takes at its fit size, scroll areas at their content's ([super::Ui::fit_window_height]).
-pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure) -> f32 {
+/// A text's least width and wrapped lines come from `kept` when it has them for its font and
+/// text: `m` measures them the same each time.
+pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &mut Kept) -> f32 {
   let n = t.nodes.len() as u32;
   let root = &mut t.nodes[0];
   root.end = n;
   root.style.size = [Dim::Px(win.w), Dim::Px(win.h)];
 
-  fit(t, 0, m);
+  fit(t, 0, m, kept);
   grow(t, 0, win);
-  wrap(t, m);
-  fit(t, 1, m);
-  let fit_h = t.nodes[0].content[1];
+  wrap(t, m, kept);
+  fit(t, 1, m, kept);
+  let fit_h = t.nodes[0].content[1] as f32;
   grow(t, 1, win);
   place(t, win, scale);
   reveal(t, scale);
 
   let nodes = &t.nodes;
   t.floats.sort_unstable_by_key(|&i| (float_z(nodes, i), i));
+  kept.least.end();
+  kept.lines.end();
+  kept.stops.end();
   t.index.clear();
   for (i, n) in t.nodes.iter().enumerate() {
     if t.index.insert(n.id, i as u32).is_some() {
@@ -328,15 +456,15 @@ fn duplicate(id: Id) {
   }
 }
 
-fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
   v.min(hi).max(lo)
 }
 
 /// Padding before and after the content along an axis.
-fn pads(s: &Style, ax: usize) -> (f32, f32) {
+fn pads(s: &Style, ax: usize) -> (f64, f64) {
   match ax {
-    0 => (s.pad[3], s.pad[1]),
-    _ => (s.pad[0], s.pad[2]),
+    0 => (s.pad[3].into(), s.pad[1].into()),
+    _ => (s.pad[0].into(), s.pad[2].into()),
   }
 }
 
@@ -354,31 +482,42 @@ fn each(t: &mut Tree, i: usize, mut f: impl FnMut(&mut Node)) {
 // MARK: Sizes
 
 /// Bottom-up: each box's size from its content, clamped to its min and max.
-fn fit(t: &mut Tree, ax: usize, m: &mut dyn Measure) {
+fn fit(t: &mut Tree, ax: usize, m: &mut dyn Measure, kept: &mut Kept) {
   for i in (0..t.nodes.len()).rev() {
     let (content, least) = match t.nodes[i].kind {
       Kind::Text { range, style, .. } if ax == 0 => {
-        text_width(&t.text[range.0 as usize..range.1 as usize], style, m)
+        let s = &t.text[range.0 as usize..range.1 as usize];
+        let (w, least) = text_width(Span::new(s, style, t.runs(i as u32)), m, kept);
+        (w.into(), least.into())
       }
       Kind::Text { lines, line_h, .. } => {
-        let h = (lines.1 - lines.0) as f32 * line_h;
+        let h = (lines.1 - lines.0) as f64 * f64::from(line_h);
         (h, h)
       }
-      Kind::Image(id) => {
-        let s = m.image(id);
-        let v = if ax == 0 { s.w } else { s.h };
+      Kind::Image(id, mode) => {
+        let (s, n) = (m.image(id), &t.nodes[i]);
+        // In its aspect ([super::Ui::aspect_ratio]): the width from a height set, the height from
+        // the width laid out (heights fit after widths); with both set they win.
+        let v = match (mode, ax, n.style.size[1]) {
+          (Some(_), 0, Dim::Px(h)) if s.h > 0.0 => f64::from(h * s.w / s.h),
+          (Some(_), 1, _) if s.w > 0.0 => n.size[0] * f64::from(s.h / s.w),
+          _ => f64::from(if ax == 0 { s.w } else { s.h }),
+        };
+
         (v, v)
       }
-      Kind::Box | Kind::Canvas(_) | Kind::Fade { .. } if t.nodes[i].cols > 0 => grid_fit(t, i, ax),
+      Kind::Box | Kind::Canvas(_) | Kind::Fade { .. } if t.nodes[i].flow.grid() => {
+        grid_fit(t, i, ax)
+      }
       Kind::Box | Kind::Canvas(_) | Kind::Fade { .. } => children_fit(t, i, ax),
     };
 
     let n = &mut t.nodes[i];
     let s = &n.style;
-    let (lo, hi) = (s.min[ax], s.max[ax]);
+    let (lo, hi) = (f64::from(s.min[ax]), f64::from(s.max[ax]));
     n.content[ax] = content;
     (n.size[ax], n.min[ax]) = match s.size[ax] {
-      Dim::Px(v) => (clamp(v, lo, hi), clamp(v, lo, hi)),
+      Dim::Px(v) => (clamp(v.into(), lo, hi), clamp(v.into(), lo, hi)),
       Dim::Rigid => (clamp(content, lo, hi), clamp(content, lo, hi)),
       _ if s.clip != Clip::None => (clamp(content, lo, hi), lo),
       _ => (clamp(content, lo, hi), clamp(least, lo, hi)),
@@ -387,10 +526,10 @@ fn fit(t: &mut Tree, ax: usize, m: &mut dyn Measure) {
 }
 
 /// The content size and minimum of a box from its children in the flow.
-fn children_fit(t: &Tree, i: usize, ax: usize) -> (f32, f32) {
+fn children_fit(t: &Tree, i: usize, ax: usize) -> (f64, f64) {
   let n = &t.nodes[i];
-  let along = n.axis as usize == ax;
-  let (mut size, mut least, mut count) = (0.0f32, 0.0f32, 0);
+  let along = n.flow.axis() == ax;
+  let (mut size, mut least, mut count) = (0.0f64, 0.0f64, 0);
   let mut c = i + 1;
   while c < n.end as usize {
     let ch = &t.nodes[c];
@@ -405,55 +544,26 @@ fn children_fit(t: &Tree, i: usize, ax: usize) -> (f32, f32) {
     c = ch.end as usize;
   }
 
-  let gaps = if along && count > 1 { n.style.gap * (count - 1) as f32 } else { 0.0 };
+  let gaps = if along && count > 1 { f64::from(n.style.gap) * (count - 1) as f64 } else { 0.0 };
   let (a, b) = pads(&n.style, ax);
   (size + gaps + a + b, least + gaps + a + b)
-}
-
-/// The preferred width of a text (its widest line) and its least: when it wraps, its widest
-/// character (grapheme), as a word that doesn't fit a line breaks between characters
-/// ([wrap_text]).
-fn text_width(s: &str, style: TextStyle, m: &mut dyn Measure) -> (f32, f32) {
-  if style.ellipsis && !s.contains('\n') {
-    let w = m.width(s, style.font);
-    return (w, w.min(m.width(ELLIPSIS, style.font)));
-  }
-
-  let (mut pref, mut least) = (0.0f32, 0.0f32);
-  for line in s.split('\n') {
-    let w = m.width(line, style.font);
-    pref = pref.max(w);
-    if !style.wrap {
-      least = least.max(w);
-      continue;
-    }
-
-    // Every word's: a narrow word can hold the widest one ("iiii W").
-    for word in line.split(' ') {
-      for g in graphemes(word) {
-        least = least.max(m.width(&word[g], style.font));
-      }
-    }
-  }
-
-  (pref, least)
 }
 
 /// Top-down: sizes children from their parent's final size, along the parent's axis
 /// ([distribute]) and across it (fill or shrink to the inner size); overlays from their target.
 fn grow(t: &mut Tree, ax: usize, win: Size) {
-  let win = [win.w, win.h];
+  let win = [win.w.into(), win.h.into()];
   for i in 0..t.nodes.len() {
     let n = &t.nodes[i];
     if n.end as usize == i + 1 {
       continue;
     }
 
-    let (along, size, gap) = (n.axis as usize == ax, n.size[ax], n.style.gap);
+    let (along, size, gap) = (n.flow.axis() == ax, n.size[ax], f64::from(n.style.gap));
     let (a, b) = pads(&n.style, ax);
     let inner = size - a - b;
-    let scrolls = n.style.scroll[ax];
-    if n.cols > 0 {
+    let scrolls = n.style.scroll.at(ax);
+    if n.flow.grid() {
       grid_grow(t, i, ax, inner, win);
       continue;
     }
@@ -461,7 +571,7 @@ fn grow(t: &mut Tree, ax: usize, win: Size) {
     let mut count = 0;
     each(t, i, |c| match c.float {
       Some(f) => {
-        let space = if f.window { win[ax] } else { size };
+        let space = if f.space == CoordinateSpace::Global { win[ax] } else { size };
         c.size[ax] = match c.style.size[ax] {
           Dim::Fit | Dim::Rigid => c.size[ax],
           _ => fill(c, ax, space),
@@ -472,24 +582,24 @@ fn grow(t: &mut Tree, ax: usize, win: Size) {
       None if scrolls => {
         c.size[ax] = match c.style.size[ax] {
           Dim::Fit | Dim::Rigid | Dim::Px(_) => c.size[ax],
-          Dim::Grow(_) => inner.max(c.size[ax]).min(c.style.max[ax]),
+          Dim::Grow(_) => inner.max(c.size[ax]).min(c.style.max[ax].into()),
           Dim::Pct(_) => fill(c, ax, inner),
         }
       }
       None => c.size[ax] = fill(c, ax, inner),
     });
     if count > 0 {
-      distribute(t, i, ax, inner - gap * (count - 1) as f32);
+      distribute(t, i, ax, inner - gap * (count - 1) as f64);
     }
   }
 }
 
 /// A child's size across its parent's axis, or an overlay's, given the space it has.
-fn fill(n: &Node, ax: usize, space: f32) -> f32 {
+fn fill(n: &Node, ax: usize, space: f64) -> f64 {
   let s = &n.style;
   match s.size[ax] {
-    Dim::Grow(_) => clamp(space, n.min[ax], s.max[ax]),
-    Dim::Pct(p) => clamp(space * p / 100.0, s.min[ax], s.max[ax]),
+    Dim::Grow(_) => clamp(space, n.min[ax], s.max[ax].into()),
+    Dim::Pct(p) => clamp(space * f64::from(p) / 100.0, s.min[ax].into(), s.max[ax].into()),
     Dim::Px(_) => n.size[ax],
     Dim::Fit | Dim::Rigid => n.size[ax].min(space).max(n.min[ax]),
   }
@@ -498,7 +608,7 @@ fn fill(n: &Node, ax: usize, space: f32) -> f32 {
 /// Sizes the children of node `i` along its axis in `avail` (the inner size less the gaps):
 /// percent ones from it, growing ones share what the others leave by weight within their min
 /// and max; on overflow the widest fit or growing ones shrink first, down to their minimum.
-fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f32) {
+fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f64) {
   let mut fixed = 0.0;
   each(t, i, |c| {
     if c.float.is_some() {
@@ -506,7 +616,10 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f32) {
     }
 
     match c.style.size[ax] {
-      Dim::Pct(p) => c.size[ax] = clamp(avail * p / 100.0, c.style.min[ax], c.style.max[ax]),
+      Dim::Pct(p) => {
+        let (lo, hi) = (c.style.min[ax].into(), c.style.max[ax].into());
+        c.size[ax] = clamp(avail * f64::from(p) / 100.0, lo, hi);
+      }
       Dim::Grow(_) => {
         c.frozen = false;
         return;
@@ -521,13 +634,13 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f32) {
   // min and max, and freeze by the clamps' total: those raised to their minimum when it grew,
   // those cut to their maximum when it shrank, every one when it is none; again until all are.
   let weight = |c: &Node| match (c.float, c.style.size[ax]) {
-    (None, Dim::Grow(w)) if !c.frozen => Some(w),
+    (None, Dim::Grow(w)) if !c.frozen => Some(f64::from(w)),
     _ => None,
   };
   loop {
     let (mut rest, mut wsum) = (avail - fixed, 0.0);
     each(t, i, |c| match (c.float, c.style.size[ax]) {
-      (None, Dim::Grow(w)) if !c.frozen => wsum += w,
+      (None, Dim::Grow(w)) if !c.frozen => wsum += f64::from(w),
       (None, Dim::Grow(_)) => rest -= c.size[ax],
       _ => {}
     });
@@ -539,15 +652,15 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f32) {
     let mut violation = 0.0;
     each(t, i, |c| {
       if let Some(w) = weight(c) {
-        violation += clamp(share * w, c.min[ax], c.style.max[ax]) - share * w;
+        violation += clamp(share * w, c.min[ax], c.style.max[ax].into()) - share * w;
       }
     });
     each(t, i, |c| {
       let Some(w) = weight(c) else { return };
-      let target = clamp(share * w, c.min[ax], c.style.max[ax]);
+      let target = clamp(share * w, c.min[ax], c.style.max[ax].into());
       let freeze = match violation {
-        v if v > EPS => target > share * w,
-        v if v < -EPS => target < share * w,
+        v if v > f64::from(EPS) => target > share * w,
+        v if v < -f64::from(EPS) => target < share * w,
         _ => true,
       };
 
@@ -564,20 +677,22 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f32) {
     }
   });
   let over = total - avail;
+
   // Along a scroll axis the content overflows instead.
-  if over <= EPS || t.nodes[i].style.scroll[ax] {
+  if over <= f64::from(EPS) || t.nodes[i].style.scroll.at(ax) {
     return;
   }
+
   // Water-fill from the top: find the cap where cutting everything above it (but not below
   // each one's minimum) frees `over`.
   let shrinks = |c: &Node| c.float.is_none() && matches!(c.style.size[ax], Dim::Fit | Dim::Grow(_));
-  let mut hi = 0.0f32;
+  let mut hi = 0.0f64;
   each(t, i, |c| {
     if shrinks(c) {
       hi = hi.max(c.size[ax]);
     }
   });
-  let mut lo = 0.0f32;
+  let mut lo = 0.0f64;
   for _ in 0..32 {
     let cap = (lo + hi) / 2.0;
     let mut cut = 0.0;
@@ -609,8 +724,7 @@ impl Measure for Sys<'_> {
   }
 
   fn line(&mut self, s: &str, font: Font) -> (f32, Ink) {
-    let line = self.text.layout(s, font);
-    (line.width, line.ink)
+    self.text.extent(s, font)
   }
 
   fn metrics(&mut self, font: Font) -> Metrics {
@@ -625,200 +739,13 @@ impl Measure for Sys<'_> {
   fn stops(&mut self, s: &str, font: Font, base: u32, out: &mut Vec<Stop>) {
     self.text.carets(s, font, |i, x| out.push(Stop { at: base + i as u32, x }));
   }
-}
 
-// MARK: Text
-
-/// Wraps every text element at its final width and sets its line metrics; editable ones get
-/// lines that cover their text and caret stops.
-fn wrap(t: &mut Tree, m: &mut dyn Measure) {
-  t.lines.clear();
-  t.stops.clear();
-  let mut edits = t.edits.iter_mut().peekable();
-  for (i, n) in t.nodes.iter_mut().enumerate() {
-    let width = n.size[0];
-    let Kind::Text { range, style, lines, baseline, line_h } = &mut n.kind else { continue };
-    let met = m.metrics(style.font);
-    *line_h = if style.line_h > 0.0 { style.line_h } else { met.line_height() };
-    *baseline = (*line_h - met.ascent - met.descent) / 2.0 + met.ascent;
-    let start = t.lines.len() as u32;
-    let s = &t.text[range.0 as usize..range.1 as usize];
-    let edit = edits.next_if(|e| e.node == i as u32).filter(|e| !e.placeholder);
-    // One line that fits (or doesn't wrap): its width is the one measured for the fit.
-    let fits = !style.wrap || n.content[0] <= width + EPS;
-    let cut = style.ellipsis && edit.is_none() && n.content[0] > width + EPS;
-    let (start_at, end, cover) = (range.0, range.1, edit.is_some());
-    match fits && !s.contains('\n') {
-      // Paint adds the ellipsis after a line that ends before its text does.
-      true if cut => {
-        let (end, w) = ellipsize(s, style.font, width, m);
-        let ink = m.line(&s[..end], style.font).1;
-        t.lines.push(Line { start: start_at, end: start_at + end as u32, width: w, ink, stop: 0 })
-      }
-      true => {
-        let ink = m.line(s, style.font).1;
-        t.lines.push(Line { start: start_at, end, width: n.content[0], ink, stop: 0 })
-      }
-      false => wrap_text(&t.text, *range, *style, width, cover, m, &mut t.lines),
-    }
-
-    *lines = (start, t.lines.len() as u32);
-    if let Some(e) = edit {
-      let first = t.stops.len() as u32;
-      for l in &mut t.lines[start as usize..] {
-        l.stop = t.stops.len() as u32;
-        let s = &t.text[l.start as usize..l.end as usize];
-        m.stops(s, style.font, l.start - range.0, &mut t.stops);
-      }
-
-      e.stops = (first, t.stops.len() as u32);
+  fn pieces(&mut self, s: &str) -> Pieces {
+    match s.len() > LONG {
+      true => self.text.pieces(s),
+      false => whole(s.len()),
     }
   }
-}
-
-/// The longest prefix of `s` that fits `width` with an ellipsis after it (trailing spaces
-/// dropped), as its length in bytes and its width with the ellipsis. It ends between graphemes:
-/// an emoji sequence or a syllable stays whole.
-fn ellipsize(s: &str, font: Font, width: f32, m: &mut dyn Measure) -> (usize, f32) {
-  let dots = m.width(ELLIPSIS, font);
-  let bounds: Vec<usize> = std::iter::once(0).chain(graphemes(s).map(|g| g.end)).collect();
-
-  // Binary search over the graphemes: `lo` fits, `hi` doesn't.
-  let (mut lo, mut hi) = (0, bounds.len());
-  while hi - lo > 1 {
-    let mid = (lo + hi) / 2;
-    match m.width(&s[..bounds[mid]], font) + dots <= width + EPS {
-      true => lo = mid,
-      false => hi = mid,
-    }
-  }
-
-  let end = s[..bounds[lo]].trim_end().len();
-  (end, m.width(&s[..end], font) + dots)
-}
-
-/// Breaks the text at `range` into lines no wider than `width`: at newlines, and greedily at
-/// spaces when it wraps. A word wider than `width` starts a line and breaks between characters
-/// (graphemes), as AppKit's word wrapping does, each line at least one character. With `cover`
-/// (an editable text) the same breaks give lines that cover the text: each up to where the next
-/// starts, with the spaces it broke at, the first from the line break before it.
-fn wrap_text(
-  text: &str,
-  range: (u32, u32),
-  style: TextStyle,
-  width: f32,
-  cover: bool,
-  m: &mut dyn Measure,
-  out: &mut Vec<Line>,
-) {
-  let font = style.font;
-  let mut at = range.0 as usize;
-  for line in text[at..range.1 as usize].split('\n') {
-    let base = at;
-    at += line.len() + 1;
-    let (w, ink) = m.line(line, font);
-    if !style.wrap || w <= width + EPS {
-      let end = (base + line.len()) as u32;
-      out.push(Line { start: base as u32, end, width: w, ink, stop: 0 });
-      continue;
-    }
-
-    let space = m.width(" ", font);
-    let mut push = |m: &mut dyn Measure, a: usize, b: usize| {
-      let (width, ink) = m.line(&line[a..b], font);
-      out.push(Line { start: (base + a) as u32, end: (base + b) as u32, width, ink, stop: 0 });
-    };
-    // The line so far: start, end and width.
-    let mut cur: Option<(usize, usize, f32)> = None;
-    let mut pos = 0;
-    for word in line.split(' ') {
-      let (a, b) = (pos, pos + word.len());
-      pos = b + 1;
-      if word.is_empty() {
-        continue;
-      }
-
-      let ww = m.width(word, font);
-      if let Some((start, end, cw)) = cur {
-        let next = cw + space * (a - end) as f32 + ww;
-        if next <= width + EPS {
-          cur = Some((start, b, next));
-          continue;
-        }
-
-        push(m, start, if cover { a } else { end });
-      }
-
-      // Covering, the first line starts at the line break with the spaces after it: they count,
-      // and stay on a line of their own when the word doesn't fit after them.
-      let (mut from, mut w) = (a, ww);
-      if cover && cur.is_none() && a > 0 {
-        let pw = m.width(&line[..b], font);
-        match pw <= width + EPS {
-          true => (from, w) = (0, pw),
-          false => push(m, 0, a),
-        }
-      }
-
-      cur = Some(match w <= width + EPS {
-        true => (from, b, w),
-        // Too wide for a line: its pieces, the last one going on with the words after it.
-        false => {
-          let mut from = from;
-          for cut in breaks(word, font, width, m) {
-            push(m, from, a + cut);
-            from = a + cut;
-          }
-
-          (from, b, m.width(&line[from..b], font))
-        }
-      });
-    }
-
-    let (start, end) = cur.map_or((0, 0), |(a, b, _)| (a, b));
-    push(m, start, if cover { line.len() } else { end });
-  }
-}
-
-/// Where `word`, wider than `width`, breaks: after the longest runs of whole graphemes that fit,
-/// each at least one, as offsets in it; not at its end. Each line measures runs doubling from its
-/// start to one that doesn't fit, then halves between: about its own length, not the rest of the
-/// word's.
-fn breaks(word: &str, font: Font, width: f32, m: &mut dyn Measure) -> Vec<usize> {
-  let bounds: Vec<usize> = std::iter::once(0).chain(graphemes(word).map(|g| g.end)).collect();
-
-  let (mut cuts, mut from, last) = (Vec::new(), 0, bounds.len() - 1);
-  let fits = |m: &mut dyn Measure, a: usize, b: usize| {
-    m.width(&word[bounds[a]..bounds[b]], font) <= width + EPS
-  };
-  loop {
-    // `lo` fits (or is the one grapheme a line takes anyway), `hi` doesn't; none when the rest
-    // fits.
-    let (mut lo, mut hi, mut step) = (from + 1, None, 1);
-    while lo < last {
-      let probe = (lo + step).min(last);
-      if !fits(m, from, probe) {
-        hi = Some(probe);
-        break;
-      }
-
-      (lo, step) = (probe, step * 2);
-    }
-
-    let Some(mut hi) = hi else { break };
-    while hi - lo > 1 {
-      let mid = (lo + hi) / 2;
-      match fits(m, from, mid) {
-        true => lo = mid,
-        false => hi = mid,
-      }
-    }
-
-    cuts.push(bounds[lo]);
-    from = lo;
-  }
-
-  cuts
 }
 
 // MARK: Positions
@@ -828,25 +755,27 @@ fn breaks(word: &str, font: Font, width: f32, m: &mut dyn Measure) -> Vec<usize>
 fn place(t: &mut Tree, win: Size, scale: f32) {
   t.nodes[0].pos = [0.0; 2];
   for i in 0..t.nodes.len() {
+    let pin = if t.nodes[i].style.scroll.is_empty() { [None; 2] } else { t.pin(i as u32) };
     let n = &mut t.nodes[i];
     if n.end as usize == i + 1 {
       // No children (a list emptied): its offset is clamped to what it has, and kept so.
       let (content, size) = (n.content, n.size);
-      n.scroll = clamp_scroll(n.scroll, n.style.scroll, content, size);
+      n.scroll = clamp_scroll(n.scroll, pin, n.style.scroll, content, size);
       continue;
     }
 
-    if n.cols > 0 {
+    if n.flow.grid() {
       grid_place(t, i, win);
       continue;
     }
 
-    let (ax, cr) = (n.axis as usize, 1 - n.axis as usize);
-    let (pos, size, gap, align, style) = (n.pos, n.size, n.style.gap, n.style.align, n.style);
+    let (ax, cr) = (n.flow.axis(), 1 - n.flow.axis());
+    let (pos, size, align, style) = (n.pos, n.size, n.style.align, n.style);
+    let gap = f64::from(n.style.gap);
     let ((a, b), (ca, cb)) = (pads(&n.style, ax), pads(&n.style, cr));
     let inner = (size[ax] - a - b, size[cr] - ca - cb);
 
-    let (mut used, mut across, mut count) = (0.0, 0.0f32, 0);
+    let (mut used, mut across, mut count) = (0.0, 0.0f64, 0);
     each(t, i, |c| {
       if c.float.is_none() {
         used += c.size[ax];
@@ -855,13 +784,14 @@ fn place(t: &mut Tree, win: Size, scale: f32) {
       }
     });
     if count > 1 {
-      used += gap * (count - 1) as f32;
+      used += gap * (count - 1) as f64;
     }
+
     // The content at its final size; a scroll container's offset is clamped to it.
     let n = &mut t.nodes[i];
     (n.content[ax], n.content[cr]) = (used + a + b, across + ca + cb);
-    n.scroll = clamp_scroll(n.scroll, style.scroll, n.content, size);
-    let scroll = [n.scroll.x, n.scroll.y];
+    n.scroll = clamp_scroll(n.scroll, pin, style.scroll, n.content, size);
+    let scroll = n.scroll;
     let mut cur = pos[ax] + a + offset(align[ax], inner.0 - used) - scroll[ax];
     each(t, i, |c| {
       if let Some(f) = c.float {
@@ -875,29 +805,44 @@ fn place(t: &mut Tree, win: Size, scale: f32) {
     });
   }
 
-  let snap = |v: f32| if scale > 0.0 { (v * scale).round() / scale } else { v };
+  // Rects in `f32` from here: on screen, or near it, positions are small again.
+  let scale = f64::from(scale);
+  let snap = |v: f64| if scale > 0.0 { (v * scale).round() / scale } else { v };
   for n in &mut t.nodes {
     let (x, y) = (snap(n.pos[0]), snap(n.pos[1]));
     let (r, b) = (snap(n.pos[0] + n.size[0]), snap(n.pos[1] + n.size[1]));
-    n.rect = Rect::new(x, y, r - x, b - y);
+    n.rect = Rect::new(x as f32, y as f32, (r - x) as f32, (b - y) as f32);
   }
 }
 
-/// A scroll offset within `content` seen through `size`, 0 along an axis that doesn't scroll.
-fn clamp_scroll(off: Point, scrolls: [bool; 2], content: [f32; 2], size: [f32; 2]) -> Point {
-  let at = |k: usize, v: f32| match scrolls[k] {
-    true => v.clamp(0.0, (content[k] - size[k]).max(0.0)),
-    false => 0.0,
+/// A scroll offset within `content` seen through `size`, 0 along an axis that doesn't scroll;
+/// `pin`'s fraction of the overflow along an axis that has one.
+fn clamp_scroll(
+  off: [f64; 2],
+  pin: [Option<f32>; 2],
+  scrolls: Axes,
+  content: [f64; 2],
+  size: [f64; 2],
+) -> [f64; 2] {
+  let at = |k: usize| {
+    let max = (content[k] - size[k]).max(0.0);
+    match (scrolls.at(k), pin[k]) {
+      (true, Some(f)) => max * f64::from(f),
+      (true, None) => off[k].clamp(0.0, max),
+      (false, _) => 0.0,
+    }
   };
-  Point::new(at(0, off.x), at(1, off.y))
+  [at(0), at(1)]
 }
 
 /// Places overlay `c` on its target: the parent at `pos` of `size`, or the window.
-fn place_float(c: &mut Node, f: Float, pos: [f32; 2], size: [f32; 2], win: Size) {
-  let (tp, ts) = if f.window { ([0.0; 2], [win.w, win.h]) } else { (pos, size) };
+fn place_float(c: &mut Node, f: Float, pos: [f64; 2], size: [f64; 2], win: Size) {
+  let global = f.space == CoordinateSpace::Global;
+  let (tp, ts) = if global { ([0.0; 2], [win.w.into(), win.h.into()]) } else { (pos, size) };
   let off = [f.offset.x, f.offset.y];
   for k in 0..2 {
-    c.pos[k] = tp[k] + ts[k] * f.attach[k] - c.size[k] * f.anchor[k] + off[k];
+    let (attach, anchor) = (f64::from(f.attach.at(k)), f64::from(f.anchor.at(k)));
+    c.pos[k] = tp[k] + ts[k] * attach - c.size[k] * anchor + f64::from(off[k]);
   }
 }
 
@@ -916,7 +861,7 @@ fn cell(col: u32, row: u32, span: u8, cols: u32) -> (u32, u32, u32) {
 /// Calls `f(child, col, row, span)` for each child of grid `i` in the flow, left to right,
 /// wrapping to the next row when a child's span doesn't fit what is left of one.
 fn each_cell(t: &mut Tree, i: usize, mut f: impl FnMut(&mut Node, u32, u32, u32)) {
-  let cols = t.nodes[i].cols as u32;
+  let cols = t.nodes[i].flow.cols();
   let (mut col, mut row) = (0, 0);
   each(t, i, |c| {
     if c.float.is_none() {
@@ -929,19 +874,19 @@ fn each_cell(t: &mut Tree, i: usize, mut f: impl FnMut(&mut Node, u32, u32, u32)
 
 /// A grid's content size and minimum: equal columns as wide as the widest child per column it
 /// spans, rows as high as their highest child.
-fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f32, f32) {
-  let (cols, gap) = (t.nodes[i].cols as u32, t.nodes[i].style.gap);
-  let (mut size, mut least) = (0.0f32, 0.0f32);
+fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
+  let (cols, gap) = (t.nodes[i].flow.cols(), f64::from(t.nodes[i].style.gap));
+  let (mut size, mut least) = (0.0f64, 0.0f64);
   if ax == 0 {
     each_cell(t, i, |c, _, _, s| {
-      let per = |v: f32| (v - gap * (s - 1) as f32) / s as f32;
+      let per = |v: f64| (v - gap * (s - 1) as f64) / s as f64;
       (size, least) = (size.max(per(c.size[0])), least.max(per(c.min[0])));
     });
-    let gaps = gap * (cols - 1) as f32;
-    (size, least) = (size * cols as f32 + gaps, least * cols as f32 + gaps);
+    let gaps = gap * (cols - 1) as f64;
+    (size, least) = (size * cols as f64 + gaps, least * cols as f64 + gaps);
   } else {
     // Sums of the rows' highest, the last row's still open.
-    let (mut row, mut hi, mut lo, mut rows) = (0, 0.0f32, 0.0f32, 0);
+    let (mut row, mut hi, mut lo, mut rows) = (0, 0.0f64, 0.0f64, 0);
     each_cell(t, i, |c, _, r, _| {
       if r != row {
         (size, least, hi, lo, row) = (size + hi, least + lo, 0.0, 0.0, r);
@@ -949,7 +894,7 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f32, f32) {
 
       (hi, lo, rows) = (hi.max(c.size[1]), lo.max(c.min[1]), r + 1);
     });
-    let gaps = gap * rows.saturating_sub(1) as f32;
+    let gaps = gap * rows.saturating_sub(1) as f64;
     (size, least) = (size + hi + gaps, least + lo + gaps);
   }
 
@@ -960,18 +905,19 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f32, f32) {
 /// Sizes a grid's children to their cells in `inner`: across, equal columns; down, rows as high
 /// as their highest child plus an equal share of the height left. Overlays from their target.
 /// A child's row height and top are kept in its `pos` for [grid_place].
-fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f32, win: [f32; 2]) {
-  let (cols, gap, size) = (t.nodes[i].cols as u32, t.nodes[i].style.gap, t.nodes[i].size[ax]);
+fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f64, win: [f64; 2]) {
+  let (cols, size) = (t.nodes[i].flow.cols(), t.nodes[i].size[ax]);
+  let gap = f64::from(t.nodes[i].style.gap);
   each(t, i, |c| {
     if let Some(f) = c.float
       && !matches!(c.style.size[ax], Dim::Fit | Dim::Rigid)
     {
-      c.size[ax] = fill(c, ax, if f.window { win[ax] } else { size });
+      c.size[ax] = fill(c, ax, if f.space == CoordinateSpace::Global { win[ax] } else { size });
     }
   });
   if ax == 0 {
-    let cw = (inner - gap * (cols - 1) as f32) / cols as f32;
-    each_cell(t, i, |c, _, _, s| c.size[0] = fill(c, 0, cw * s as f32 + gap * (s - 1) as f32));
+    let cw = (inner - gap * (cols - 1) as f64) / cols as f64;
+    each_cell(t, i, |c, _, _, s| c.size[0] = fill(c, 0, cw * s as f64 + gap * (s - 1) as f64));
     return;
   }
 
@@ -981,8 +927,8 @@ fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f32, win: [f32; 2]) {
     Some(h) => *h = h.max(c.size[1]),
     None => rows.push(c.size[1]),
   });
-  let n = rows.len().max(1) as f32;
-  let free = inner - rows.iter().sum::<f32>() - gap * (n - 1.0);
+  let n = rows.len().max(1) as f64;
+  let free = inner - rows.iter().sum::<f64>() - gap * (n - 1.0);
   let extra = (free / n).max(0.0);
   let (mut top, mut at) = (0.0, 0);
   each_cell(t, i, |c, _, r, _| {
@@ -1001,31 +947,35 @@ fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f32, win: [f32; 2]) {
 /// overlays; sets its content size.
 fn grid_place(t: &mut Tree, i: usize, win: Size) {
   let n = &t.nodes[i];
-  let (pos, size, gap, align, cols) = (n.pos, n.size, n.style.gap, n.style.align, n.cols as u32);
+  let (pos, size, align, cols) = (n.pos, n.size, n.style.align, n.flow.cols());
+  let gap = f64::from(n.style.gap);
   let ((a, b), (ca, cb)) = (pads(&n.style, 0), pads(&n.style, 1));
-  let cw = (size[0] - a - b - gap * (cols - 1) as f32) / cols as f32;
-  let mut bottom = 0.0f32;
+  let cw = (size[0] - a - b - gap * (cols - 1) as f64) / cols as f64;
+  let mut bottom = 0.0f64;
   each(t, i, |c| {
     if let Some(f) = c.float {
       place_float(c, f, pos, size, win);
     }
   });
+
   // Each cell holds its row's height and top until placed. The columns fit the width, but a
   // child wider than its cell (a fixed one) goes past it.
   let x = |c: &Node, col: u32, s: u32| {
-    let w = cw * s as f32 + gap * (s - 1) as f32;
-    (cw + gap) * col as f32 + offset(align[0], w - c.size[0])
+    let w = cw * s as f64 + gap * (s - 1) as f64;
+    (cw + gap) * col as f64 + offset(align[0], w - c.size[0])
   };
   let mut right = size[0] - a - b;
   each_cell(t, i, |c, col, _, s| {
     bottom = bottom.max(c.pos[1] + c.pos[0]);
     right = right.max(x(c, col, s) + c.size[0]);
   });
+
   // The offset is clamped to the content.
+  let pin = t.pin(i as u32);
   let n = &mut t.nodes[i];
   n.content = [right + a + b, bottom + ca + cb];
-  n.scroll = clamp_scroll(n.scroll, n.style.scroll, n.content, size);
-  let (dx, dy) = (n.scroll.x, n.scroll.y);
+  n.scroll = clamp_scroll(n.scroll, pin, n.style.scroll, n.content, size);
+  let [dx, dy] = n.scroll;
   each_cell(t, i, |c, col, _, s| {
     let (h, top) = (c.pos[0], c.pos[1]);
     c.pos[0] = pos[0] + a + x(c, col, s) - dx;
@@ -1033,7 +983,7 @@ fn grid_place(t: &mut Tree, i: usize, win: Size) {
   });
 }
 
-fn offset(align: Align, free: f32) -> f32 {
+fn offset(align: Align, free: f64) -> f64 {
   let free = free.max(0.0);
   match align {
     Align::Start => 0.0,
@@ -1042,19 +992,35 @@ fn offset(align: Align, free: f32) -> f32 {
   }
 }
 
+/// How an image fills the box it is given ([super::Ui::aspect_ratio]), as SwiftUI's `ContentMode`;
+/// without one it is stretched to the box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentMode {
+  /// Whole and in its own aspect, centred: letterboxed where the box has another (`scaledToFit`).
+  Fit,
+  /// Covering the box in its own aspect, centred, the overflow cut off (`scaledToFill`).
+  Fill,
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
   use std::time::Duration;
 
+  use super::wrap::{elide, wrap_text};
   use super::*;
-  use crate::ui::{Align, Float, Ui, UiState, grow, pct, px, rigid};
+  use crate::text::Memo;
+  use crate::text::edit::graphemes;
+  use crate::ui::{Align, Float, Ui, UiState, UnitPoint, grow, pct, px, rigid};
 
   /// Every character is 0.6 of the font size wide; ascent 0.8, descent 0.2.
   pub(crate) struct Fake;
 
+  /// Positions and extents in `f64` took it from 320 to 360 bytes, with no time measured at a
+  /// million rows, and a text's typed line limit and optional line height to 368; this keeps it
+  /// from growing unnoticed.
   #[test]
-  fn node_fits_five_cache_lines() {
-    assert_eq!(size_of::<Node>(), 320);
+  fn node_size_is_known() {
+    assert_eq!(size_of::<Node>(), 368);
   }
 
   impl Measure for Fake {
@@ -1104,11 +1070,14 @@ pub(crate) mod tests {
 
         ui.id("wide").span(2).el(key);
         el(ui, "k5", key);
+
         // Fixed: centred in its cell.
         el(ui, "small", Style::new().w(px(20.0)).h(px(10.0)));
+
         // No room left on the row: the next one.
         ui.id("next").span(3).el(key.min_h(0.0));
       });
+
       // A fit grid: columns as wide as the widest cell, rows as high as their highest.
       ui.id("fit").grid(2, Style::new().gap(4.0), |ui| {
         el(ui, "a", Style::new().w(px(30.0)).h(px(10.0)));
@@ -1116,6 +1085,7 @@ pub(crate) mod tests {
         ui.id("c").span(2).el(Style::new().w(px(80.0)).h(px(5.0)));
       });
     });
+
     // Columns (330 - 3 × 10) / 4 = 75; rows 20, 20 and 0 high, and 150 - 40 - 20 of gaps
     // leaves 90: 30 more each.
     assert_eq!(rect(&t, "k0"), (0.0, 0.0, 75.0, 50.0));
@@ -1126,6 +1096,7 @@ pub(crate) mod tests {
     assert_eq!(rect(&t, "next"), (0.0, 120.0, 245.0, 30.0));
     let g = t.get(Id::of("grid")).unwrap();
     assert_eq!(g.content, [330.0, 150.0]);
+
     // 80 over two columns and a gap: 38 each; rows 15 and 5.
     assert_eq!(rect(&t, "fit"), (0.0, 150.0, 80.0, 24.0));
     assert_eq!(rect(&t, "b"), (42.0, 150.0, 10.0, 15.0));
@@ -1191,6 +1162,7 @@ pub(crate) mod tests {
         el(ui, "g", Style::new().w(grow()).max_w(100.0));
       });
     });
+
     assert_eq!(rect(&t, "a").2, 50.0);
     assert_eq!(rect(&t, "b"), (50.0, 0.0, 250.0, 0.0));
     assert_eq!((rect(&t, "c").2, rect(&t, "d").2, rect(&t, "e").2), (200.0, 50.0, 50.0));
@@ -1247,6 +1219,7 @@ pub(crate) mod tests {
         });
       });
     });
+
     assert_eq!(rect(&t, "app"), (0.0, 0.0, 400.0, 300.0));
     assert_eq!(rect(&t, "l"), (5.0, 5.0, 30.0, 30.0));
     assert_eq!(rect(&t, "r"), (365.0, 5.0, 30.0, 30.0));
@@ -1270,21 +1243,25 @@ pub(crate) mod tests {
         });
       })
     };
+
     // 15 characters, 90 points: fits in 100 - 4 padding.
     let t = build(100.0);
     assert_eq!(lines(&t, "t"), ["aaaa bbbb  cccc", "dd"]);
     assert_eq!(rect(&t, "t"), (2.0, 2.0, 90.0, 20.0));
     assert_eq!(rect(&t, "col").3, 24.0);
+
     // 60 - 4 = 56 wide: "aaaa bbbb" is 54, then two spaces and "cccc" go to the next line.
     let t = build(60.0);
     assert_eq!(lines(&t, "t"), ["aaaa bbbb", "cccc", "dd"]);
     assert_eq!(rect(&t, "t"), (2.0, 2.0, 56.0, 30.0));
     assert_eq!(rect(&t, "col").3, 34.0);
     assert_eq!(t.lines[0].width, 54.0);
+
     // Narrower than a word: each word starts a line and breaks between characters.
     let t = build(20.0);
     assert_eq!(lines(&t, "t"), ["aa", "aa", "bb", "bb", "cc", "cc", "dd"]);
     assert_eq!(rect(&t, "t").2, 16.0);
+
     // Narrower than a character: one a line, overflowing.
     let t = build(7.0);
     assert_eq!(lines(&t, "t")[..3], ["a", "a", "a"]);
@@ -1315,7 +1292,8 @@ pub(crate) mod tests {
     let measured = |n: usize| {
       let text = "a".repeat(n);
       let (mut m, mut out) = (Counted(0), Vec::new());
-      wrap_text(&text, (0, n as u32), T, 60.0, false, &mut m, &mut out);
+      let kept = &mut Memo::default();
+      wrap_text(Span::plain(&text, T), 0, 60.0, false, &mut m, kept, &mut out);
       assert_eq!(out.len(), n.div_ceil(10));
       assert!(out.iter().all(|l| l.end - l.start == 10 || l.end == n as u32));
       m.0
@@ -1355,14 +1333,176 @@ pub(crate) mod tests {
   #[test]
   fn wrapped_text_is_never_narrower_than_its_widest_character() {
     // The widest word is "iiiiiiii" (16), its widest character 2; "W" is 12.
-    assert_eq!(text_width("iiiiiiii W", T, &mut Narrow), (34.0, 12.0));
+    assert_eq!(
+      text_width(Span::plain("iiiiiiii W", T), &mut Narrow, &mut Kept::default()),
+      (34.0, 12.0)
+    );
+  }
+
+  /// Texts with what the wrap and the least width look at: long words, runs of spaces, line
+  /// breaks, empty lines, graphemes of several characters.
+  const TEXTS: [&str; 6] = [
+    "iiiiiiii W",
+    "a quick brown fox jumps over the lazy dog",
+    "  lead  and   trail  ",
+    "abcdefghijklmnopqrstuvwxyz and more\n\nW iii WWWW\n",
+    "e\u{301}te\u{301} \u{1F44D}\u{1F3FD}\u{1F1FA}\u{1F1F8} ok",
+    "",
+  ];
+
+  #[test]
+  fn kept_least_widths_are_those_measured() {
+    // The loop the least width ran on every layout before it was kept.
+    fn measured(s: &str, m: &mut dyn Measure) -> f32 {
+      let mut least = 0.0f32;
+      for line in s.split('\n') {
+        for word in line.split(' ') {
+          for g in graphemes(word) {
+            least = least.max(m.width(&word[g], T.font));
+          }
+        }
+      }
+
+      least
+    }
+
+    let kept = &mut Kept::default();
+    for s in TEXTS {
+      let first = text_width(Span::plain(s, T), &mut Narrow, kept);
+      assert_eq!(first, text_width(Span::plain(s, T), &mut Narrow, &mut Kept::default()), "{s:?}");
+      assert_eq!(first.1, measured(s, &mut Narrow), "{s:?}");
+      // Kept: the same, measuring only the lines' widths.
+      let mut m = Counted(0);
+      assert_eq!(text_width(Span::plain(s, T), &mut m, kept).1, first.1, "{s:?}");
+      assert_eq!(m.0, s.chars().filter(|&c| c != '\n').count(), "{s:?}");
+    }
+  }
+
+  #[test]
+  fn kept_lines_are_those_wrapped() {
+    let wrapped = |s: &str, w: f32, cover: bool, m: &mut dyn Measure, kept: &mut _| {
+      let mut out = Vec::new();
+      wrap_text(Span::plain(s, T), 0, w, cover, m, kept, &mut out);
+      out
+    };
+
+    // One memo through every width and back, against a fresh one each time.
+    let kept = &mut Memo::default();
+    for round in 0..2 {
+      for w in [5.0, 7.0, 20.0, 33.0, 60.0, 61.0, 200.0, 7.0] {
+        for cover in [false, true] {
+          for s in TEXTS {
+            let want = wrapped(s, w, cover, &mut Fake, &mut Memo::default());
+            let mut m = Counted(0);
+            assert_eq!(wrapped(s, w, cover, &mut m, kept), want, "{s:?} at {w}, {cover}");
+            if round == 1 {
+              assert_eq!(m.0, 0, "{s:?} at {w}, {cover}: measured again");
+            }
+          }
+        }
+      }
+
+      kept.end();
+    }
+  }
+
+  /// With the platform's shaper: kept lines and least widths are those of a fresh layout,
+  /// widths not seen before included.
+  #[test]
+  fn kept_text_measures_as_the_system_does() {
+    let (mut text, images) = (TextSystem::new(2.0), Images::default());
+    let mut m = Sys { text: &mut text, images: &images, scale: 2.0 };
+    let para = "Wrapping text is measured once: its least width (the widest grapheme, \
+      \u{1F44D}\u{1F3FD} or W), and its lines at each width it wraps at, kept with their ink.";
+    let style = TextStyle::new(Font::ui(13.0), [1.0; 4]);
+    let kept = &mut Kept::default();
+    for w in [400.0, 120.0, 37.5, 9.0, 120.0, 400.0, 121.0] {
+      let at = |m: &mut Sys, kept: &mut Kept| {
+        let mut out = Vec::new();
+        wrap_text(Span::plain(para, style), 0, w, false, m, &mut kept.lines, &mut out);
+        (text_width(Span::plain(para, style), m, kept), out)
+      };
+      assert_eq!(at(&mut m, kept), at(&mut m, &mut Kept::default()), "at {w}");
+    }
+  }
+
+  /// Each layout ends the memos' turn: once they are past their cap, what the last layout
+  /// didn't use goes, and a text shown again is measured again in full.
+  #[test]
+  fn layouts_drop_kept_text_they_no_longer_use() {
+    let frame = |st: UiState, s: &str| {
+      let mut ui = Ui::new(st, Size::new(400.0, 300.0), None, Duration::ZERO);
+      ui.col(Style::new().w(px(60.0)), |ui| ui.text(s, T));
+      let mut m = Counted(0);
+      ui.layout(&mut m, 1.0);
+      (ui.finish(), m.0)
+    };
+    let first = "a text that wraps at sixty points";
+    let (mut st, fresh) = frame(UiState::default(), first);
+    for i in 0..5000 {
+      st = frame(st, &format!("text {i} that wraps at sixty points")).0;
+    }
+
+    // Its least width and its lines both measured again, as the first time.
+    assert_eq!(frame(st, first).1, fresh);
+  }
+
+  #[test]
+  fn a_steady_layout_measures_only_the_lines_widths() {
+    let text = "a quick brown fox jumps over the lazy dog\nand a second line of it";
+    let mut st = UiState::default();
+    let frame = |st: UiState| {
+      let mut ui = Ui::new(st, Size::new(400.0, 300.0), None, Duration::ZERO);
+      ui.col(Style::new().w(px(60.0)), |ui| ui.id("t").text(text, T));
+      let mut m = Counted(0);
+      ui.layout(&mut m, 1.0);
+      let st = ui.finish();
+      let n = st.last.get(Id::of("t")).unwrap();
+      let Kind::Text { lines: (a, b), .. } = n.kind else { panic!() };
+      (st.last.lines[a as usize..b as usize].to_vec(), n.rect, m.0, st)
+    };
+
+    let (lines, rect, first, next) = frame(st);
+    st = next;
+    let (again, at, steady, _) = frame(st);
+    assert_eq!((again, at), (lines, rect));
+    assert!(first > 3 * steady, "{first} characters measured first, {steady} then");
+
+    // The preferred width's: the text's lines, once.
+    assert_eq!(steady, text.len() - 1);
+  }
+
+  /// Selectable text's caret stops are kept too: a steady layout measures what plain text's
+  /// does, and the stops are those measured first.
+  #[test]
+  fn a_steady_layout_keeps_the_caret_stops() {
+    let text = "a quick brown fox jumps over the lazy dog\nand a second line of it";
+    let frame = |st: UiState| {
+      let mut ui = Ui::new(st, Size::new(400.0, 300.0), None, Duration::ZERO);
+      ui.col(Style::new().w(px(60.0)), |ui| ui.id("t").selectable_text(text, T));
+      let mut m = Counted(0);
+      ui.layout(&mut m, 1.0);
+      let st = ui.finish();
+      (st.last.stops.clone(), m.0, st)
+    };
+
+    let (stops, first, st) = frame(UiState::default());
+    let (again, steady, _) = frame(st);
+    assert_eq!(again, stops);
+    // The lines' widths, as plain text's, and the field's own measure of a character.
+    assert!(stops.len() > text.len() / 2, "{stops:?}");
+    assert!(steady <= text.len() && first > 5 * steady, "{first} then {steady}");
   }
 
   #[test]
   fn an_ellipsis_keeps_graphemes_whole() {
     // "ae" and the ellipsis fit 18, but the accent belongs to the "e": only "a" stays.
-    assert_eq!(ellipsize("ae\u{301}bc", T.font, 18.0, &mut Fake), (1, 12.0));
-    assert_eq!(ellipsize("ae\u{301}bc", T.font, 24.0, &mut Fake), (4, 24.0));
+    let tail = |w: f32| {
+      let l = elide(Span::plain("ae\u{301}bc", T), (0, 6), w, TruncationMode::Tail, &mut Fake);
+      (l.end as usize, l.width)
+    };
+    assert_eq!(tail(18.0), (1, 12.0));
+    assert_eq!(tail(24.0), (4, 24.0));
   }
 
   #[test]
@@ -1392,14 +1532,50 @@ pub(crate) mod tests {
     assert_eq!(baseline, 3.0 + 8.0);
   }
 
+  /// Cut at the head the line keeps its end, in the middle both ends; a limit of two lines
+  /// wraps onto two and cuts the second's end; NoWrap keeps one line its whole width.
+  #[test]
+  fn truncation_modes_and_line_limits() {
+    let t = run(400.0, 300.0, 1.0, |ui| {
+      let path = "/a/bcdefgh/ij";
+      ui.row(Style::new().w(px(48.0)), |ui| {
+        ui.id("head").text(path, T.truncation(TruncationMode::Head))
+      });
+      ui.row(Style::new().w(px(48.0)), |ui| {
+        ui.id("mid").text(path, T.truncation(TruncationMode::Middle))
+      });
+      ui.row(Style::new().w(px(60.0)), |ui| {
+        ui.id("two").text("ab cd ef gh ij kl mn op", T.line_limit(2))
+      });
+      ui.row(Style::new().w(px(30.0)), |ui| ui.id("fixed").text("ab cd ef", T.nowrap()));
+    });
+    let shown = |name: &str| {
+      let Kind::Text { lines, .. } = t.get(Id::of(name)).unwrap().kind else { panic!() };
+      let ls = &t.lines[lines.0 as usize..lines.1 as usize];
+      let one = |l: &Line| match l.elide {
+        Elide::None => t.str(l.start, l.end).to_owned(),
+        Elide::Tail => format!("{}…", t.str(l.start, l.end)),
+        Elide::Head => format!("…{}", t.str(l.start, l.end)),
+        Elide::Middle(a, b) => format!("{}…{}", t.str(l.start, a), t.str(b, l.end)),
+      };
+      ls.iter().map(one).collect::<Vec<_>>()
+    };
+
+    // 8 characters fit 48: seven and the ellipsis; 10 fit 60.
+    assert_eq!(shown("head"), ["…efgh/ij"]);
+    assert_eq!(shown("mid"), ["/a/b…/ij"]);
+    assert_eq!(shown("two"), ["ab cd ef", "gh ij kl…"]);
+    assert_eq!((shown("fixed"), rect(&t, "fixed").2), (vec!["ab cd ef".to_owned()], 48.0));
+  }
+
   #[test]
   fn ellipsis_cuts_a_line_that_does_not_fit() {
     let t = run(400.0, 300.0, 1.0, |ui| {
-      ui.row(Style::new().w(px(40.0)), |ui| ui.id("a").text("abc defghij", T.ellipsis()));
-      ui.row(Style::new().w(px(100.0)), |ui| ui.id("b").text("abc", T.ellipsis()));
+      ui.row(Style::new().w(px(40.0)), |ui| ui.id("a").text("abc defghij", T.line_limit(1)));
+      ui.row(Style::new().w(px(100.0)), |ui| ui.id("b").text("abc", T.line_limit(1)));
       ui.row(Style::new().w(px(40.0)), |ui| {
         el(ui, "fixed", Style::new().w(px(36.0)));
-        ui.id("c").text("abc", T.ellipsis());
+        ui.id("c").text("abc", T.line_limit(1));
       });
     });
     let line = |name: &str| {
@@ -1407,15 +1583,17 @@ pub(crate) mod tests {
       let l = t.lines[lines.0 as usize];
       (t.str(l.start, l.end), l.width)
     };
+
     // 66 wide in 40: "abc d" with "…" is 36; the space before a cut goes.
     assert_eq!(rect(&t, "a").2, 40.0);
     assert_eq!(line("a"), ("abc d", 36.0));
     assert_eq!(line("b"), ("abc", 18.0));
+
     // Shrinks down to the ellipsis alone, then overflows.
     assert_eq!(rect(&t, "c").2, 6.0);
     assert_eq!(line("c"), ("", 6.0));
     let t = run(400.0, 300.0, 1.0, |ui| {
-      ui.row(Style::new().w(px(32.0)), |ui| ui.id("a").text("abc defghij", T.ellipsis()));
+      ui.row(Style::new().w(px(32.0)), |ui| ui.id("a").text("abc defghij", T.line_limit(1)));
     });
     let Kind::Text { lines, .. } = t.get(Id::of("a")).unwrap().kind else { panic!() };
     let l = t.lines[lines.0 as usize];
@@ -1451,10 +1629,11 @@ pub(crate) mod tests {
         ui.id("row").row(Style::new().w(px(120.0)), |ui| {
           ui.id("label").col(Style::new().w(grow()), |ui| ui.id("t").text(caption, T));
           // 60 wide, its text could end in "…" at 6.
-          ui.id("ctl").row(Style::new().w(rigid()), |ui| ui.text("cccccccccc", T.ellipsis()));
+          ui.id("ctl").row(Style::new().w(rigid()), |ui| ui.text("cccccccccc", T.line_limit(1)));
         });
       })
     };
+
     // 120 - 60 = 60 for the label: its 10 words wrap two to a line, the row grows, the control
     // stays.
     let t = build("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj");
@@ -1462,6 +1641,7 @@ pub(crate) mod tests {
     assert_eq!(rect(&t, "label"), (0.0, 0.0, 60.0, 50.0));
     assert_eq!(rect(&t, "row").3, 50.0);
     assert_eq!(rect(&build("a"), "ctl"), (60.0, 0.0, 60.0, 10.0));
+
     // A word longer than the label's 60 (a path without spaces) breaks inside: the label keeps
     // its 60, the control its place in the row.
     let t = build("~/Library/Application/com.example.app/logs b");
@@ -1514,17 +1694,24 @@ pub(crate) mod tests {
         el(ui, "x", Style::new().w(px(10.0)).h(px(10.0)));
         ui.id("p").row(Style::new().w(px(100.0)).h(px(20.0)), |ui| {
           // Under the parent, centred, 4 points below; not part of its fit size.
-          let tip = Float::parent().attach(0.5, 1.0).anchor(0.5, 0.0).offset(0.0, 4.0).z(1);
+          let tip =
+            Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::TOP).offset(0.0, 4.0).z(1);
           ui.id("tip").float(tip).col(Style::new().pad(5.0), |ui| {
             ui.text("tip", T);
+
             // An overlay of its own paints over it, though its z is lower.
             ui.id("inner").float(Float::parent()).el(Style::new().w(px(4.0)).h(px(4.0)));
           });
+
           // Covers the parent.
           ui.id("cover").float(Float::parent()).el(Style::new().grow());
         });
+
         // At the window's bottom-right corner, sized by percent of the window.
-        let corner = Float::window().attach(1.0, 1.0).anchor(1.0, 1.0).z(-1);
+        let corner = Float::window()
+          .attach(UnitPoint::BOTTOM_TRAILING)
+          .anchor(UnitPoint::BOTTOM_TRAILING)
+          .z(-1);
         ui.id("win").float(corner).el(Style::new().w(pct(10.0)).h(px(500.0)).max_h(30.0));
       });
     });
@@ -1532,8 +1719,10 @@ pub(crate) mod tests {
     assert_eq!(rect(&t, "tip"), (66.0, 34.0, 28.0, 20.0));
     assert_eq!(rect(&t, "cover"), (30.0, 10.0, 100.0, 20.0));
     assert_eq!(rect(&t, "win"), (360.0, 270.0, 40.0, 30.0));
+
     // The row fits only its flow children.
     assert_eq!(t.nodes[1].rect, Rect::new(0.0, 0.0, 140.0, 40.0));
+
     // Paint order: by z, raised to the outer overlay's, then tree order.
     let order: Vec<_> = t.floats.iter().map(|&i| t.nodes[i as usize].id).collect();
     assert_eq!(order, [Id::of("win"), Id::of("cover"), Id::of("tip"), Id::of("inner")]);
@@ -1591,5 +1780,20 @@ pub(crate) mod tests {
     assert_eq!((a.0, a.2), (0.0, 33.5));
     assert_eq!((b.0, b.2), (33.5, 33.0));
     assert_eq!((c.0, c.2), (66.5, 33.5));
+  }
+  /// A float attached at its parent's leading edge by its trailing one: beside the parent,
+  /// centred on it.
+  #[test]
+  fn a_float_beside_its_parent() {
+    let t = run(200.0, 100.0, 1.0, |ui| {
+      ui.col(Style::new().pad(50.0), |ui| {
+        ui.id("p").row(Style::new().w(px(40.0)).h(px(20.0)), |ui| {
+          let beside = Float::parent().attach(UnitPoint::LEADING).anchor(UnitPoint::TRAILING);
+          ui.id("f").float(beside).el(Style::new().w(px(10.0)).h(px(10.0)));
+        });
+      });
+    });
+    assert_eq!(rect(&t, "p"), (50.0, 50.0, 40.0, 20.0));
+    assert_eq!(rect(&t, "f"), (40.0, 55.0, 10.0, 10.0));
   }
 }

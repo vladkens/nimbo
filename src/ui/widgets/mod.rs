@@ -1,20 +1,22 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Widgets drawn from the theme ([Ui::theme]): label, link, button (variants, sizes, an
-//! [Icon]), ⓘ and "?" buttons, text field, search field and selectable text, check box, switch,
-//! slider, select, segmented control, progress bar and spinner, badge, tooltip, the shortcut
-//! recorder, and images from pixels. Each control is its behaviour (`*_behavior`, as
-//! [super::behavior] lists) plus drawing from the theme: an app that wants its own look draws over
-//! the same behaviour.
+//! Widgets drawn from the theme ([Ui::theme]): label, link, button styles (an [Icon] too), ⓘ and
+//! "?" buttons, text field, search field and selectable text, check box, switch, slider style,
+//! segmented picker style, date picker styles, progress bar and spinner, badge, tooltip, the hotkey
+//! recorder, and images from pixels; each at the control size ([Ui::control_size]). Each control is
+//! its behaviour (`*_behavior`, as [super::behavior] lists) plus drawing from the theme: an app
+//! that wants its own look draws over the same behaviour.
 //!
 //! ```ignore
 //! if ui.button("Refresh").clicked { self.refresh() }
-//! if Button::new("Save").primary().show(ui).clicked { self.save() }
+//! if ui.button_style(&BorderedProminentButtonStyle).button("Save").clicked { self.save() }
 //! ui.disabled(!self.dirty).button("Revert");
-//! ui.checkbox(&mut self.wrap, "Wrap lines");
-//! ui.id("size").select(&mut self.size, &[(Size::Small, "Small"), (Size::Large, "Large")]);
-//! let r = ui.icon_button(Icon::RESET);
-//! ui.tooltip(r.id, "Back to the default");
+//! ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, "Wrap lines");
+//! Slider::new(&mut self.level, 10.0..=90.0).step(10.0).show(ui);
+//! ui.slider_style(&MySliderStyle).slider(&mut self.zoom, 0.0..=200.0);
+//! ui.picker_style(&SegmentedPickerStyle).picker(&mut self.size, &SIZES);
+//! ui.help("Back to the default").icon_button(Icon::RESET);
+//! ui.control_size(ControlSize::Small).row(Style::new(), |ui| ui.button("Small"));
 //! ```
 //!
 //! Each widget takes the id set by [Ui::id] or [Ui::key], else one by its position, and returns
@@ -22,33 +24,41 @@
 //! edits (written back at once, so the view reads the new value further down). Hover fades in
 //! and out ([super::Theme::fade]) where the theme hovers that control
 //! ([super::Theme::hover_all]), and every control shows the pointing hand; [Ui::disabled] dims a
-//! widget and ignores its input (no hover, no hand). Controls take focus by Tab only, as
+//! widget and ignores its input (no hover, no hand). Disabled, a control keeps the accent where
+//! it fills the part that is on (a selected segment, a switch's track, a button toggle, a
+//! prominent button, a progress bar), dimmed with the rest, and loses it where it only marks a
+//! value (a check box's box, a slider's fill), which goes grey, as AppKit's controls do on macOS
+//! 27; a look of the app's own follows the same rule. Controls take focus by Tab only, as
 //! AppKit's do; a focused one is ringed ([super::Theme::focus_ring]), Space activates it, and
-//! the arrows step a segmented control or a slider.
+//! the arrows step a segmented control or a slider (by its step, else a twentieth).
 
 mod badge;
 mod button;
 mod checkbox;
+mod date_picker;
+mod divider;
 mod field;
-pub mod icon;
-mod image;
+pub(crate) mod hotkey_recorder;
 mod label;
 mod link;
 mod progress;
-mod search;
 mod segmented;
-mod select;
-pub mod shortcut;
 mod slider;
 mod toggle;
 mod tooltip;
 
-pub use button::Button;
-pub use field::{FieldStyle, TextInput};
-pub use icon::Icon;
-pub use select::{Choice, Select};
+pub use button::{BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle};
+pub(crate) use button::{ButtonLook, Face, MarkShift, Variant, draw, look};
+pub use checkbox::CheckboxToggleStyle;
+pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};
+pub use field::RoundedBorderTextFieldStyle;
+pub use segmented::SegmentedPickerStyle;
+pub(crate) use segmented::{segmented_frame, segments};
+pub use slider::LinearSliderStyle;
+pub use toggle::{ButtonToggleStyle, SwitchToggleStyle};
+pub use tooltip::TooltipHelpStyle;
 
-use super::{Behavior, Id, Style, Ui};
+use super::{Id, Style, Ui};
 use crate::scene::{Color, alpha, mix};
 
 impl Ui<'_> {
@@ -69,7 +79,7 @@ impl Ui<'_> {
   /// `c` dimmed as opacity dims an element when `off`, for what opacity doesn't reach
   /// (canvases): an opaque colour mixed toward the ground, so strokes stay opaque where they
   /// overlap; a translucent one fainter.
-  fn dim(&self, c: Color, off: bool) -> Color {
+  pub(crate) fn dim(&self, c: Color, off: bool) -> Color {
     let t = self.theme();
     match (off, c[3] < 1.0) {
       (false, _) => c,
@@ -78,20 +88,79 @@ impl Ui<'_> {
     }
   }
 
-  /// A control's box over its behaviour: focusable by Tab with the pointing hand
-  /// ([Behavior::style]), or dimmed when disabled.
-  fn control(&self, s: Style, b: &Behavior) -> Style {
-    match b.disabled {
-      true => b.style(s).opacity(self.theme().disabled),
-      false => b.style(s),
-    }
+  /// A control's box, dimmed when `off`: what a disabled control looks like, its root built
+  /// with [Ui::control].
+  pub(crate) fn dim_style(&self, s: Style, off: bool) -> Style {
+    if off { s.opacity(self.theme().disabled) } else { s }
   }
 }
 
 #[cfg(test)]
 mod tests {
+  use crate::Harness;
+  use crate::app::{App, Appearance, Event};
   use crate::scene::{Color, Size};
-  use crate::ui::{Theme, Ui, UiState};
+  use crate::ui::{
+    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, px,
+  };
+
+  /// The controls that show the accent, on, at full and selected, disabled with the window.
+  struct Controls {
+    off: bool,
+  }
+
+  impl App for Controls {
+    fn view(&mut self, ui: &mut Ui) {
+      let ground = Style::new().grow().pad(10.0).gap(10.0).bg(ui.theme().bg);
+      ui.disabled(self.off).col(ground, |ui| {
+        let views = [Tag::new(0, "List"), Tag::new(1, "Grid")];
+        ui.picker_style(&SegmentedPickerStyle).id("seg").picker(&mut 1, &views);
+        ui.id("switch").toggle(&mut true, "Live");
+        ui.toggle_style(&CheckboxToggleStyle).id("check").toggle(&mut true, "Wrap");
+        ui.col(Style::new().w(px(200.0)), |ui| _ = ui.id("slider").slider(&mut 1.0, 0.0..=1.0));
+      });
+    }
+  }
+
+  /// One rule, AppKit's: disabled, the accent that fills what is on (a selected segment, a
+  /// switch's track) stays, dimmed; the one that marks a value (a check box's box, a slider's
+  /// fill) goes grey. In light and dark.
+  #[test]
+  fn disabled_fills_keep_the_accent_and_marks_go_grey() {
+    for appearance in [Appearance::LIGHT, Appearance::DARK] {
+      let mut h = Harness::new(Controls { off: false }, Size::new(300.0, 300.0), 2.0);
+      h.event(Event::Appearance(appearance));
+      let check = Theme::system(appearance).sizes.check;
+
+      for off in [false, true] {
+        h.app_mut().off = off;
+        h.redraw();
+        h.wait(std::time::Duration::from_millis(400));
+
+        let img = h.render();
+        let at = |name: Id, dx: f32, dy: f32| {
+          let r = h.rect(name).unwrap();
+          img.pixel(r.x + dx, r.y + r.h / 2.0 + dy)
+        };
+        let blue = |c: [u8; 4]| i32::from(c[2]) - i32::from(c[0]) > 50;
+        let grey = |c: [u8; 4]| c[..3].iter().max().unwrap() - c[..3].iter().min().unwrap() < 12;
+
+        let fills =
+          [at(Id::of("seg").key(("item", 1usize)), 5.0, 0.0), at(Id::of("switch"), 6.0, 0.0)];
+        for c in fills {
+          assert!(blue(c), "{appearance:?} off {off}: a fill in the accent, {c:?}");
+        }
+
+        // The box's lower left, clear of the check; the slider's left end, under its fill.
+        let (x, y) = (4.0 * check / 14.0, check / 2.0 - 4.0 * check / 14.0);
+        let marks = [at(Id::of("check"), x, y), at(Id::of("slider"), 4.0, 0.0)];
+        for c in marks {
+          assert_eq!(blue(c), !off, "{appearance:?} off {off}: a mark, {c:?}");
+          assert_eq!(grey(c), off, "{appearance:?} off {off}: a mark, {c:?}");
+        }
+      }
+    }
+  }
 
   #[test]
   fn dimmed_colours_fade_toward_the_ground() {
@@ -100,7 +169,7 @@ mod tests {
       ui.set_theme(t);
       // Composited over the ground, a dimmed colour is nearer the ground than the colour.
       let over = |c: Color| -> f32 { t.bg[0] * (1.0 - c[3]) + c[0] * c[3] };
-      for c in [t.track, t.accent, t.raised, t.muted] {
+      for c in [t.track, t.accent, t.raised, t.secondary] {
         let d = ui.dim(c, true);
         assert!((over(d) - t.bg[0]).abs() < (over(c) - t.bg[0]).abs(), "{c:?} dims to {d:?}");
       }

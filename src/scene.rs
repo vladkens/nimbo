@@ -5,83 +5,11 @@
 //! nothing.
 
 use std::fmt::{Display, Write};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::text::{Font, TextSystem};
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Point {
-  pub x: f32,
-  pub y: f32,
-}
-
-impl Point {
-  pub const fn new(x: f32, y: f32) -> Self {
-    Self { x, y }
-  }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Size {
-  pub w: f32,
-  pub h: f32,
-}
-
-impl Size {
-  pub const fn new(w: f32, h: f32) -> Self {
-    Self { w, h }
-  }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
-  pub x: f32,
-  pub y: f32,
-  pub w: f32,
-  pub h: f32,
-}
-
-impl Rect {
-  pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
-    Self { x, y, w, h }
-  }
-
-  pub fn contains(&self, p: Point) -> bool {
-    p.x >= self.x && p.x < self.x + self.w && p.y >= self.y && p.y < self.y + self.h
-  }
-
-  /// The overlap of two rects; empty (zero size) when they don't overlap.
-  pub fn intersect(&self, o: Rect) -> Rect {
-    let (x, y) = (self.x.max(o.x), self.y.max(o.y));
-    let w = ((self.x + self.w).min(o.x + o.w) - x).max(0.0);
-    let h = ((self.y + self.h).min(o.y + o.h) - y).max(0.0);
-    Rect::new(x, y, w, h)
-  }
-}
-
-/// Straight (not premultiplied) RGBA, 0..1, in sRGB.
-pub type Color = [f32; 4];
-
-pub const fn rgb(hex: u32) -> Color {
-  let (r, g, b) = ((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff);
-  [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
-}
-
-pub const fn alpha(c: Color, a: f32) -> Color {
-  [c[0], c[1], c[2], a]
-}
-
-/// From `a` at `t` = 0 to `b` at 1, per channel (in sRGB, as Sublime's theme blends).
-pub const fn mix(a: Color, b: Color, t: f32) -> Color {
-  [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-    a[3] + (b[3] - a[3]) * t,
-  ]
-}
+pub use crate::geom::{Axis, Color, Point, Rect, Size, alpha, mix, rgb};
+use crate::text::{Font, LONG, Line, Metrics, TextSystem};
 
 // MARK: Instances
 
@@ -90,22 +18,23 @@ pub const fn mix(a: Color, b: Color, t: f32) -> Color {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Quad {
-  pub rect: Rect,
-  pub color: Color,
-  pub border_color: Color,
+  pub(crate) rect: Rect,
+  pub(crate) color: Color,
+  pub(crate) border_color: Color,
   /// Corner radii: top-left, top-right, bottom-right, bottom-left.
-  pub radii: [f32; 4],
+  pub(crate) radii: [f32; 4],
   /// Border widths inside the rect: top, right, bottom, left.
-  pub borders: [f32; 4],
+  pub(crate) borders: [f32; 4],
   /// Blur radius; a quad with a blur draws only its soft shadow.
-  pub blur: f32,
+  pub(crate) blur: f32,
   /// A linear gradient from `color` to `border_color` ([Quad::gradient]): 1 down the rect, 2
   /// across it, 0 none.
-  pub gradient: f32,
-  pub _pad: [f32; 2],
+  pub(crate) gradient: f32,
+  pub(crate) _pad: [f32; 2],
 }
 
 impl Quad {
+  /// A filled rect in points: square corners, no border, no blur.
   pub const fn new(rect: Rect, color: Color) -> Self {
     let z = [0.0; 4];
     let (blur, gradient, _pad) = (0.0, 0.0, [0.0; 2]);
@@ -113,26 +42,36 @@ impl Quad {
   }
 
   /// Fills with a linear gradient from `color` at the top (or left) edge to `to` at the bottom
-  /// (or right), down the rect when `vertical`, else across it: an edge that fades. Mixed
-  /// premultiplied, so a fade to a transparent colour thins out evenly. No border: the border
-  /// colour is the gradient's end.
-  pub const fn gradient(self, to: Color, vertical: bool) -> Self {
-    let gradient = if vertical { 1.0 } else { 2.0 };
+  /// (or right), along `axis` ([Axis::Vertical] down the rect), as SwiftUI's `LinearGradient`:
+  /// an edge that fades. Mixed premultiplied, so a fade to a transparent colour thins out evenly.
+  /// No border: the border colour is the gradient's end.
+  pub const fn gradient(self, to: Color, axis: Axis) -> Self {
+    let gradient = match axis {
+      Axis::Vertical => 1.0,
+      Axis::Horizontal => 2.0,
+    };
+
     Self { border_color: to, borders: [0.0; 4], gradient, ..self }
   }
 
+  /// Every corner rounded by `r` points.
   pub const fn radius(self, r: f32) -> Self {
     Self { radii: [r; 4], ..self }
   }
 
+  /// Corner radii in points, clockwise from the top-left, as in CSS: top-left, top-right,
+  /// bottom-right, bottom-left.
   pub const fn radii(self, radii: [f32; 4]) -> Self {
     Self { radii, ..self }
   }
 
+  /// A border `w` points wide on every side, inside the rect.
   pub const fn border(self, w: f32, color: Color) -> Self {
     Self { borders: [w; 4], border_color: color, ..self }
   }
 
+  /// Border widths in points, inside the rect, clockwise from the top, as in CSS: top, right,
+  /// bottom, left.
   pub const fn borders(self, borders: [f32; 4], color: Color) -> Self {
     Self { borders, border_color: color, ..self }
   }
@@ -147,33 +86,53 @@ impl Quad {
 /// their colour, images and emoji as a tint.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Sprite {
+pub(crate) struct Sprite {
   pub rect: Rect,
   pub uv: Rect,
   pub color: Color,
 }
 
+/// How a line's ends are drawn, as Core Graphics' `CGLineCap`: square at its ends, or round
+/// past them (a polyline's joints).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LineCap {
+  Butt,
+  Round,
+}
+
+impl Segment {
+  /// The line from `a` to `b` `width` points wide in `color`, its ends `cap`.
+  pub const fn new(a: Point, b: Point, color: Color, width: f32, cap: LineCap) -> Self {
+    let round = match cap {
+      LineCap::Butt => 0.0,
+      LineCap::Round => 1.0,
+    };
+
+    Self { a, b, color, width, round, _pad: [0.0; 2] }
+  }
+}
+
 /// A thick antialiased line from `a` to `b`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Segment {
+pub(crate) struct Segment {
   pub a: Point,
   pub b: Point,
   pub color: Color,
   /// In points; lines under a pixel wide draw one pixel wide and fainter.
   pub width: f32,
-  /// 1 for round caps (polyline joints), 0 for butt caps.
+  /// 1 for round caps (polyline joints), 0 for butt caps ([LineCap]).
   pub round: f32,
   pub _pad: [f32; 2],
 }
 
 /// An RGBA image added through [Images].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ImageId(pub u32);
+pub struct ImageId(pub(crate) u32);
 
 /// What a layer draws, in this order: quads, images, lines, glyphs, colour emoji.
 #[derive(Default)]
-pub struct Layer {
+pub(crate) struct Layer {
   pub clip: Option<Rect>,
   pub quads: Vec<Quad>,
   pub images: Vec<Sprite>,
@@ -204,8 +163,19 @@ impl Layer {
 }
 
 /// Instance counts of a frame.
+/// `rgba`'s straight pixels premultiplied, in place.
+pub(crate) fn premultiply(rgba: &mut [u8]) {
+  for p in rgba.as_chunks_mut::<4>().0 {
+    let a = p[3] as u32;
+    for c in &mut p[..3] {
+      *c = ((*c as u32 * a + 127) / 255) as u8;
+    }
+  }
+}
+
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Counts {
+pub(crate) struct Counts {
   pub quads: usize,
   pub images: usize,
   pub lines: usize,
@@ -215,7 +185,7 @@ pub struct Counts {
 /// The layers of one frame and the clip stack. Cleared, not dropped, between frames: `layers`
 /// keeps every `Vec` it ever grew and `len` says how many are in use.
 #[derive(Default)]
-pub struct Scene {
+pub(crate) struct Scene {
   layers: Vec<Layer>,
   len: usize,
   clips: Vec<Rect>,
@@ -298,6 +268,7 @@ impl Scene {
     self.top().emoji.push(s);
   }
 
+  #[cfg(test)]
   pub fn counts(&self) -> Counts {
     let sum = |f: fn(&Layer) -> usize| self.layers().iter().map(f).sum();
     Counts {
@@ -312,11 +283,11 @@ impl Scene {
 // MARK: Images
 
 /// A new image waiting for the renderer: premultiplied RGBA rows, top row first.
-pub struct ImageUpload {
+pub(crate) struct ImageUpload {
   pub id: ImageId,
   pub w: usize,
   pub h: usize,
-  pub data: Vec<u8>,
+  pub data: Arc<Vec<u8>>,
 }
 
 /// RGBA images by id. Adding one queues its pixels for the renderer, which keeps a texture
@@ -335,6 +306,14 @@ impl Images {
   /// first.
   pub fn add(&mut self, w: usize, h: usize, rgba: &[u8]) -> ImageId {
     assert_eq!(rgba.len(), w * h * 4, "image pixels");
+    let mut data = rgba.to_vec();
+    premultiply(&mut data);
+    self.add_premultiplied(w, h, Arc::new(data))
+  }
+
+  /// [Images::add] of premultiplied pixels ([crate::Bitmap]'s), shared as they are: the renderer
+  /// keeps the same allocation.
+  pub(crate) fn add_premultiplied(&mut self, w: usize, h: usize, data: Arc<Vec<u8>>) -> ImageId {
     let id = match self.free.pop() {
       Some(i) => {
         self.sizes[i as usize] = Some((w, h));
@@ -346,11 +325,6 @@ impl Images {
       }
     };
 
-    let premultiply = |p: &[u8; 4]| {
-      let a = p[3] as u32;
-      [0, 1, 2].map(|i| ((p[i] as u32 * a + 127) / 255) as u8).into_iter().chain([p[3]])
-    };
-    let data = rgba.as_chunks::<4>().0.iter().flat_map(premultiply).collect();
     self.added.push(ImageUpload { id, w, h, data });
     id
   }
@@ -371,23 +345,40 @@ impl Images {
 
 // MARK: Paint API
 
-/// What `App::paint` draws with: the scene, the text system, the images and the frame's
-/// inputs.
+/// What `App::paint` draws with: the frame's inputs, and its draw list, text and images
+/// behind the paint API.
 pub struct Frame<'a> {
-  pub size: Size,
-  /// Pixels per point.
-  pub scale: f32,
-  /// The pointer in points, `None` when it is outside the view.
-  pub mouse: Option<Point>,
-  /// Time from the runtime's clock: real in a window, virtual in the harness.
-  pub now: Duration,
-  pub scene: &'a mut Scene,
-  pub text: &'a mut TextSystem,
-  pub images: &'a mut Images,
+  pub(crate) size: Size,
+  pub(crate) scale: f32,
+  pub(crate) mouse: Option<Point>,
+  pub(crate) now: Duration,
+  pub(crate) scene: &'a mut Scene,
+  pub(crate) text: &'a mut TextSystem,
+  pub(crate) images: &'a mut Images,
   pub(crate) animate: bool,
 }
 
 impl Frame<'_> {
+  /// The view's size in points.
+  pub fn size(&self) -> Size {
+    self.size
+  }
+
+  /// Pixels per point.
+  pub fn scale(&self) -> f32 {
+    self.scale
+  }
+
+  /// The pointer in points, `None` when it is outside the view.
+  pub fn mouse(&self) -> Option<Point> {
+    self.mouse
+  }
+
+  /// Time from the runtime's clock: real in a window, virtual in the harness.
+  pub fn now(&self) -> Duration {
+    self.now
+  }
+
   /// Asks for another frame after this one (a running animation).
   pub fn animate(&mut self) {
     self.animate = true;
@@ -398,8 +389,8 @@ impl Frame<'_> {
   }
 
   /// Starts a new layer over everything drawn so far. Within a layer each kind draws in a fixed
-  /// order, not the order of the calls: quads, images, lines, glyphs, colour emoji ([Layer]);
-  /// so a quad drawn after a line (a label over a plot's lines) needs a layer of its own.
+  /// order, not the order of the calls: quads, images, lines, glyphs, colour emoji; so a quad
+  /// drawn after a line (a label over a plot's lines) needs a layer of its own.
   pub fn layer(&mut self) {
     self.scene.layer();
   }
@@ -428,27 +419,41 @@ impl Frame<'_> {
 
   /// A straight line with butt caps.
   pub fn line(&mut self, a: Point, b: Point, width: f32, color: Color) {
-    self.scene.segment(Segment { a, b, color, width, round: 0.0, _pad: [0.0; 2] });
+    self.scene.segment(Segment::new(a, b, color, width, LineCap::Butt));
   }
 
   /// Connected lines with round joints, one segment per pair of points. The joints overlap,
   /// so a translucent colour shows them darker.
   pub fn polyline(&mut self, points: &[Point], width: f32, color: Color) {
     for w in points.windows(2) {
-      self.scene.segment(Segment { a: w[0], b: w[1], color, width, round: 1.0, _pad: [0.0; 2] });
+      self.scene.segment(Segment::new(w[0], w[1], color, width, LineCap::Round));
     }
   }
 
   /// Draws an image into `rect`, scaled with linear filtering; `opacity` 0..1.
   pub fn image(&mut self, id: ImageId, rect: Rect, opacity: f32) {
     let Some((w, h)) = self.images.size(id) else { return };
-    let uv = Rect::new(0.0, 0.0, w as f32, h as f32);
+    self.image_part(id, rect, Rect::new(0.0, 0.0, w as f32, h as f32), opacity);
+  }
+
+  /// [Frame::image] of its part `uv`, in pixels.
+  pub(crate) fn image_part(&mut self, id: ImageId, rect: Rect, uv: Rect, opacity: f32) {
     self.scene.image(id, Sprite { rect, uv, color: [1.0, 1.0, 1.0, opacity] });
   }
 
   /// The advance width of `s` in points.
   pub fn measure(&mut self, s: &str, font: Font) -> f32 {
     self.text.measure(s, font)
+  }
+
+  /// `font`'s ascent, descent, cap and x height in points: where to put a baseline.
+  pub fn metrics(&mut self, font: Font) -> Metrics {
+    self.text.metrics(font)
+  }
+
+  /// The images [Frame::image] draws: add one once and keep its id, they last across frames.
+  pub fn images(&mut self) -> &mut Images {
+    self.images
   }
 
   /// Draws `s`, anything `Display` (formatted into a buffer the frame keeps), with its baseline
@@ -478,22 +483,49 @@ impl Frame<'_> {
   /// the clip are skipped before they take an atlas slot (a long line scrolled sideways), as is
   /// fully transparent text.
   pub fn text(&mut self, x: f32, y: f32, s: &str, font: Font, color: Color) -> f32 {
+    if s.len() <= LONG {
+      let line = self.text.layout(s, font);
+      self.glyphs(x, y, &line, |_| color);
+      return line.width;
+    }
+
+    // A long line by its pieces, those out of view skipped by their width.
+    let frame = Rect::new(0.0, 0.0, self.size.w, self.size.h);
+    let view = self.scene.clip().map_or(frame, |c| c.intersect(frame));
+    let mut w = 0.0;
+    for r in self.text.pieces(s).iter().cloned() {
+      let line = self.text.layout(&s[r], font);
+      let (a, b) = (x + w - line.ink.left, x + w + line.width + line.ink.right);
+      if b >= view.x - 1.0 && a <= view.x + view.w + 1.0 {
+        self.glyphs(x + w, y, &line, |_| color);
+      }
+
+      w += line.width;
+    }
+
+    w
+  }
+
+  /// Draws `line`, shaped by the text system, as [Frame::text] draws its text: each glyph in the
+  /// colour `color` gives for the offset in the text where its cluster starts (styled runs shaped
+  /// as one).
+  pub(crate) fn glyphs(&mut self, x: f32, y: f32, line: &Line, color: impl Fn(u32) -> Color) {
     let scale = self.scale;
-    let line = self.text.layout(s, font);
     let baseline = (y * scale).round();
     // The line's ink bounds, and a pixel more each way for the snapping below.
     let frame = Rect::new(0.0, 0.0, self.size.w, self.size.h);
     let view = self.scene.clip().map_or(frame, |c| c.intersect(frame));
     let (ink, pad) = (line.ink, 1.0 / scale);
-    // Fully transparent text draws nothing: no atlas slots either.
-    let empty = view.w <= 0.0 || view.h <= 0.0 || color[3] <= 0.0;
+    let empty = view.w <= 0.0 || view.h <= 0.0;
     if empty || y + ink.down + pad < view.y || y - ink.up - pad > view.y + view.h {
-      return line.width;
+      return;
     }
 
-    for g in &line.glyphs {
-      let pen = x + g.x;
-      if pen + ink.right + pad < view.x || pen - ink.left - pad > view.x + view.w {
+    for (g, &at) in line.glyphs.iter().zip(&line.clusters) {
+      let (pen, color) = (x + g.x, color(at));
+      // Fully transparent text draws nothing: no atlas slots either.
+      let out = pen + ink.right + pad < view.x || pen - ink.left - pad > view.x + view.w;
+      if out || color[3] <= 0.0 {
         continue;
       }
 
@@ -510,8 +542,6 @@ impl Frame<'_> {
         false => self.scene.glyph(Sprite { rect, uv: a.uv, color }),
       }
     }
-
-    line.width
   }
 }
 
@@ -559,6 +589,7 @@ mod tests {
       animate: false,
     };
     let font = Font::ui(13.0);
+
     // A line scrolled far left: its hidden start takes no slots, its visible end does.
     let s = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 OK";
     let w = f.measure(s, font);
@@ -567,6 +598,7 @@ mod tests {
     let drawn = f.scene.layers()[0].glyphs.len();
     assert!((1..=12).contains(&drawn), "{drawn} of {} glyphs", s.len());
     assert_eq!(f.text.uploads().count(), drawn);
+
     // Below the frame, and outside a clip: none.
     f.text(0.0, 200.0, s, font, [1.0; 4]);
     f.push_clip(Rect::new(0.0, 0.0, 10.0, 10.0));
@@ -695,10 +727,12 @@ mod tests {
     s.pop_clip();
     s.quad(Quad::default());
     s.pop_clip();
+
     // An empty layer is reused rather than stacked.
     s.push_clip(Rect::new(1.0, 1.0, 1.0, 1.0));
     s.pop_clip();
     s.quad(Quad::default());
+
     let clips: Vec<_> = s.layers().iter().map(|l| l.clip).collect();
     let (outer, inner) = (Rect::new(0.0, 0.0, 100.0, 100.0), Rect::new(50.0, 60.0, 50.0, 40.0));
     assert_eq!(clips, [None, Some(outer), Some(inner), Some(outer), None]);
@@ -717,7 +751,7 @@ mod tests {
   fn images_premultiply_and_reuse_ids() {
     let mut im = Images::default();
     let a = im.add(1, 1, &[255, 128, 0, 128]);
-    assert_eq!(im.added[0].data, [128, 64, 0, 128]);
+    assert_eq!(*im.added[0].data, [128, 64, 0, 128]);
     let b = im.add(2, 1, &[0; 8]);
     assert_eq!(im.size(b), Some((2, 1)));
     im.remove(a);

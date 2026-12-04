@@ -3,10 +3,16 @@
 //! The tray on macOS: an NSStatusItem with an NSMenu built from [Menu], its delegate asking the
 //! app as it opens (`menuNeedsUpdate:`) and taking the chosen item (`chosen:`, by tag); the icon
 //! a template NSImage, from RGBA through CoreGraphics, or path data filled whenever AppKit draws
-//! it. A menu set while the menu is open (`menuWillOpen:` to `menuDidClose:`) waits for it to
-//! close: rebuilding an open NSMenu closes its open submenus. It is built from the main queue
-//! after `menuDidClose:`, where AppKit forbids changing the menu, and after the chosen item's
-//! action, which still finds its id.
+//! it; the title beside it in the menu bar's font, its digits of one width. A menu set while the
+//! menu is open (`menuWillOpen:` to `menuDidClose:`) changes its items in place when they are the
+//! same ([super::menu::update]), or waits for it to close: rebuilding an open NSMenu closes its
+//! open submenus. The menu closes from the main queue after `menuDidClose:`, where AppKit forbids
+//! changing the menu, and after the chosen item's action, which still finds its id: the app's
+//! `on_close` runs and the menu that waited is built.
+//!
+//! Once the app takes clicks ([crate::tray::Tray::on_click]) the item has no menu: its button
+//! acts on a click, a left one going to the app with the button's window's frame, a right one
+//! (or with Control) opening the menu under it.
 
 use std::cell::RefCell;
 use std::ptr::null_mut;
@@ -14,15 +20,15 @@ use std::rc::{Rc, Weak};
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
-use keyboard_types::{Modifiers, NamedKey};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{
   AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-  NSBezierPath, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags,
-  NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem,
+  NSAppearanceCustomization, NSApplication, NSBezierPath, NSCellImagePosition, NSColor,
+  NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSFont,
+  NSFontWeightRegular, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem,
   NSVariableStatusItemLength, NSWindingRule,
 };
 use objc2_core_foundation::CFRunLoop;
@@ -33,9 +39,12 @@ use objc2_core_graphics::{
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
 use super::super::mtm;
-use crate::keys::{Key, Shortcut, f_key};
+use super::super::panel::to_points;
+use super::menu::{chooses, fill, update};
+use crate::Menu;
+use crate::geom::Rect;
 use crate::svg::flatten;
-use crate::tray::{Item, Menu, State, TrayIcon};
+use crate::tray::{Set, State, TrayIcon, window};
 
 /// The menu bar's icon box, in points.
 const SIZE: NSSize = NSSize::new(18.0, 18.0);
@@ -47,9 +56,9 @@ struct Inner {
   menu: Retained<NSMenu>,
   delegate: Retained<Delegate>,
   image: RefCell<Retained<NSImage>>,
-  /// The ids of the menu's items, by tag.
-  ids: RefCell<Vec<String>>,
-  /// Open between `menuWillOpen:` and `menuDidClose:`.
+  /// Beside the icon; empty for none.
+  title: RefCell<String>,
+  /// Open from `menuWillOpen:` to the main queue's work `menuDidClose:` leaves.
   state: State,
 }
 
@@ -63,6 +72,23 @@ impl Drop for Inner {
 
 #[derive(Clone)]
 pub struct Tray(Rc<Inner>);
+
+thread_local! {
+  /// The trays made, for [follow_app].
+  static TRAYS: RefCell<Vec<Weak<Inner>>> = RefCell::default();
+}
+
+/// Each tray's menu in the app's light or dark ([crate::Main::set_color_scheme]), not the menu
+/// bar's it would inherit; set before it opens, as AppKit reads it as the click comes.
+pub(crate) fn follow_app() {
+  let look = NSApplication::sharedApplication(mtm()).appearance();
+  TRAYS.with_borrow_mut(|all| {
+    all.retain(|t| t.strong_count() > 0);
+    for t in all.iter().filter_map(Weak::upgrade) {
+      t.menu.setAppearance(look.as_deref());
+    }
+  });
+}
 
 define_class!(
   // SAFETY: NSObject has no subclassing requirements; we implement only delegate methods.
@@ -92,12 +118,11 @@ define_class!(
     #[unsafe(method(menuDidClose:))]
     fn menu_did_close(&self, _menu: &NSMenu) {
       let Some(tray) = self.tray() else { return };
-      tray.0.state.set_open(false);
       let weak = MainThreadBound::new(Rc::downgrade(&tray.0), tray.0.mtm);
       DispatchQueue::main().exec_async(move || {
         let mtm = MainThreadMarker::new().unwrap();
         let Some(tray) = weak.into_inner(mtm).upgrade().map(Tray) else { return };
-        if let Some(menu) = tray.0.state.released() {
+        if let Some(menu) = tray.0.state.closed(&tray) {
           tray.build(&menu);
         }
       });
@@ -105,14 +130,36 @@ define_class!(
   }
 
   impl Delegate {
+    /// A click on the icon once the app takes clicks ([Tray::clicks]): a right one, or a left one
+    /// with Control, opens the menu; a left one goes to the app.
+    #[unsafe(method(clicked:))]
+    fn clicked(&self, _sender: Option<&AnyObject>) {
+      let Some(tray) = self.tray() else { return };
+      let event = NSApplication::sharedApplication(tray.0.mtm).currentEvent();
+      let menu = event.is_some_and(|e| {
+        e.r#type() == NSEventType::RightMouseUp
+          || e.modifierFlags().contains(NSEventModifierFlags::Control)
+      });
+      if !menu && tray.0.state.clicks() {
+        let frame = tray.frame().unwrap_or_default();
+        return tray.0.state.clicked(&tray, frame);
+      }
+
+      let Some(button) = tray.0.item.as_ref().and_then(|i| i.button(tray.0.mtm)) else { return };
+      window::close_all();
+      // Under the button, held down while it tracks, as the item's own menu.
+      let h = button.bounds().size.height;
+      let at = NSPoint::new(0.0, if button.isFlipped() { h + 5.0 } else { -5.0 });
+      button.highlight(true);
+      tray.0.menu.popUpMenuPositioningItem_atLocation_inView(None, at, Some(&button));
+      button.highlight(false);
+    }
+
     #[unsafe(method(chosen:))]
     fn chosen(&self, sender: Option<&AnyObject>) {
       let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) else { return };
       let Some(tray) = self.tray() else { return };
-      let id = tray.0.ids.borrow().get(item.tag() as usize).cloned();
-      if let Some(id) = id {
-        tray.0.state.chosen(&tray, &id);
-      }
+      tray.0.state.chosen(&tray, item.tag() as usize);
     }
   }
 );
@@ -155,6 +202,7 @@ impl Tray {
     tooltip: &str,
   ) -> Self {
     let menu = NSMenu::new(mtm);
+    menu.setAppearance(NSApplication::sharedApplication(mtm).appearance().as_deref());
     menu.setAutoenablesItems(false);
     let delegate = Delegate::new(mtm);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -164,11 +212,12 @@ impl Tray {
       menu,
       delegate,
       image: RefCell::new(image(&icon)),
-      ids: RefCell::default(),
+      title: RefCell::default(),
       state: State::default(),
     };
     let tray = Self(Rc::new(inner));
     *tray.0.delegate.ivars().borrow_mut() = Rc::downgrade(&tray.0);
+    TRAYS.with_borrow_mut(|all| all.push(Rc::downgrade(&tray.0)));
     tray.show_icon();
     tray.set_tooltip(tooltip);
     tray
@@ -195,17 +244,59 @@ impl Tray {
     }
   }
 
-  pub fn set_menu(&self, menu: &Menu) {
-    if !self.0.state.hold(menu) {
-      self.build(menu);
+  pub fn set_title(&self, title: &str) {
+    *self.0.title.borrow_mut() = title.into();
+    let Some(button) = self.0.item.as_ref().and_then(|i| i.button(self.0.mtm)) else { return };
+    // Digits of one width: a countdown doesn't move the items to its left each second.
+    let size = NSFont::menuBarFontOfSize(0.0).pointSize();
+    // SAFETY: a static of the AppKit framework.
+    let font = NSFont::monospacedDigitSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular });
+    button.setFont(Some(&font));
+    button.setTitle(&NSString::from_str(title));
+    // `ImageLeading` is macOS 13's; the menu bar runs left to right.
+    let at = if title.is_empty() {
+      NSCellImagePosition::ImageOnly
+    } else {
+      NSCellImagePosition::ImageLeft
+    };
+
+    button.setImagePosition(at);
+  }
+
+  /// A left click goes to the app from now on: the item has no menu of its own, its button
+  /// acts on a click of either button ([Delegate::clicked]).
+  pub fn clicks(&self) {
+    let Some(item) = &self.0.item else { return };
+    item.setMenu(None);
+    let Some(button) = item.button(self.0.mtm) else { return };
+    // SAFETY: the delegate lives as long as the tray, `clicked:` takes a sender.
+    unsafe {
+      button.setTarget(Some(&self.0.delegate));
+      button.setAction(Some(sel!(clicked:)));
+    }
+
+    // On the release: a menu tracked from a press's action takes its release, and the button,
+    // still tracking that press, the next one.
+    button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
+  }
+
+  /// The status item's frame in screen points: its button's window, the menu bar's height.
+  pub fn frame(&self) -> Option<Rect> {
+    let window = self.0.item.as_ref()?.button(self.0.mtm)?.window()?;
+    Some(to_points(self.0.mtm, window.frame()))
+  }
+
+  pub fn set_menu(&self, menu: &Menu<usize>) {
+    match self.0.state.set_menu(menu, true) {
+      Set::Build => self.build(menu),
+      Set::Update => update(&self.0.menu, &menu.items),
+      Set::Wait => {}
     }
   }
 
-  fn build(&self, menu: &Menu) {
-    let mut ids = Vec::new();
+  fn build(&self, menu: &Menu<usize>) {
     self.0.menu.removeAllItems();
-    fill(self.0.mtm, &self.0.menu, &menu.items, &self.0.delegate, &mut ids);
-    *self.0.ids.borrow_mut() = ids;
+    fill(self.0.mtm, &self.0.menu, &menu.items, &chooses(&self.0.delegate));
   }
 
   pub fn state(&self) -> &State {
@@ -221,6 +312,17 @@ impl Tray {
           continue;
         }
 
+        // Below macOS 14 a header is the one item with no action and no submenu ([fill]).
+        let header = match objc2::available!(macos = 14.0) {
+          true => item.isSectionHeader(),
+          false => item.action().is_none() && item.submenu().is_none(),
+        };
+
+        if header {
+          out.push(format!("{pad}{}||off|disabled|header", item.title()));
+          continue;
+        }
+
         let key = item.keyEquivalent().to_string();
         let mods = item.keyEquivalentModifierMask();
         let held = [
@@ -233,7 +335,9 @@ impl Tray {
           held.iter().filter(|(m, _)| !key.is_empty() && mods.contains(*m)).map(|m| m.1).collect();
         let on = if item.state() == NSControlStateValueOn { "on" } else { "off" };
         let enabled = if item.isEnabled() { "enabled" } else { "disabled" };
-        out.push(format!("{pad}{}|{held}{key}|{on}|{enabled}", item.title()));
+        let icon = item.image().map(|i| i.size());
+        let icon = icon.map(|s| format!("|icon {}x{}", s.width, s.height)).unwrap_or_default();
+        out.push(format!("{pad}{}|{held}{key}|{on}|{enabled}{icon}", item.title()));
         if let Some(sub) = item.submenu() {
           walk(&sub, depth + 1, out);
         }
@@ -243,6 +347,11 @@ impl Tray {
     let image = self.0.image.borrow();
     let (size, template) = (image.size(), image.isTemplate());
     let mut out = vec![format!("icon {}x{} template={template}", size.width, size.height)];
+    let title = self.0.title.borrow();
+    if !title.is_empty() {
+      out[0] += &format!(" title={title}");
+    }
+
     walk(&self.0.menu, 0, &mut out);
     out
   }
@@ -253,13 +362,13 @@ impl Tray {
     let _: () = unsafe { msg_send![delegate, menuWillOpen: menu] };
   }
 
-  /// `menuDidClose:`, then the main queue's work it left (the menu set meanwhile).
+  /// `menuDidClose:`, then the main queue's work it left (`on_close`, the menu set meanwhile).
   pub fn closing(&self) {
     let _: () = unsafe { msg_send![&*self.0.delegate, menuDidClose: &*self.0.menu] };
     // SAFETY: a static of the CoreFoundation framework.
     let mode = unsafe { objc2_core_foundation::kCFRunLoopDefaultMode };
     for _ in 0..50 {
-      if !self.0.state.waiting() {
+      if !self.0.state.is_open() {
         break;
       }
 
@@ -277,96 +386,6 @@ impl Tray {
 
     menu.performActionForItemAtIndex(*last as isize);
   }
-}
-
-/// Adds `items` to `menu`; the chosen ones send `chosen:` to `target` with their tag, an index
-/// into `ids`.
-fn fill(
-  mtm: MainThreadMarker,
-  menu: &NSMenu,
-  items: &[Item],
-  target: &Delegate,
-  ids: &mut Vec<String>,
-) {
-  for it in items {
-    if it.separator {
-      menu.addItem(&NSMenuItem::separatorItem(mtm));
-      continue;
-    }
-
-    let action = it.submenu.is_none().then_some(sel!(chosen:));
-    let none = (String::new(), NSEventModifierFlags::empty());
-    let (key, mods) = it.key.as_deref().and_then(key_equivalent).unwrap_or(none);
-    // SAFETY: the action is the target's, which lives as long as the tray.
-    let item = unsafe {
-      NSMenuItem::initWithTitle_action_keyEquivalent(
-        NSMenuItem::alloc(mtm),
-        &NSString::from_str(&it.label),
-        action,
-        &NSString::from_str(&key),
-      )
-    };
-    if action.is_some() {
-      let target: &AnyObject = target;
-      unsafe { item.setTarget(Some(target)) };
-      item.setTag(ids.len() as isize);
-      ids.push(it.id.clone());
-    }
-
-    if !key.is_empty() {
-      item.setKeyEquivalentModifierMask(mods);
-    }
-
-    item.setEnabled(it.enabled);
-    item.setState(if it.checked { NSControlStateValueOn } else { NSControlStateValueOff });
-    if let Some(sub) = &it.submenu {
-      let submenu = NSMenu::new(mtm);
-      submenu.setAutoenablesItems(false);
-      fill(mtm, &submenu, &sub.items, target, ids);
-      item.setSubmenu(Some(&submenu));
-    }
-
-    menu.addItem(&item);
-  }
-}
-
-/// A menu item's key equivalent for a shortcut as [Shortcut::parse] spells it: the character
-/// AppKit matches (`NSF1FunctionKey` and the like for keys that type none) and the modifiers.
-fn key_equivalent(text: &str) -> Option<(String, NSEventModifierFlags)> {
-  let s = Shortcut::parse(text).ok()?;
-  let fkey = |n: u32| char::from_u32(n);
-  let c = match s.key {
-    Key::Char(c) => Some(c),
-    Key::Named(k) => match k {
-      NamedKey::Enter => Some('\r'),
-      NamedKey::Tab => Some('\t'),
-      NamedKey::Backspace => Some('\u{8}'),
-      NamedKey::Delete => Some('\u{7f}'),
-      NamedKey::Escape => Some('\u{1b}'),
-      NamedKey::ArrowUp => fkey(0xF700),
-      NamedKey::ArrowDown => fkey(0xF701),
-      NamedKey::ArrowLeft => fkey(0xF702),
-      NamedKey::ArrowRight => fkey(0xF703),
-      NamedKey::Home => fkey(0xF729),
-      NamedKey::End => fkey(0xF72B),
-      NamedKey::PageUp => fkey(0xF72C),
-      NamedKey::PageDown => fkey(0xF72D),
-      k => (1..=20u32)
-        .find(|&n| f_key(n as u8).is_some_and(|f| f.1 == k))
-        .and_then(|n| fkey(0xF703 + n)),
-    },
-  }?;
-  let flags = [
-    (Modifiers::CONTROL, NSEventModifierFlags::Control),
-    (Modifiers::ALT, NSEventModifierFlags::Option),
-    (Modifiers::SHIFT, NSEventModifierFlags::Shift),
-    (Modifiers::META, NSEventModifierFlags::Command),
-  ];
-  let mods = flags
-    .iter()
-    .filter(|(m, _)| s.mods.contains(*m))
-    .fold(NSEventModifierFlags::empty(), |a, f| a | f.1);
-  Some((c.to_string(), mods))
 }
 
 // MARK: Icons
@@ -449,21 +468,4 @@ fn vector(size: f32, d: &str, even_odd: bool) -> Retained<NSImage> {
   });
   // Flipped: the path's y grows downward.
   NSImage::imageWithSize_flipped_drawingHandler(SIZE, true, &draw)
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn key_equivalents() {
-    let cmd = NSEventModifierFlags::Command;
-    assert_eq!(key_equivalent("cmd+comma"), Some((",".into(), cmd)));
-    assert_eq!(key_equivalent("cmd+q"), Some(("q".into(), cmd)));
-    let all = NSEventModifierFlags::Control | NSEventModifierFlags::Shift | cmd;
-    assert_eq!(key_equivalent("ctrl+shift+cmd+F2"), Some(("\u{F705}".into(), all)));
-    assert_eq!(key_equivalent("option+left").map(|k| k.0), Some("\u{F702}".into()));
-    assert_eq!(key_equivalent("right_option"), None, "no modifier alone");
-    assert_eq!(key_equivalent("cmd+nope"), None);
-  }
 }

@@ -1,0 +1,314 @@
+# nimbo's own strings in Ukrainian, as macOS names them (`make i18n` merges the code's changes).
+# MIT License, as nimbo.
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: \n"
+"Language-Team: none\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#. Translators: the menu bar's menus.
+msgid "File"
+msgstr "Файл"
+
+msgid "Edit"
+msgstr "Редагування"
+
+msgid "View"
+msgstr "Перегляд"
+
+msgid "Window"
+msgstr "Вікно"
+
+msgid "Help"
+msgstr "Довідка"
+
+msgid "Preferences"
+msgstr "Налаштування"
+
+msgid "Settings…"
+msgstr "Параметри…"
+
+#, rust-format
+msgid "About {name}"
+msgstr "Про {name}"
+
+msgid "Services"
+msgstr "Послуги"
+
+#, rust-format
+msgid "Hide {name}"
+msgstr "Сховати {name}"
+
+msgid "Hide Others"
+msgstr "Сховати інші"
+
+msgid "Show All"
+msgstr "Показати всі"
+
+#, rust-format
+msgid "Quit {name}"
+msgstr "Завершити {name}"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Вихід"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Вийти"
+
+msgid "Close Window"
+msgstr "Закрити вікно"
+
+msgid "Undo"
+msgstr "Відмінити"
+
+msgid "Redo"
+msgstr "Повторити"
+
+msgid "Cut"
+msgstr "Вирізати"
+
+msgid "Copy"
+msgstr "Скопіювати"
+
+msgid "Paste"
+msgstr "Вставити"
+
+msgid "Select All"
+msgstr "Вибрати все"
+
+msgid "Enter Full Screen"
+msgstr "Увімкнути повноекранний режим"
+
+msgid "Minimize"
+msgstr "Згорнути"
+
+msgid "Zoom"
+msgstr "Масштабувати"
+
+msgid "Bring All to Front"
+msgstr "Усі на передній план"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} нове сповіщення"
+msgstr[1] "{n} нові сповіщення"
+msgstr[2] "{n} нових сповіщень"
+
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "зараз"
+
+msgid "yesterday"
+msgstr "учора"
+
+msgid "tomorrow"
+msgstr "завтра"
+
+msgid "last week"
+msgstr "минулого тижня"
+
+msgid "next week"
+msgstr "наступного тижня"
+
+msgid "last month"
+msgstr "минулого місяця"
+
+msgid "next month"
+msgstr "наступного місяця"
+
+msgid "last year"
+msgstr "минулого року"
+
+msgid "next year"
+msgstr "наступного року"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "{n} секунду тому"
+msgstr[1] "{n} секунди тому"
+msgstr[2] "{n} секунд тому"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "через {n} секунду"
+msgstr[1] "через {n} секунди"
+msgstr[2] "через {n} секунд"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} хвилину тому"
+msgstr[1] "{n} хвилини тому"
+msgstr[2] "{n} хвилин тому"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "через {n} хвилину"
+msgstr[1] "через {n} хвилини"
+msgstr[2] "через {n} хвилин"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "{n} годину тому"
+msgstr[1] "{n} години тому"
+msgstr[2] "{n} годин тому"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "через {n} годину"
+msgstr[1] "через {n} години"
+msgstr[2] "через {n} годин"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} день тому"
+msgstr[1] "{n} дні тому"
+msgstr[2] "{n} днів тому"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "через {n} день"
+msgstr[1] "через {n} дні"
+msgstr[2] "через {n} днів"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} тиждень тому"
+msgstr[1] "{n} тижні тому"
+msgstr[2] "{n} тижнів тому"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "через {n} тиждень"
+msgstr[1] "через {n} тижні"
+msgstr[2] "через {n} тижнів"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} місяць тому"
+msgstr[1] "{n} місяці тому"
+msgstr[2] "{n} місяців тому"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "через {n} місяць"
+msgstr[1] "через {n} місяці"
+msgstr[2] "через {n} місяців"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} рік тому"
+msgstr[1] "{n} роки тому"
+msgstr[2] "{n} років тому"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "через {n} рік"
+msgstr[1] "через {n} роки"
+msgstr[2] "через {n} років"
+
+msgid "Emoji & Symbols"
+msgstr "Емодзі та символи"
+
+msgid "No Guesses Found"
+msgstr "Не знайдено варіантів"
+
+msgid "Ignore Spelling"
+msgstr "Ігнорувати правопис"
+
+msgid "Learn Spelling"
+msgstr "Запамʼятати правопис"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Cancel"
+msgstr "Скасувати"
+
+msgid "Settings"
+msgstr "Параметри"
+
+msgid "Appearance"
+msgstr "Вигляд"
+
+msgid "Options"
+msgstr "Опції"
+
+msgid "Info"
+msgstr "Інфо"
+
+msgid "Warning"
+msgstr "Попередження"
+
+msgid "Reset"
+msgstr "Скинути"
+
+msgid "Delete"
+msgstr "Видалити"
+
+msgid "Folder"
+msgstr "Папка"
+
+msgid "Document"
+msgstr "Документ"
+
+msgid "Open"
+msgstr "Відкрити"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Search"
+msgstr "Пошук"
+
+msgid "Play"
+msgstr "Відтворити"
+
+msgid "Clear"
+msgstr "Очистити"
+
+msgid "Download"
+msgstr "Завантажити"
+
+msgid "History"
+msgstr "Історія"
+
+msgid "Stop"
+msgstr "Зупинити"
+
+msgid "Dictate"
+msgstr "Диктувати"
+
+msgid "Sidebar"
+msgstr "Бічна панель"
+
+msgid "Close"
+msgstr "Закрити"
+
+msgid "Accessibility"
+msgstr "Доступність"

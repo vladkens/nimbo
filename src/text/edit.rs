@@ -4,9 +4,9 @@
 //! head, byte offsets on grapheme cluster boundaries), caret moves by character, word, line,
 //! page and document, inserts and deletes, the clipboard through the [Clipboard] seam, undo and
 //! redo that group a typing run into one step, and an input method's marked text. Moves by
-//! visual line ask [Lines]: a text field's laid-out text ([crate::ui::TextLayout]) implements
-//! it, [Mono] counts columns. Grapheme cluster boundaries are here too, which the layout breaks
-//! words at; the UTF-16 helpers translate the ranges input methods speak in.
+//! visual line ask [Lines]: a text field's laid-out text implements it, [Mono] counts columns.
+//! Grapheme cluster boundaries are here too, which the layout breaks words at; the UTF-16
+//! helpers translate the ranges input methods speak in.
 //!
 //! The buffer's line break is `\n`: inserted `\r\n` and `\r` become `\n`, and a single-line
 //! editor turns line breaks into spaces.
@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 use crate::app::Clipboard;
-use crate::keys::{Command, Delete, Move};
+use crate::keys::{Command, Delete, Extent, Move};
 
 // MARK: Graphemes
 
@@ -77,6 +77,13 @@ pub fn is_boundary(s: &str, i: usize) -> bool {
 fn boundary(s: &str, i: usize, run: impl FnOnce() -> usize) -> bool {
   if i == 0 || i >= s.len() {
     return i <= s.len();
+  }
+
+  // Between two ASCII characters only `\r\n` holds together: what the rules below join is
+  // not ASCII. A long plain text is walked at this pace.
+  let (a, b) = (s.as_bytes()[i - 1], s.as_bytes()[i]);
+  if a.is_ascii() && b.is_ascii() {
+    return (a, b) != (b'\r', b'\n');
   }
 
   if !s.is_char_boundary(i) {
@@ -446,6 +453,7 @@ pub struct Editor {
 
 impl Editor {
   /// A single-line editor with the caret at the end.
+  #[cfg(test)]
   pub fn new(text: &str) -> Self {
     let mut ed = Self::default();
     ed.set_text(text);
@@ -453,6 +461,7 @@ impl Editor {
   }
 
   /// A multi-line editor with the caret at the end.
+  #[cfg(test)]
   pub fn multiline(text: &str) -> Self {
     let mut ed = Self { multiline: true, ..Self::default() };
     ed.set_text(text);
@@ -468,6 +477,7 @@ impl Editor {
   }
 
   /// The caret: the selection's head.
+  #[cfg(test)]
   pub fn caret(&self) -> usize {
     self.sel.head
   }
@@ -496,10 +506,12 @@ impl Editor {
     self.select(Sel::new(0, self.text.len()));
   }
 
+  #[cfg(test)]
   pub fn can_undo(&self) -> bool {
     !self.undo.is_empty()
   }
 
+  #[cfg(test)]
   pub fn can_redo(&self) -> bool {
     !self.redo.is_empty()
   }
@@ -508,10 +520,11 @@ impl Editor {
 
   /// Moves the caret, extending the selection when `select`. Without it a selection collapses:
   /// Left and Up to its start, Right and Down to its end, word and line moves go from there.
-  pub fn move_by(&mut self, m: Move, select: bool, l: &dyn Lines) {
+  pub fn move_by(&mut self, m: Move, select: Extent, l: &dyn Lines) {
     self.unmark();
     let s = &self.text;
     let r = self.sel.range();
+    let select = select == Extent::Selection;
     let collapse = !select && !self.sel.is_empty();
     let back = matches!(
       m,
@@ -629,7 +642,7 @@ impl Editor {
       return false;
     }
 
-    cb.write(self.selected());
+    cb.write(self.selected().into());
     true
   }
 
@@ -692,6 +705,7 @@ impl Editor {
       (None, Some(r)) => r,
       (None, None) => self.sel.range(),
     };
+
     // Char boundaries only: marked text may start or end inside a cluster (a combining mark or
     // ZWJ after it), and snapping back would leave part of it in place, duplicated.
     let (t, end) = (&self.text, r.end.max(r.start));
@@ -702,6 +716,7 @@ impl Editor {
       before: self.sel,
     });
     m.range.end = m.range.end + s.len() - r.len();
+
     // `sel` is within `s`, which lands at the start of what it replaces.
     let start = r.start;
     self.text.replace_range(r, &s);
@@ -819,6 +834,7 @@ impl Editor {
     self.sel = after;
     self.goal = None;
     self.redo.clear();
+
     if let Some(last) = self.undo.last_mut()
       && run.is_some()
       && run == self.run
@@ -845,6 +861,7 @@ impl Editor {
         return;
       }
     }
+
     self.undo.push(Step { at: r.start, removed, inserted: s.to_owned(), before, after });
     self.run = run;
   }
@@ -911,40 +928,10 @@ pub fn range_from_utf16(s: &str, r: Range<usize>) -> Range<usize> {
   from_utf16(s, r.start)..from_utf16(s, r.end)
 }
 
-/// [from_utf16] for a shaper's many lookups (CoreText's and DirectWrite's string indices): a
-/// table of the byte offsets by UTF-16 offset, none for ASCII, where the two are the same.
-pub struct Utf16Bytes<'a> {
-  s: &'a str,
-  bytes: Vec<u32>,
-}
-
-impl<'a> Utf16Bytes<'a> {
-  pub fn new(s: &'a str) -> Self {
-    let bytes = match s.is_ascii() {
-      true => Vec::new(),
-      false => s
-        .char_indices()
-        .flat_map(|(i, c)| std::iter::repeat_n(i as u32, c.len_utf16()))
-        .chain([s.len() as u32])
-        .collect(),
-    };
-
-    Self { s, bytes }
-  }
-
-  /// The byte offset of UTF-16 offset `u`, as [from_utf16] gives it.
-  pub fn at(&self, u: usize) -> u32 {
-    match self.bytes.is_empty() {
-      true => u.min(self.s.len()) as u32,
-      false => self.bytes.get(u).copied().unwrap_or(self.s.len() as u32),
-    }
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::app::MemClipboard;
+  use crate::clipboard::MemClipboard;
 
   /// Cluster boundaries of `s` from the start.
   fn clusters(s: &str) -> Vec<&str> {
@@ -1070,7 +1057,7 @@ mod tests {
   }
 
   fn mv(e: &mut Editor, m: Move, select: bool) -> usize {
-    e.move_by(m, select, &Mono::PLAIN);
+    e.move_by(m, Extent::by(select), &Mono::PLAIN);
     e.caret()
   }
 
@@ -1084,6 +1071,7 @@ mod tests {
     assert_eq!(mv(&mut e, Move::Right, false), 11); // over the line break
     assert_eq!(mv(&mut e, Move::WordRight, false), 17);
     assert_eq!(mv(&mut e, Move::WordRight, false), 21);
+
     assert_eq!(mv(&mut e, Move::ParagraphStart, false), 11);
     assert_eq!(mv(&mut e, Move::Left, false), 10);
     assert_eq!(mv(&mut e, Move::DocEnd, false), 21);
@@ -1100,10 +1088,12 @@ mod tests {
     mv(&mut e, Move::Left, true);
     mv(&mut e, Move::Left, true);
     assert_eq!(e.selected(), "wor");
+
     // Past the anchor the selection flips.
     mv(&mut e, Move::WordLeft, true);
     mv(&mut e, Move::WordLeft, true);
     assert_eq!((e.sel(), e.selected()), (Sel::new(6, 0), "hello "));
+
     // Without Shift: Left goes to the start, Right to the end.
     let mut c = e.clone();
     assert_eq!((mv(&mut c, Move::Left, false), c.sel().is_empty()), (0, true));
@@ -1121,15 +1111,18 @@ mod tests {
     assert_eq!(mv(&mut e, Move::Down, false), 20); // column 7 again
     assert_eq!(mv(&mut e, Move::Up, false), 12);
     assert_eq!(mv(&mut e, Move::Up, false), 7);
+
     // Past the first line: the start; past the last: the end.
     assert_eq!(mv(&mut e, Move::Up, false), 0);
     assert_eq!(mv(&mut e, Move::DocEnd, false), 24);
     assert_eq!(mv(&mut e, Move::Down, false), 24);
+
     // Another move forgets the goal.
     e.select(Sel::caret(1));
     mv(&mut e, Move::Down, false);
     mv(&mut e, Move::Right, false);
     assert_eq!(mv(&mut e, Move::Down, false), 15);
+
     // Up with a selection starts from its start; Shift-Down extends.
     e.select(Sel::new(16, 12));
     assert_eq!(mv(&mut e, Move::Up, false), 2);
@@ -1142,31 +1135,34 @@ mod tests {
     let l = Mono { cols: 4, page: 2 };
     let mut e = ed("abcdefghij\nkl", 1);
     let down = |e: &mut Editor| {
-      e.move_by(Move::Down, false, &l);
+      e.move_by(Move::Down, Extent::Caret, &l);
       e.caret()
     };
     assert_eq!(down(&mut e), 5);
     assert_eq!(down(&mut e), 9);
     assert_eq!(down(&mut e), 12);
+
     // Line ends at a wrap stay on their line; Line Start goes to the visual start.
     e.select(Sel::caret(5));
-    e.move_by(Move::LineEnd, false, &l);
+    e.move_by(Move::LineEnd, Extent::Caret, &l);
     assert_eq!(e.caret(), 7);
-    e.move_by(Move::LineStart, false, &l);
+    e.move_by(Move::LineStart, Extent::Caret, &l);
     assert_eq!(e.caret(), 4);
+
     // A column past a wrapped line's end lands before the wrap.
     e.select(Sel::caret(13));
-    e.move_by(Move::Up, false, &l);
+    e.move_by(Move::Up, Extent::Caret, &l);
     assert_eq!(e.caret(), 10);
     e.select(Sel::caret(3));
-    e.move_by(Move::LineEnd, false, &l);
-    e.move_by(Move::Down, false, &l);
+    e.move_by(Move::LineEnd, Extent::Caret, &l);
+    e.move_by(Move::Down, Extent::Caret, &l);
     assert_eq!(e.caret(), 7);
+
     // A page is two lines.
     e.select(Sel::caret(0));
-    e.move_by(Move::PageDown, false, &l);
+    e.move_by(Move::PageDown, Extent::Caret, &l);
     assert_eq!(e.caret(), 8);
-    e.move_by(Move::PageUp, true, &l);
+    e.move_by(Move::PageUp, Extent::Selection, &l);
     assert_eq!(e.sel(), Sel::new(8, 0));
   }
 
@@ -1192,6 +1188,7 @@ mod tests {
     let mut e = ed("one two👍🏽\nthree", 15);
     assert!(e.delete(Delete::Backward, &l));
     assert_eq!(e.text(), "one two\nthree");
+
     e.select(Sel::caret(7));
     e.delete(Delete::WordBackward, &l);
     assert_eq!((e.text(), e.caret()), ("one \nthree", 4));
@@ -1202,6 +1199,7 @@ mod tests {
     e.delete(Delete::ToLineStart, &l);
     assert_eq!((e.text(), e.caret()), ("", 0));
     assert!(!e.delete(Delete::Backward, &l) && !e.delete(Delete::Forward, &l));
+
     // A selection goes as a whole, whatever the delete.
     let mut e = ed("abcdef", 0);
     e.select(Sel::new(1, 3));
@@ -1219,14 +1217,15 @@ mod tests {
       e.insert(c);
     }
 
-    e.move_by(Move::Left, false, &l);
+    e.move_by(Move::Left, Extent::Caret, &l);
     e.insert("!");
-    e.move_by(Move::DocEnd, false, &l);
+    e.move_by(Move::DocEnd, Extent::Caret, &l);
     for _ in 0..3 {
       e.delete(Delete::Backward, &l);
     }
 
     assert_eq!(e.text(), "hel");
+
     // The three backspaces, the "!", then the whole "hello".
     assert!(e.undo());
     assert_eq!((e.text(), e.caret()), ("hell!o", 6));
@@ -1237,9 +1236,11 @@ mod tests {
     assert!(!e.undo());
     assert!(e.redo() && e.redo());
     assert_eq!((e.text(), e.caret()), ("hell!o", 5));
+
     // A new edit drops what could be redone.
     e.insert("x");
     assert!(!e.can_redo());
+
     // Typing over a selection: undo brings it back, selected.
     let mut e = Editor::new("one two");
     e.select(Sel::new(4, 7));
@@ -1247,6 +1248,7 @@ mod tests {
     e.insert("en");
     assert!(e.undo());
     assert_eq!((e.text(), e.sel()), ("one two", Sel::new(4, 7)));
+
     // Forward deletes group too.
     let mut e = ed("abcd", 0);
     e.delete(Delete::Forward, &l);
@@ -1262,18 +1264,20 @@ mod tests {
     assert!(!e.apply(Command::Copy, &l, &mut cb));
     assert!(e.apply(Command::SelectAll, &l, &mut cb));
     assert!(e.apply(Command::Copy, &l, &mut cb));
-    assert_eq!(cb.0.as_deref(), Some("Hello"));
+    assert_eq!(cb.0.text.as_deref(), Some("Hello"));
     assert!(e.apply(Command::Cut, &l, &mut cb));
     assert_eq!(e.text(), "");
     e.apply(Command::Paste, &l, &mut cb);
     e.apply(Command::Paste, &l, &mut cb);
     assert_eq!(e.text(), "HelloHello");
+
     // Each paste is its own step.
     e.apply(Command::Undo, &l, &mut cb);
     assert_eq!(e.text(), "Hello");
-    e.apply(Command::Move(Move::WordLeft, true), &l, &mut cb);
+    e.apply(Command::Move(Move::WordLeft, Extent::Selection), &l, &mut cb);
     e.apply(Command::Delete(Delete::Backward), &l, &mut cb);
     assert_eq!(e.text(), "");
+
     // Single-line editors leave Enter and Tab to the app; multi-line ones type them.
     assert!(!e.apply(Command::InsertNewline, &l, &mut cb));
     assert!(!e.apply(Command::Cancel, &l, &mut cb));
@@ -1300,6 +1304,7 @@ mod tests {
   #[test]
   fn marked_text_commits_as_one_undo_step() {
     let mut e = Editor::new("ab");
+
     // Composing: each mark replaces the last; the selection is inside it.
     e.set_marked("n", 1..1, None);
     e.set_marked("ni", 2..2, None);
@@ -1308,11 +1313,13 @@ mod tests {
     assert_eq!((e.text(), e.marked(), e.sel()), ("abにほ", Some(2..8), Sel::new(2, 8)));
     e.commit("日本", None);
     assert_eq!((e.text(), e.marked(), e.caret()), ("ab日本", None, 8));
+
     // One step back to before marking.
     assert!(e.undo());
     assert_eq!((e.text(), e.sel()), ("ab", Sel::caret(2)));
     assert!(e.redo());
     assert_eq!(e.text(), "ab日本");
+
     // Marking over a selection replaces it; an empty mark cancels, the selection gone.
     e.select(Sel::new(0, 2));
     e.set_marked("x", 1..1, None);
@@ -1321,11 +1328,13 @@ mod tests {
     assert_eq!((e.text(), e.marked()), ("日本", None));
     e.undo();
     assert_eq!(e.text(), "ab日本");
+
     // Any edit or move first keeps the marked text as typed.
     e.select(Sel::caret(e.text().len()));
     e.set_marked("q", 1..1, None);
-    e.move_by(Move::DocStart, false, &Mono::PLAIN);
+    e.move_by(Move::DocStart, Extent::Caret, &Mono::PLAIN);
     assert_eq!((e.text(), e.marked(), e.caret()), ("ab日本q", None, 0));
+
     // A replacement range outside the marked text: commit it, then replace.
     e.select(Sel::caret(e.text().len()));
     e.set_marked("z", 1..1, None);
@@ -1354,12 +1363,14 @@ mod tests {
     assert_eq!(e.caret(), 11);
     assert!(e.delete(Delete::Backward, &Mono::PLAIN));
     assert_eq!(e.text(), "");
+
     // So does a commit.
     let mut e = Editor::new("👩👩");
     e.select(Sel::caret(4));
     e.set_marked("\u{200d}", 3..3, None);
     e.commit("\u{200d}", None);
     assert_eq!(e.caret(), 11);
+
     // A delete that makes a flag of two indicators.
     let mut e = Editor::new("🇺x🇸");
     e.select(Sel::caret(5));
@@ -1383,7 +1394,7 @@ mod tests {
     let mut e = Editor::new("");
     e.set_marked("abc", 0..2, None);
     assert!(e.cut(&mut cb));
-    assert_eq!((e.text(), cb.0.as_deref()), ("c", Some("ab")));
+    assert_eq!((e.text(), cb.0.text.as_deref()), ("c", Some("ab")));
   }
 
   #[test]
@@ -1419,6 +1430,7 @@ mod tests {
     assert_eq!((e.text(), e.marked()), ("e\u{301}\u{302}", Some(1..5)));
     e.commit("\u{302}", None);
     assert_eq!((e.text(), e.caret()), ("e\u{302}", 3));
+
     // Marked text ending in ZWJ joins the emoji after it.
     let mut e = Editor::new("👩");
     e.select(Sel::caret(0));
@@ -1442,13 +1454,6 @@ mod tests {
     assert_eq!((from_utf16(s, 3), to_utf16(s, 2), from_utf16(s, 99)), (3, 1, 12));
     assert_eq!(range_to_utf16(s, 3..11), 2..6);
     assert_eq!(range_from_utf16(s, 2..6), 3..11);
-    let table = Utf16Bytes::new(s);
-    for u in 0..9 {
-      assert_eq!(table.at(u), from_utf16(s, u) as u32, "{u}");
-    }
-
-    let ascii = Utf16Bytes::new("ab");
-    assert_eq!((ascii.at(1), ascii.at(2), ascii.at(99), Utf16Bytes::new("").at(1)), (1, 2, 2, 0));
   }
 
   #[test]

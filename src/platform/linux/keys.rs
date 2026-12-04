@@ -6,9 +6,8 @@
 //! Ctrl or Super, a non-Latin layout's character is a Latin one's, so shortcuts work on a Russian
 //! layout.
 
-use keyboard_types::{Code, Modifiers, NamedKey};
-
 use crate::keys::{self, Key, KeyEvent};
+use crate::{Code, Modifiers, NamedKey, platform};
 
 /// GdkModifierType: Shift, Control, Mod1 (Alt), Mod4 and the virtual Super (the Super keys).
 const SHIFT: u32 = 1;
@@ -167,14 +166,72 @@ pub fn code(key: u32) -> Code {
     126 => Code::MetaRight,
     127 => Code::ContextMenu,
     183..=190 => keys::f_key((key - 170) as u8).map_or(Code::Unidentified, |f| f.0),
-    _ => crate::platform::scan_code(key.try_into().unwrap_or(0)),
+    _ => platform::scan_code(key.try_into().unwrap_or(0)),
   }
+}
+
+/// The evdev code of the key at `place`.
+pub(super) fn evdev(place: Code) -> Option<u32> {
+  (1..256).find(|&k| code(k) == place)
+}
+
+/// The xkb keysym name of `key` (`xkbcommon-keysyms.h` without `XKB_KEY_`): a letter or digit
+/// itself, `space`, `minus`, `Return`, `Page_Up`, `F12`.
+pub fn keysym(key: Key) -> Option<String> {
+  let name = match key {
+    Key::Char(c) if c.is_ascii_alphanumeric() => return Some(c.to_ascii_lowercase().to_string()),
+    Key::Char(c) => match c {
+      ' ' => "space",
+      '-' => "minus",
+      '=' => "equal",
+      '[' => "bracketleft",
+      ']' => "bracketright",
+      '\\' => "backslash",
+      ';' => "semicolon",
+      '\'' => "apostrophe",
+      ',' => "comma",
+      '.' => "period",
+      '/' => "slash",
+      '`' => "grave",
+      _ => return None,
+    },
+    Key::Named(k) => match k {
+      NamedKey::Enter => "Return",
+      NamedKey::Tab => "Tab",
+      NamedKey::Backspace => "BackSpace",
+      NamedKey::Delete => "Delete",
+      NamedKey::Escape => "Escape",
+      NamedKey::ArrowUp => "Up",
+      NamedKey::ArrowDown => "Down",
+      NamedKey::ArrowLeft => "Left",
+      NamedKey::ArrowRight => "Right",
+      NamedKey::Home => "Home",
+      NamedKey::End => "End",
+      NamedKey::PageUp => "Page_Up",
+      NamedKey::PageDown => "Page_Down",
+      NamedKey::Insert => "Insert",
+      k => {
+        let name = k.to_string();
+        let f = name.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
+        return f.then_some(name);
+      }
+    },
+  };
+
+  Some(name.into())
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::keys::{Command, Delete, Move};
+
+  #[test]
+  fn keysym_names() {
+    assert_eq!(keysym(Key::Char('K')).as_deref(), Some("k"));
+    assert_eq!(keysym(Key::Named(NamedKey::Backspace)).as_deref(), Some("BackSpace"));
+    assert_eq!(keysym(Key::Char('!')), None);
+  }
+  use crate::keys::{Command, Delete, Extent, Move, Shortcut};
 
   const A: Code = Code::KeyA;
   const C: Code = Code::KeyC;
@@ -194,16 +251,19 @@ mod tests {
     assert_eq!((k.key, k.text, k.mods), (Key::Char('A'), Some('A'), Modifiers::SHIFT));
     let k = key(0xff51, Code::ArrowLeft, Modifiers::SHIFT);
     assert_eq!((k.key, k.text), (LEFT, None));
-    assert_eq!(keys::pc(&k), Some(Command::Move(Move::Left, true)));
+    assert_eq!(keys::Os::Linux.command(&k), Some(Command::Move(Move::Left, Extent::Selection)));
 
     // Ctrl is the command modifier: Ctrl-C is "cmd+c", and types nothing.
     let k = key('c' as u32, C, CTRL);
-    assert!(k.is("cmd+c") && k.text.is_none(), "{k:?}");
+    assert!(k.is(Shortcut::char('c').cmd()) && k.text.is_none(), "{k:?}");
     let k = key(0xff08, Code::Backspace, CTRL);
-    assert_eq!(keys::pc(&k), Some(Command::Delete(Delete::WordBackward)));
+    assert_eq!(keys::Os::Linux.command(&k), Some(Command::Delete(Delete::WordBackward)));
     // Super is `ctrl`: no command, no text.
     let k = key('c' as u32, C, Modifiers::META);
-    assert!(k.is("ctrl+c") && !k.is("cmd+c") && k.text.is_none(), "{k:?}");
+    assert!(
+      k.is(Shortcut::char('c').ctrl()) && !k.is(Shortcut::char('c').cmd()) && k.text.is_none(),
+      "{k:?}"
+    );
   }
 
   #[test]
@@ -212,9 +272,9 @@ mod tests {
     let es = |mods, latin: Option<char>| key_event(0x6d3, Some('с'), C, mods, false, || latin);
     let k = es(Modifiers::empty(), Some('c'));
     assert_eq!((k.key, k.text), (Key::Char('с'), Some('с')));
-    assert!(es(CTRL, Some('c')).is("cmd+c"));
+    assert!(es(CTRL, Some('c')).is(Shortcut::char('c').cmd()));
     // No Latin layout: the US one's key at that place.
-    assert!(es(CTRL, None).is("cmd+c"));
+    assert!(es(CTRL, None).is(Shortcut::char('c').cmd()));
   }
 
   #[test]

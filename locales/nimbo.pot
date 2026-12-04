@@ -1,0 +1,163 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the nimbo package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-27 02:08+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Settings…"
+msgstr ""
+
+#. Translators: the menu bar's menus, as macOS names them.
+msgid "File"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Window"
+msgstr ""
+
+msgid "Help"
+msgstr ""
+
+#, rust-format
+msgid "About {name}"
+msgstr ""
+
+msgid "Services"
+msgstr ""
+
+#, rust-format
+msgid "Hide {name}"
+msgstr ""
+
+msgid "Hide Others"
+msgstr ""
+
+msgid "Show All"
+msgstr ""
+
+#, rust-format
+msgid "Quit {name}"
+msgstr ""
+
+msgid "Close Window"
+msgstr ""
+
+msgid "Undo"
+msgstr ""
+
+msgid "Redo"
+msgstr ""
+
+msgid "Cut"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Paste"
+msgstr ""
+
+msgid "Select All"
+msgstr ""
+
+msgid "Enter Full Screen"
+msgstr ""
+
+msgid "Minimize"
+msgstr ""
+
+msgid "Zoom"
+msgstr ""
+
+msgid "Bring All to Front"
+msgstr ""
+
+msgid "Emoji & Symbols"
+msgstr ""
+
+msgid "OK"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Appearance"
+msgstr ""
+
+msgid "Options"
+msgstr ""
+
+msgid "Info"
+msgstr ""
+
+msgid "Warning"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Search"
+msgstr ""
+
+msgid "Play"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Download"
+msgstr ""
+
+msgid "History"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Dictate"
+msgstr ""
+
+msgid "Sidebar"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Accessibility"
+msgstr ""

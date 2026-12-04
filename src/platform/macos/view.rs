@@ -6,58 +6,63 @@
 //! refresh after the last frame at the soonest) and draws its frame there, leaving the display link
 //! paused. While the window is hidden (minimized, covered, on another space) frames wait until it
 //! shows again. Keys nobody used go through `interpretKeyEvents:`, which calls back `insertText:`
-//! and `doCommandBySelector:` (see [crate::keys]); the pointer's cursor follows the runtime's.
+//! and `doCommandBySelector:` (see [crate::keys]); the menu bar's Edit items (`copy:`) run the
+//! command their key would; the pointer's cursor follows the runtime's.
 //!
 //! The view is an `NSTextInputClient`: while a text field that takes input methods has focus
 //! ([Runtime::text_input]), it has an input context, so input methods compose marked text in the
 //! field ([Event::Ime]) and ask where its text is, placing their candidates under the caret;
 //! while they compose, keys go to them first. With no such field the view has no input context
-//! and keys stay plain.
+//! and keys stay plain. Assistive clients see its nodes, not the view itself ([a11y]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use block2::RcBlock;
-use dispatch2::{
-  _dispatch_source_type_timer, DispatchObject, DispatchQueue, DispatchRetained, DispatchSource,
-  DispatchTime, MainThreadBound,
-};
-use keyboard_types::{Modifiers, NamedKey};
+use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
-  AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+  AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+  sel,
 };
 use objc2_app_kit::{
-  NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSTextInputClient,
-  NSTextInputContext, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
-  NSWindowOcclusionState,
+  NSApplication, NSCursor, NSDragOperation, NSDraggingContext, NSDraggingInfo, NSDraggingSession,
+  NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem,
+  NSPasteboardTypeFileURL, NSResponder, NSTextInputClient, NSTextInputContext, NSTrackingArea,
+  NSTrackingAreaOptions, NSView, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
-  NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObject, NSPoint, NSRange,
-  NSRangePointer, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSUInteger,
+  NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObject, NSObjectProtocol,
+  NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger, NSUserDefaults,
+  ns_string,
 };
-use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CALayer, kCAGravityTopLeft};
+use objc2_quartz_core::{CADisplayLink, CALayer, kCAGravityTopLeft};
 
+use super::input::*;
+use super::link::{Link, Wake, refresh};
 use super::surface::Presenter;
-use super::{keyboard, overlay};
-use crate::app::{App, Event, Ime, MouseButton, Phase, Runtime, WHEEL_LINE};
-use crate::keys::{self, Command, Key, KeyEvent};
+use super::{a11y, keyboard, titlebar};
+use crate::Modifiers;
+use crate::app::{App, Event, Ime, Runtime, WHEEL_LINE};
+use crate::keys::{self, Command, KeyEvent};
 use crate::scene::{Point, Rect, Size};
 use crate::shell::Anchor;
 use crate::text::edit::utf16_len;
-use crate::ui::{Cursor, Id, TextInput};
+use crate::ui::{Cursor, Id, TextInput, UiState};
 
-type WeakView = Arc<MainThreadBound<Weak<View>>>;
+mod asks;
+mod drag;
+
+pub(super) type WeakView = Arc<MainThreadBound<Weak<View>>>;
 
 pub struct State {
   rt: Runtime<Box<dyn App>>,
   /// The CPU renderer's frames, presented as the layer's contents.
   presenter: Presenter,
-  link: Retained<CADisplayLink>,
+  link: Link,
   /// The timer wake: one, set again for each new deadline.
   wake: Wake,
 }
@@ -70,6 +75,8 @@ pub struct Ivars {
   /// Timestamp of the last key event offered through `performKeyEquivalent:`, which AppKit
   /// sends again as `keyDown:` when neither we nor the menu used it.
   key_equivalent: Cell<f64>,
+  /// Timestamp of the last of them that waits for the busy runtime ([View::send]).
+  key_waits: Cell<f64>,
   /// When the scheduled timer wake fires, on the runtime's clock.
   timer: Cell<Option<Duration>>,
   /// When the last frame started, on the runtime's clock: a timer frame comes a refresh later at
@@ -80,8 +87,16 @@ pub struct Ivars {
   /// The cursor set while the pointer is in the view; none outside it.
   cursor: Cell<Option<Cursor>>,
   /// The display link was invalidated (the view left its window): a new one starts when it
-  /// moves to a window again.
+  /// moves to a window again ([View::wake]), unless the window closed ([View::close]).
   stopped: Cell<bool>,
+  closed: Cell<bool>,
+  /// The window moved to another screen while the runtime was busy: the link follows at the
+  /// next wake.
+  rescreen: Cell<bool>,
+  /// A wake that came while the runtime was busy up the stack (a nested run loop: a panel, a
+  /// permission prompt, Finder revealing a file), done once it is free ([View::deliver],
+  /// [View::after_frame]).
+  rewake: Cell<bool>,
   /// The buttons pressed in the view and not let go yet, a bit per button number: AppKit sends
   /// each release to the view that got the press, while `pressedMouseButtons` is the mouse's
   /// state now, ahead of the events queued and with presses in other windows.
@@ -96,6 +111,10 @@ pub struct Ivars {
   ime_at: Cell<Option<Rect>>,
   /// An overlay's anchor ([crate::Config::overlay]): a new size goes back to it.
   overlay: Cell<Option<Anchor>>,
+  /// The last secondary press, which pops up the context menu it asks for ([View::show_menu]).
+  press: RefCell<Option<Retained<NSEvent>>>,
+  /// What assistive clients see, from their first query ([a11y]).
+  pub(super) a11y: RefCell<Option<Rc<a11y::Shared>>>,
 }
 
 define_class!(
@@ -115,6 +134,33 @@ define_class!(
     #[unsafe(method(acceptsFirstResponder))]
     fn accepts_first_responder(&self) -> bool {
       true
+    }
+
+    /// AppKit never moves the window from the view: the app says where a press does
+    /// ([View::drag_window]).
+    #[unsafe(method(mouseDownCanMoveWindow))]
+    fn mouse_down_can_move_window(&self) -> bool {
+      false
+    }
+
+    #[unsafe(method(draggingEntered:))]
+    fn dragging_entered(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+      self.drag(info, false)
+    }
+
+    #[unsafe(method(draggingUpdated:))]
+    fn dragging_updated(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+      self.drag(info, false)
+    }
+
+    #[unsafe(method(draggingExited:))]
+    fn dragging_exited(&self, _info: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
+      self.send(Event::DragExit);
+    }
+
+    #[unsafe(method(performDragOperation:))]
+    fn perform_drag(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+      self.drag(info, true) != NSDragOperation::None
     }
 
     #[unsafe(method(acceptsFirstMouse:))]
@@ -143,12 +189,7 @@ define_class!(
     #[unsafe(method(viewDidMoveToWindow))]
     fn did_move_to_window(&self) {
       let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
-      if self.window().is_some() && self.ivars().stopped.replace(false) {
-        let link = self.display_link();
-        if let Some(st) = self.ivars().state.borrow_mut().as_mut() {
-          st.link = link;
-        }
-
+      if self.window().is_some() && self.ivars().stopped.get() {
         self.wake();
       }
     }
@@ -198,9 +239,18 @@ define_class!(
 
     #[unsafe(method(mouseDown:))]
     fn mouse_down(&self, event: &NSEvent) {
+      if self.drag_window(event) {
+        return;
+      }
+
       // A click ends composing: the marked text stays as typed, the input method lets go.
       if self.composing() {
         self.send(Event::Ime(Ime::Unmark));
+      }
+
+      // A Control-click is the secondary click: its press is the context menu's event.
+      if mods(event).contains(Modifiers::CONTROL) {
+        self.ivars().press.replace(Some(event.retain()));
       }
 
       self.button(event, true);
@@ -213,6 +263,7 @@ define_class!(
 
     #[unsafe(method(rightMouseDown:))]
     fn right_mouse_down(&self, event: &NSEvent) {
+      self.ivars().press.replace(Some(event.retain()));
       self.button(event, true);
     }
 
@@ -271,6 +322,45 @@ define_class!(
       }
     }
 
+    /// The menu bar's Edit items ([super::bar]): the command their key runs.
+    #[unsafe(method(undo:))]
+    fn undo(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::Undo);
+    }
+
+    #[unsafe(method(redo:))]
+    fn redo(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::Redo);
+    }
+
+    #[unsafe(method(cut:))]
+    fn cut(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::Cut);
+    }
+
+    #[unsafe(method(copy:))]
+    fn copy(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::Copy);
+    }
+
+    #[unsafe(method(paste:))]
+    fn paste(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::Paste);
+    }
+
+    #[unsafe(method(selectAll:))]
+    fn select_all(&self, _sender: Option<&AnyObject>) {
+      self.menu_command(Command::SelectAll);
+    }
+
+    /// An Edit item is enabled while something focused binds its command ([Runtime::can]); busy
+    /// up the stack, enabled, its command waiting for the runtime ([View::send]).
+    #[unsafe(method(validateMenuItem:))]
+    fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+      let name = item.action().map(|s| s.name().to_str().unwrap_or_default().to_owned());
+      name.as_deref().and_then(Command::from_selector).is_none_or(|cmd| self.can(cmd))
+    }
+
     #[unsafe(method(keyUp:))]
     fn key_up(&self, event: &NSEvent) {
       self.send(Event::KeyUp(KeyEvent { repeat: false, ..key_event(event) }));
@@ -315,25 +405,22 @@ define_class!(
 
     #[unsafe(method(tick:))]
     fn tick(&self, _link: &CADisplayLink) {
-      let pause = {
-        let mut state = self.ivars().state.borrow_mut();
-        let Some(st) = state.as_mut() else { return };
-        let idle = !st.rt.needs_frame() || !self.visible();
-        if idle {
-          // Nothing changed since the last frame: stop until the next event, wake or timer. Hidden:
-          // until the window shows again.
-          st.link.setPaused(true);
-          if self.visible() {
-            self.schedule(st);
-          }
-        }
+      self.on_tick();
+    }
 
-        idle
-      };
-      if !pause {
-        self.render();
-        self.after_frame();
-      }
+    #[unsafe(method_id(accessibilityChildren))]
+    fn accessibility_children(&self) -> Option<Retained<NSArray>> {
+      a11y::children(self)
+    }
+
+    #[unsafe(method_id(accessibilityFocusedUIElement))]
+    fn accessibility_focused(&self) -> Option<Retained<AnyObject>> {
+      a11y::focused(self)
+    }
+
+    #[unsafe(method_id(accessibilityHitTest:))]
+    fn accessibility_hit_test(&self, p: NSPoint) -> Option<Retained<AnyObject>> {
+      a11y::hit_test(self, p).or_else(|| unsafe { msg_send![super(self), accessibilityHitTest: p] })
     }
   }
 
@@ -417,6 +504,21 @@ define_class!(
       at.unwrap_or(NSNotFound as NSUInteger)
     }
   }
+
+  unsafe impl NSObjectProtocol for View {}
+
+  /// The source of the drags out of the view ([drag]): a copy, as Finder makes of a file.
+  unsafe impl NSDraggingSource for View {
+    #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+    fn drag_mask(&self, _: &NSDraggingSession, _: NSDraggingContext) -> NSDragOperation {
+      NSDragOperation::Copy
+    }
+
+    #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+    fn drag_end(&self, _: &NSDraggingSession, _: NSPoint, _: NSDragOperation) {
+      self.drag_ended();
+    }
+  }
 );
 
 impl View {
@@ -434,6 +536,7 @@ impl View {
     layer.setContentsGravity(unsafe { kCAGravityTopLeft });
     view.setLayer(Some(&layer));
     view.setWantsLayer(true);
+    view.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
     let mut presenter = Presenter::new(layer);
     presenter.trace = std::env::var_os("NIMBO_TRACE").is_some();
     presenter.renderer.transparent = overlay.is_some();
@@ -460,7 +563,7 @@ impl View {
       view.addTrackingArea(&area);
     }
 
-    let link = view.display_link();
+    let link = Link::new(&view);
 
     // A wake from any thread hops to the main queue and restarts the display link.
     let weak = view.weak();
@@ -473,6 +576,7 @@ impl View {
         }
       });
     }));
+
     let weak = view.weak();
     let wake = Wake::new(DispatchQueue::main(), move || {
       let mtm = MainThreadMarker::new().unwrap();
@@ -484,12 +588,29 @@ impl View {
     view
   }
 
-  /// A display link calling `tick:`, at up to 120 Hz, on the main run loop in every mode.
-  fn display_link(&self) -> Retained<CADisplayLink> {
-    let link = unsafe { self.displayLinkWithTarget_selector(self, sel!(tick:)) };
-    link.setPreferredFrameRateRange(CAFrameRateRange::new(60.0, 120.0, 120.0));
-    unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
-    link
+  /// A refresh of the display link, either kind: a frame while the runtime needs one, else the
+  /// link pauses. Busy up the stack (a nested run loop), this refresh is skipped and the link
+  /// runs on.
+  pub(super) fn on_tick(&self) {
+    let pause = {
+      let Ok(mut state) = self.ivars().state.try_borrow_mut() else { return };
+      let Some(st) = state.as_mut() else { return };
+      let idle = !st.rt.needs_frame() || !self.visible();
+      if idle {
+        // Nothing changed since the last frame: stop until the next event, wake or timer. Hidden:
+        // until the window shows again.
+        st.link.set_paused(true);
+        if self.visible() {
+          self.schedule(st);
+        }
+      }
+
+      idle
+    };
+    if !pause {
+      self.render();
+      self.after_frame();
+    }
   }
 
   /// Invalidates the display link, which releases the view (its window closed, or it left it).
@@ -500,6 +621,15 @@ impl View {
       st.link.invalidate();
       self.ivars().stopped.set(true);
     }
+
+    a11y::close(self);
+  }
+
+  /// The window closed: its view gets no new display link, though it is in it until the shell
+  /// lets it go.
+  pub fn close(&self) {
+    self.ivars().closed.set(true);
+    self.stop();
   }
 
   /// Runs `f` on the runtime unless a call up the stack has it, then redraws: an app changed
@@ -509,7 +639,7 @@ impl View {
     let st = state.as_mut()?;
     let out = f(&mut st.rt);
     st.rt.redraw();
-    st.link.setPaused(false);
+    st.link.set_paused(false);
     Some(out)
   }
 
@@ -519,6 +649,19 @@ impl View {
     let shown =
       |w: Retained<NSWindow>| w.occlusionState().contains(NSWindowOcclusionState::Visible);
     self.window().is_none_or(shown)
+  }
+
+  /// The window moved to another screen: the display link follows it; busy up the stack, at the
+  /// next wake once the runtime is free.
+  pub fn screen_changed(&self) {
+    match self.ivars().state.try_borrow_mut().as_deref_mut() {
+      Ok(Some(st)) => st.link.screen_changed(),
+      Ok(None) => {}
+      Err(_) => {
+        self.ivars().rescreen.set(true);
+        self.ivars().rewake.set(true);
+      }
+    }
   }
 
   /// The window was shown or hidden: a frame that waited for it draws now.
@@ -542,7 +685,7 @@ impl View {
 
   /// Feeds an event to the runtime and restarts the display link if it needs a frame.
   pub fn send(&self, ev: Event) -> bool {
-    if self.ivars().state.try_borrow_mut().is_err() {
+    if self.busy() {
       // The runtime is busy up the stack (an app changed through `Window::with` fronts another
       // window, and AppKit tells this one it lost the keys): sent once it is done, in order.
       let mut waiting = self.ivars().waiting.borrow_mut();
@@ -578,7 +721,7 @@ impl View {
       let Some(st) = state.as_mut() else { return false };
       let used = st.rt.event(ev);
       match st.rt.needs_frame() {
-        true => st.link.setPaused(false),
+        true => st.link.set_paused(false),
         false => self.schedule(st),
       }
 
@@ -590,30 +733,13 @@ impl View {
       super::shell::quit();
     }
 
-    self.apply_resize();
-    used
-  }
-
-  /// Resizes the window's content to the size the app asked for ([Runtime::take_resize]),
-  /// keeping its top edge where it is, as preferences windows do when their tab changes, or an
-  /// overlay at its anchor on its screen. The
-  /// least content size comes down with it; a fixed window stays fixed for the user. Outside the
-  /// runtime's borrow: the new frame size draws at once ([Self::render]).
-  fn apply_resize(&self) {
-    let want = self.ivars().state.borrow_mut().as_mut().and_then(|st| st.rt.take_resize());
-    let (Some(size), Some(window)) = (want, self.window()) else { return };
-    let old = window.frame();
-    let content = window.contentRectForFrameRect(old);
-    let rect = NSRect::new(content.origin, NSSize::new(size.w as f64, size.h as f64));
-    let mut frame = window.frameRectForContentRect(rect);
-    frame.origin.y = old.origin.y + old.size.height - frame.size.height;
-    let min = window.contentMinSize();
-    let (w, h) = (min.width.min(size.w as f64), min.height.min(size.h as f64));
-    window.setContentMinSize(NSSize::new(w, h));
-    window.setFrame_display(frame, true);
-    if let Some(anchor) = self.ivars().overlay.get() {
-      overlay::place(&window, anchor, false);
+    self.apply_asks();
+    self.begin_drag();
+    if self.ivars().rewake.take() {
+      self.wake();
     }
+
+    used
   }
 
   /// Lets `f` look at the focused text field, as an input method asks; `None` when no field
@@ -640,8 +766,18 @@ impl View {
     st.and_then(|st| st.rt.ui.text_input()).is_some_and(|t| t.marked().is_some())
   }
 
+  /// Whether the runtime is busy up the stack: an event sent now waits ([View::send]).
+  pub(super) fn busy(&self) -> bool {
+    self.ivars().state.try_borrow_mut().is_err()
+  }
+
+  /// Lets `f` look at the view's last frame, unless the runtime is busy up the stack.
+  pub(super) fn with_ui<R>(&self, f: impl FnOnce(&UiState) -> R) -> Option<R> {
+    Some(f(&self.ivars().state.try_borrow().ok()?.as_ref()?.rt.ui))
+  }
+
   /// A rect of the view in screen coordinates (window coordinates without a window).
-  fn to_screen(&self, r: Rect) -> NSRect {
+  pub(super) fn to_screen(&self, r: Rect) -> NSRect {
     let rect =
       NSRect::new(NSPoint::new(r.x as f64, r.y as f64), NSSize::new(r.w as f64, r.h as f64));
     let rect = self.convertRect_toView(rect, None);
@@ -667,7 +803,28 @@ impl View {
     }
 
     self.ivars().key_equivalent.set(event.timestamp());
+    if self.busy() {
+      self.ivars().key_waits.set(event.timestamp());
+    }
+
     self.send(Event::KeyDown(key_event(event)))
+  }
+
+  /// A command from the menu bar, as its key would run it. The view is offered a key equivalent
+  /// first ([View::key_equivalent]): the menu sees one nobody used, or one that waits for the busy
+  /// runtime and runs then, not here as well.
+  fn menu_command(&self, cmd: Command) {
+    let event = NSApplication::sharedApplication(MainThreadMarker::from(self)).currentEvent();
+    let key = event.filter(|e| e.r#type() == NSEventType::KeyDown);
+    if key.is_none_or(|e| e.timestamp() != self.ivars().key_waits.get()) {
+      self.send(Event::Command(cmd));
+    }
+  }
+
+  /// Whether `cmd` has someone to run it ([Runtime::can]); busy up the stack, yes.
+  fn can(&self, cmd: Command) -> bool {
+    let Ok(mut state) = self.ivars().state.try_borrow_mut() else { return true };
+    state.as_mut().is_some_and(|st| st.rt.can(cmd))
   }
 
   /// Lets AppKit's text input turn a key nobody used into text or a command.
@@ -679,22 +836,41 @@ impl View {
   }
 
   /// Shows the runtime's cursor when the pointer is in the view and it isn't the one shown: one
-  /// asked for while the pointer was outside shows as it comes in.
-  fn sync_cursor(&self, st: &State) {
+  /// asked for while the pointer was outside shows as it comes in. A pointer hidden until the
+  /// mouse moves goes to AppKit, which hides it outside the view too.
+  fn sync_cursor(&self, st: &mut State) {
+    if st.rt.take_pointer_hidden() {
+      NSCursor::setHiddenUntilMouseMoves(true);
+    }
+
     let want = st.rt.mouse.map(|_| st.rt.cursor());
     if let Some(c) = cursor_change(self.ivars().cursor.replace(want), want) {
       ns_cursor(c).set();
     }
   }
 
-  fn wake(&self) {
-    if let Some(st) = self.ivars().state.borrow_mut().as_mut() {
-      st.rt.redraw();
-      st.link.setPaused(false);
+  /// Asks for a frame; busy up the stack, once the runtime is free ([Ivars::rewake]). A view
+  /// back in a window after leaving it gets a new display link here, where the state is free.
+  pub(super) fn wake(&self) {
+    match self.ivars().state.try_borrow_mut().as_deref_mut() {
+      Ok(Some(st)) => {
+        let (iv, rescreen) = (self.ivars(), self.ivars().rescreen.take());
+        if iv.stopped.get() && !iv.closed.get() && self.window().is_some() {
+          st.link = Link::new(self);
+          iv.stopped.set(false);
+        } else if rescreen {
+          st.link.screen_changed();
+        }
+
+        st.rt.redraw();
+        st.link.set_paused(false);
+      }
+      Ok(None) => {}
+      Err(_) => self.ivars().rewake.set(true),
     }
   }
 
-  fn weak(&self) -> WeakView {
+  pub(super) fn weak(&self) -> WeakView {
     Arc::new(MainThreadBound::new(Weak::new(self), self.mtm()))
   }
 
@@ -722,10 +898,13 @@ impl View {
     }
 
     let due = {
-      let mut state = self.ivars().state.borrow_mut();
+      let Ok(mut state) = self.ivars().state.try_borrow_mut() else {
+        self.ivars().rewake.set(true);
+        return;
+      };
       let Some(st) = state.as_mut() else { return };
       match st.rt.needs_frame() {
-        true => st.link.isPaused(),
+        true => st.link.is_paused(),
         false => {
           self.schedule(st);
           false
@@ -739,21 +918,49 @@ impl View {
   }
 
   /// After a frame: the display link runs on while the runtime needs frames (animations, drags),
-  /// else it stops at once, not a refresh later, and the view sleeps until the next timer.
-  fn after_frame(&self) {
-    {
-      let mut state = self.ivars().state.borrow_mut();
-      let Some(st) = state.as_mut() else { return };
+  /// else it stops at once, not a refresh later, and the view sleeps until the next timer. A
+  /// toolbar the frame built or dropped changes the title bar ([titlebar::sync]): returns
+  /// whether it did, a frame then asked for.
+  fn after_frame(&self) -> bool {
+    let toolbar = {
+      let Ok(mut state) = self.ivars().state.try_borrow_mut() else { return false };
+      let Some(st) = state.as_mut() else { return false };
       match st.rt.needs_frame() {
-        true => st.link.setPaused(false),
+        true => st.link.set_paused(false),
         false => {
-          st.link.setPaused(true);
+          st.link.set_paused(true);
           self.schedule(st);
         }
       }
+
+      st.rt.titlebar().map(|_| st.rt.toolbar())
+    };
+    // Outside the runtime's borrow: AppKit lays the window out again.
+    let moved = toolbar.zip(self.window()).is_some_and(|(want, w)| titlebar::sync(&w, want));
+    if moved {
+      self.wake();
     }
+
+    a11y::sync(self);
     self.sync_ime();
-    self.apply_resize();
+    self.apply_asks();
+    self.begin_drag();
+    if self.ivars().rewake.take() {
+      self.wake();
+    }
+
+    moved
+  }
+
+  /// Draws the first frame before the window shows and takes the size the app asked for in it
+  /// ([crate::Ui::fit_window_height]): a window fitted to its content opens at its size, and
+  /// with the title bar of the toolbar it built.
+  pub fn prepare(&self) {
+    self.render();
+    if self.after_frame() {
+      self.render();
+      self.after_frame();
+    }
   }
 
   /// Lets the input method's composition go when the field ended it by itself (a click, a
@@ -792,13 +999,7 @@ impl View {
 
   fn button(&self, event: &NSEvent, down: bool) {
     let (pos, mods) = (self.location(event), mods(event));
-    let button = match event.buttonNumber() {
-      0 => MouseButton::Left,
-      1 => MouseButton::Right,
-      2 => MouseButton::Middle,
-      n => MouseButton::Other(n as u8),
-    };
-
+    let button = button(event.buttonNumber());
     let held = buttons(self.ivars().held.get(), event.buttonNumber(), down);
     self.ivars().held.set(held);
     if down {
@@ -815,6 +1016,33 @@ impl View {
     }
   }
 
+  /// A press where the app draws its title bar ([crate::Ui::drags_window]) moves the window; a
+  /// double-click there does what System Settings asks of a title bar's
+  /// (`AppleActionOnDoubleClick`): minimize, nothing, fill (macOS 15's private `_zoomFill:`, as
+  /// Firefox calls it) or zoom, which a window of a fixed size can't. The app never sees the
+  /// press.
+  fn drag_window(&self, event: &NSEvent) -> bool {
+    let pos = self.location(event);
+    let drags =
+      matches!(self.ivars().state.try_borrow().as_deref(), Ok(Some(st)) if st.rt.drags_window(pos));
+    let Some(window) = self.window().filter(|_| drags) else { return false };
+    let key = ns_string!("AppleActionOnDoubleClick");
+    let action = NSUserDefaults::standardUserDefaults().stringForKey(key).map(|s| s.to_string());
+    let fill = sel!(_zoomFill:);
+    match (event.clickCount(), action.as_deref()) {
+      (1, _) => window.performWindowDragWithEvent(event),
+      (_, Some("Minimize")) => window.miniaturize(None),
+      (_, Some("None")) => {}
+      _ if !window.styleMask().contains(NSWindowStyleMask::Resizable) => {}
+      (_, Some("Fill")) if window.respondsToSelector(fill) => unsafe {
+        let _: () = msg_send![&window, _zoomFill: None::<&AnyObject>];
+      },
+      _ => window.zoom(None),
+    }
+
+    true
+  }
+
   fn location(&self, event: &NSEvent) -> Point {
     let p: NSPoint = self.convertPoint_fromView(event.locationInWindow(), None);
     Point::new(p.x as f32, p.y as f32)
@@ -825,13 +1053,23 @@ impl View {
     let scale = self.window().map_or(1.0, |w| w.backingScaleFactor() as f32);
     let bounds = self.bounds().size;
     let size = Size::new(bounds.width as f32, bounds.height as f32);
-    let mut state = self.ivars().state.borrow_mut();
+    // Busy up the stack (resized during a frame): drawn again once the runtime is free.
+    let Ok(mut state) = self.ivars().state.try_borrow_mut() else {
+      self.ivars().rewake.set(true);
+      return;
+    };
     let Some(st) = state.as_mut() else { return };
     self.ivars().last_frame.set(Some(st.rt.now()));
     // A wake set before this frame is let go: [Self::after_frame] sets the next, a refresh after
     // this one at the soonest.
     self.ivars().timer.set(None);
     st.wake.disarm();
+    // The title bar as AppKit lays it out now: the traffic lights move with a toolbar and go in
+    // full screen.
+    if let (Some(_), Some(window)) = (st.rt.titlebar(), self.window()) {
+      st.rt.set_titlebar(Some(titlebar::read(self, &window)));
+    }
+
     st.rt.resize(size, scale);
     st.rt.frame();
     st.presenter.renderer.sync(&mut st.rt.text, &mut st.rt.images);
@@ -852,203 +1090,9 @@ fn paced(left: Duration, since: Option<Duration>, refresh: Duration) -> Duration
   since.map_or(left, |s| left.max(refresh.saturating_sub(s)))
 }
 
-/// The display's refresh interval from its link (a 120 Hz one's until it has run).
-fn refresh(link: &CADisplayLink) -> Duration {
-  let d = link.duration();
-  let d = if d > 0.0 { d.clamp(1.0 / 120.0, 1.0 / 24.0) } else { 1.0 / 120.0 };
-  Duration::from_secs_f64(d)
-}
-
-/// One timer on a queue, set again for each new deadline: it fires only at the last one, and
-/// not at all once disarmed. `dispatch_after` blocks can't be taken back: each superseded one
-/// would still wake the process when its time came.
-struct Wake(DispatchRetained<DispatchSource>);
-
-impl Wake {
-  fn new(queue: &DispatchQueue, fired: impl Fn() + 'static) -> Self {
-    let ty = (&raw const _dispatch_source_type_timer).cast_mut();
-    // SAFETY: a timer source takes no handle or mask.
-    let source = unsafe { DispatchSource::new(ty, 0, 0, Some(queue)) };
-    let block = RcBlock::new(fired);
-    // SAFETY: dispatch copies the block; it runs on `queue`, the thread `fired` was made for.
-    unsafe { source.set_event_handler_with_block(RcBlock::as_ptr(&block)) };
-    let wake = Self(source);
-    wake.disarm();
-    wake.0.activate();
-    wake
-  }
-
-  /// Fires once, `after` from now (with dispatch_after's leeway: a tenth, within 1 ms and 60 s),
-  /// instead of at any deadline set before.
-  fn arm(&self, after: Duration) {
-    let at = DispatchTime::try_from(after).unwrap_or(DispatchTime::NOW);
-    let leeway = (after / 10).clamp(Duration::from_millis(1), Duration::from_secs(60));
-    self.0.set_timer(at, DispatchTime::FOREVER.0, leeway.as_nanos() as u64);
-  }
-
-  fn disarm(&self) {
-    self.0.set_timer(DispatchTime::FOREVER, DispatchTime::FOREVER.0, 0);
-  }
-}
-
-impl Drop for Wake {
-  fn drop(&mut self) {
-    self.0.cancel();
-  }
-}
-
-// MARK: NSEvent conversion
-
-const NOT_FOUND: NSRange = NSRange::new(NSNotFound as usize, 0);
-
-fn to_range(r: NSRange) -> Option<Range<usize>> {
-  (r.location != NSNotFound as usize).then(|| r.location..r.location + r.length)
-}
-
-fn ns_range(r: Range<usize>) -> NSRange {
-  NSRange::new(r.start, r.end - r.start)
-}
-
-/// Writes `r` where AppKit asked for the range it got, unless it passed null.
-fn write_range(to: NSRangePointer, r: Range<usize>) {
-  if !to.is_null() {
-    // SAFETY: AppKit passes a valid pointer or null.
-    unsafe { to.write(ns_range(r)) };
-  }
-}
-
-/// The string of an NSString or NSAttributedString, as text input passes either.
-fn ns_text(text: &AnyObject) -> Option<String> {
-  match (text.downcast_ref::<NSAttributedString>(), text.downcast_ref::<NSString>()) {
-    (Some(a), _) => Some(a.string().to_string()),
-    (None, Some(s)) => Some(s.to_string()),
-    (None, None) => None,
-  }
-}
-
-fn mods(event: &NSEvent) -> Modifiers {
-  flags_mods(event.modifierFlags())
-}
-
-fn flags_mods(f: NSEventModifierFlags) -> Modifiers {
-  let flags = [
-    (NSEventModifierFlags::Shift, Modifiers::SHIFT),
-    (NSEventModifierFlags::Control, Modifiers::CONTROL),
-    (NSEventModifierFlags::Option, Modifiers::ALT),
-    (NSEventModifierFlags::Command, Modifiers::META),
-  ];
-  flags.into_iter().filter(|(ns, _)| f.contains(*ns)).fold(Modifiers::empty(), |m, (_, k)| m | k)
-}
-
-fn phase(p: NSEventPhase) -> Phase {
-  match p {
-    NSEventPhase::MayBegin => Phase::MayBegin,
-    NSEventPhase::Began => Phase::Began,
-    NSEventPhase::Changed | NSEventPhase::Stationary => Phase::Changed,
-    NSEventPhase::Ended => Phase::Ended,
-    NSEventPhase::Cancelled => Phase::Cancelled,
-    _ => Phase::None,
-  }
-}
-
-/// A key event: named keys by place, the rest by the character they type. With Cmd
-/// or Ctrl a non-Latin character is the ASCII-capable layout's, so shortcuts work on a Russian
-/// layout as AppKit's menus do; with Cmd on a layout that maps keys anew under it ("Dvorak –
-/// QWERTY ⌘"), that mapping's.
-fn key_event(event: &NSEvent) -> KeyEvent {
-  let (kvk, mods) = (event.keyCode(), mods(event));
-  let (code, shortcut) =
-    (keyboard::code(kvk), mods.intersects(Modifiers::META | Modifiers::CONTROL));
-  let first = |s: Option<Retained<NSString>>| s.and_then(|s| s.to_string().chars().next());
-  let cmd = mods.meta().then(|| keyboard::cmd_char(kvk, mods.shift())).flatten();
-  let key = Key::named(code).unwrap_or_else(|| match first(event.charactersIgnoringModifiers()) {
-    Some(_) if let Some(c) = cmd => Key::Char(c),
-    Some(c) if shortcut && !c.is_ascii() => {
-      keyboard::ascii_char(kvk, mods.shift()).map_or(Key::Char(c), Key::Char)
-    }
-    Some(c) if !c.is_control() => Key::Char(c),
-    _ => Key::Named(NamedKey::Unidentified),
-  });
-  let text = match key {
-    Key::Char(_) if !shortcut => {
-      let s = event.characters().map(|s| s.to_string()).unwrap_or_default();
-      let mut cs = s.chars();
-      match (cs.next(), cs.next()) {
-        (Some(c), None) if keys::printable(&s) => Some(c),
-        _ => None,
-      }
-    }
-    _ => None,
-  };
-
-  KeyEvent { key, text, code, mods, repeat: event.isARepeat() }
-}
-
-/// The cursor to set, going from the one shown in the view to the one wanted there (none: the
-/// pointer is outside).
-fn cursor_change(shown: Option<Cursor>, want: Option<Cursor>) -> Option<Cursor> {
-  want.filter(|_| want != shown)
-}
-
-/// The system cursor for ours.
-fn ns_cursor(c: Cursor) -> Retained<NSCursor> {
-  match c {
-    Cursor::Inherit | Cursor::Arrow => NSCursor::arrowCursor(),
-    Cursor::Text => NSCursor::IBeamCursor(),
-    Cursor::Pointer => NSCursor::pointingHandCursor(),
-    // `columnResizeCursor` and `rowResizeCursor` replace these from macOS 15 only.
-    #[allow(deprecated)]
-    Cursor::ResizeX => NSCursor::resizeLeftRightCursor(),
-    #[allow(deprecated)]
-    Cursor::ResizeY => NSCursor::resizeUpDownCursor(),
-    Cursor::Crosshair => NSCursor::crosshairCursor(),
-    Cursor::Grab => NSCursor::openHandCursor(),
-    Cursor::Grabbing => NSCursor::closedHandCursor(),
-    Cursor::NotAllowed => NSCursor::operationNotAllowedCursor(),
-  }
-}
-
-/// The buttons `held` after button `number` went `down` or up; a number past the mask's bits
-/// counts as none.
-fn buttons(held: u64, number: isize, down: bool) -> u64 {
-  let bit = u32::try_from(number).ok().and_then(|n| 1u64.checked_shl(n)).unwrap_or(0);
-  if down { held | bit } else { held & !bit }
-}
-
-/// Whether a release at `pos` ends a drag outside the view of `size`: no button `held` any
-/// more, and the pointer off it.
-fn released_outside(pos: Point, size: Size, held: u64) -> bool {
-  let inside = (0.0..size.w).contains(&pos.x) && (0.0..size.h).contains(&pos.y);
-  held == 0 && !inside
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  /// The last button let go outside the view takes the pointer out; one let go inside, or with
-  /// another still held, doesn't.
-  #[test]
-  fn a_drag_released_outside_exits() {
-    let size = Size::new(100.0, 80.0);
-    assert!(released_outside(Point::new(120.0, 40.0), size, 0));
-    assert!(released_outside(Point::new(50.0, -1.0), size, 0));
-    assert!(!released_outside(Point::new(50.0, 40.0), size, 0));
-    assert!(!released_outside(Point::new(120.0, 40.0), size, 0b10));
-  }
-
-  /// The buttons held are the view's own presses: the left one let go is the last even while
-  /// the right one is down in another window, the right one pressed here holds the exit back,
-  /// and a button number past the mask is ignored.
-  #[test]
-  fn held_buttons_are_the_views_presses() {
-    let left = buttons(0, 0, true);
-    assert_eq!(buttons(left, 0, false), 0);
-    let both = buttons(left, 1, true);
-    assert_eq!(buttons(both, 0, false), 0b10);
-    assert_eq!(buttons(both, 70, true), both);
-    assert_eq!(buttons(both, -1, false), both);
-  }
 
   #[test]
   fn timer_frames_come_a_refresh_apart() {
@@ -1060,43 +1104,5 @@ mod tests {
     assert_eq!(paced(ms(100), Some(ms(1)), hz60), ms(100));
     assert_eq!(paced(ms(2), Some(ms(500)), hz60), ms(2));
     assert_eq!(paced(ms(2), None, hz60), ms(2));
-  }
-
-  /// A timer wake set again fires only at its last deadline, and not at all once disarmed: a
-  /// superseded deadline wakes nothing.
-  #[test]
-  fn a_wake_set_again_fires_once() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let fired = Arc::new(AtomicUsize::new(0));
-    let n = fired.clone();
-    let queue = DispatchQueue::new("nimbo.wake", None);
-    let wake = Wake::new(&queue, move || {
-      n.fetch_add(1, Ordering::SeqCst);
-    });
-    let ms = Duration::from_millis;
-    for t in [20, 40, 60] {
-      wake.arm(ms(t));
-    }
-
-    std::thread::sleep(ms(250));
-    assert_eq!(fired.load(Ordering::SeqCst), 1);
-
-    wake.arm(ms(20));
-    wake.disarm();
-    std::thread::sleep(ms(100));
-    assert_eq!(fired.load(Ordering::SeqCst), 1);
-  }
-
-  /// A crosshair asked for while the pointer is outside: set as it comes in, not again while it
-  /// stays, and again after it left and came back.
-  #[test]
-  fn a_cursor_asked_for_outside_shows_as_the_pointer_enters() {
-    let cross = Some(Cursor::Crosshair);
-    assert_eq!(cursor_change(None, None), None);
-    assert_eq!(cursor_change(None, cross), cross);
-    assert_eq!(cursor_change(cross, cross), None);
-    assert_eq!(cursor_change(cross, None), None);
-    assert_eq!(cursor_change(cross, Some(Cursor::Arrow)), Some(Cursor::Arrow));
   }
 }

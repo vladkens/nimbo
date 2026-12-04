@@ -1,20 +1,29 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The Windows platform: Win32 windows, per-monitor DPI aware (v2), each one's frames drawn by
-//! the CPU renderer into a DIB section and copied to the window with BitBlt, only the tiles that
-//! changed ([Dib]). The message loop sleeps in MsgWaitForMultipleObjectsEx until input, a wake
-//! (the waker posts a message) or a high-resolution waitable timer: the earliest of the windows'
-//! next timers, or while one animates its next frame slot at the refresh rate of the display it
-//! is on, followed as it moves to another or the mode changes. No frames while a window is
-//! minimized; one when it shows again. The windows are kept by handle; a message's handler finds
-//! its own through [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard],
-//! light or dark and the accent in [settings], the app shell, tray, hotkeys and launch at login
-//! in [app]; then the clipboard, the performance cores, and the DirectWrite text backend
-//! ([text]).
+//! The Windows platform: Win32 windows, per-monitor DPI aware (v2), each one's frames drawn by the
+//! CPU renderer into a DIB section and copied to the window with BitBlt, only the tiles that
+//! changed ([Dib]). The message loop sleeps in MsgWaitForMultipleObjectsEx until input, a wake (the
+//! waker posts a message) or a high-resolution waitable timer: the earliest of the windows' next
+//! timers, or while one animates its next frame slot at the refresh rate of the display it is on,
+//! followed as it moves to another or the mode changes. No frames while a window is minimized; one
+//! when it shows again. The windows are kept by handle; a message's handler finds its own through
+//! [CURRENT] ([with]). Input and cursors are in [input], keys in [keyboard], light or dark, the
+//! accent and the languages in [settings], tray windows in [panel], the app shell, tray, hotkeys
+//! and launch at login in [app], file dialogs and drops in [files], alerts in [alert], the
+//! clipboard in [clipboard], the nodes for screen readers in [a11y]; then the performance cores,
+//! and the DirectWrite text backend ([text]).
 
+mod a11y;
+mod alert;
 mod app;
+mod clipboard;
+mod control;
+mod drag;
+mod files;
+pub mod image;
 mod input;
 mod keyboard;
+mod panel;
 mod settings;
 pub mod text;
 
@@ -25,16 +34,19 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use app::paste::Open;
-pub use app::{autostart, focus, hotkey, open, paste, post, shell, tray};
-use keyboard_types::Modifiers;
-pub use settings::appearance;
+pub use app::post::character_palette;
+pub use app::{
+  activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source, keychain,
+  known_folder, open, os_version, paste, post, shell, spell, tray, uninstall,
+};
+use control::apply_resize;
+pub use settings::{appearance, clock, date_pattern, languages, utc_offset};
 use windows_sys::Win32::Foundation::{
   CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::DataExchange::EmptyClipboard;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Ole::RevokeDragDrop;
 use windows_sys::Win32::System::SystemInformation::{
   GetLogicalProcessorInformationEx, GetSystemTimePreciseAsFileTime, PROCESSOR_RELATIONSHIP,
   RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
@@ -50,13 +62,15 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::app::{App, Appearance, Clipboard, Clock, Event, MouseButton, Runtime};
+use self::clipboard::WinClipboard;
+pub use self::clipboard::clipboard;
+use crate::app::{App, Appearance, Clock, Event, MouseButton, Runtime};
 use crate::cpu::Renderer;
 use crate::cpu::raster::IRect;
 use crate::platform::{Pace, points};
-use crate::scene::Size;
-use crate::ui::Cursor;
-use crate::{Anchor, Config};
+use crate::scene::{Rect, Size};
+use crate::ui::{Cursor, Id};
+use crate::{Anchor, Config, Modifiers};
 
 /// Posted by the waker: something changed on another thread.
 const WM_WAKE: u32 = WM_APP + 1;
@@ -179,6 +193,8 @@ struct Window {
   hidden: bool,
   /// An overlay ([Config::overlay]): a layered window, placed by [place].
   overlay: Option<Anchor>,
+  /// A tray window's icon ([panel]).
+  tray: Option<Rect>,
   /// While animating, frames come a refresh of the display apart: the display it is on.
   pace: Pace,
   monitor: HMONITOR,
@@ -201,19 +217,24 @@ struct Window {
   high: Option<u16>,
   /// The text field the input method is on for (off without one), whether it had marked text,
   /// and whether the input method's own message is under way.
-  ime: Option<crate::ui::Id>,
+  ime: Option<Id>,
   ime_marked: bool,
   ime_call: bool,
   /// Where the composition and candidate windows were put last.
-  ime_at: Option<crate::scene::Rect>,
+  ime_at: Option<Rect>,
   /// The cursor last set.
   cursor: Cursor,
-  /// The least content size in points ([Config::min]) and the window's style, for
-  /// WM_GETMINMAXINFO.
+  /// The least and largest content size in points ([Config::min], [Config::max]) and the
+  /// window's style, for WM_GETMINMAXINFO ([control::limits]).
   min: Size,
+  max: Option<Size>,
   style: WINDOW_STYLE,
+  /// In full screen: the style and placement to go back to ([control]).
+  full: Option<control::Full>,
   /// The system's light or dark mode and accent last sent.
   look: Appearance,
+  /// Takes the files dragged onto the window while held.
+  drops: Cell<files::This>,
 }
 
 thread_local! {
@@ -248,11 +269,20 @@ fn with_window<R>(hwnd: HWND, f: impl FnOnce(&mut Window) -> R) -> Option<R> {
   Some(r)
 }
 
-/// Sends `events` to the current window, or keeps them for it while it is busy.
-fn send_or_wait(events: [Event; 2]) {
-  let hwnd = CURRENT.get();
+/// Every window follows the appearance now ([Window::restyle]): the app chose its light or dark.
+/// One busy up the stack, again in a moment.
+pub(crate) fn restyle_all() {
+  let all: Vec<_> = WINDOWS.with_borrow(|ws| ws.iter().map(|w| w.0).collect());
+  let missed = all.into_iter().filter(|&h| with_window(h, |w| w.restyle()).is_none()).count();
+  if missed > 0 {
+    shell::post(Duration::from_millis(100), Box::new(restyle_all));
+  }
+}
+
+/// Sends `events` to window `hwnd`, or keeps them for it while it is busy.
+fn send_or_wait<const N: usize>(hwnd: HWND, events: [Event; N]) {
   let mut events = Some(events);
-  with(|w| events.take().map(|e| e.map(|ev| w.send(ev))));
+  with_window(hwnd, |w| events.take().map(|e| e.map(|ev| w.send(ev))));
   if let Some(events) = events {
     WAITING.with_borrow_mut(|q| q.extend(events.map(|ev| (hwnd, ev))));
   }
@@ -316,10 +346,12 @@ impl Window {
     }
 
     self.rt.frame();
+    a11y::sync(self.hwnd, &self.rt.ui);
     // The new tree's element under the pointer may want another cursor, and its focus (a field
     // focused as it shows) the input method.
     self.sync_cursor(false);
     self.sync_ime();
+    self.emoji_panel();
     let r = &mut self.renderer;
     r.sync(&mut self.rt.text, &mut self.rt.images);
     r.prepare(&self.rt.scene, self.rt.size, self.scale);
@@ -402,16 +434,17 @@ impl Window {
       return;
     }
 
-    if look.dark != self.look.dark {
-      settings::title_bar(self.hwnd, look.dark);
+    if look.scheme.is_dark() != self.look.scheme.is_dark() {
+      settings::title_bar(self.hwnd, look.scheme.is_dark());
     }
 
     self.look = look;
     self.send(Event::Appearance(look));
   }
 
-  /// Wakes post nowhere from now on: the window is going.
+  /// Wakes post nowhere from now on, and drops come no more: the window is going.
   fn revoke(&self) {
+    files::unregister(self.hwnd, &self.drops);
     if let Ok(mut hwnd) = self.target.lock() {
       *hwnd = 0;
     }
@@ -494,14 +527,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     let res = handle(hwnd, msg, wp, lp);
     // A size the app asked for in the live move or resize loop (a timer's frame) is applied
     // now, not when the loop ends; outside the window's borrow, as SetWindowPos sends WM_SIZE.
+    // So are a file dialog, an alert and a context menu asked for, which run the messages until
+    // closed.
     apply_resize(hwnd);
+    control::apply(hwnd);
+    files::apply(hwnd);
+    alert::apply(hwnd);
+    app::menu::apply(hwnd);
+    drag::apply(hwnd);
+    a11y::raise(hwnd);
     with(|w| w.sync_modal());
     res
   })
 }
 
 fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-  if let Some(r) = input::handle(hwnd, msg, wp, lp) {
+  if let Some(r) = input::handle(hwnd, msg, wp, lp).or_else(|| control::closing(hwnd, msg)) {
     return r;
   }
 
@@ -537,21 +578,17 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       0
     }
     WM_ERASEBKGND => 1,
+
+    WM_GETOBJECT => a11y::get_object(hwnd, wp, lp).unwrap_or_else(def),
+
     WM_GETMINMAXINFO => {
-      // The least window size: the content's at the window's DPI, plus the frame. Sent before
-      // the window is stored too, when it has none yet.
-      let Some((min, style)) = with(|w| (w.min, w.style)) else { return def() };
-      let dpi = unsafe { GetDpiForWindow(hwnd) };
-      let k = dpi as f32 / 96.0;
-      let (w, h) = ((min.w * k).ceil() as i32, (min.h * k).ceil() as i32);
-      let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-      unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
       // SAFETY: lParam points to the MINMAXINFO to fill.
-      let info = unsafe { &mut *(lp as *mut MINMAXINFO) };
-      info.ptMinTrackSize.x = rc.right - rc.left;
-      info.ptMinTrackSize.y = rc.bottom - rc.top;
-      0
+      match control::limits(hwnd, unsafe { &mut *(lp as *mut MINMAXINFO) }) {
+        true => 0,
+        false => def(),
+      }
     }
+
     WM_SIZE => {
       // Minimized, or resized while hidden ([crate::Window::hide]): no frames until it shows.
       let off = wp == SIZE_MINIMIZED as usize || unsafe { IsWindowVisible(hwnd) } == 0;
@@ -567,6 +604,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
           false => w.render(),
           true => _ = w.sync_size(),
         }
+
+        w.tell();
       });
       0
     }
@@ -589,6 +628,9 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       let (x, y, cx, cy) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
       unsafe { SetWindowPos(hwnd, null_mut(), x, y, cx, cy, flags) };
       with(|w| w.retime());
+
+      // The count on its taskbar button, drawn for the new DPI.
+      app::badge::again(hwnd);
       0
     }
     WM_DISPLAYCHANGE => {
@@ -601,9 +643,24 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if monitor != w.monitor {
           w.retime();
         }
+
+        w.tell();
       });
       0
     }
+
+    // A live move's or a menu's loop starts: the windows' frames come from their timers.
+
+    // The menu bar's items ([app::bar]); a context menu returns its choice instead.
+    WM_COMMAND if wp >> 16 == 0 && lp == 0 => {
+      app::bar::command(hwnd, wp & 0xFFFF);
+      0
+    }
+    WM_INITMENUPOPUP => {
+      app::bar::enable(hwnd, wp as HMENU);
+      def()
+    }
+
     WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
       modal(1);
       0
@@ -626,22 +683,42 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       });
       0
     }
+
     // Modifiers that went up or down in another window never reach this one: none held while
     // away, those held now on return.
     WM_SETFOCUS => {
-      send_or_wait([Event::Focus(true), Event::Mods(keyboard::mods_held())]);
+      send_or_wait(hwnd, [Event::Focus(true), Event::Mods(keyboard::mods_held())]);
       0
     }
     WM_KILLFOCUS => {
-      send_or_wait([Event::Mods(Modifiers::empty()), Event::Focus(false)]);
+      send_or_wait(hwnd, [Event::Mods(Modifiers::empty()), Event::Focus(false)]);
       0
+    }
+
+    WM_ACTIVATE => {
+      if wp & 0xFFFF == WA_INACTIVE as usize {
+        panel::deactivated(hwnd);
+      }
+
+      def()
     }
     m if settings::changed(m, lp) => {
       with(|w| w.restyle());
       def()
     }
+
+    // The taskbar made the window's button (shown, or Explorer restarted): the count goes on it.
+    m if m == app::badge::button_created() => {
+      app::badge::again(hwnd);
+      0
+    }
+
     WM_DESTROY => {
+      // OLE lets go of the drop target while the window is there, even one borrowed up the stack.
+      unsafe { RevokeDragDrop(hwnd) };
       with(|w| w.revoke());
+      app::bar::detach(hwnd);
+      a11y::close(hwnd);
       // Dropped here unless a call up the stack holds it, outside the list's borrow (the app's
       // drop may open or close windows); its close callback runs after.
       let gone = WINDOWS.with_borrow_mut(|ws| {
@@ -679,6 +756,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
       let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
       (WS_POPUP, ex | WS_EX_TOPMOST)
     }
+    _ if cfg.tray.is_some() => panel::STYLE,
     (None, true) => (WS_OVERLAPPEDWINDOW, 0),
     (None, false) => (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0),
   };
@@ -691,6 +769,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   let (ww, wh) = (rc.right - rc.left, rc.bottom - rc.top);
   let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
   let (x, y) = (((sw - ww) / 2).max(0), ((sh - wh) / 2).max(0));
+
   let title = wide(cfg.title);
   let hwnd = unsafe {
     CreateWindowExW(
@@ -709,15 +788,48 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     )
   };
   assert!(!hwnd.is_null(), "nimbo: CreateWindowExW failed");
+
+  if let Some((side, px)) = cfg.window_icon() {
+    // Big and small alike, the system scales it. One per image (`'static`), the windows share it
+    // for the app's life.
+    thread_local!(static ICONS: RefCell<Vec<((usize, u32), HICON)>> = const { RefCell::new(Vec::new()) });
+    let key = (px.as_ptr() as usize, side);
+    let icon = ICONS.with_borrow_mut(|all| {
+      if let Some(&(_, icon)) = all.iter().find(|i| i.0 == key) {
+        return icon;
+      }
+
+      let icon = hicon(side as i32, px);
+      all.push((key, icon));
+      icon
+    }) as LPARAM;
+    unsafe { SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, icon) };
+    unsafe { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, icon) };
+  }
+
+  // Told when the taskbar makes its button, to put the app's count on it.
+  app::badge::listen(hwnd);
+  if cfg.tray.is_some() {
+    panel::round(hwnd);
+  }
+
   // No input method until a text field takes it.
   input::ime_off(hwnd);
+  let drops = files::register(hwnd);
+  a11y::start();
 
   let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
   let mut rt = Runtime::new(app, cfg.size, scale, Clock::real(), Box::new(WinClipboard::new(hwnd)));
-  // The title bar's mode before the window shows, so it never flashes light.
+  rt.set_native_menus(true);
+  rt.set_spell_checker(spell::checker);
+
+  // The title bar's mode before the window shows, so it never flashes light; its menus dark too
+  // while the system's mode is, unless the app chose its own.
   let look = appearance();
-  settings::title_bar(hwnd, look.dark);
+  settings::title_bar(hwnd, look.scheme.is_dark());
+  settings::allow_dark(hwnd);
   rt.event(Event::Appearance(look));
+
   // A wake from any thread posts a message; the window handle crosses threads as a number, held
   // while posting so the window's end waits for a post under way.
   let target = Arc::new(Mutex::new(hwnd as isize));
@@ -740,6 +852,7 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     // Opened hidden ([Config::hidden]): no frames until it shows ([shown]).
     hidden: cfg.hidden,
     overlay: cfg.overlay,
+    tray: cfg.tray,
     pace: Pace::new(refresh(hwnd)),
     monitor: unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) },
     trace: std::env::var_os("NIMBO_TRACE").is_some(),
@@ -754,38 +867,18 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
     ime_at: None,
     cursor: Cursor::Arrow,
     min: cfg.min(),
+    max: cfg.max(),
     style,
+    full: None,
     look,
+    drops,
     armed: None,
     target,
   };
   WINDOWS.with_borrow_mut(|ws| ws.push((hwnd, Rc::new(RefCell::new(window)))));
+  // Its place on the screen, before the first frame.
+  with_window(hwnd, |w| w.tell());
   hwnd
-}
-
-/// Resizes the client area to the size the app asked for ([Runtime::take_resize]) at the
-/// window's DPI, keeping its top-left corner; the least size comes down with it first, as
-/// WM_GETMINMAXINFO holds SetWindowPos to it too. Outside the window's borrow: WM_SIZE draws.
-fn apply_resize(hwnd: HWND) -> bool {
-  let want = with(|w| {
-    let size = w.rt.take_resize()?;
-    w.min = Size::new(w.min.w.min(size.w), w.min.h.min(size.h));
-    Some((size, w.style))
-  });
-  let Some((size, style)) = want.flatten() else { return false };
-  let dpi = unsafe { GetDpiForWindow(hwnd) };
-  let k = dpi as f32 / 96.0;
-  let (w, h) = ((size.w * k).round() as i32, (size.h * k).round() as i32);
-  let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
-  unsafe { AdjustWindowRectExForDpi(&mut rc, style, 0, 0, dpi) };
-  let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
-  let (cx, cy) = (rc.right - rc.left, rc.bottom - rc.top);
-  unsafe { SetWindowPos(hwnd, null_mut(), 0, 0, cx, cy, flags) };
-  if let Some(anchor) = with(|w| w.overlay).flatten() {
-    place(hwnd, anchor, false);
-  }
-
-  true
 }
 
 /// Shows overlay `hwnd` at `anchor` on the monitor with the pointer, over other windows,
@@ -833,14 +926,16 @@ fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
   unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, px(size.w), px(size.h), SWP_NOACTIVATE) };
 }
 
-/// Draws the frame due and applies a size the app asked for, before it and in it; returns how
-/// long the loop may sleep (`None`: until a message). A size asked for in the frame draws
-/// another through WM_SIZE, and the sleep follows that one: what it wants (an animation, a
-/// timer) would otherwise wait for the next message.
+/// Draws the frame due and applies what the app asked for before and in it (a size, window
+/// controls, a file dialog, alerts, a context menu); returns how long the loop may sleep (`None`:
+/// until a message), which follows the frame a size asked in the frame draws through WM_SIZE.
 fn settle(hwnd: HWND) -> Option<Duration> {
   apply_resize(hwnd);
+  control::apply(hwnd);
   let wait = with(|w| w.tick()).flatten();
-  match apply_resize(hwnd) {
+  a11y::raise(hwnd);
+  let asked = apply_resize(hwnd) | control::apply(hwnd) | files::apply(hwnd) | alert::apply(hwnd);
+  match asked | app::menu::apply(hwnd) {
     true => with(|w| w.wait()).flatten(),
     false => wait,
   }
@@ -894,51 +989,6 @@ fn run_loop(timer: &Timer) {
   }
 }
 
-// MARK: Clipboard
-
-/// The system clipboard, plain text (`CF_UNICODETEXT`), opened for the window: one opened for
-/// no window has no owner once emptied, and `SetClipboardData` fails then (its docs).
-pub struct WinClipboard {
-  /// The window's handle, as a number (it never leaves the thread).
-  owner: isize,
-}
-
-impl WinClipboard {
-  fn new(owner: HWND) -> Self {
-    Self { owner: owner as isize }
-  }
-}
-
-impl Clipboard for WinClipboard {
-  fn read(&self) -> Option<String> {
-    let _open = Open::by(self.owner as HWND)?;
-    let bytes = paste::bytes(CF_TEXT_UTF16)?;
-    // Another process wrote it: the NUL that ends CF_UNICODETEXT is looked for only within it.
-    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|u| u16::from_ne_bytes(*u)).collect();
-    Some(utf16_text(&units))
-  }
-
-  fn write(&mut self, s: &str) {
-    if let Some(_open) = Open::by(self.owner as HWND) {
-      unsafe { EmptyClipboard() };
-      paste::set(CF_TEXT_UTF16, &paste::utf16_bytes(&wide(s)));
-    }
-  }
-}
-
-/// The system clipboard outside a window, through the app's hidden window; `None` while no app
-/// runs: a clipboard opened for no window can't be written.
-pub fn clipboard() -> Option<impl Clipboard> {
-  let host = app::shell::host();
-  (!host.is_null()).then(|| WinClipboard::new(host))
-}
-
-/// The text of UTF-16 `units` up to the first NUL, or all of them without one.
-fn utf16_text(units: &[u16]) -> String {
-  let n = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-  String::from_utf16_lossy(&units[..n])
-}
-
 /// The cores of the highest efficiency class (a hybrid CPU's performance cores, every core of
 /// another), at most 4: past that, more threads cost CPU time for little wall time
 /// (as measured on a hybrid CPU).
@@ -971,11 +1021,47 @@ pub fn perf_cores() -> Option<usize> {
   Some(classes.iter().filter(|&&c| c == top).count().min(4))
 }
 
+/// An icon of straight RGBA `px`, `side` pixels square: a 32-bit colour bitmap with its alpha,
+/// and an empty mask.
+pub(crate) fn hicon(side: i32, px: &[u8]) -> HICON {
+  let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
+  info.bmiHeader = BITMAPINFOHEADER {
+    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+    biWidth: side,
+    biHeight: -side,
+    biPlanes: 1,
+    biBitCount: 32,
+    biCompression: BI_RGB,
+    ..unsafe { std::mem::zeroed() }
+  };
+  let mut bits = null_mut();
+  // SAFETY: a new section of `side²` pixels, filled before it is used.
+  unsafe {
+    let color = CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    if color.is_null() {
+      return null_mut();
+    }
+
+    let dst = std::slice::from_raw_parts_mut(bits.cast::<u8>(), px.len());
+    for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(px.as_chunks::<4>().0) {
+      *d = [s[2], s[1], s[0], s[3]];
+    }
+
+    // The mask is unused with an alpha channel, but must hold defined bits: rows of whole words.
+    let mask_bits = vec![0u8; (side as usize).div_ceil(16) * 2 * side as usize];
+    let mask = CreateBitmap(side, side, 1, 1, mask_bits.as_ptr().cast());
+    let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
+    let icon = CreateIconIndirect(&ii);
+    DeleteObject(mask);
+    DeleteObject(color);
+    icon
+  }
+}
+
 #[cfg(test)]
 mod tests {
-  use windows_sys::Win32::System::DataExchange::GetClipboardOwner;
-
   use super::*;
+  use crate::app::Cx;
 
   /// The modal loop's timer messages handled after waiting `ms`: how many came.
   fn timer_ticks(hwnd: HWND, ms: u64) -> usize {
@@ -997,6 +1083,29 @@ mod tests {
     hwnd
   }
 
+  /// Shows `hwnd` without the user seeing it: cloaked by DWM, a tool window (no taskbar button),
+  /// not activated; whether it is visible to Windows then, which SSH's window station never lets
+  /// a window be. Not shown at all when it can't be cloaked.
+  fn unseen(hwnd: HWND) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
+
+    let on = 1i32;
+    let flags = SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+    // Never shown uncloaked: a window DWM can't cloak is not shown.
+    if unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK as u32, (&raw const on).cast(), 4) } < 0 {
+      return false;
+    }
+
+    unsafe {
+      let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW as isize;
+      SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+      SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, flags);
+    }
+
+    shown(hwnd);
+    unsafe { IsWindowVisible(hwnd) != 0 }
+  }
+
   struct Busy;
   impl App for Busy {
     fn paint(&mut self, f: &mut crate::Frame) {
@@ -1007,45 +1116,6 @@ mod tests {
   #[test]
   fn perf_cores_are_found() {
     assert!(perf_cores().is_some_and(|n| (1..=4).contains(&n)));
-  }
-
-  /// It empties the user's clipboard (every format, not only text), so it runs only when asked:
-  /// `cargo test -- --ignored clipboard_round_trips` on a machine whose clipboard can go.
-  #[test]
-  #[ignore = "empties the system clipboard"]
-  fn clipboard_round_trips() {
-    // A message-only window owns it, as the app's window does: never shown.
-    let class = wide("STATIC");
-    let hwnd = unsafe {
-      CreateWindowExW(
-        0,
-        class.as_ptr(),
-        null(),
-        0,
-        0,
-        0,
-        0,
-        0,
-        HWND_MESSAGE,
-        null_mut(),
-        null_mut(),
-        null(),
-      )
-    };
-    assert!(!hwnd.is_null());
-    let mut c = WinClipboard::new(hwnd);
-    c.write("nimbo ✓ 👍");
-    assert_eq!(c.read().as_deref(), Some("nimbo ✓ 👍"));
-    assert_eq!(unsafe { GetClipboardOwner() }, hwnd, "the window owns what it wrote");
-    unsafe { DestroyWindow(hwnd) };
-  }
-
-  #[test]
-  fn clipboard_text_ends_within_its_memory() {
-    let ab: Vec<u16> = "ab".encode_utf16().collect();
-    assert_eq!(utf16_text(&ab), "ab", "no NUL: the allocation's end");
-    assert_eq!(utf16_text(&[0x61, 0, 0x62]), "a");
-    assert_eq!(utf16_text(&[]), "");
   }
 
   #[test]
@@ -1087,7 +1157,7 @@ mod tests {
     #[derive(Default)]
     struct Seen(std::rc::Rc<std::cell::Cell<Option<Modifiers>>>);
     impl App for Seen {
-      fn event(&mut self, _: &mut crate::app::Cx, ev: &Event) -> bool {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
         if let Event::Mods(m) = ev {
           self.0.set(Some(*m));
         }
@@ -1172,7 +1242,7 @@ mod tests {
 
     struct Seen(Rc<RefCell<Vec<bool>>>);
     impl App for Seen {
-      fn event(&mut self, _: &mut crate::app::Cx, ev: &Event) -> bool {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
         if let Event::Focus(on) = ev {
           self.0.borrow_mut().push(*on);
         }
@@ -1208,7 +1278,7 @@ mod tests {
 
     struct Seen(Rc<RefCell<Vec<Appearance>>>);
     impl App for Seen {
-      fn event(&mut self, _: &mut crate::app::Cx, ev: &Event) -> bool {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
         if let Event::Appearance(a) = ev {
           self.0.borrow_mut().push(*a);
         }
@@ -1228,7 +1298,7 @@ mod tests {
     assert_eq!(seen.borrow().len(), 1, "unchanged: nothing sent");
 
     // As if the window last saw the other mode.
-    let other = Appearance { dark: !now.dark, ..now };
+    let other = Appearance { scheme: now.scheme.other(), ..now };
     with(|w| {
       w.look = other;
       w.send(Event::Appearance(other));
@@ -1236,6 +1306,12 @@ mod tests {
     change();
     assert_eq!(*seen.borrow(), [now, other, now]);
     assert_eq!(with(|w| w.look), Some(now));
+
+    // The app's light or dark over the system's, then the system's again.
+    settings::set_color_scheme(Some(now.scheme.other()));
+    assert_eq!(with_window(hwnd, |w| w.look), Some(other));
+    settings::set_color_scheme(None);
+    assert_eq!(*seen.borrow(), [now, other, now, other, now]);
 
     unsafe { DestroyWindow(hwnd) };
   }
@@ -1285,8 +1361,8 @@ mod tests {
   }
 
   /// A size the app asks for in a frame draws another through WM_SIZE: the loop's sleep follows
-  /// that one, so the timer it sets wakes the loop, not the next message. The window is never
-  /// shown.
+  /// that one, so the timer it sets wakes the loop, not the next message. WM_SIZE draws only a
+  /// visible window, so this one is shown cloaked, on no screen ([unseen]).
   #[test]
   fn a_frame_after_an_asked_size_keeps_its_timer() {
     use std::cell::Cell;
@@ -1308,6 +1384,12 @@ mod tests {
 
     let grow = Rc::new(Cell::new(false));
     let hwnd = open(&Config::new("grow", 200.0, 100.0), Box::new(Grow(grow.clone())));
+    if !unseen(hwnd) {
+      eprintln!("skipped: no window can be visible here (SSH); run it in the desktop session");
+      unsafe { DestroyWindow(hwnd) };
+      return;
+    }
+
     for _ in 0..10 {
       if settle(hwnd).is_none() {
         break;

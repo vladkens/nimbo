@@ -1,186 +1,129 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The element tree an app builds each frame it redraws ([crate::App::view]), its flex layout
-//! ([layout]) and the paint pass that turns it into the frame's scene ([paint]).
+//! The element tree an app builds each frame it redraws ([crate::App::view], which says how
+//! often that is and what a view may change), its flex layout
+//! (`layout`) and the paint pass that turns it into the frame's scene (`paint`).
 //!
-//! ```ignore
-//! ui.row(Style::new().pad(8.0).gap(8.0).bg(PANEL), |ui| {
-//!   ui.text("Title", BOLD);
-//!   ui.spacer();
-//!   ui.id("save").row(BUTTON, |ui| ui.text("Save", LABEL));
-//! });
-//! ```
-//!
-//! Containers take their children in a closure, so the code nests like the tree. Every element
-//! gets an [Id]: its index among its siblings hashed with its parent's id, a key hashed the same
-//! way ([Ui::key], stable when lists change), or a frame-wide name ([Ui::id], found again with
-//! [Id::of]). The last frame's tree with every element's rect is kept for hit testing
-//! ([input]): named elements get hover, press and clicks, which the view reads by id. State the
-//! app should not hold (scroll offsets, animations) lives in a store keyed by id ([store]).
-//!
-//! ```ignore
-//! let plus = Id::of("plus");
-//! let fade = ui.animate(plus, if ui.hovered(plus) { 1.0 } else { 0.0 }, FADE);
-//! if ui.with_id(plus).row(BUTTON.bg(mix(RAISED, HOVER, fade)), |ui| ui.text("+", LABEL)).clicked {
-//!   self.count += 1;
-//! }
-//! ```
-//!
-//! Widgets ([widgets]: label, button, text field, check box, switch, slider, select and the
-//! like) and containers ([containers]: scroll area, list, menu, pop-up button, tabs, split) do
-//! this for an app in the look of the [Theme] set with [Ui::set_theme]:
-//! `if ui.id("plus").button("+").clicked { .. }`; so do a settings form ([form]) and a modal
-//! dialog ([dialog]).
-//!
-//! The rule for every widget: a headless behaviour ([behavior]: `ui.button_behavior(id)` and
-//! the like, hover, press, click, focus, keys and the value edited) plus drawing from the
-//! theme. An app that wants its own look keeps the behaviour and draws the element itself.
+//! How an app uses it is in the crate's doc (`lib.rs`): ids, the store, widgets and their
+//! behaviours, the environment.
 
-pub mod behavior;
-pub mod containers;
-pub mod dialog;
-pub mod form;
-pub mod input;
+pub(crate) mod a11y;
+mod alerts;
+mod app_storage;
+mod attributed;
+pub(crate) mod behavior;
+pub(crate) mod containers;
+pub(crate) mod dialog;
+mod drag;
+mod environment;
+pub(crate) mod form;
+pub(crate) mod icon;
+mod id;
+mod image;
+pub(crate) mod input;
 mod layout;
+mod lazy;
+mod menus;
 mod paint;
-pub mod store;
+mod query;
+pub(crate) mod store;
 mod style;
-mod textlayout;
-pub mod theme;
-pub mod widgets;
+pub(crate) mod textlayout;
+pub(crate) mod theme;
+pub(crate) mod widgets;
 
 use std::any::Any;
-use std::fmt::{Display, Write};
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
+use std::num::NonZeroU8;
+use std::sync::Arc;
 use std::time::Duration;
 
-pub use behavior::{Behavior, FieldBehavior};
-pub use containers::{
-  List, ListResponse, PopUp, Row, Selection, Split, SplitBehavior, Tabs, TypeSelect,
+pub use a11y::{Action, Role, State, Value};
+pub(crate) use attributed::Run;
+pub use attributed::{AttributedString, Attributes, IntoText, Selectable};
+pub(crate) use behavior::DrawnEditMenu;
+pub use behavior::{
+  Behavior, Button, ButtonConfiguration, ButtonStyle, Content, ContentMarginPlacement, DatePicker,
+  DatePickerBehavior, DatePickerConfiguration, DatePickerStyle, DateSegment, DialogBehavior,
+  DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle, EditMenu, Editing,
+  FieldBehavior, FieldKind, FieldStyle, HelpConfiguration, HelpStyle, InlinePickerStyle, List,
+  ListBehavior, ListConfiguration, ListLayout, ListResponse, ListRowConfiguration, ListRows,
+  ListStyle, MenuItemConfiguration, MenuPlacement, MenuStyle, Picker, PickerConfiguration,
+  PickerStyle, PlainButtonStyle, PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle,
+  PlainListStyle, PlainMenuStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Row,
+  ScrollBar, ScrollBehavior, ScrollerKnob, SectionHeader, Selection, Slider, SliderConfiguration,
+  SliderStyle, SplitBehavior, SplitConfiguration, SplitStyle, Tag, TextField,
+  TextFieldConfiguration, TextFieldStyle, ToggleConfiguration, ToggleStyle, TypeSelect,
 };
-pub use dialog::{Answer, Dialog, DialogBehavior};
-pub use form::{FormRow, FormStyle, Glass, Tile};
-pub use input::{Click, Press, Scroll, hit};
-pub(crate) use layout::Sys;
-pub use layout::{Kind, Line, Measure, Node, Tree};
+pub use containers::{
+  AutomaticDisclosureGroupStyle, DefaultMenuStyle, InsetGroupedListStyle, InsetListStyle,
+  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement,
+};
+pub use dialog::{Answer, Dialog};
+pub(crate) use drag::DragOut;
+pub use environment::{Enabled, EnvironmentValue};
+pub use form::{FormRow, FormStyle, Glass, Section};
+pub use icon::{Icon, IconPaint};
+pub use id::Id;
+pub use image::ImageSource;
+pub(crate) use input::drags_window;
+pub use input::{Click, Press, Scroll};
+pub use layout::ContentMode;
+pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree};
+pub use menus::NativeMenu;
 pub use store::{Ease, Transition};
 pub use style::{
-  Align, Clip, Cursor, Dim, Float, Focus, FocusRing, Shadow, Style, TextStyle, grow, pct, px, rigid,
+  Align, Axes, Axis, Clip, ControlSize, CoordinateSpace, Cursor, Dim, Float, Focus, FocusRing,
+  LinePattern, Shadow, Style, TextLines, TextStyle, TruncationMode, UnitPoint, grow, pct, px,
+  rigid,
 };
-pub use textlayout::{Edit, Stop, TextLayout};
-pub use theme::{ButtonStyle, ControlSize, Sizes, SwitchSize, Theme, Tone, Variant};
-pub use widgets::{Button, Choice, FieldStyle, Icon, Select, TextInput};
+pub use textlayout::TextInput;
+pub(crate) use textlayout::TextLayout;
+pub use theme::{ControlBorder, Sizes, SwitchSize, Theme, Tone};
+pub use widgets::{
+  BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle,
+  CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RoundedBorderTextFieldStyle,
+  SegmentedPickerStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, TooltipHelpStyle,
+};
 
 use self::input::{Deliver, Input, ScrollState};
 use self::store::{Anim, Store};
-use crate::app::{Appearance, Clipboard, Event, MouseButton, Waker};
-use crate::keys::{Binding, Command, KeyEvent};
+use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
+use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
-use crate::text::{Font, FxHasher, Metrics, TextSystem};
+use crate::spell::{Checker, Make};
+use crate::text::{Font, Metrics, TextSystem};
+use crate::transfer::Transfer;
+use crate::{Alert, FileDialog, TitleBar, WindowControl, WindowToolbarStyle, character_palette};
+
+/// Which way focus moves among the focusable elements ([Ui::focus_next]): Tab and Shift-Tab,
+/// as SwiftUI's `FocusDirection`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusDirection {
+  Next,
+  Previous,
+}
 
 /// How long [UiState::flash] shows an element pressed.
 const FLASH: Duration = Duration::from_millis(120);
 
-// MARK: Ids
-
-/// An element's id, stable across frames while the app builds the same element at the same place
-/// (or with the same key or name).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Id(pub u64);
-
-impl Id {
-  /// The implicit root: the window, a column.
-  pub const ROOT: Self = Self(0);
-
-  /// A frame-wide id from a name: what [Ui::id] gives an element.
-  pub fn of(name: impl Hash) -> Self {
-    hash((2u8, name))
-  }
-
-  /// A child's id from a key unique among its siblings: what [Ui::key] gives an element.
-  pub fn key(self, key: impl Hash) -> Self {
-    hash((self.0, 1u8, key))
-  }
-
-  /// The id of the `i`-th child with no key or name.
-  pub fn nth(self, i: usize) -> Self {
-    hash((self.0, 0u8, i))
-  }
-}
-
-fn hash(v: impl Hash) -> Id {
-  // A seed: FxHash of zeros from a zero state is zero, the root's id.
-  let mut h = IdHasher(FxHasher::default());
-  h.write_u64(0x9e37_79b9_7f4a_7c15);
-  v.hash(&mut h);
-  Id(h.finish())
-}
-
-/// FxHash with every integer fed in as 64 bits, so a key doesn't depend on its integer's type:
-/// `id.key(3)`, `id.key(3usize)` and `id.key(3u8)` are one id, and so are `-1i32` and `-1i64`.
-struct IdHasher(FxHasher);
-
-impl Hasher for IdHasher {
-  fn finish(&self) -> u64 {
-    self.0.finish()
-  }
-
-  fn write(&mut self, bytes: &[u8]) {
-    self.0.write(bytes);
-  }
-
-  fn write_u8(&mut self, v: u8) {
-    self.0.write_u64(v as u64);
-  }
-
-  fn write_u16(&mut self, v: u16) {
-    self.0.write_u64(v as u64);
-  }
-
-  fn write_u32(&mut self, v: u32) {
-    self.0.write_u64(v as u64);
-  }
-
-  fn write_u64(&mut self, v: u64) {
-    self.0.write_u64(v);
-  }
-
-  fn write_usize(&mut self, v: usize) {
-    self.0.write_u64(v as u64);
-  }
-
-  fn write_i8(&mut self, v: i8) {
-    self.0.write_u64(v as i64 as u64);
-  }
-
-  fn write_i16(&mut self, v: i16) {
-    self.0.write_u64(v as i64 as u64);
-  }
-
-  fn write_i32(&mut self, v: i32) {
-    self.0.write_u64(v as i64 as u64);
-  }
-
-  fn write_i64(&mut self, v: i64) {
-    self.0.write_u64(v as u64);
-  }
-
-  fn write_isize(&mut self, v: isize) {
-    self.0.write_u64(v as i64 as u64);
-  }
-}
-
 // MARK: Builder
 
 /// Paints a canvas element: gets the frame and the element's laid-out rect.
-pub type Canvas<'a> = Box<dyn FnOnce(&mut Frame, Rect) + 'a>;
+pub(crate) type Canvas<'a> = Box<dyn FnOnce(&mut Frame, Rect) + 'a>;
+
+/// Ends the selection of an element in [UiState::selecting] once the focus left it; whether it
+/// did.
+pub(crate) type EndSelection = fn(&mut UiState, Id) -> bool;
 
 /// What a [Ui] keeps between frames: the tree being built and the last one laid out, pointer
 /// state, the per-id store and timers, so a steady frame allocates nothing.
-pub struct UiState {
+pub(crate) struct UiState {
   tree: Tree,
   /// The last frame's tree, laid out: ids and rects for hit testing.
   pub last: Tree,
+  /// Text measures the layout keeps across frames.
+  kept: layout::Kept,
   /// Open containers: node index and the number of children so far.
   stack: Vec<(u32, u32)>,
   pub(crate) input: Input,
@@ -194,12 +137,25 @@ pub struct UiState {
   pub(crate) animating: bool,
   pub(crate) waker: Waker,
   pub(crate) clipboard: Box<dyn Clipboard>,
+  /// Values the whole window shares, one per type ([Ui::set_environment]).
+  env: Vec<Box<dyn Any>>,
+  /// The shell's defaults under the window's values, one per type
+  /// ([UiState::set_environment_default]).
+  env_defaults: Vec<Box<dyn Any>>,
+  /// Values scoped to the elements being built ([Ui::environment]).
+  scoped: environment::Scoped,
+  /// The focus ring the view set this frame ([Ui::set_focus_ring]), over the default, which the
+  /// shell puts after each view ([Ui::set_default_focus_ring]).
+  own_ring: Option<Option<FocusRing>>,
   ring: Option<FocusRing>,
-  theme: Theme,
-  /// The OS's look, which the theme follows unless `pinned`.
+  /// The focus and pointer the app set on controls whose behaviours have read them, by the id of
+  /// the root each is for, until it is built ([Ui::take_control_modifiers]); cleared each frame.
+  control_mods: Vec<(Id, Option<bool>, Option<Cursor>)>,
+  /// The ids of controls whose roots are yet to be built, inside what their styles build around
+  /// them ([Ui::control_body]): an element there never takes one by its place; cleared each frame.
+  roots: Vec<Id>,
+  /// The OS's look ([Ui::appearance]).
   appearance: Appearance,
-  /// The app set its theme ([Ui::set_theme]).
-  pinned: bool,
   /// What the last frame cost ([Ui::last_frame]).
   pub(crate) stats: FrameStats,
   /// The content size the app asked the window for ([Ui::set_window_size]), until the platform
@@ -207,16 +163,60 @@ pub struct UiState {
   pub(crate) resize: Option<Size>,
   /// The last size asked: asking it again is nothing new, so a view may ask every frame.
   asked: Option<Size>,
-  /// The images [Ui::rgba_image] added: their pixels' hash, the image, and whether a view built
-  /// it since the last frame.
+  /// The file panel asked for ([Ui::file_dialog]), until the platform takes it.
+  pub(crate) file_dialog: Option<crate::FileDialog>,
+  /// The system alerts asked for ([Alert::show]), each by its id, until the platform takes them;
+  /// the ids of those up, until their answer comes, which a view that stops and starts building
+  /// one meanwhile doesn't ask again.
+  pub(crate) alerts: Vec<(Id, Alert<usize>)>,
+  pub(crate) alerts_up: Vec<Id>,
+  /// The drag out of the window a press began ([Ui::draggable]), until the platform takes it.
+  pub(crate) drag: Option<DragOut>,
+  /// The system's emoji picker was asked for ([Ui::character_palette]), until the platform
+  /// takes it.
+  pub(crate) palette: bool,
+  /// The spell checker text fields use ([Ui::spell_checking]): the OS's, made by `spell_os` (a
+  /// window's, handed in by the shell) at the first field that checks, or the one the harness
+  /// plays.
+  pub(crate) spell: Option<Arc<dyn Checker>>,
+  pub(crate) spell_os: Option<Make>,
+  /// The platform shows context menus ([crate::Runtime::set_native_menus]); the one asked for
+  /// ([Ui::native_menu]) until it takes it; the press that opened one last.
+  pub(crate) native_menus: bool,
+  pub(crate) context_menu: Option<(Id, Point, crate::Menu<usize>)>,
+  pub(crate) menu_seq: u32,
+  /// The elements menus took the focus from ([Ui::menu]), each with the menu, while it shows: a
+  /// field keeps its selection meanwhile, for an item to cut.
+  pub(crate) lent: Vec<(Id, Id)>,
+  /// The elements that had the focus and select in it (a field, selectable text; one in a menu
+  /// over another), each with what ends its selection as a frame ends, the focus settled.
+  pub(crate) selecting: Vec<(Id, EndSelection)>,
+  /// The title bar over the content ([Ui::titlebar]).
+  pub(crate) titlebar: Option<TitleBar>,
+  /// The window as the OS told and what the app asked of it ([Ui::window]).
+  pub(crate) window: WindowControl,
+  /// The view asked for a toolbar's title bar ([Ui::window_toolbar_style]): the platform gives
+  /// the title bar a toolbar's height.
+  pub(crate) toolbar: bool,
+  /// The images [Ui::image] and [Ui::rgba_image] added: their pixels' hash or a bitmap's
+  /// identity, the image, and whether a view built it since the last frame.
   pub(crate) pictures: Vec<(u64, ImageId, bool)>,
   /// The element that takes key presses before any binding ([Ui::grab_keys]), as the view
   /// built last asked.
   pub(crate) grab: Option<Id>,
+  /// The element ringed in place of the focused one, as the view built last asked: a field
+  /// whose edit menu has the focus.
+  pub(crate) ring_on: Option<Id>,
+  /// Whose keys bindings and text fields follow: the platform's, or the one a test plays.
+  pub(crate) os: Os,
+  /// The announcements posted since the last frame ([crate::a11y::AccessibilityNotification]).
+  posts: Vec<String>,
 }
 
 /// What the runtime's last frame cost, for a status bar or a frame meter ([Ui::last_frame]).
+/// More figures may come in a minor release, so it is read, never built.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct FrameStats {
   /// Time in the app's view (every pass), the layout and painting the tree (canvases too).
   pub view: Duration,
@@ -236,12 +236,12 @@ impl FrameStats {
 }
 
 impl Default for UiState {
-  /// The dark theme and its focus ring, following the OS's appearance once the platform (or the
-  /// harness, `--appearance`) reports it.
+  /// The dark appearance until the platform (or the harness, `--appearance`) reports the OS's.
   fn default() -> Self {
     Self {
       tree: Tree::default(),
       last: Tree::default(),
+      kept: layout::Kept::default(),
       stack: Vec::new(),
       input: Input::default(),
       store: Store::default(),
@@ -250,15 +250,37 @@ impl Default for UiState {
       animating: false,
       waker: Waker::default(),
       clipboard: Box::default(),
-      ring: Some(Theme::PLATES_DARK.focus_ring()),
-      theme: Theme::PLATES_DARK,
+      env: Vec::new(),
+      env_defaults: Vec::new(),
+      scoped: environment::Scoped::default(),
+      own_ring: None,
+      ring: None,
+      control_mods: Vec::new(),
+      roots: Vec::new(),
       appearance: Appearance::DARK,
-      pinned: false,
       stats: FrameStats::default(),
       resize: None,
       asked: None,
+      file_dialog: None,
+      alerts: Vec::new(),
+      alerts_up: Vec::new(),
+      drag: None,
+      palette: false,
+      spell: None,
+      spell_os: None,
+      native_menus: false,
+      context_menu: None,
+      menu_seq: 0,
+      lent: Vec::new(),
+      selecting: Vec::new(),
+      titlebar: None,
+      window: WindowControl::default(),
+      toolbar: false,
       pictures: Vec::new(),
       grab: None,
+      ring_on: None,
+      os: Os::CURRENT,
+      posts: Vec::new(),
     }
   }
 }
@@ -280,21 +302,9 @@ impl UiState {
     self.resize = (size != now).then_some(size);
   }
 
-  /// Takes the OS's new look; the theme follows unless the app set one.
+  /// Takes the OS's new look, which the theme follows unless the app set one (`Ui::theme`).
   pub(crate) fn set_appearance(&mut self, a: Appearance) {
     self.appearance = a;
-    if !self.pinned {
-      self.retheme(Theme::system(a));
-    }
-  }
-
-  /// Draws with `theme`; the focus ring follows unless the app set its own.
-  fn retheme(&mut self, theme: Theme) {
-    if self.ring == Some(self.theme.focus_ring()) {
-      self.ring = Some(theme.focus_ring());
-    }
-
-    self.theme = theme;
   }
 
   /// Whether the pointer is over `id` or an element inside it.
@@ -359,7 +369,7 @@ impl UiState {
 
   /// Moves focus to the next focusable element of the last frame in tree order, or the previous
   /// one, wrapping around; from none, to the first or the last. Returns whether there is one.
-  pub fn focus_next(&mut self, forward: bool) -> bool {
+  pub fn focus_next(&mut self, dir: FocusDirection) -> bool {
     let t = &self.last;
     let all = || t.nodes.iter().filter(|n| n.style.focus != Focus::None).map(|n| n.id);
     let n = all().count();
@@ -368,11 +378,11 @@ impl UiState {
     }
 
     let at = self.input.focus.and_then(|f| all().position(|id| id == f));
-    let next = match (at, forward) {
-      (Some(i), true) => (i + 1) % n,
-      (Some(i), false) => (i + n - 1) % n,
-      (None, true) => 0,
-      (None, false) => n - 1,
+    let next = match (at, dir) {
+      (Some(i), FocusDirection::Next) => (i + 1) % n,
+      (Some(i), FocusDirection::Previous) => (i + n - 1) % n,
+      (None, FocusDirection::Next) => 0,
+      (None, FocusDirection::Previous) => n - 1,
     };
 
     self.input.focus = all().nth(next);
@@ -383,32 +393,14 @@ impl UiState {
     true
   }
 
-  /// Scrolls every scroll container around `id` the least that shows it, innermost first, by
-  /// the last frame's rects, up to an overlay placed on the window, which their offsets don't
-  /// move; an overlay on its parent skips that parent's, which doesn't move it either.
-  fn reveal_in_scrolls(&mut self, id: Id) {
-    let t = &self.last;
-    let Some(mut i) = t.find(id) else { return };
-    let mut r = t.nodes[i as usize].rect;
-    while i != 0 && !t.nodes[i as usize].float.is_some_and(|f| f.window) {
-      let float = t.nodes[i as usize].float.is_some();
-      i = t.nodes[i as usize].parent;
-      let n = &t.nodes[i as usize];
-      if float || !(n.style.scroll[0] || n.style.scroll[1]) {
-        continue;
-      }
-      // In the container's content, then its offset after showing it.
-      let c = Rect::new(r.x - n.rect.x + n.scroll.x, r.y - n.rect.y + n.scroll.y, r.w, r.h);
-      let off = reveal_offset(n.scroll, n.rect, c);
-      let s = self.store.raw::<ScrollState>(n.id);
-      (s.offset, s.pending) = (off, Point::default());
-      r = Rect::new(r.x - (off.x - n.scroll.x), r.y - (off.y - n.scroll.y), r.w, r.h);
-    }
-  }
-
   /// The pointer's shape: from the element a button is held on, else the innermost one under
-  /// the pointer, or the nearest ancestor that sets one; the arrow when none does.
+  /// the pointer, or the nearest ancestor that sets one; the arrow when none does; hidden until
+  /// the mouse moves ([Ui::hide_pointer_until_mouse_moves]), [Cursor::Hidden].
   pub fn cursor(&self) -> Cursor {
+    if self.input.hidden {
+      return Cursor::Hidden;
+    }
+
     let from = self.input.press.map(|p| p.id).or_else(|| self.input.hover.first().copied());
     let mut at = from.and_then(|id| self.last.find(id));
     while let Some(i) = at {
@@ -471,23 +463,11 @@ impl UiState {
   }
 }
 
-/// The offset of a scroll container showing `viewport` at `off` that moves the least to show
-/// `r`, a rect of its content.
-fn reveal_offset(mut off: Point, viewport: Rect, r: Rect) -> Point {
-  let fit = |off: f32, lo: f32, len: f32, view: f32| match () {
-    _ if lo < off => lo,
-    _ if lo + len > off + view => (lo + len - view).min(lo),
-    _ => off,
-  };
-  off.x = fit(off.x, r.x, r.w, viewport.w);
-  off.y = fit(off.y, r.y, r.h, viewport.h);
-  off
-}
-
 /// What an interactive element got from the pointer, as its builder returns it. Hover and press
 /// are known before building, from the last frame: query them first with [Ui::hovered] and
 /// [Ui::pressed] to pick the element's style. [Ui::click] has the details of a click.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Response {
   pub id: Id,
   pub hovered: bool,
@@ -506,25 +486,36 @@ pub struct Response {
 }
 
 /// The element tree builder an app's `view` gets each frame it redraws. `'a` lets canvas
-/// callbacks borrow the app's data: `fn view<'a>(&'a mut self, ui: &mut Ui<'a>)`.
+/// callbacks borrow the app's data: `fn view<'a>(&'a mut self, ui: &mut Ui<'a>)`. The view
+/// may run several times for a frame, or not at all: it changes the app's state only in answer
+/// to what a pass reports ([crate::App::view]).
 ///
 /// Input reaches the view as state: [Ui::hovered] and [Ui::pressed] hold while they last, a
 /// click is seen once ([Ui::clicked], or [Response::clicked] from the element's builder). The
 /// runtime runs the view once more right after a click, without drawing, so the app changes
 /// its state before the frame that shows it, wherever in the view the click is read.
 pub struct Ui<'a> {
-  st: UiState,
+  pub(crate) st: UiState,
   canvases: Vec<Option<Canvas<'a>>>,
   /// The next element's id, and whether it is named (interactive).
   next_id: Option<(Id, bool)>,
   next_float: Option<Float>,
   next_keymap: Option<&'static [Binding]>,
-  /// The next widget is disabled ([Ui::disabled]).
-  next_disabled: bool,
-  /// Every widget built is disabled ([Ui::disabled_scope]).
-  scope_off: bool,
+  /// The next element's tooltip ([Ui::help]), and the elements with one built, by node.
+  next_help: Option<String>,
+  pub(crate) helps: Vec<(u32, String)>,
   /// The next element takes focus when it first shows ([Ui::autofocus]).
   next_autofocus: bool,
+  /// The next element moves the window when pressed ([Ui::drags_window]).
+  next_drag: bool,
+  /// What the next element carries dragged out of the window ([Ui::draggable]).
+  next_transfer: Option<Transfer>,
+  /// The next element takes no pointer input of its own ([Ui::allows_hit_testing]).
+  next_no_hit: bool,
+  /// The next element's focus and pointer, over its style's ([Ui::focusable],
+  /// [Ui::pointer_style]).
+  next_focus: Option<bool>,
+  next_cursor: Option<Cursor>,
   /// The runtime's text system, lent while the view runs ([Ui::measure]).
   pub(crate) text: Option<TextSystem>,
   /// The runtime's images, lent while the view runs ([Ui::rgba_image]).
@@ -543,26 +534,34 @@ pub struct Ui<'a> {
 
 impl<'a> Ui<'a> {
   /// Starts a frame's tree in `st` for a window of `size`.
-  pub fn new(mut st: UiState, size: Size, mouse: Option<Point>, now: Duration) -> Self {
+  pub(crate) fn new(mut st: UiState, size: Size, mouse: Option<Point>, now: Duration) -> Self {
     st.tree.clear(size);
     st.stack.clear();
     st.stack.push((0, 0));
+    st.control_mods.clear();
+    st.roots.clear();
+
     st.animating = false;
     st.input.moves = false;
-    st.grab = None;
+    (st.grab, st.ring_on, st.toolbar, st.own_ring) = (None, None, false, None);
     st.input.now = now;
+    st.scoped.clear();
     let (next_id, next_float, next_keymap) = (None, None, None);
     let canvases = Vec::new();
-    let (next_disabled, next_autofocus) = (false, false);
     Self {
       st,
       canvases,
       next_id,
       next_float,
       next_keymap,
-      next_disabled,
-      scope_off: false,
-      next_autofocus,
+      next_help: None,
+      helps: Vec::new(),
+      next_autofocus: false,
+      next_drag: false,
+      next_transfer: None,
+      next_no_hit: false,
+      next_focus: None,
+      next_cursor: None,
       text: None,
       images: Images::default(),
       next_span: 1,
@@ -574,29 +573,16 @@ impl<'a> Ui<'a> {
     }
   }
 
-  /// The theme widgets draw with ([theme]), a copy.
-  pub fn theme(&self) -> Theme {
-    self.st.theme
-  }
-
-  /// Sets the theme, kept until changed, over the OS's appearance, and its focus ring
-  /// ([Ui::set_focus_ring] after this overrides the ring).
-  pub fn set_theme(&mut self, theme: Theme) {
-    self.st.theme = theme;
-    self.st.ring = Some(theme.focus_ring());
-    self.st.pinned = true;
-  }
-
-  /// Follows the OS's appearance again ([Theme::system]), the default: light or dark with
-  /// its accent, switching when it changes.
-  pub fn follow_system(&mut self) {
-    self.st.pinned = false;
-    self.st.retheme(Theme::system(self.st.appearance));
-  }
-
-  /// The OS's look, for an app drawing in colours of its own: light or dark and the accent.
+  /// The OS's look, for an app drawing in colours of its own: light or dark (the app's once it
+  /// chose one, [crate::Main::set_color_scheme]) and the accent.
   pub fn appearance(&self) -> Appearance {
     self.st.appearance
+  }
+
+  /// Light or dark as the content is drawn, as SwiftUI's `colorScheme`: the environment's (a
+  /// theme the app set puts its own), else the OS's.
+  pub fn color_scheme(&self) -> ColorScheme {
+    self.environment_value()
   }
 
   /// What the last frame cost: view, layout and paint times and the frames built so far.
@@ -634,6 +620,27 @@ impl<'a> Ui<'a> {
     self.st.ask_size(Size::new(w, h), self.size);
   }
 
+  /// The title bar the content runs under, for a window that draws its own
+  /// ([crate::Config::unified]): its height, the window's title and where the window's buttons
+  /// are; `None` for any other.
+  pub fn titlebar(&self) -> Option<TitleBar> {
+    self.st.titlebar.clone()
+  }
+
+  /// The window the view runs in ([WindowControl]): its state, and what the app asks of it.
+  pub fn window(&mut self) -> &mut WindowControl {
+    &mut self.st.window
+  }
+
+  /// How the title bar shows a toolbar this frame ([WindowToolbarStyle]), as SwiftUI's
+  /// `.windowToolbarStyle`: [WindowToolbarStyle::Unified] gives it a toolbar's height for a band
+  /// the view draws at the window's top (nimbo's `ui.toolbar` asks it itself). Only a window whose
+  /// content runs under its title bar ([crate::Config::unified]) has one to change. Ask it each
+  /// frame; [WindowToolbarStyle::Automatic] takes back nothing asked in the frame.
+  pub fn window_toolbar_style(&mut self, style: WindowToolbarStyle) {
+    self.st.toolbar |= style == WindowToolbarStyle::Unified;
+  }
+
   /// Asks the window for `w` points wide and as high as its content, between `min_h` and
   /// `max_h`: the height its elements take at their fit size, a scroll area at its content's
   /// whole height (so nothing scrolls while it fits; past `max_h` it scrolls), the text wrapped
@@ -658,7 +665,8 @@ impl<'a> Ui<'a> {
   }
 
   /// The tree built so far this frame.
-  pub fn tree(&self) -> &Tree {
+  #[cfg(test)]
+  pub(crate) fn tree(&self) -> &Tree {
     &self.st.tree
   }
 
@@ -672,6 +680,21 @@ impl<'a> Ui<'a> {
   /// column as wide as its digits). 0 in a [Ui] the runtime didn't build.
   pub fn measure(&mut self, s: &str, style: TextStyle) -> f32 {
     self.text.as_mut().map_or(0.0, |t| t.measure(s, style.font))
+  }
+
+  /// The size of `s` in `style` wrapped at `width`, as the layout breaks and lays it out: its
+  /// widest line, to fit a box to its wrapped text (a tooltip), as the layout sizes one by the
+  /// text's width before it wraps; and its lines' height. Zero in a [Ui] the runtime didn't build.
+  pub fn measure_wrapped(&mut self, s: &str, style: TextStyle, width: f32) -> Size {
+    let Some(text) = self.text.as_mut() else { return Size::default() };
+    let mut m = Sys { text, images: &self.images, scale: 1.0 };
+    layout::wrapped_size(s, style, width, &mut m, &mut self.st.kept)
+  }
+
+  /// The distance between baselines of text in `style`, as the layout lays it out: its own
+  /// ([TextStyle::line_h]) or its font's. 0 in a [Ui] the runtime didn't build.
+  pub fn line_height(&mut self, style: TextStyle) -> f32 {
+    style.line_h.unwrap_or_else(|| self.metrics(style.font).line_height())
   }
 
   /// Vertical metrics of `font` as the layout uses them: to set a mark beside text by its
@@ -702,6 +725,62 @@ impl<'a> Ui<'a> {
     self
   }
 
+  /// Whether the next element takes pointer input of its own, as SwiftUI's `.allowsHitTesting`:
+  /// `false` leaves it to what is under it, named or not, so a part a widget names off its own
+  /// id (`ui.with_id(id.key("box")).allows_hit_testing(false)`) has an identity, a rect and a
+  /// record for assistive technology but no hover, press or click, and a click on it is its
+  /// parent's. Unlike SwiftUI's, the elements inside it keep theirs, and a scroll container, a
+  /// focusable element and one with [Ui::help] keep the pointer, which they need to work (a
+  /// badge with a tip shows it). `true`, the default, changes nothing.
+  pub fn allows_hit_testing(&mut self, yes: bool) -> &mut Self {
+    self.next_no_hit = !yes;
+    self
+  }
+
+  /// Whether the next element takes focus, as SwiftUI's `.focusable`: `true` by Tab, as AppKit's
+  /// controls take it, unless its style asks for focus of its own kind ([Style::focusable] and
+  /// the like); `false` none, whatever its style asks, so Tab passes it by.
+  pub fn focusable(&mut self, yes: bool) -> &mut Self {
+    self.next_focus = Some(yes);
+    self
+  }
+
+  /// The pointer's shape over the next element, as SwiftUI's `.pointerStyle`, whatever its style
+  /// says ([Style::cursor]): [Cursor::Pointer], the pointing hand, over a control;
+  /// [Cursor::Inherit] the parent's.
+  pub fn pointer_style(&mut self, cursor: Cursor) -> &mut Self {
+    self.next_cursor = Some(cursor);
+    self
+  }
+
+  /// Takes [Ui::focusable] and [Ui::pointer_style] set for the next element off it for control
+  /// `id`'s root, the element built under `id`, for a behaviour to read before the widget builds
+  /// anything around its root; what is set after still wins. Disabled (`off`), the root takes no
+  /// focus and the parent's pointer, whatever its style asks. Whether the control takes focus:
+  /// `false` when the app said not.
+  fn take_control_modifiers(&mut self, id: Id, off: bool) -> bool {
+    let (focus, cursor) = (self.next_focus.take(), self.next_cursor.take());
+    self.take_kept_modifiers(id);
+    if off || focus.is_some() || cursor.is_some() {
+      let kept = if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
+      self.st.control_mods.push((id, kept.0, kept.1));
+    }
+
+    focus != Some(false)
+  }
+
+  /// The focus and pointer kept for control `id`'s root ([Ui::take_control_modifiers]), taken.
+  fn take_kept_modifiers(&mut self, id: Id) -> (Option<bool>, Option<Cursor>) {
+    let mods = &mut self.st.control_mods;
+    match mods.iter().position(|m| m.0 == id) {
+      Some(i) => {
+        let (_, focus, cursor) = mods.swap_remove(i);
+        (focus, cursor)
+      }
+      None => (None, None),
+    }
+  }
+
   /// Places the next element out of the flow, as an overlay.
   pub fn float(&mut self, float: Float) -> &mut Self {
     self.next_float = Some(float);
@@ -721,11 +800,81 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// Disables the next widget ([widgets]) when `yes`: dimmed, not focusable, and its clicks
-  /// do nothing. Plain elements ignore it.
-  pub fn disabled(&mut self, yes: bool) -> &mut Self {
-    self.next_disabled = yes;
+  /// The next element shows `tip` under the pointer resting on it, a tooltip as macOS places one
+  /// (its left edge at the pointer, 19 below it, after a rest of 200 ms, at once within a second
+  /// of another) in the window's help style, and reads it as its description to assistive
+  /// technology, as
+  /// SwiftUI's `.help`: any element, a text (read where it stands), a widget, a container or a
+  /// canvas (read as a group, its children as ever). It takes the hover for the tip alone: a
+  /// primary press on it is the interactive element's around it (a button whose label has a
+  /// tip), a secondary one opens its own context menu if it has one. The tip is `id.key("tip")`
+  /// of the element's id.
+  pub fn help(&mut self, tip: &str) -> &mut Self {
+    self.next_help = Some(tip.to_owned());
     self
+  }
+
+  /// The tip [Ui::help] gave the next element, taken for a widget to put on a part of its own
+  /// with [Ui::help]: a mark in a box, a button built after others.
+  pub fn take_help(&mut self) -> Option<String> {
+    self.next_help.take()
+  }
+
+  /// The tooltips this frame asked for with [Ui::help] so far: each element built with one and
+  /// its tip, to show the one the pointer rests on in a design system's own look, at the end of
+  /// the view. Taken: the shell shows those left after the view (nimbo's styled tooltip), so
+  /// a view that takes them draws them all. Each tip is its element's description for assistive
+  /// technology, set here, so it is read however it is drawn; one with no record gets one to
+  /// carry it: in a control (a button's label), the control's, unless it has one; else a text
+  /// as itself, any other a group, whose children are read as ever.
+  pub fn take_tooltips(&mut self) -> Vec<(Id, String)> {
+    let mut out = Vec::with_capacity(self.helps.len());
+    for (i, tip) in std::mem::take(&mut self.helps) {
+      let n = &self.st.tree.nodes[i as usize];
+      let (id, text) = match n.kind {
+        Kind::Text { range, .. } => (n.id, Some(self.st.tree.str(range.0, range.1).to_owned())),
+        _ => (n.id, None),
+      };
+
+      // A node of its own in a control would take its hits from assistive technology.
+      if self.a11y_of(id).is_none()
+        && let Some(c) = self.a11y_control_around(i)
+      {
+        _ = c.description_or(&tip);
+        out.push((id, tip));
+        continue;
+      }
+
+      match (self.a11y_of(id), text) {
+        (Some(a), _) => _ = a.description(&tip),
+        (None, Some(text)) => {
+          _ = self.a11y_label(&text).a11y(id, Role::StaticText).description(&tip)
+        }
+        (None, None) => _ = self.a11y(id, Role::Group).description(&tip),
+      }
+
+      out.push((id, tip));
+    }
+
+    out
+  }
+
+  /// Disables the next widget when `yes`: dimmed, not focusable, and its clicks
+  /// do nothing; on a container, every widget built in it, as SwiftUI's `.disabled`. Puts
+  /// [Enabled] `false`, so it only disables: `ui.environment(Enabled(true))` enables a part.
+  pub fn disabled(&mut self, yes: bool) -> &mut Self {
+    if yes {
+      self.environment(Enabled(false));
+    }
+
+    self
+  }
+
+  /// Sizes the next widget, or every widget built in the next container, as SwiftUI's
+  /// `.controlSize`: a button's height and font, a switch's track, a badge's pill, a spinner's
+  /// size; the environment's [ControlSize], [ControlSize::Regular] outside one.
+  pub fn control_size(&mut self, size: ControlSize) -> &mut Self {
+    self.environment(size)
   }
 
   /// Focuses the next widget, or the next element if it is focusable, when it first shows:
@@ -736,6 +885,26 @@ impl<'a> Ui<'a> {
     self
   }
 
+  /// Makes the next element move the window when pressed: the header of a window that draws
+  /// its own title bar ([crate::Config::unified]). It is a layer over the content, as AppKit's
+  /// title bar is: where it shows, the pointer reaches only what is built inside it and the
+  /// overlays over it (an open menu); the content under it gets no hover, cursor or press there,
+  /// and a press moves the window. A double-click zooms or minimizes the window as the OS's
+  /// setting says; the app never sees the press. The wheel scrolls the content under it.
+  pub fn drags_window(&mut self) -> &mut Self {
+    self.next_drag = true;
+    self
+  }
+
+  /// Builds the body of the control `id` with `f` in a [Ui::group], its root anywhere in it:
+  /// what is built around the root never takes its id by its place.
+  pub(crate) fn control_body<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
+    self.st.roots.push(id);
+    let r = self.group(f);
+    self.st.roots.retain(|&k| k != id);
+    r
+  }
+
   /// The id the next element gets, taken for a widget to name its element with: the one set
   /// by [Ui::id] or [Ui::key], else its position among its siblings.
   pub fn take_id(&mut self) -> Id {
@@ -743,7 +912,7 @@ impl<'a> Ui<'a> {
       Some((id, _)) => id,
       None => {
         let &(parent, count) = self.st.stack.last().unwrap();
-        self.st.tree.nodes[parent as usize].id.nth(count as usize)
+        around(&self.st.roots, self.st.tree.nodes[parent as usize].id.nth(count as usize))
       }
     };
 
@@ -752,45 +921,25 @@ impl<'a> Ui<'a> {
   }
 
   /// Applies [Ui::autofocus] to `id`, for widgets given their id: focuses it when the last
-  /// frame did not have it, unless it is disabled ([Ui::disabled], read without taking it).
+  /// frame did not have it, unless it is disabled ([Ui::disabled]) or not focusable
+  /// ([Ui::focusable]).
   pub fn take_autofocus(&mut self, id: Id) {
-    let off = self.next_disabled || self.scope_off;
+    let off = !self.environment_value::<Enabled>().0 || self.next_focus == Some(false);
     if std::mem::take(&mut self.next_autofocus) && !off && self.st.last.find(id).is_none() {
       self.st.input.focus = Some(id);
     }
-  }
-
-  /// Disables every widget `f` builds when `yes` ([Ui::disabled] for each): a form row that
-  /// doesn't apply, with its label and control dimmed.
-  pub fn disabled_scope<R>(&mut self, yes: bool, f: impl FnOnce(&mut Self) -> R) -> R {
-    let was = self.scope_off;
-    self.scope_off |= yes;
-    let r = f(self);
-    self.scope_off = was;
-    r
-  }
-
-  /// Whether widgets built now are disabled by a [Ui::disabled_scope].
-  pub fn scope_disabled(&self) -> bool {
-    self.scope_off
-  }
-
-  /// Whether the next widget is disabled ([Ui::disabled], or inside a disabled
-  /// [Ui::disabled_scope]), for the widget to read once.
-  pub fn take_disabled(&mut self) -> bool {
-    std::mem::take(&mut self.next_disabled) || self.scope_off
   }
 
   // MARK: Elements
 
   /// A container laying its children out left to right.
   pub fn row<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    self.container(0, style, f)
+    self.container(Flow::Row, style, f)
   }
 
   /// A container laying its children out top to bottom.
   pub fn col<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    self.container(1, style, f)
+    self.container(Flow::Column, style, f)
   }
 
   /// A container laying its children out in `cols` equal columns, left to right and wrapping
@@ -799,8 +948,8 @@ impl<'a> Ui<'a> {
   /// `style.align`. Rows are as high as their highest child and share the height left over
   /// when the grid is taller.
   pub fn grid<R>(&mut self, cols: u8, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    let (i, r) = self.open(0, style);
-    self.st.tree.nodes[i as usize].cols = cols.max(1);
+    let cols = NonZeroU8::new(cols).unwrap_or(NonZeroU8::MIN);
+    let (i, r) = self.open(Flow::Grid(cols), style);
     f(self);
     self.close(i);
     r
@@ -808,7 +957,7 @@ impl<'a> Ui<'a> {
 
   /// A box with no children: a divider, a swatch, a fixed gap.
   pub fn el(&mut self, style: Style) -> Response {
-    self.push(Kind::Box, style, 0).1
+    self.push(Kind::Box, style, Flow::Row).1
   }
 
   /// Takes the free space along the parent's axis.
@@ -816,29 +965,44 @@ impl<'a> Ui<'a> {
     self.el(Style::new().grow())
   }
 
-  /// Text, measured and wrapped by the layout. Takes anything `Display`, so
-  /// `format_args!("{n}")` formats straight into the frame's text buffer. Returns nothing, so it
-  /// fits `match` arms beside other statements; named text (`ui.id("x").text(..)`) still takes
-  /// the pointer: read it with [Ui::clicked] and the like.
-  pub fn text(&mut self, s: impl Display, style: TextStyle) {
-    let text = &mut self.st.tree.text;
-    let start = text.len() as u32;
-    let _ = write!(text, "{s}");
-    let range = (start, text.len() as u32);
-    let kind = Kind::Text { range, style, lines: (0, 0), baseline: 0.0, line_h: 0.0 };
-    self.push(kind, Style::new(), 0);
+  /// The axis the container being built, the next element's parent, lays its children along:
+  /// horizontal in a row, vertical in a column (the window's root is one), as SwiftUI's
+  /// `Divider` follows its stack; `None` in a grid, which lays them along both.
+  pub fn parent_axis(&self) -> Option<Axis> {
+    let parent = self.st.stack.last().map_or(0, |s| s.0);
+    match self.st.tree.nodes[parent as usize].flow {
+      Flow::Row => Some(Axis::Horizontal),
+      Flow::Column => Some(Axis::Vertical),
+      Flow::Grid(_) => None,
+    }
   }
 
-  /// An image; a fit size is its pixel size over the backing scale.
-  pub fn image(&mut self, image: ImageId, style: Style) -> Response {
-    self.push(Kind::Image(image), style, 0).1
+  /// How many children the container being built has so far, the next element's place among
+  /// them: 0 before its first (a section's first row, with no line above it).
+  pub fn child_count(&self) -> usize {
+    self.st.stack.last().map_or(0, |s| s.1 as usize)
+  }
+
+  /// Text, measured and wrapped by the layout. Takes anything `Display`, so
+  /// `format_args!("{n}")` formats straight into the frame's text buffer, or an
+  /// [AttributedString] (`&code`), its runs styled over `style`. Returns nothing, so it fits
+  /// `match` arms beside other statements; named text (`ui.id("x").text(..)`) still takes the
+  /// pointer: read it with [Ui::clicked] and the like.
+  pub fn text(&mut self, s: impl IntoText, style: TextStyle) {
+    let tree = &mut self.st.tree;
+    let (start, runs) = (tree.text.len() as u32, tree.runs.len() as u32);
+    s.write(attributed::Sink { text: &mut tree.text, runs: &mut tree.runs });
+    let range = (start, tree.text.len() as u32);
+    let kind = Kind::Text { range, style, lines: (0, 0), baseline: 0.0, line_h: 0.0 };
+    let i = self.push(kind, Style::new(), Flow::Row).0;
+    self.st.tree.styled(i, runs);
   }
 
   /// A box whose `paint` draws into the frame within its laid-out rect (a plot). It draws in
   /// its parent's layer: start one with `f.layer()` for order across primitive kinds.
   pub fn canvas(&mut self, style: Style, paint: impl FnOnce(&mut Frame, Rect) + 'a) -> Response {
     self.canvases.push(Some(Box::new(paint)));
-    self.push(Kind::Canvas(self.canvases.len() as u32 - 1), style, 0).1
+    self.push(Kind::Canvas(self.canvases.len() as u32 - 1), style, Flow::Row).1
   }
 
   /// A canvas with children laid out left to right over what it paints: a plot's hit areas
@@ -850,7 +1014,7 @@ impl<'a> Ui<'a> {
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
   ) -> Response {
-    self.canvas_container(0, style, Box::new(paint), f)
+    self.canvas_container(Flow::Row, style, Box::new(paint), f)
   }
 
   /// [Ui::canvas_row] with the children top to bottom.
@@ -860,26 +1024,27 @@ impl<'a> Ui<'a> {
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
   ) -> Response {
-    self.canvas_container(1, style, Box::new(paint), f)
+    self.canvas_container(Flow::Column, style, Box::new(paint), f)
   }
 
   fn canvas_container<R>(
     &mut self,
-    axis: u8,
+    flow: Flow,
     style: Style,
     paint: Canvas<'a>,
     f: impl FnOnce(&mut Self) -> R,
   ) -> Response {
     self.canvases.push(Some(paint));
-    let (i, r) = self.push(Kind::Canvas(self.canvases.len() as u32 - 1), style, axis);
+    let (i, r) = self.node(Kind::Canvas(self.canvases.len() as u32 - 1), style, flow);
     self.st.stack.push((i, 0));
+    self.st.scoped.open(i);
     f(self);
     self.close(i);
     r
   }
 
-  fn container<R>(&mut self, axis: u8, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    let (i, r) = self.open(axis, style);
+  fn container<R>(&mut self, flow: Flow, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+    let (i, r) = self.open(flow, style);
     f(self);
     self.close(i);
     r
@@ -887,29 +1052,65 @@ impl<'a> Ui<'a> {
 
   /// Starts a container; out of line, so each `row` / `col` call site stays small.
   #[inline(never)]
-  fn open(&mut self, axis: u8, style: Style) -> (u32, Response) {
-    let (i, r) = self.push(Kind::Box, style, axis);
+  fn open(&mut self, flow: Flow, style: Style) -> (u32, Response) {
+    let (i, r) = self.node(Kind::Box, style, flow);
     self.st.stack.push((i, 0));
+    self.st.scoped.open(i);
     (i, r)
   }
 
   fn close(&mut self, i: u32) {
+    self.st.scoped.close(i);
     self.st.stack.pop();
     let tree = &mut self.st.tree;
     tree.nodes[i as usize].end = tree.nodes.len() as u32;
   }
 
+  /// Adds an element with no children: the values put for it ([Ui::environment]) go with it.
   #[inline(always)]
-  fn push(&mut self, kind: Kind, style: Style, axis: u8) -> (u32, Response) {
+  fn push(&mut self, kind: Kind, style: Style, flow: Flow) -> (u32, Response) {
+    let (i, r) = self.node(kind, style, flow);
+    self.st.scoped.close(i);
+    (i, r)
+  }
+
+  #[inline(always)]
+  fn node(&mut self, kind: Kind, mut style: Style, flow: Flow) -> (u32, Response) {
     let (parent, count) = self.st.stack.last_mut().unwrap();
     let tree = &mut self.st.tree;
-    let (id, named) = self
-      .next_id
-      .take()
-      .unwrap_or_else(|| (tree.nodes[*parent as usize].id.nth(*count as usize), false));
+    let place = tree.nodes[*parent as usize].id.nth(*count as usize);
+    let roots = &mut self.st.roots;
+    let (id, named) = self.next_id.take().unwrap_or_else(|| (around(roots, place), false));
+    if named && !roots.is_empty() {
+      roots.retain(|&r| r != id);
+    }
+
     *count += 1;
     let parent = *parent;
-    let scrolls = style.scroll[0] || style.scroll[1];
+    // The modifiers over its style, before what they decide: focus, the pointer, hit testing; a
+    // control's root those its behaviour took where none are set since.
+    let (mut focus, mut cursor) = (self.next_focus.take(), self.next_cursor.take());
+    if !self.st.control_mods.is_empty() {
+      let (f, c) = self.take_kept_modifiers(id);
+      (focus, cursor) = (focus.or(f), cursor.or(c));
+    }
+
+    match focus {
+      // Made not focusable while it has the focus, it gives the focus up.
+      Some(false) if self.st.input.focus == Some(id) => {
+        style.focus = Focus::None;
+        self.st.set_focus(None);
+      }
+      Some(false) => style.focus = Focus::None,
+      Some(true) if style.focus == Focus::None => style.focus = Focus::Tab,
+      _ => {}
+    }
+
+    if let Some(cursor) = cursor {
+      style.cursor = cursor;
+    }
+
+    let scrolls = !style.scroll.is_empty();
     let focus = style.focus != Focus::None;
     if self.next_autofocus {
       // Only a focusable element takes it; the flag goes with this one either way.
@@ -919,9 +1120,24 @@ impl<'a> Ui<'a> {
       }
     }
 
-    let hit = style.hit || named || scrolls || focus || style.cursor != Cursor::Inherit;
+    let (drag, help) = (std::mem::take(&mut self.next_drag), self.next_help.take());
+    // Taken whatever the element is: the modifier is the next element's only. What needs the
+    // pointer to work, a scroll container, a focusable element, a tip, takes it anyway.
+    let off = std::mem::take(&mut self.next_no_hit);
+    let transfer = self.next_transfer.take();
+    let hit = style.hit || named || style.cursor != Cursor::Inherit || transfer.is_some();
+    let own = (hit && !off) || scrolls || focus;
+    let hit = own || help.is_some();
+    // Its style's `hit` turned off too: no hover as an interactive child's ancestor.
+    style.hit = hit;
+
     let tree = &mut self.st.tree;
     let i = tree.nodes.len() as u32;
+    self.helps.extend(help.map(|tip| (i, tip)));
+    tree.drags.extend(drag.then_some(i));
+    tree.transfers.extend(transfer.map(|t| (id, t)));
+    tree.tips.extend((hit && !own).then_some(i));
+
     let float = self.next_float.take();
     if float.is_some() {
       tree.floats.push(i);
@@ -931,22 +1147,22 @@ impl<'a> Ui<'a> {
       tree.keymaps.push((i, map));
     }
 
-    tree.nodes.push(Node::new(id, kind, style, axis, float, parent, i + 1));
+    tree.nodes.push(Node::new(id, kind, style, flow, float, parent, i + 1));
     if self.next_span != 1 {
       tree.nodes[i as usize].span = std::mem::replace(&mut self.next_span, 1);
     }
 
+    self.a11y_built(i);
     match hit {
       true => (i, self.interactive(i, id, scrolls)),
       false => (i, Response { id, ..Response::default() }),
     }
   }
 
-  /// Marks a node interactive, indexes it for hit testing (and a scroll container for the
-  /// layout) and reads its input; out of line, so plain elements build fast.
+  /// Indexes an interactive node for hit testing (and a scroll container for the layout) and
+  /// reads its input; out of line, so plain elements build fast.
   #[inline(never)]
   fn interactive(&mut self, i: u32, id: Id, scrolls: bool) -> Response {
-    self.st.tree.nodes[i as usize].style.hit = true;
     self.st.tree.hits.push(i);
     if scrolls {
       self.st.tree.scrolls.push(i);
@@ -957,136 +1173,11 @@ impl<'a> Ui<'a> {
     self.st.response(id)
   }
 
-  // MARK: Input
-
-  /// Whether the pointer is over `id` or an element inside it, as of the last frame.
-  pub fn hovered(&self, id: Id) -> bool {
-    self.st.hovered(id)
-  }
-
-  /// Whether a button is held on `id` with the pointer over it.
-  pub fn pressed(&self, id: Id) -> bool {
-    self.st.pressed(id)
-  }
-
-  /// Whether a button went down on `id` and is held, wherever the pointer is (drags).
-  pub fn held(&self, id: Id) -> bool {
-    self.st.held(id)
-  }
-
-  /// The button held down, where and on what it went down.
-  pub fn press(&self) -> Option<Press> {
-    self.st.press()
-  }
-
-  /// A click on `id` (any button), seen once.
-  pub fn click(&self, id: Id) -> Option<Click> {
-    self.st.click(id)
-  }
-
-  /// Whether `id` was clicked with the left button; seen once.
-  pub fn clicked(&self, id: Id) -> bool {
-    self.st.clicked(id)
-  }
-
-  /// Shows `id` pressed for a moment ([UiState::flash]).
-  pub fn flash(&mut self, id: Id) {
-    self.st.flash(id, self.now);
-  }
-
-  pub fn focused(&self, id: Id) -> bool {
-    self.st.focused(id)
-  }
-
-  /// The focused element.
-  pub fn focus_id(&self) -> Option<Id> {
-    self.st.focus()
-  }
-
-  /// Moves focus to `id`, or clears it. Focus clears by itself when its element is gone.
-  pub fn focus(&mut self, id: Option<Id>) {
-    self.st.set_focus(id);
-  }
-
-  /// Moves focus as Tab (forward) or Shift-Tab do.
-  pub fn focus_next(&mut self, forward: bool) -> bool {
-    self.st.focus_next(forward)
-  }
-
-  /// Whether the window is the key window, which gets the keys.
-  pub fn window_focused(&self) -> bool {
-    self.st.window_focused()
-  }
-
-  /// The pointer's cursor, as of the last frame and the input since.
-  pub fn cursor(&self) -> Cursor {
-    self.st.cursor()
-  }
-
-  /// Whether `id` is focused in the key window: when to draw a focus ring or a caret.
-  pub fn focus_visible(&self, id: Id) -> bool {
-    self.focused(id) && self.window_focused()
-  }
-
-  /// Rings the focused box ([Style::focusable]) while the window is key; `None` leaves
-  /// focus for the widgets to show. Kept until changed.
-  pub fn set_focus_ring(&mut self, ring: Option<FocusRing>) {
-    self.st.ring = ring;
-  }
-
-  // MARK: Keys
-
-  /// A command for `id`, seen once: from its bindings ([Ui::keymap]), or a key it did not use
-  /// turned into one by text input while it has focus. Reading it uses it; [Ui::pass] gives it
-  /// back.
-  pub fn command(&self, id: Id) -> Option<Command> {
-    self.st.take(id, |e| if let &Event::Command(c) = e { Some(c) } else { None })
-  }
-
-  /// Text typed while `id` has focus, seen once. Reading it uses it.
-  pub fn typed(&self, id: Id) -> Option<&str> {
-    self.st.take(id, |e| if let Event::Text(s) = e { Some(s.as_str()) } else { None })
-  }
-
-  /// A key pressed while `id` has focus, before bindings of the app and text input, seen once.
-  /// Reading it uses it: what it would type or do is then not typed or done.
-  pub fn key_down(&self, id: Id) -> Option<KeyEvent> {
-    self.st.take(id, |e| if let &Event::KeyDown(k) = e { Some(k) } else { None })
-  }
-
-  /// [Ui::key_down] unless something built before (a tree over its list) used it already.
-  pub fn key_unused(&self, id: Id) -> Option<KeyEvent> {
-    let used = self.st.input.deliver.as_ref().is_some_and(|d| d.target == id && d.used.get());
-    if used { None } else { self.key_down(id) }
-  }
-
-  /// A modifier key going down (`true`) or up while `id` has focus ([Event::Modifier]): a
-  /// shortcut recorder taking one alone. Seen once; reading it uses it.
-  pub fn modifier_key(&self, id: Id) -> Option<(crate::Code, bool)> {
-    self.st.take(id, |e| match *e {
-      Event::Modifier { key, down } => Some((key, down)),
-      _ => None,
-    })
-  }
-
-  /// Gives back the key, text or command `id` read: it goes on as if unused (a single-line
-  /// field passing Enter on to the app).
-  pub fn pass(&self, id: Id) {
-    if let Some(d) = self.st.input.deliver.as_ref().filter(|d| d.target == id) {
-      d.used.set(false);
-    }
-  }
-
-  /// The clipboard: the system's in a window, an in-memory one in the harness.
-  pub fn clipboard(&mut self) -> &mut dyn Clipboard {
-    &mut *self.st.clipboard
-  }
-
   // MARK: State
 
   /// The `T` kept for `id` between frames, created with its default. It lives while `id` is
-  /// built or its state used each frame, or an ancestor is retained ([Ui::retain]); see
-  /// [store] for the rule.
+  /// built or its state used each frame, or an ancestor is retained ([Ui::retain]): a
+  /// hidden tab keeps its subtree's state.
   pub fn state<T: Default + 'static>(&mut self, id: Id) -> &mut T {
     let UiState { store, stack, tree, .. } = &mut self.st;
     store.get(id, stack.iter().map(|&(i, _)| tree.nodes[i as usize].id))
@@ -1107,51 +1198,62 @@ impl<'a> Ui<'a> {
     v
   }
 
+  /// Asks for the next frame at the display's refresh, as an animation does while it moves: a
+  /// view that changes every frame (a spinner), as SwiftUI's `TimelineView(.animation)`.
+  pub fn request_frame(&mut self) {
+    self.st.animating = true;
+  }
+
   /// Asks for a frame `dt` from now (a timer); the app checks [Ui::now] when it comes.
   pub fn request_frame_in(&mut self, dt: Duration) {
     self.st.request_frame_at(self.now + dt);
   }
 
-  // MARK: Scrolling
-
-  /// A scroll container's offset, content and viewport as of the last frame and the input
-  /// since: what a scrollbar draws.
-  pub fn scroll(&self, id: Id) -> Option<Scroll> {
-    self.st.scroll(id)
+  /// Shows the system's file panel over the window once this frame is built: from the person's
+  /// click, never by itself. The answer comes as [crate::Event::FileDialog]. Asked while one is
+  /// open, it is answered with none at once on macOS and Windows and replaces it on Linux, where a
+  /// portal that went away never answers.
+  pub fn file_dialog(&mut self, dialog: FileDialog) {
+    self.st.file_dialog = Some(dialog);
   }
 
-  /// Scrolls `id` to `offset`, clamped by the layout; stops wheel momentum.
-  pub fn scroll_to(&mut self, id: Id, offset: Point) {
-    let s = self.state::<ScrollState>(id);
-    (s.offset, s.pending) = (offset, Point::default());
-  }
-
-  /// Scrolls `id` the least that shows `r` (in its content: (0, 0) is its top-left corner at
-  /// offset 0), using the last frame's viewport: keeps a caret or a selected row visible.
-  pub fn reveal(&mut self, id: Id, r: Rect) {
-    let Some(sc) = self.scroll(id) else { return };
-    self.scroll_to(id, reveal_offset(sc.offset, sc.viewport, r));
+  /// Shows the system's emoji picker for the focused text field once this frame is built, from
+  /// the person's click, never by itself: an emoji button beside the field, which leaves the
+  /// focus on it (a button takes focus by Tab only). Nothing where the OS has none
+  /// ([crate::character_palette::available]) or no editable field (a password takes no emoji)
+  /// has focus.
+  pub fn character_palette(&mut self) {
+    self.st.palette = character_palette::available().is_ok();
   }
 
   // MARK: Frame
 
   /// Lays the tree out for the window, rects snapped to pixels at `scale`, with scroll
-  /// offsets from the store (clamped to the new content, and kept so).
-  pub fn layout(&mut self, m: &mut dyn Measure, scale: f32) {
-    let UiState { tree, store, .. } = &mut self.st;
+  /// offsets from the store (clamped to the new content, and kept so). Texts' least widths and
+  /// wrapped lines are kept across frames per font and text: `m` measures the same each frame.
+  pub(crate) fn layout(&mut self, m: &mut dyn Measure, scale: f32) {
+    let UiState { tree, store, kept, .. } = &mut self.st;
     for &i in &tree.scrolls {
       let n = &mut tree.nodes[i as usize];
-      n.scroll = store.peek::<ScrollState>(n.id).map_or(Point::default(), |s| s.offset);
+      let s = store.peek::<ScrollState>(n.id);
+      n.scroll = s.map_or([0.0; 2], |s| s.offset);
+      if let Some(pin) = s.map(ScrollState::pin).filter(|p| p.iter().any(Option::is_some)) {
+        tree.pins.push((i, pin));
+      }
     }
 
-    let fit_h = layout::layout(tree, self.size, scale, m);
+    let fit_h = layout::layout(tree, self.size, scale, m, kept);
     for &i in &tree.scrolls {
       let n = &tree.nodes[i as usize];
       let (s, max) = (store.raw::<ScrollState>(n.id), input::max_scroll(n));
       // Wheel momentum still to run stops at the new ends too.
-      let to = |off: f32, pend: f32, max: f32| (off + pend).clamp(0.0, max) - off;
-      let (x, y) = (to(n.scroll.x, s.pending.x, max[0]), to(n.scroll.y, s.pending.y, max[1]));
-      (s.offset, s.pending) = (n.scroll, Point::new(x, y));
+      let to = |ax: usize, pend: f32| {
+        let off = n.scroll[ax];
+        ((off + f64::from(pend)).clamp(0.0, max[ax]) - off) as f32
+      };
+      let (x, y) = (to(0, s.pending.x), to(1, s.pending.y));
+      s.pending = Point::new(x, y);
+      s.laid_out(n.scroll, max, tree.pin(i));
     }
 
     if let Some([w, lo, hi]) = self.fit {
@@ -1162,19 +1264,23 @@ impl<'a> Ui<'a> {
   /// Whether content built only in part ([Tree::partial]) doesn't cover what the layout just
   /// showed of it (its viewport grew, its offset was clamped), or the layout moved what the view
   /// drew from ([Ui::settle]): the view should run again before this frame is painted.
-  pub fn partial_short(&self) -> bool {
+  pub(crate) fn partial_short(&self) -> bool {
     let t = &self.st.tree;
     let moved = t.settle.iter().any(|&(id, seen)| t.get(id).map(|n| (n.rect, n.content)) != seen);
     moved
-      || t.partial.iter().any(|&(i, lo, hi)| {
-        let n = &t.nodes[i as usize];
-        lo > n.scroll.y + 0.5 || hi < n.scroll.y + n.rect.h - 0.5
+      || t.partial.iter().any(|&(i, b, lo, hi)| {
+        let (n, b) = (&t.nodes[i as usize], &t.nodes[b as usize]);
+        // The block's top in the container's content: 0 for the container itself.
+        // From the positions, in `f64`: the block may be millions of points tall.
+        let top = if std::ptr::eq(n, b) { 0.0 } else { b.pos[1] - n.pos[1] + n.scroll[1] };
+        let (off, view) = (n.scroll[1], f64::from(n.rect.h));
+        top + lo > off + 0.5 || top + hi < off + view - 0.5
       })
   }
 
   /// Hit tests the pointer on the tree just laid out; returns whether the hover changed, so
   /// the view should run again before this frame is painted.
-  pub fn rehover(&mut self) -> bool {
+  pub(crate) fn rehover(&mut self) -> bool {
     self.st.hover_at(self.mouse, true)
   }
 
@@ -1182,7 +1288,7 @@ impl<'a> Ui<'a> {
   /// it ([Ui::rect], hover): an overlay opened or closed (a menu, a dialog, a tooltip) or the
   /// window changed size. What the view drew from the last frame is then a frame behind, so
   /// the runtime builds one more.
-  pub fn shifted(&self) -> bool {
+  pub(crate) fn shifted(&self) -> bool {
     let (now, last) = (&self.st.tree, &self.st.last);
     if last.nodes.is_empty() {
       return false;
@@ -1195,10 +1301,10 @@ impl<'a> Ui<'a> {
   }
 
   /// Paints the laid-out tree, then keeps it as the last frame's.
-  pub fn paint(mut self, f: &mut Frame) -> UiState {
+  pub(crate) fn paint(mut self, f: &mut Frame) -> UiState {
     let st = &self.st;
-    let ring = st.ring.filter(|_| st.window_focused()).and_then(|r| {
-      let i = st.tree.find(st.input.focus?)?;
+    let ring = st.own_ring.unwrap_or(st.ring).filter(|_| st.window_focused()).and_then(|r| {
+      let i = st.tree.find(st.ring_on.or(st.input.focus)?)?;
       // Boxes get it, not selectable text.
       let n = &st.tree.nodes[i as usize];
       let boxed = !matches!(n.kind, Kind::Text { .. });
@@ -1206,12 +1312,16 @@ impl<'a> Ui<'a> {
       (ringed && boxed).then_some((i as usize, r))
     });
     paint::paint(&self.st.tree, &mut self.canvases, ring, f);
-    self.finish()
+    // The announcements since the last frame painted, a view's passes and its runs between
+    // frames ([crate::App::view] after an event) all, read with this one.
+    let mut st = self.finish();
+    st.last.a11y.posts = std::mem::take(&mut st.posts);
+    st
   }
 
   /// Ends the frame without painting; the tree becomes the last frame's and the store drops
   /// what the frame did not use. Focus on an element the frame did not build clears.
-  pub fn finish(mut self) -> UiState {
+  pub(crate) fn finish(mut self) -> UiState {
     self.st.input.ended = None;
     std::mem::swap(&mut self.st.tree, &mut self.st.last);
     self.st.store.gc(&self.st.last);
@@ -1219,15 +1329,39 @@ impl<'a> Ui<'a> {
       self.st.input.focus = None;
     }
 
+    let last = &self.st.last;
+    self.st.lent.retain(|&(_, menu)| last.find(menu).is_some());
+    let mut selecting = std::mem::take(&mut self.st.selecting);
+    selecting.retain(|&(e, end)| !end(&mut self.st, e));
+    self.st.selecting = selecting;
+
+    self.st
+  }
+
+  /// Keeps this tree as the last for a pass run again on its layout ([Ui::partial_short]),
+  /// keeping the state and focus of what it left out: the pass after builds them.
+  pub(crate) fn relayout(mut self) -> UiState {
+    self.st.input.ended = None;
+    std::mem::swap(&mut self.st.tree, &mut self.st.last);
     self.st
   }
 
   /// Drops this tree, keeping the last frame's: a pass that only delivers input to the view,
   /// or one run again.
-  pub fn discard(mut self) -> UiState {
+  pub(crate) fn discard(mut self) -> UiState {
     self.st.input.ended = None;
     self.st
   }
+}
+
+/// The id of the place `place`: its own, or keyed when it is that of a control's root yet to be
+/// built (`roots`), which takes it by name.
+fn around(roots: &[Id], mut place: Id) -> Id {
+  while roots.contains(&place) {
+    place = place.key("around");
+  }
+
+  place
 }
 
 #[cfg(test)]
@@ -1253,6 +1387,33 @@ mod tests {
     assert!(ui.slot::<Menu>().is_none());
   }
 
+  /// What a widget reads of the stack it is built in, and the elements built so far.
+  #[test]
+  fn stacks_tell_their_axis_and_children() {
+    let mut ui = Ui::new(UiState::default(), Size::new(10.0, 10.0), None, Duration::ZERO);
+    let at = ui.st.tree.nodes.len();
+    ui.row(Style::new(), |ui| {
+      assert_eq!((ui.parent_axis(), ui.child_count()), (Some(Axis::Horizontal), 0));
+      ui.el(Style::new());
+      assert_eq!(ui.child_count(), 1);
+      ui.col(Style::new(), |ui| assert_eq!(ui.parent_axis(), Some(Axis::Vertical)));
+      ui.grid(2, Style::new(), |ui| assert_eq!(ui.parent_axis(), None));
+    });
+    assert_eq!(ui.st.tree.nodes.len() - at, 4);
+  }
+
+  /// `allows_hit_testing(false)` is the next element's, whatever it is: a plain one built after
+  /// it takes input as ever.
+  #[test]
+  fn no_hit_testing_ends_with_the_next_element() {
+    let mut ui = Ui::new(UiState::default(), Size::new(10.0, 10.0), None, Duration::ZERO);
+    ui.allows_hit_testing(false).el(Style::new());
+    ui.id("b").el(Style::new());
+    let hit = |ui: &Ui, i: usize| ui.st.tree.nodes[i].style.hit;
+    let n = ui.st.tree.nodes.len();
+    assert!(!hit(&ui, n - 2) && hit(&ui, n - 1));
+  }
+
   /// A delivered event is read as its own kind only: asked as another, it stays unused and
   /// unseen; read, it is both.
   #[test]
@@ -1270,18 +1431,5 @@ mod tests {
     let ui = Ui::new(st, Size::new(10.0, 10.0), None, Duration::ZERO);
     assert_eq!(ui.typed(id), Some("a"));
     assert_eq!(ui.finish().delivered(), (true, true));
-  }
-
-  #[test]
-  fn integer_keys_hash_alike_whatever_their_type() {
-    let list = Id::of("list");
-    assert_eq!(list.key(3), list.key(3usize));
-    assert_eq!(list.key(3u8), list.key(3u64));
-    assert_eq!(list.key(-1i32), list.key(-1i64));
-    assert_eq!(list.key(("row", 5u32)), list.key(("row", 5u64)));
-    assert_ne!(list.key(3), list.key(4));
-    assert_ne!(list.key("a"), list.key("b"));
-    assert_ne!(list.key(3), list.nth(3));
-    assert_ne!(Id::of("a"), Id::ROOT);
   }
 }

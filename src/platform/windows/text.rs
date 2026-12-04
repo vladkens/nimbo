@@ -19,8 +19,8 @@ use windows_sys::Win32::Foundation::RECT;
 use windows_sys::core::{BOOL, GUID, HRESULT};
 
 use super::wide;
-use crate::text::edit::Utf16Bytes;
-use crate::text::{Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster, Weight};
+use crate::platform::Utf16Bytes;
+use crate::text::{Design, Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster, Weight};
 
 // MARK: COM
 
@@ -34,27 +34,30 @@ macro_rules! call {
   }};
 }
 
+pub(super) use call;
+
 /// An owned COM interface pointer: AddRef on clone, Release on drop.
-struct Com(NonNull<c_void>);
+pub(super) struct Com(NonNull<c_void>);
 
 impl Com {
-  /// Takes the reference an out parameter returned, `None` for null.
-  fn new(p: *mut c_void) -> Option<Self> {
+  /// Takes the reference an out parameter returned (or one of an object of ours), `None` for
+  /// null.
+  pub(super) fn new(p: *mut c_void) -> Option<Self> {
     NonNull::new(p).map(Self)
   }
 
-  /// A new reference to an interface DirectWrite lends a callback.
-  fn borrowed(p: *mut c_void) -> Option<Self> {
+  /// A new reference to an interface lent to a callback.
+  pub(super) fn borrowed(p: *mut c_void) -> Option<Self> {
     let com = std::mem::ManuallyDrop::new(Self::new(p)?);
     Some((*com).clone())
   }
 
-  fn ptr(&self) -> *mut c_void {
+  pub(super) fn ptr(&self) -> *mut c_void {
     self.0.as_ptr()
   }
 
   /// The function in vtable slot `i`, of type `F` (an `extern "system"` fn pointer).
-  unsafe fn slot<F: Copy>(&self, i: usize) -> F {
+  pub(super) unsafe fn slot<F: Copy>(&self, i: usize) -> F {
     // SAFETY: a COM object starts with its vtable pointer; the caller names the slot's type.
     unsafe {
       let vtbl = *self.ptr().cast::<*const usize>();
@@ -77,7 +80,7 @@ impl Drop for Com {
 }
 
 /// An interface from a call that returns it through its last parameter.
-fn out(f: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Option<Com> {
+pub(super) fn out(f: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Option<Com> {
   let mut p = null_mut();
   match f(&mut p) {
     0.. => Com::new(p),
@@ -85,17 +88,17 @@ fn out(f: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Option<Com> {
   }
 }
 
-fn iid(g: &GUID) -> u128 {
+pub(super) fn iid(g: &GUID) -> u128 {
   let tail = u64::from_be_bytes(g.data4) as u128;
   (g.data1 as u128) << 96 | (g.data2 as u128) << 80 | (g.data3 as u128) << 64 | tail
 }
 
-const IID_IUNKNOWN: u128 = 0x00000000_0000_0000_c000_000000000046;
+pub(super) const IID_IUNKNOWN: u128 = 0x00000000_0000_0000_c000_000000000046;
 const IID_FACTORY2: u128 = 0x0439fc60_ca44_4994_8dee_3a9af7b732ec;
 const IID_PIXEL_SNAPPING: u128 = 0xeaf3a2da_ecf4_4d24_b644_b34f6842024b;
 const IID_TEXT_RENDERER: u128 = 0xef8a8135_5cc6_45fe_8825_c5a0724eb819;
 const IID_RENDERING_PARAMS1: u128 = 0x94413cf4_a6fc_4248_8b50_6674348fcad3;
-const E_NOINTERFACE: HRESULT = 0x80004002_u32 as i32;
+pub(super) const E_NOINTERFACE: HRESULT = 0x80004002_u32 as i32;
 
 // Vtable slots (IUnknown is 0–2).
 const FACTORY_SYSTEM_FONTS: usize = 3;
@@ -123,6 +126,7 @@ const COLOR_RUNS_CURRENT: usize = 4;
 
 const STRETCH_NORMAL: u32 = 5;
 const STYLE_NORMAL: u32 = 0;
+const STYLE_ITALIC: u32 = 2;
 const NO_WRAP: u32 = 1;
 const MEASURING_NATURAL: u32 = 0;
 const RENDERING_NATURAL_SYMMETRIC: u32 = 5;
@@ -264,15 +268,16 @@ fn find_family(fonts: &Com, name: &str) -> Option<u32> {
   (hr >= 0 && found != 0).then_some(i)
 }
 
-/// The font face of `family` closest to `weight`.
-fn match_face(dw: &Dwrite, family: &str, weight: u32) -> Option<Com> {
+/// The font face of `family` closest to `weight` in `style` (DirectWrite slants the upright one
+/// where the family has no italic).
+fn match_face(dw: &Dwrite, family: &str, weight: u32, style: u32) -> Option<Com> {
   let i = find_family(&dw.fonts, family)?;
   let fam = out(|p| unsafe {
     call!(dw.fonts, COLLECTION_FAMILY, (u32, *mut *mut c_void) -> HRESULT; i, p)
   })?;
   let font = out(|p| unsafe {
     call!(fam, FAMILY_MATCH, (u32, u32, u32, *mut *mut c_void) -> HRESULT;
-      weight, STRETCH_NORMAL, STYLE_NORMAL, p)
+      weight, STRETCH_NORMAL, style, p)
   })?;
   out(|p| unsafe { call!(font, FONT_CREATE_FACE, (*mut *mut c_void) -> HRESULT; p) })
 }
@@ -379,7 +384,7 @@ fn has_table(face: &Com, tag: [u8; 4]) -> bool {
 }
 
 /// The system font (Segoe UI Variable Text, Display from 20 pt; or Cascadia Mono) at its size
-/// and weight.
+/// and weight, upright or italic.
 pub fn face(font: Font) -> Face {
   let dw = dwrite();
   let weight = match font.weight {
@@ -389,17 +394,18 @@ pub fn face(font: Font) -> Face {
     Weight::Bold => 700,
   };
 
-  let family = match font.mono {
+  let family = match font.design == Design::Monospaced {
     true => dw.mono,
     false => dw.ui[(font.size >= 20.0) as usize],
   };
 
-  let face = match_face(dw, family, weight).expect("no system font");
+  let style = if font.italic { STYLE_ITALIC } else { STYLE_NORMAL };
+  let face = match_face(dw, family, weight, style).expect("no system font");
   let (name, locale) = (wide(family), wide("en-us"));
   let format = out(|p| unsafe {
     call!(dw.factory, FACTORY_TEXT_FORMAT,
       (*const u16, *mut c_void, u32, u32, u32, f32, *const u16, *mut *mut c_void) -> HRESULT;
-      name.as_ptr(), dw.fonts.ptr(), weight, STYLE_NORMAL, STRETCH_NORMAL, font.size,
+      name.as_ptr(), dw.fonts.ptr(), weight, style, STRETCH_NORMAL, font.size,
       locale.as_ptr(), p)
   })
   .expect("text format");
@@ -552,7 +558,6 @@ unsafe fn parts<'a, T>(p: *const T, n: usize) -> &'a [T] {
   }
 }
 
-#[allow(clippy::too_many_arguments)]
 unsafe extern "system" fn collector_glyph_run(
   this: This,
   _: Ctx,
@@ -615,8 +620,7 @@ unsafe extern "system" fn collector_glyph_run(
 /// text system's index of each run's font.
 pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
   let dw = dwrite();
-  let empty =
-    Line { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, ink: Ink::default(), epoch: 0 };
+  let empty = Line { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, ink: Ink::default() };
   let Some(format) = &face.format else { return empty };
   let text: Vec<u16> = s.encode_utf16().collect();
   let layout = out(|p| unsafe {
@@ -625,6 +629,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       text.as_ptr(), text.len() as u32, format.ptr(), 1e6, 1e6, p)
   });
   let Some(layout) = layout else { return empty };
+
   let mut c = Collector {
     vtbl: &RENDERER,
     runs: Vec::new(),
@@ -655,7 +660,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
   }
 
   let clusters = c.clusters.iter().map(|&u| bytes.at(u as usize)).collect();
-  Line { glyphs, clusters, width: m.width_trailing, ink: Ink::default(), epoch: 0 }
+  Line { glyphs, clusters, width: m.width_trailing, ink: Ink::default() }
 }
 
 // MARK: Glyph raster
@@ -712,6 +717,7 @@ fn color_layers(face: &Face, id: u16, em: f32) -> Option<Vec<(u16, Option<[f32; 
     {
       break;
     }
+
     // SAFETY: the current run stays valid until the next MoveNext.
     let cr = unsafe { &*cur };
     let color = (cr.palette != PALETTE_TEXT).then_some(cr.color);

@@ -1,6 +1,6 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tabs: a strip of titles over pages, one page shown.
+//! Tabs: a tab view, as macOS's: segmented tabs over a box with the selected one's page.
 //!
 //! ```ignore
 //! Tabs::new(&mut self.tab, &["Files", "History"]).show(ui.id("tabs"), |ui, i| match i {
@@ -12,14 +12,19 @@
 //! Only the selected page is built; the others keep their state (scroll offsets, selections)
 //! by being retained ([Ui::retain]). The behaviour is [Ui::pick_behavior].
 
-use crate::keys::{Command, Move};
-use crate::scene::{Rect, alpha, mix};
-use crate::ui::{Align, Behavior, Id, Response, Style, Ui, grow, px};
+use crate::scene::{Frame, Quad, Rect, mix};
+use crate::ui::widgets::{segmented_frame, segments};
+use crate::ui::{Axes, Response, Style, Ui, grow, px};
 
-/// A tab strip over pages, one shown (`sel`). Tabs are keyed by title (`id.key(("tab",
-/// title))`) and so are pages (`id.key(("page", title))`); a title seen before also takes its
-/// count (`("tab", title, 1)` for the second), so repeated titles stay apart. The strip takes
-/// focus by Tab, the arrows then move the selection.
+/// The box's corners, as a form's plates'.
+const RADIUS: f32 = 12.0;
+
+/// A tab view, as SwiftUI's `TabView` on macOS (AppKit's `NSTabView`): the tabs as a segmented
+/// control centred on the top edge of a box that holds the selected page (`sel`), padded 12.
+/// Tabs are keyed by title (`id.key(("tab", title))`) and so are pages (`id.key(("page",
+/// title))`); a title seen before also takes its count (`("tab", title, 1)` for the second), so
+/// repeated titles stay apart. The tabs take focus by Tab, the arrows then move the selection;
+/// too many for the width scroll sideways. [Ui::disabled] dims the tabs as a disabled control.
 pub struct Tabs<'s> {
   sel: &'s mut usize,
   titles: &'s [&'s str],
@@ -30,10 +35,10 @@ impl<'s> Tabs<'s> {
     Self { sel, titles }
   }
 
-  /// Builds the strip and the selected page with `page(ui, index)`, keeping the other pages'
-  /// state; the strip's response, `changed` when the selection moved.
+  /// Builds the tabs and the selected page with `page(ui, index)`, keeping the other pages'
+  /// state; the tabs' response, `changed` when the selection moved.
   pub fn show<'a>(self, ui: &mut Ui<'a>, page: impl FnOnce(&mut Ui<'a>, usize)) -> Response {
-    let t = ui.theme();
+    let (t, c) = (ui.theme(), ui.controls_theme());
     let id = ui.take_id();
     let (n, titles) = (self.titles.len(), self.titles);
     let key = move |i: usize, what: &str| {
@@ -51,107 +56,67 @@ impl<'s> Tabs<'s> {
     if b.changed
       && let (Some(r), Some(sc)) = (ui.rect(key(sel, "tab")), ui.scroll(id))
     {
-      ui.reveal(id, Rect::new(r.x - sc.viewport.x + sc.offset.x, 0.0, r.w, r.h));
+      ui.reveal(id, Rect::new(r.x - sc.viewport.x + sc.offset.x, 0.0, r.w, r.h), None);
     }
 
-    let strip = Style::new().w(grow()).h(px(t.sizes.tab_h)).bg(t.panel);
-    let strip = strip.borders([0.0, 0.0, 1.0, 0.0], t.line).scroll_x();
-    let strip = if b.disabled { strip } else { strip.tab_focusable_quiet() };
-    let mut r = Response::default();
-    // The box of strip and page keyed apart from the strip, which has the id.
-    ui.next_id = Some((id.key("box"), false));
-    ui.col(Style::new().grow(), |ui| {
-      r = ui.with_id(id).row(strip, |ui| {
-        for (i, title) in titles.iter().enumerate() {
-          let tab = key(i, "tab");
-          let on = i == sel;
-          let hot = ui.hot(tab, ui.hovered(tab) && !on);
-          let (bg, edge) = match on {
-            true => (t.bg, [0.0, 1.0, 0.0, 0.0]),
-            false => (mix(alpha(t.hover, 0.0), t.hover, hot), [0.0, 1.0, 1.0, 0.0]),
-          };
+    // The control opaque over the box's edge, dimmed or not: on the ground, its fill over it.
+    let frame = segmented_frame(&c);
+    let [r, g, bl, a] = frame.bg;
+    let back = Style::new().radius(frame.radii[0]).bg(t.bg);
+    let frame = frame.bg(mix(t.bg, [r, g, bl, 1.0], a)).scroll(Axes::HORIZONTAL);
+    let frame = ui.dim_style(frame, b.disabled);
 
-          let s = Style::new()
-            .h(grow())
-            .min_w(64.0)
-            .max_w(220.0)
-            .pad_xy(14.0, 0.0)
-            .align(Align::Center, Align::Center)
-            .bg(bg)
-            .borders(edge, t.line);
-          // Focused, the selected tab rings itself in place of the strip.
-          let s = if on && b.focused { s.border(2.0, t.focus) } else { s };
-          ui.with_id(tab).row(b.pointer(s), |ui| {
-            ui.text(*title, if on { t.label() } else { t.muted() });
+    // The box from the tabs' middle down.
+    let h = c.sizes.control_h;
+    let (fill, edge) = (t.plate, t.line);
+    let paint = move |f: &mut Frame, r: Rect| {
+      let r = Rect::new(r.x, r.y + h / 2.0, r.w, r.h - h / 2.0);
+      f.quad(Quad::new(r, fill).radius(RADIUS).border(1.0, edge));
+    };
+
+    let mut resp = Response::default();
+    // The box of tabs and page keyed apart from the tabs, which have the id.
+    let boxed = ui.with_id(id.key("box")).allows_hit_testing(false);
+    boxed.canvas_col(Style::new().grow(), paint, |ui| {
+      ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
+        ui.row(back, |ui| {
+          resp = ui.control(&b).row(frame, |ui| {
+            segments(
+              ui,
+              &c,
+              &b,
+              n,
+              Some(sel),
+              |i| key(i, "tab"),
+              |ui, i, text| {
+                ui.text(titles[i], text.nowrap());
+              },
+            );
           });
-        }
+        });
       });
       for i in (0..n).filter(|&i| i != sel) {
         ui.retain(key(i, "page"));
       }
 
       if sel < n {
-        ui.next_id = Some((key(sel, "page"), false));
-        ui.col(Style::new().grow().clip(), |ui| page(ui, sel));
+        let page_box = Style::new().grow().pads([8.0, 12.0, 12.0, 12.0]).clip();
+        ui.with_id(key(sel, "page")).allows_hit_testing(false).col(page_box, |ui| page(ui, sel));
       }
     });
-    r.changed = b.changed;
-    r
-  }
-}
-
-impl Ui<'_> {
-  /// A step from the arrows while `id` has focus, as the platform's commands: -1 for Left or
-  /// Up, 1 for Right or Down; other commands go on unused.
-  pub(crate) fn arrows(&mut self, id: Id) -> i32 {
-    match self.command(id) {
-      Some(Command::Move(Move::Left | Move::Up, _)) => -1,
-      Some(Command::Move(Move::Right | Move::Down, _)) => 1,
-      Some(_) => {
-        self.pass(id);
-        0
-      }
-      None => 0,
-    }
-  }
-
-  /// One of `n` items picked by a click on `item(i)`, or by the arrows while `id` is focused
-  /// (from none, the first): tabs, a segmented control. `at` is the picked one; `changed` when
-  /// it moved.
-  pub fn pick_behavior(
-    &mut self,
-    id: Id,
-    n: usize,
-    item: impl Fn(usize) -> Id,
-    at: &mut Option<usize>,
-  ) -> Behavior {
-    if let Some(b) = self.begin(id) {
-      return b;
-    }
-
-    let was = *at;
-    let step = self.arrows(id);
-    if step != 0 && n > 0 {
-      let i = at.map_or(0, |i| (i as i32 + step).clamp(0, n as i32 - 1));
-      *at = Some(i as usize);
-    }
-
-    for i in 0..n {
-      if self.clicked(item(i)) {
-        *at = Some(i);
-      }
-    }
-
-    Behavior { changed: *at != was, ..self.pointer_state(id) }
+    resp.changed = b.changed;
+    resp
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::Harness;
   use crate::app::App;
-  use crate::harness::Harness;
   use crate::scene::Size;
+  use crate::ui::input::ScrollState;
+  use crate::ui::{Id, Theme};
 
   /// Two tabs of the same title, each page a scroll area.
   struct Same {
@@ -175,6 +140,37 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       Tabs::new(&mut self.0, &["A", "B"]).show(ui, |ui, _| _ = ui.el(Style::new().grow()));
     }
+  }
+
+  /// Two tabs filling the window, disabled when `.0`.
+  struct Two(bool);
+
+  impl App for Two {
+    fn view(&mut self, ui: &mut Ui) {
+      let mut sel = 0;
+      let tabs = Tabs::new(&mut sel, &["A", "B"]);
+      tabs.show(ui.disabled(self.0).id("tabs"), |ui, _| _ = ui.el(Style::new().grow()));
+    }
+  }
+
+  /// The tabs sit centred at the top, the page under them; disabled, they dim as a disabled
+  /// control.
+  #[test]
+  fn the_tabs_sit_on_the_box_and_dim_when_disabled() {
+    let mut h = Harness::new(Two(false), Size::new(300.0, 200.0), 1.0);
+    h.frame();
+    let tabs = Id::of("tabs");
+    let (strip, page) = (h.rect(tabs).unwrap(), h.rect(tabs.key(("page", "A"))).unwrap());
+    assert!((strip.x + strip.w / 2.0 - 150.0).abs() <= 1.0, "centred: {strip:?}");
+    assert_eq!(strip.y, 0.0);
+    assert!(page.y >= strip.y + strip.h && page.y + page.h <= 200.0, "{page:?}");
+    let opacity = |h: &Harness<Two>| h.rt.ui.last.get(tabs).unwrap().style.opacity;
+    assert_eq!(opacity(&h), 1.0);
+
+    h.app_mut().0 = true;
+    h.redraw();
+    h.frame();
+    assert_eq!(opacity(&h), Theme::system(h.rt.ui.appearance()).disabled);
   }
 
   #[test]
@@ -206,7 +202,7 @@ mod tests {
     let tabs = Id::of("tabs");
     h.rt.ui.set_focus(Some(tabs));
     for _ in 0..9 {
-      h.key(keyboard_types::NamedKey::ArrowRight, keyboard_types::Modifiers::empty());
+      h.key(crate::NamedKey::ArrowRight, crate::Modifiers::empty());
       h.frame();
     }
 
@@ -221,9 +217,10 @@ mod tests {
     let mut h = Harness::new(Same { tab: 0 }, Size::new(300.0, 200.0), 1.0);
     h.frame();
     let page = Id::of(("page", 0usize));
-    h.rt.ui.store.raw::<crate::ui::input::ScrollState>(page).offset.y = 50.0;
-    h.rt.redraw();
+    h.rt.ui.store.raw::<ScrollState>(page).offset[1] = 50.0;
+    h.redraw();
     h.frame();
+
     // The second "Same" is its own tab; the first page's offset outlives it hidden.
     h.click_id(Id::of("tabs").key(("tab", "Same", 1usize)));
     h.frame();
@@ -231,6 +228,6 @@ mod tests {
     assert!(h.rect(page).is_none());
     h.click_id(Id::of("tabs").key(("tab", "Same")));
     h.frame();
-    assert_eq!(h.rt.ui.scroll(page).unwrap().offset.y, 50.0);
+    assert_eq!(h.scroll(page).unwrap().offset.y, 50.0);
   }
 }

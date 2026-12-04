@@ -12,10 +12,11 @@
 use std::ops::Range;
 
 use super::layout::{Kind, Line, Tree};
-use super::{Id, Response, Style, TextStyle, Ui};
+use super::{Id, Response, Run, Style, TextStyle, Ui};
 use crate::app::{Event, Ime};
 use crate::scene::{Color, Point, Rect};
-use crate::text::edit::Lines;
+use crate::text::edit::{Editor, Lines, range_from_utf16, range_to_utf16, to_utf16, utf16_len};
+use crate::ui::{CoordinateSpace, Flow};
 
 /// Width of a selected line break, shown past the end of its line.
 const BREAK_W: f32 = 4.0;
@@ -23,7 +24,7 @@ const BREAK_W: f32 = 4.0;
 /// Where a caret goes in a line: a grapheme boundary, as a byte offset of the element's text,
 /// and its x from the element's left edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Stop {
+pub(crate) struct Stop {
   pub at: u32,
   pub x: f32,
 }
@@ -31,7 +32,7 @@ pub struct Stop {
 /// The selection, caret and marked text of an editable or selectable text element, as byte
 /// offsets of its text, and how to draw them ([super::Ui::edit_text]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Edit {
+pub(crate) struct Edit {
   /// Anchor and head.
   pub sel: (u32, u32),
   /// Draws the caret at the head.
@@ -47,22 +48,34 @@ pub struct Edit {
   pub placeholder: bool,
   /// The text element.
   pub node: u32,
-  /// Its caret stops in [Tree::stops], filled by the layout.
+  /// Its caret stops in `Tree::stops`, filled by the layout.
   pub stops: (u32, u32),
+  /// Its misspelled words in `Tree::misspelled`, dots under them in `misspelling`.
+  pub misspelled: (u32, u32),
+  pub misspelling: Color,
 }
 
 impl Ui<'_> {
   /// Text with a selection, caret and marked text ([Edit]), laid out over its whole text with
-  /// caret stops ([TextLayout]); `node` styles the element (cursor, focus, input). What text
-  /// fields and selectable text build on.
-  pub fn edit_text(&mut self, s: &str, style: TextStyle, edit: Edit, node: Style) -> Response {
-    let text = &mut self.st.tree.text;
-    let start = text.len() as u32;
-    text.push_str(s);
-    let range = (start, text.len() as u32);
+  /// caret stops, styled by `runs` ([super::AttributedString]); `node` styles the element
+  /// (cursor, focus, input). What text fields and selectable text build on.
+  pub(crate) fn edit_text(
+    &mut self,
+    s: &str,
+    style: TextStyle,
+    edit: Edit,
+    node: Style,
+    runs: &[Run],
+  ) -> Response {
+    let tree = &mut self.st.tree;
+    let (start, first) = (tree.text.len() as u32, tree.runs.len() as u32);
+    tree.text.push_str(s);
+    tree.runs.extend_from_slice(runs);
+    let range = (start, tree.text.len() as u32);
     let kind = Kind::Text { range, style, lines: (0, 0), baseline: 0.0, line_h: 0.0 };
-    let (i, r) = self.push(kind, node, 0);
+    let (i, r) = self.push(kind, node, Flow::Row);
     self.st.tree.edits.push(Edit { node: i, ..edit });
+    self.st.tree.styled(i, first);
     r
   }
 
@@ -73,9 +86,17 @@ impl Ui<'_> {
   }
 }
 
+/// Which offset a point in a text finds ([TextLayout::hit]): the stop nearest to it, or the one
+/// starting the grapheme it is over (a double click selects that one's word).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hit {
+  Nearest,
+  Over,
+}
+
 /// An editable or selectable text element of a laid-out tree.
 #[derive(Clone, Copy, Debug)]
-pub struct TextLayout<'t> {
+pub(crate) struct TextLayout<'t> {
   /// The element's text; empty when it shows a placeholder.
   pub text: &'t str,
   /// The element's box in the window.
@@ -83,18 +104,18 @@ pub struct TextLayout<'t> {
   pub line_h: f32,
   /// Visual lines a page moves by; 0 moves to the start or end.
   pub page: usize,
-  lines: &'t [Line],
-  stops: &'t [Stop],
+  pub(crate) lines: &'t [Line],
+  pub(crate) stops: &'t [Stop],
   /// Where the element's text starts in the tree's, which `lines` are offsets of.
-  base: u32,
+  pub(crate) base: u32,
   /// One past the last stop of the last line.
-  stop_end: u32,
-  placeholder: bool,
+  pub(crate) stop_end: u32,
+  pub(crate) placeholder: bool,
 }
 
 impl<'t> TextLayout<'t> {
   /// The text element `id` of a laid-out tree, if it is editable or selectable.
-  pub fn of(t: &'t Tree, id: Id) -> Option<Self> {
+  pub(crate) fn of(t: &'t Tree, id: Id) -> Option<Self> {
     Self::at(t, t.find(id)?)
   }
 
@@ -118,10 +139,6 @@ impl<'t> TextLayout<'t> {
   /// The number of visual lines.
   pub fn len(&self) -> usize {
     if self.placeholder { 1 } else { self.lines.len() }
-  }
-
-  pub fn is_empty(&self) -> bool {
-    self.text.is_empty()
   }
 
   /// Visual line `k`: a byte range without its line break.
@@ -163,17 +180,16 @@ impl<'t> TextLayout<'t> {
     }
   }
 
-  /// The offset in line `k` nearest to `x` from the element's left edge, or with `inside` the
-  /// one starting the grapheme `x` is over (a double click selects that one's word).
-  pub fn hit_in(&self, k: usize, x: f32, inside: bool) -> usize {
+  /// The offset in line `k` by `x` from the element's left edge, as `hit` says.
+  pub fn hit_in(&self, k: usize, x: f32, hit: Hit) -> usize {
     let s = self.line_stops(k);
     let j = s.partition_point(|s| s.x <= x);
-    let at = match (j, inside) {
+    let at = match (j, hit) {
       (0, _) => 0,
       (j, _) if j == s.len() => s.len() - 1,
-      (j, true) => j - 1,
-      (j, false) if x - s[j - 1].x <= s[j].x - x => j - 1,
-      (j, false) => j,
+      (j, Hit::Over) => j - 1,
+      (j, Hit::Nearest) if x - s[j - 1].x <= s[j].x - x => j - 1,
+      (j, Hit::Nearest) => j,
     };
 
     s.get(at).map_or(0, |s| s.at as usize)
@@ -185,9 +201,9 @@ impl<'t> TextLayout<'t> {
     k.min(self.len() - 1)
   }
 
-  /// The offset nearest to `p` in the window (see [Self::hit_in] for `inside`).
-  pub fn hit(&self, p: Point, inside: bool) -> usize {
-    self.hit_in(self.line_at(p.y), p.x - self.rect.x, inside)
+  /// The offset by `p` in the window, as `hit` says ([Self::hit_in]).
+  pub fn hit(&self, p: Point, hit: Hit) -> usize {
+    self.hit_in(self.line_at(p.y), p.x - self.rect.x, hit)
   }
 
   /// The caret at offset `i` in the window: zero wide, a line high.
@@ -234,12 +250,12 @@ pub(super) fn reveal(t: &mut Tree, scale: f32) {
     let Some(lay) = TextLayout::at(t, e.node) else { continue };
     let c = lay.caret(e.sel.1 as usize);
     let mut p = t.nodes[e.node as usize].parent as usize;
-    while p != 0 && !(t.nodes[p].style.scroll[0] || t.nodes[p].style.scroll[1]) {
+    while p != 0 && t.nodes[p].style.scroll.is_empty() {
       p = t.nodes[p].parent as usize;
     }
 
     let n = &t.nodes[p];
-    if p == 0 && !n.style.scroll.contains(&true) {
+    if p == 0 && n.style.scroll.is_empty() {
       continue;
     }
 
@@ -249,9 +265,10 @@ pub(super) fn reveal(t: &mut Tree, scale: f32) {
     let hi = [r.x + r.w - pad[1], r.y + r.h - pad[2]];
     let (clo, chi) = ([c.x, c.y], [c.x + 1.0, c.y + c.h]);
     let snap = |v: f32| if scale > 0.0 { (v * scale).round() / scale } else { v };
-    let (mut d, mut scroll) = ([0.0; 2], [n.scroll.x, n.scroll.y]);
+    // A text field's offset is small: in `f32`, as its rects.
+    let (mut d, mut scroll) = ([0.0; 2], [n.scroll[0] as f32, n.scroll[1] as f32]);
     for ax in 0..2 {
-      if !n.style.scroll[ax] {
+      if !n.style.scroll.at(ax) {
         continue;
       }
 
@@ -262,7 +279,7 @@ pub(super) fn reveal(t: &mut Tree, scale: f32) {
       };
 
       let size = if ax == 0 { r.w } else { r.h };
-      let max = (n.content[ax] - size).max(0.0);
+      let max = (n.content[ax] as f32 - size).max(0.0);
       let to = snap((scroll[ax] + want).clamp(0.0, max));
       (d[ax], scroll[ax]) = (to - scroll[ax], to);
     }
@@ -272,18 +289,18 @@ pub(super) fn reveal(t: &mut Tree, scale: f32) {
     }
 
     let end = n.end as usize;
-    t.nodes[p].scroll = Point::new(scroll[0], scroll[1]);
+    t.nodes[p].scroll = [scroll[0].into(), scroll[1].into()];
     // Overlays on the container itself (its scrollbars) or the window stay.
     let mut k = p + 1;
     while k < end {
       let c = &mut t.nodes[k];
-      if c.float.is_some_and(|f| f.window || c.parent as usize == p) {
+      if c.float.is_some_and(|f| f.space == CoordinateSpace::Global || c.parent as usize == p) {
         k = c.end as usize;
         continue;
       }
 
       (c.rect.x, c.rect.y) = (c.rect.x - d[0], c.rect.y - d[1]);
-      (c.pos[0], c.pos[1]) = (c.pos[0] - d[0], c.pos[1] - d[1]);
+      (c.pos[0], c.pos[1]) = (c.pos[0] - f64::from(d[0]), c.pos[1] - f64::from(d[1]));
       k += 1;
     }
   }
@@ -299,11 +316,75 @@ impl Lines for TextLayout<'_> {
   }
 
   fn hit(&self, _s: &str, line: Range<usize>, x: f32) -> usize {
-    self.hit_in(self.line_of(line.start), x, false)
+    self.hit_in(self.line_of(line.start), x, Hit::Nearest)
   }
 
   fn page(&self) -> usize {
     self.page
+  }
+}
+
+/// The focused text field as an input method sees it: ranges are UTF-16 offsets of its text
+/// (the marked text included), rects are in the window, in points.
+pub struct TextInput<'a> {
+  pub(crate) ed: &'a Editor,
+  /// The last frame's layout of its text, when it shows the text as it is.
+  pub(crate) lay: Option<TextLayout<'a>>,
+}
+
+impl TextInput<'_> {
+  pub fn text(&self) -> &str {
+    self.ed.text()
+  }
+
+  /// The length in UTF-16 code units.
+  pub fn len(&self) -> usize {
+    utf16_len(self.ed.text())
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.ed.text().is_empty()
+  }
+
+  pub fn marked(&self) -> Option<Range<usize>> {
+    self.ed.marked().map(|r| range_to_utf16(self.ed.text(), r))
+  }
+
+  pub fn selected(&self) -> Range<usize> {
+    range_to_utf16(self.ed.text(), self.ed.sel().range())
+  }
+
+  /// The text of `r`, clamped to the text, and the range it took.
+  pub fn substring(&self, r: Range<usize>) -> (String, Range<usize>) {
+    let s = self.ed.text();
+    let b = range_from_utf16(s, r.start.min(r.end)..r.end);
+    (s[b.clone()].to_owned(), range_to_utf16(s, b))
+  }
+
+  /// Where `r` is on its first line, and the part of it there: the caret's rect when it is
+  /// empty. `None` before the field is laid out with its text.
+  pub fn rect(&self, r: Range<usize>) -> Option<(Rect, Range<usize>)> {
+    let (s, lay) = (self.ed.text(), self.lay.as_ref()?);
+    let b = range_from_utf16(s, r.start.min(r.end)..r.end);
+    let k = lay.line_of(b.start);
+    let end = b.end.min(lay.range(k).end).max(b.start);
+    let (x0, x1) = (lay.x_in(k, b.start), lay.x_in(k, end));
+    let y = lay.rect.y + k as f32 * lay.line_h;
+    let rect = Rect::new(lay.rect.x + x0, y, x1 - x0, lay.line_h);
+    Some((rect, range_to_utf16(s, b.start..end)))
+  }
+
+  /// The caret's rect, or the start of the marked text while composing: where the candidate
+  /// window goes, under it.
+  pub fn caret_rect(&self) -> Option<Rect> {
+    let r = self.marked().unwrap_or_else(|| self.selected());
+    self.rect(r.start..r.start).map(|(rect, _)| rect)
+  }
+
+  /// The offset nearest to `p` in the window.
+  pub fn index(&self, p: Point) -> Option<usize> {
+    let lay = self.lay.as_ref()?;
+    Some(to_utf16(self.ed.text(), lay.hit(p, Hit::Nearest)))
   }
 }
 
@@ -312,10 +393,10 @@ mod tests {
   use std::time::Duration;
 
   use super::{Edit, *};
-  use crate::keys::Move;
+  use crate::keys::{Extent, Move};
   use crate::scene::Size;
   use crate::text::Font;
-  use crate::text::edit::Editor;
+  use crate::text::edit::{Editor, Sel};
   use crate::ui::layout::tests::Fake;
   use crate::ui::{Style, TextStyle, Ui, UiState, px};
 
@@ -328,7 +409,7 @@ mod tests {
     ui.col(Style::new().pad(10.0).pads([20.0, 0.0, 0.0, 10.0]), |ui| {
       ui.col(Style::new().w(px(w)), |ui| {
         let edit = Edit::default();
-        ui.id("t").edit_text(s, T, edit, Style::new());
+        ui.id("t").edit_text(s, T, edit, Style::new(), &[]);
       });
     });
     ui.layout(&mut Fake, 1.0);
@@ -342,21 +423,25 @@ mod tests {
     let l = TextLayout::of(&st.last, Id::of("t")).unwrap();
     let lines: Vec<_> = (0..l.len()).map(|k| l.range(k)).collect();
     assert_eq!(lines, [0..11, 11..15, 16..18, 19..19]);
+
     // Stops every character, from the line's start.
     assert_eq!(
       (l.x_in(0, 4), l.x_in(0, 11), l.x_in(1, 11), l.x_in(1, 13)),
       (24.0, 66.0, 0.0, 12.0)
     );
+
     // An offset at the wrap belongs to the next line.
     assert_eq!((l.line_of(10), l.line_of(11), l.line_of(15), l.line_of(16)), (0, 1, 1, 2));
+
     // Hit tests: nearest boundary, or the grapheme under the point.
-    assert_eq!(l.hit(Point::new(10.0 + 14.0, 25.0), false), 2);
-    assert_eq!(l.hit(Point::new(10.0 + 14.0, 25.0), true), 2);
-    assert_eq!(l.hit(Point::new(10.0 + 16.0, 25.0), false), 3);
-    assert_eq!(l.hit(Point::new(10.0 + 16.0, 25.0), true), 2);
-    assert_eq!(l.hit(Point::new(500.0, 35.0), false), 15);
-    assert_eq!(l.hit(Point::new(-5.0, 999.0), false), 19);
+    assert_eq!(l.hit(Point::new(10.0 + 14.0, 25.0), Hit::Nearest), 2);
+    assert_eq!(l.hit(Point::new(10.0 + 14.0, 25.0), Hit::Over), 2);
+    assert_eq!(l.hit(Point::new(10.0 + 16.0, 25.0), Hit::Nearest), 3);
+    assert_eq!(l.hit(Point::new(10.0 + 16.0, 25.0), Hit::Over), 2);
+    assert_eq!(l.hit(Point::new(500.0, 35.0), Hit::Nearest), 15);
+    assert_eq!(l.hit(Point::new(-5.0, 999.0), Hit::Nearest), 19);
     assert_eq!(l.caret(13), Rect::new(22.0, 30.0, 0.0, 10.0));
+
     // A selection over three lines, its line break shown.
     let mut rects = Vec::new();
     l.rects(2..17, |r| rects.push(r));
@@ -366,11 +451,13 @@ mod tests {
       Rect::new(10.0, 40.0, 6.0, 10.0),
     ];
     assert_eq!(rects, want);
+
     // Leading spaces count toward the first line's width.
     let st = laid("      ab cd", 56.0);
     let l = TextLayout::of(&st.last, Id::of("t")).unwrap();
     let lines: Vec<_> = (0..l.len()).map(|k| l.range(k)).collect();
     assert_eq!(lines, [0..9, 9..11]);
+
     // A word wider than a line breaks between characters, the lines still covering the text.
     let st = laid("ab cdefghijklmnop q", 56.0);
     let l = TextLayout::of(&st.last, Id::of("t")).unwrap();
@@ -384,15 +471,16 @@ mod tests {
     let st = laid(s, 56.0);
     let l = TextLayout::of(&st.last, Id::of("t")).unwrap();
     let mut e = Editor::multiline(s);
-    e.select(crate::text::edit::Sel::caret(2));
+    e.select(Sel::caret(2));
     let mut mv = |m| {
-      e.move_by(m, false, &l);
+      e.move_by(m, Extent::Caret, &l);
       e.caret()
     };
     assert_eq!(mv(Move::Down), 13);
     assert_eq!(mv(Move::Down), 18);
     assert_eq!(mv(Move::Up), 13);
     assert_eq!(mv(Move::LineStart), 11);
+
     // The end of a wrapped line: before the space it broke at.
     assert_eq!(mv(Move::Up), 0);
     assert_eq!(mv(Move::LineEnd), 10);

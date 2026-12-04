@@ -146,6 +146,7 @@ impl Presenter {
     s.with_pixels(|px, stride| r.draw(scene, px, stride, &rects));
     s.tiles.clear();
     s.tiles.extend_from_slice(r.tiles());
+
     CATransaction::begin();
     CATransaction::setDisableActions(true);
     let obj: &AnyObject = s.obj.as_ref();
@@ -233,9 +234,9 @@ mod tests {
     assert!(!p.starved && p.front == Some(0));
     let want = p.renderer.snapshot(&scene(40.0), size, scale).data;
     assert!(shown(&mut p) == want);
-    for i in 0..3 {
-      while p.surfaces[i].in_use() {
-        unsafe { IOSurfaceDecrementUseCount(&p.surfaces[i].obj) };
+    for s in &p.surfaces {
+      while s.in_use() {
+        unsafe { IOSurfaceDecrementUseCount(&s.obj) };
       }
     }
   }

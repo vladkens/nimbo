@@ -1,237 +1,45 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The headless harness: runs an app with no window on the same renderer, offscreen, at a
-//! given size and scale, on virtual time and an in-memory clipboard. Scripted input drives it;
-//! it renders PNG shots ([crate::png]).
+//! The headless harness ([crate::Harness]): runs an app with no window on the same renderer,
+//! offscreen, at a given size and scale, on virtual time and an in-memory clipboard. Scripted
+//! input drives it; it renders PNG shots ([crate::Png]). Here, what a test reads from it and the
+//! input it makes for it.
+
+pub(crate) mod run;
 
 use std::path::Path;
-use std::time::Duration;
 
-use keyboard_types::{Code, Modifiers};
-
-use crate::app::{App, Clock, Event, Ime, MemClipboard, MouseButton, Runtime};
-use crate::cpu::{self, Pixels};
+use crate::cpu::Pixels;
 use crate::keys::{self, Key, KeyEvent};
-use crate::scene::{Point, Rect, Size};
-use crate::text::edit::{Editor, utf16_len};
-use crate::ui::{Id, Kind};
+use crate::scene::{Rect, Size};
+use crate::ui::{Id, Role};
+use crate::{Code, Error, Modifiers, TitleBar, png};
 
-/// A display refresh at 120 Hz, the step of [Harness::wait].
-pub const TICK: Duration = Duration::from_nanos(8_333_333);
-
-pub struct Harness<A> {
-  pub rt: Runtime<A>,
-  pub cpu: cpu::Renderer,
+/// macOS's title bar over a unified window's content, measured on macOS 27: 32 high with the
+/// traffic lights (three of 14, 9 apart) 9 from the top-left corner; with a toolbar
+/// ([crate::Ui::toolbar]) 52 high, the lights 19 in, centred on it.
+pub fn mac_titlebar(title: &str, toolbar: bool) -> TitleBar {
+  let (height, at) = if toolbar { (52.0, 19.0) } else { (32.0, 9.0) };
+  TitleBar::new(height, title, Some(Rect::new(at, at, 60.0, 14.0)))
 }
 
-impl<A: App> Harness<A> {
-  pub fn new(app: A, size: Size, scale: f32) -> Self {
-    let clock = Clock::Virtual(Duration::ZERO);
-    let rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
-    Self { rt, cpu: cpu::Renderer::new() }
-  }
-
-  pub fn app(&self) -> &A {
-    &self.rt.app
-  }
-
-  /// The app to change directly; the next [Self::frame] builds a frame.
-  pub fn app_mut(&mut self) -> &mut A {
-    self.rt.redraw();
-    &mut self.rt.app
-  }
-
-  // MARK: Input
-
-  pub fn event(&mut self, ev: Event) -> bool {
-    self.rt.event(ev)
-  }
-
-  pub fn move_to(&mut self, x: f32, y: f32) -> bool {
-    self.event(Event::MouseMove { pos: Point::new(x, y), mods: Modifiers::empty() })
-  }
-
-  /// A left click at (x, y): move, press, release. Returns whether any of them was used.
-  pub fn click(&mut self, x: f32, y: f32) -> bool {
-    let moved = self.move_to(x, y);
-    let down = self.press(x, y);
-    let up = self.release(x, y);
-    moved | down | up
-  }
-
-  /// Presses the left button at (x, y).
-  pub fn press(&mut self, x: f32, y: f32) -> bool {
-    self.press_with(x, y, 1, Modifiers::empty())
-  }
-
-  /// Presses the left button at (x, y) as the `clicks`-th click in a row, with `mods` held.
-  pub fn press_with(&mut self, x: f32, y: f32, clicks: u32, mods: Modifiers) -> bool {
-    let (pos, button) = (Point::new(x, y), MouseButton::Left);
-    self.event(Event::MouseDown { pos, button, clicks, mods })
-  }
-
-  /// Releases the left button at (x, y).
-  pub fn release(&mut self, x: f32, y: f32) -> bool {
-    self.event(Event::MouseUp {
-      pos: Point::new(x, y),
-      button: MouseButton::Left,
-      mods: Modifiers::empty(),
-    })
-  }
-
-  /// Clicks the centre of an element of the last frame; panics when it isn't there.
-  pub fn click_id(&mut self, id: Id) -> bool {
-    let r = self.rect(id).unwrap_or_else(|| panic!("no element {id:?}"));
-    self.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
-  }
-
-  /// Presses and releases `key` with `mods` as on a US keyboard (Shift-1 is `'!'`, Shift-A
-  /// `'A'`); returns whether the press was used. Unused, it goes through text input as in a
-  /// window: [Self::key_event].
-  pub fn key(&mut self, key: impl Into<Key>, mods: Modifiers) -> bool {
-    self.key_event(us_key(key.into(), mods))
-  }
-
-  /// Presses and releases a key as a window does: the key goes through bindings to the focused
-  /// element and the app; unused, AppKit's text input would make it text or a command, here
-  /// [keys::standard] does. Returns whether any of it was used.
-  pub fn key_event(&mut self, k: KeyEvent) -> bool {
-    let mut used = self.event(Event::KeyDown(k));
-    if !used {
-      used = match (k.text, keys::standard(&k)) {
-        (Some(c), _) => self.event(Event::Text(c.to_string())),
-        (None, Some(cmd)) => self.event(Event::Command(cmd)),
-        (None, None) => false,
-      };
-    }
-
-    self.event(Event::KeyUp(KeyEvent { repeat: false, ..k }));
-    used
-  }
-
-  /// Types `s` as text input would: one [Event::Text]. Returns whether it was used.
-  pub fn type_text(&mut self, s: &str) -> bool {
-    self.event(Event::Text(s.into()))
-  }
-
-  /// An input method marks `s` in the focused field (composing), its caret at the end, as
-  /// `setMarkedText:selectedRange:replacementRange:` does.
-  pub fn ime_mark(&mut self, s: &str) -> bool {
-    let n = utf16_len(s);
-    self.event(Event::Ime(Ime::Mark { text: s.into(), sel: n..n, replace: None }))
-  }
-
-  /// An input method commits `s` in place of the marked text (`insertText:replacementRange:`).
-  pub fn ime_commit(&mut self, s: &str) -> bool {
-    self.event(Event::Ime(Ime::Commit { text: s.into(), replace: None }))
-  }
-
-  /// The pointer leaves the view.
-  pub fn leave(&mut self) -> bool {
-    self.event(Event::MouseExit)
-  }
-
-  /// Moves virtual time on without building frames.
-  pub fn advance(&mut self, dt: Duration) {
-    self.rt.advance(dt);
-  }
-
-  /// Lets `dt` of virtual time pass as a window would: a display refresh every [TICK], each
-  /// building a frame when one is needed (animations, momentum, timers). Returns the frames
-  /// built.
-  pub fn wait(&mut self, dt: Duration) -> usize {
-    let (end, mut frames) = (self.rt.now() + dt, 0);
-    while self.rt.now() < end {
-      self.advance(TICK.min(end - self.rt.now()));
-      frames += self.frame() as usize;
-    }
-
-    frames
-  }
-
-  /// The focused element.
-  pub fn focused(&self) -> Option<Id> {
-    self.rt.ui.focus()
-  }
-
-  /// An element's rect in the last frame built.
-  pub fn rect(&self, id: Id) -> Option<Rect> {
-    self.rt.ui.last.rect(id)
-  }
-
-  /// The text of a text element in the last frame built.
-  pub fn text(&self, id: Id) -> Option<&str> {
-    let t = &self.rt.ui.last;
-    match t.get(id)?.kind {
-      Kind::Text { range, .. } => Some(t.str(range.0, range.1)),
-      _ => None,
-    }
-  }
-
-  /// The editor of a text field or selectable text.
-  pub fn editor(&self, id: Id) -> Option<&Editor> {
-    self.rt.ui.editor(id)
-  }
-
-  // MARK: Output
-
-  /// Builds a frame if anything asked for one; returns whether it did. A window size the app
-  /// asked for ([crate::Ui::set_window_size]) applies first, as a window would resize, and
-  /// again after a frame that asked for one, which is then built again at the new size.
-  pub fn frame(&mut self) -> bool {
-    self.apply_resize();
-    if !self.rt.needs_frame() {
-      return false;
-    }
-
-    self.build();
-    true
-  }
-
-  /// Builds a frame, and again at the size it asked for if it did; returns whether the last one
-  /// dropped glyphs (a full atlas) and must be built again.
-  fn build(&mut self) -> bool {
-    let mut again = self.rt.frame();
-    self.cpu.sync(&mut self.rt.text, &mut self.rt.images);
-    if self.apply_resize() {
-      again = self.rt.frame();
-      self.cpu.sync(&mut self.rt.text, &mut self.rt.images);
-    }
-
-    again
-  }
-
-  /// Resizes the view to the size the app asked for, if it did; returns whether it did.
-  fn apply_resize(&mut self) -> bool {
-    let Some(size) = self.rt.take_resize() else { return false };
-    let scale = self.rt.scale;
-    self.rt.resize(size, scale);
-    true
-  }
-
-  /// Renders the current state offscreen and reads the pixels back. A frame that dropped glyphs
-  /// is built once more first, as a window's next refresh would (never more: an animation
-  /// isn't run on).
-  pub fn render(&mut self) -> Image {
-    self.apply_resize();
-    if self.rt.needs_frame() && self.build() {
-      self.build();
-    }
-
-    let (size, scale) = (self.rt.size, self.rt.scale);
-    let pixels = self.cpu.snapshot(&self.rt.scene, size, scale);
-    Image { scale, pixels }
-  }
-
-  pub fn shot(&mut self, path: &Path) -> Result<(), String> {
-    self.render().save_png(path)
-  }
+/// A node of the last frame as assistive technology reads it ([crate::Harness::find]).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Element {
+  pub id: Id,
+  pub role: Role,
+  pub name: String,
+  /// In window points, clipped to the scroll areas around it; one scrolled out of view where it
+  /// would show.
+  pub rect: Rect,
 }
 
 // MARK: US keyboard
 
 /// The event AppKit reports for `key` with `mods` on a US keyboard. A character may be given
-/// shifted or not: `Char('1')` or `Char('!')` with Shift is `'!'`.
+/// shifted or not: `Char('1')` or `Char('!')` with Shift is `'!'`. How a test makes a
+/// [KeyEvent] for [crate::Harness::key_event] or [crate::Event::KeyDown].
 pub fn us_key(key: Key, mods: Modifiers) -> KeyEvent {
   let (key, code, mods) = match key {
     Key::Char(c) => match keys::us_code(c) {
@@ -254,12 +62,23 @@ pub fn us_key(key: Key, mods: Modifiers) -> KeyEvent {
 }
 
 /// Offscreen frame pixels with their backing scale.
+#[non_exhaustive]
 pub struct Image {
-  pub scale: f32,
-  pub pixels: Pixels,
+  pub(crate) scale: f32,
+  pub(crate) pixels: Pixels,
 }
 
 impl Image {
+  /// Pixels per point.
+  pub fn scale(&self) -> f32 {
+    self.scale
+  }
+
+  /// The size in points.
+  pub fn size(&self) -> Size {
+    Size::new(self.pixels.w as f32 / self.scale, self.pixels.h as f32 / self.scale)
+  }
+
   /// RGBA at a point (in points, like events).
   pub fn pixel(&self, x: f32, y: f32) -> [u8; 4] {
     let px = ((x * self.scale) as usize).min(self.pixels.w - 1);
@@ -270,62 +89,7 @@ impl Image {
   }
 
   /// Writes a PNG, tagged sRGB.
-  pub fn save_png(&self, path: &Path) -> Result<(), String> {
-    crate::png::write(path, &self.pixels)
-  }
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use crate::{App, CMD, Font, Frame, NamedKey, Rect};
-
-  /// Lines of text, each at its size.
-  struct Lines(Vec<(String, f32)>);
-
-  impl App for Lines {
-    fn paint(&mut self, f: &mut Frame) {
-      f.rect(Rect::new(0.0, 0.0, f.size.w, f.size.h), [1.0; 4], 0.0);
-      let mut y = 0.0;
-      for (s, size) in &self.0 {
-        y += size * 1.2;
-        f.text(0.0, y, s, Font::ui(*size), [0.0, 0.0, 0.0, 1.0]);
-      }
-    }
-  }
-
-  #[test]
-  fn a_snapshot_has_glyphs_a_full_atlas_dropped() {
-    let hello = || vec![("Hello, world".to_string(), 13.0)];
-    let size = Size::new(4000.0, 900.0);
-    // Earlier frames fill the atlas with large glyphs; the next one's don't fit until it resets.
-    let abc: String = ('A'..='Z').chain('a'..='z').collect();
-    let big = (0..5).map(|i| (abc.clone(), 100.0 + 20.0 * i as f32)).collect();
-    let mut h = Harness::new(Lines(big), size, 2.0);
-    h.render();
-    h.rt.redraw();
-    h.render();
-    h.app_mut().0 = hello();
-    h.rt.redraw();
-    let img = h.render();
-    let fresh = Harness::new(Lines(hello()), size, 2.0).render();
-    assert!(img.pixels.data == fresh.pixels.data, "glyphs missing from the snapshot");
-  }
-
-  #[test]
-  fn us_keyboard() {
-    let ev = us_key(Key::Char('1'), Modifiers::SHIFT);
-    let want = (Key::Char('!'), Some('!'), Code::Digit1, Modifiers::SHIFT);
-    assert_eq!((ev.key, ev.text, ev.code, ev.mods), want);
-    let ev = us_key(Key::Char('A'), Modifiers::empty());
-    assert_eq!(
-      (ev.key, ev.text, ev.code, ev.mods.shift()),
-      (Key::Char('A'), Some('A'), Code::KeyA, true)
-    );
-    let ev = us_key(Key::Char('z'), CMD);
-    assert_eq!((ev.key, ev.text, ev.code), (Key::Char('z'), None, Code::KeyZ));
-    assert_eq!(us_key(Key::Char(' '), Modifiers::empty()).code, Code::Space);
-    assert_eq!(us_key(Key::Named(NamedKey::Tab), Modifiers::SHIFT).code, Code::Tab);
-    assert_eq!(us_key(Key::Char('é'), Modifiers::empty()).code, Code::Unidentified);
+  pub fn save_png(&self, path: &Path) -> Result<(), Error> {
+    png::write(path, &self.pixels).map_err(Error::System)
   }
 }

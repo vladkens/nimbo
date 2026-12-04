@@ -1,27 +1,40 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The seams between an app and the world: events in, a scene out, with the clock, clipboard
-//! and waker injected, so one app runs the same in a window ([crate::platform]) and in the
+//! and waker injected, so one app runs the same in a window (`platform`) and in the
 //! headless harness ([crate::harness]).
 
-use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use keyboard_types::{Code, Modifiers};
-
-use crate::keys::{self, Binding, Command, KeyEvent};
-use crate::scene::{Color, Frame, Images, Point, Rect, Scene, Size};
+use crate::a11y::AccessibilityNotification;
+use crate::alert::Alert;
+pub use crate::clipboard::Clipboard;
+use crate::date::DateFormat;
+pub use crate::event::{
+  Appearance, ColorScheme, Event, Ime, MouseButton, Phase, WHEEL_LINE, Waker,
+};
+use crate::file_dialog::FileDialog;
+use crate::keys::{Binding, CMD, Code, Command, Extent, Key, KeyEvent, Modifiers, Move, NamedKey};
+use crate::scene::{Frame, Images, Point, Rect, Scene, Size};
+use crate::spell::Make;
 use crate::text::TextSystem;
-use crate::ui::{Click, Cursor, FrameStats, Id, Sys, TextInput, Ui, UiState};
+use crate::ui::{
+  Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
+  DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, Float,
+  FocusDirection, FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle,
+  MenuPickerStyle, MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
+  StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
+  TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
+};
+use crate::window::{Control, WindowControl, WindowState};
+use crate::{TitleBar, frame_autosave};
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
 /// tree (`view`), by hand (`paint`), or both. A frame is built only when something changed.
 pub trait App {
   /// Handles one input event, after the runtime routed it through the last frame's tree:
   /// `cx` tells what is under the pointer and what was clicked ([Cx::clicked]). Keys, text and
-  /// commands come here when the focused element did not use them (see [crate::keys] for the
+  /// commands come here when the focused element did not use them (the crate's doc has the
   /// order). Returns true when the event was used, which redraws the frame; a key with Cmd that
   /// returns false goes on to the menu (Cmd-Q), an unused key on to text input.
   fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
@@ -38,6 +51,18 @@ pub trait App {
   /// Builds the frame's element tree, which is then laid out and painted. Write it as
   /// `fn view(&mut self, ui: &mut Ui)`, or with `<'a>` on `self` and `Ui` when canvas callbacks
   /// borrow the app's data.
+  ///
+  /// The view describes the screen from the app's state; it does not decide when it runs. The
+  /// runtime may run it any number of times: once or more for an event even when no frame
+  /// follows (a pass that delivers a click, a key delivered up the focus chain, a fresh layout
+  /// before a key, an input method's query or an assistive action), and up to three passes
+  /// within a frame (again when the new layout moved the hover or a virtual list shows rows it
+  /// didn't build); and it may skip it, or parts of it, when nothing they read changed. So the
+  /// view changes state only in answer to what this pass reports: a [crate::Response]'s
+  /// `clicked`, `changed`, `submitted` or the like, [Ui::clicked], a widget's returned value,
+  /// each reported to one pass only; or [App::event] does. Never unconditionally: no counter
+  /// bumped per call, no work started or I/O done because it ran. Time comes from [Ui::now], a
+  /// later frame from [Ui::request_frame_in] or [Cx::after].
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     let _ = ui;
   }
@@ -66,132 +91,11 @@ impl<A: App + ?Sized> App for Box<A> {
   }
 }
 
-// MARK: Events
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseButton {
-  Left,
-  Right,
-  Middle,
-  Other(u8),
-}
-
-/// A gesture phase, as AppKit reports it for trackpad scrolls and their momentum.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Phase {
-  /// A mouse wheel, or no gesture.
-  #[default]
-  None,
-  MayBegin,
-  Began,
-  Changed,
-  Ended,
-  Cancelled,
-}
-
-/// Input in view coordinates (points, y down), independent of NSEvent.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Event {
-  /// Pointer moved, with or without a button held (drag).
-  MouseMove {
-    pos: Point,
-    mods: Modifiers,
-  },
-  MouseDown {
-    pos: Point,
-    button: MouseButton,
-    clicks: u32,
-    mods: Modifiers,
-  },
-  MouseUp {
-    pos: Point,
-    button: MouseButton,
-    mods: Modifiers,
-  },
-  /// The pointer left the view.
-  MouseExit,
-  /// `delta` in points, positive y when content should move down (toward the top of the
-  /// document). Trackpads set `precise` and report `phase`, then `momentum` after lift-off.
-  Scroll {
-    pos: Point,
-    delta: Point,
-    precise: bool,
-    phase: Phase,
-    momentum: Phase,
-    mods: Modifiers,
-  },
-  KeyDown(KeyEvent),
-  KeyUp(KeyEvent),
-  /// Text typed: a key no one used, as AppKit's text input turns it into text (`insertText:`,
-  /// dead keys composed). Never empty, no control characters.
-  Text(String),
-  /// A key's command: from a binding, or a key no one used as AppKit's text input turns it into
-  /// one (`doCommandBySelector:`: arrows, Backspace, Enter, Ctrl-A).
-  Command(Command),
-  /// Modifier keys changed.
-  Mods(Modifiers),
-  /// A modifier key went down or up, by its place ([Code::AltRight], [Code::Fn]): what a
-  /// shortcut recorder needs to take one alone (`right_option`). After the [Event::Mods] it
-  /// changed; to the focused element first ([Ui::modifier_key]), then the app. Autorepeats send
-  /// none.
-  Modifier {
-    key: Code,
-    down: bool,
-  },
-  /// A trackpad pinch: `delta` is the change in magnification (0.1 is 10% larger).
-  Magnify {
-    pos: Point,
-    delta: f32,
-    phase: Phase,
-    mods: Modifiers,
-  },
-  /// The window became or stopped being the key window.
-  Focus(bool),
-  /// An input method composing or committing text, for the focused text field.
-  Ime(Ime),
-  /// The OS's light or dark setting or accent colour changed, or is first known (before the
-  /// first frame): the theme follows it unless the app set one ([Ui::set_theme]).
-  Appearance(Appearance),
-}
-
-/// The OS's look: light or dark, and the accent colour the user picked, if the OS has one
-/// ([crate::platform::appearance]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Appearance {
-  pub dark: bool,
-  /// sRGB; `None` where the OS has none or the user left it to apps (macOS Multicolor).
-  pub accent: Option<Color>,
-}
-
-impl Appearance {
-  pub const LIGHT: Self = Self { dark: false, accent: None };
-  pub const DARK: Self = Self { dark: true, accent: None };
-}
-
-/// What an input method does to the focused text field (macOS `NSTextInputClient`, Windows
-/// IMM32, GTK's input method context). Ranges are UTF-16 code units of the field's text, as
-/// AppKit and IMM32 count.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ime {
-  /// Shows `text` as marked text (the composition: underlined at the caret, not yet part of the
-  /// value) in place of the marked text, or `replace` (a range of the field's text), or the
-  /// selection; `sel` is the selection within `text` (the input method's caret or converted
-  /// clause). Empty, it ends composing with nothing typed.
-  Mark { text: String, sel: Range<usize>, replace: Option<Range<usize>> },
-  /// Commits `text` in place of the marked text, or `replace`, or the selection.
-  Commit { text: String, replace: Option<Range<usize>> },
-  /// Keeps the marked text as typed (a click elsewhere, the input method switched off).
-  Unmark,
-}
-
-/// Points per line for mouse wheels, which report lines rather than points.
-pub const WHEEL_LINE: f32 = 18.0;
-
-// MARK: Clock, clipboard, waker
+// MARK: Clock
 
 /// Real time in a window, virtual time in the harness (moved only by `Runtime::advance`).
 #[derive(Clone, Copy, Debug)]
-pub enum Clock {
+pub(crate) enum Clock {
   Real(Instant),
   Virtual(Duration),
 }
@@ -209,80 +113,47 @@ impl Clock {
   }
 }
 
-pub trait Clipboard {
-  fn read(&self) -> Option<String>;
-  fn write(&mut self, s: &str);
-}
-
-/// An in-memory clipboard: the harness uses it so tests never touch the real pasteboard.
-#[derive(Default)]
-pub struct MemClipboard(pub Option<String>);
-
-impl Clipboard for MemClipboard {
-  fn read(&self) -> Option<String> {
-    self.0.clone()
-  }
-
-  fn write(&mut self, s: &str) {
-    self.0 = Some(s.to_owned());
-  }
-}
-
-/// An in-memory one, until the runtime puts its own in.
-impl Default for Box<dyn Clipboard> {
-  fn default() -> Self {
-    Box::new(MemClipboard::default())
-  }
-}
-
-type Notify = Box<dyn Fn() + Send + Sync>;
-
-#[derive(Default)]
-struct WakerInner {
-  woken: AtomicBool,
-  notify: OnceLock<Notify>,
-}
-
-/// Requests a redraw from any thread (background loading, timers of other threads). Cheap to
-/// clone; repeated wakes before the next frame coalesce into one.
-#[derive(Clone, Default)]
-pub struct Waker(Arc<WakerInner>);
-
-impl Waker {
-  pub fn wake(&self) {
-    if !self.0.woken.swap(true, Ordering::AcqRel)
-      && let Some(notify) = self.0.notify.get()
-    {
-      notify();
-    }
-  }
-
-  /// Sets how a wake reaches the event loop (the window hops to the main thread).
-  pub(crate) fn set_notify(&self, f: Notify) {
-    let _ = self.0.notify.set(f);
-  }
-
-  fn take(&self) -> bool {
-    self.0.woken.swap(false, Ordering::AcqRel)
-  }
-}
-
 // MARK: Runtime
 
 /// What `App::event` gets besides the event: the window, the clock, the clipboard and the
 /// pointer routed through the last frame's tree.
 pub struct Cx<'a> {
-  pub size: Size,
-  pub scale: f32,
-  pub mouse: Option<Point>,
-  pub now: Duration,
-  pub waker: &'a Waker,
+  pub(crate) size: Size,
+  pub(crate) scale: f32,
+  pub(crate) mouse: Option<Point>,
+  pub(crate) now: Duration,
+  pub(crate) waker: &'a Waker,
   quit: &'a mut bool,
   redraw: bool,
   ui: &'a mut UiState,
 }
 
 impl Cx<'_> {
+  /// The view's size in points.
+  pub fn size(&self) -> Size {
+    self.size
+  }
+
+  /// Pixels per point.
+  pub fn scale(&self) -> f32 {
+    self.scale
+  }
+
+  /// The pointer in points, `None` when it is outside the view.
+  pub fn mouse(&self) -> Option<Point> {
+    self.mouse
+  }
+
+  /// Time from the runtime's clock: real in a window, virtual in the harness.
+  pub fn now(&self) -> Duration {
+    self.now
+  }
+
+  /// Wakes the loop from another thread ([Waker]).
+  pub fn waker(&self) -> &Waker {
+    self.waker
+  }
+
   /// Ends the app (the loop stops, the window closes); the harness records it.
   pub fn quit(&mut self) {
     *self.quit = true;
@@ -305,11 +176,6 @@ impl Cx<'_> {
   /// Moves focus to `id`, or clears it.
   pub fn focus(&mut self, id: Option<Id>) {
     self.ui.set_focus(id);
-  }
-
-  /// Pointer state and the last frame's tree (`cx.ui().last`).
-  pub fn ui(&self) -> &UiState {
-    self.ui
   }
 
   /// An element's rect in the last frame.
@@ -336,7 +202,7 @@ impl Cx<'_> {
     self.ui.clicked(id)
   }
 
-  /// Shows `id` pressed for a moment: the button a key stands for ([UiState::flash]).
+  /// Shows `id` pressed for a moment: the button a key stands for.
   pub fn flash(&mut self, id: Id) {
     self.ui.flash(id, self.now);
   }
@@ -344,6 +210,17 @@ impl Cx<'_> {
   /// Asks the window for a content size of `w` × `h` points ([Ui::set_window_size]).
   pub fn set_window_size(&mut self, w: f32, h: f32) {
     self.ui.ask_size(Size::new(w, h), self.size);
+  }
+
+  /// Hides the pointer until the mouse moves ([Ui::hide_pointer_until_mouse_moves]): an editor
+  /// that takes its keys here.
+  pub fn hide_pointer_until_mouse_moves(&mut self) {
+    self.ui.hide_pointer(false);
+  }
+
+  /// The window the app runs in ([Ui::window]).
+  pub fn window(&mut self) -> &mut WindowControl {
+    &mut self.ui.window
   }
 
   /// Asks for a frame `dt` from now: a timer, which the app's view checks the time on.
@@ -355,7 +232,7 @@ impl Cx<'_> {
 
 /// Drives an app: feeds it events, tracks the pointer and size, and builds a scene when
 /// something changed. The window and the harness both own one.
-pub struct Runtime<A> {
+pub(crate) struct Runtime<A> {
   pub app: A,
   pub size: Size,
   pub scale: f32,
@@ -388,6 +265,10 @@ pub struct Runtime<A> {
   /// The app heard an appearance: the first one reaches it even when it equals the default.
   told: bool,
   quit: bool,
+  /// The press-twice hint ([crate::Main::set_warn_before_quitting]) while it shows.
+  hint: Option<Hint>,
+  /// The name the window's frame is kept under ([crate::Config::frame_autosave_name]).
+  autosave: Option<&'static str>,
 }
 
 impl<A: App> Runtime<A> {
@@ -396,6 +277,13 @@ impl<A: App> Runtime<A> {
     let mut ui = UiState::default();
     ui.waker = waker.clone();
     ui.clipboard = clipboard;
+
+    styled_defaults(&mut ui);
+    // A window writes dates the user's way; the harness as ISO does, the same on every host.
+    if matches!(clock, Clock::Real(_)) {
+      ui.set_environment_default(DateFormat::system());
+    }
+
     Self {
       app,
       size,
@@ -417,6 +305,8 @@ impl<A: App> Runtime<A> {
       asked: false,
       told: false,
       quit: false,
+      hint: None,
+      autosave: None,
     }
   }
 
@@ -438,9 +328,22 @@ impl<A: App> Runtime<A> {
     &mut *self.ui.clipboard
   }
 
-  /// The pointer's cursor: the pressed or hovered element's.
+  /// The pointer's cursor: the pressed or hovered element's, [Cursor::Hidden] while it is hidden
+  /// until the mouse moves.
   pub fn cursor(&self) -> Cursor {
     self.ui.cursor()
+  }
+
+  /// Whether the pointer was hidden until the mouse moves since the last call: macOS hands that
+  /// to AppKit (`setHiddenUntilMouseMoves`), which hides it outside the view too.
+  pub fn take_pointer_hidden(&mut self) -> bool {
+    std::mem::take(&mut self.ui.input.hid)
+  }
+
+  /// Whether a key typed into a text field hides the pointer until the mouse moves, as the OS's
+  /// setting says (Windows' "Hide pointer while typing"); on by default.
+  pub fn set_hide_pointer_while_typing(&mut self, on: bool) {
+    self.ui.input.typing_shows = !on;
   }
 
   pub fn quit_requested(&self) -> bool {
@@ -455,6 +358,10 @@ impl<A: App> Runtime<A> {
   /// The OS took the pointer while a button was held (another window captured it): the press
   /// ends without a click. The platform then sends the button's [Event::MouseUp] as usual, which
   /// ends the app's drags.
+  #[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(dead_code, reason = "AppKit has no capture to lose")
+  )]
   pub fn cancel_press(&mut self) {
     let cancelled = self.ui.cancel_press();
     self.ask(cancelled);
@@ -464,6 +371,75 @@ impl<A: App> Runtime<A> {
   fn ask(&mut self, yes: bool) {
     self.dirty |= yes;
     self.asked |= yes;
+  }
+
+  /// Whether a press at `p` moves the window ([crate::Ui::drags_window]): the platform then
+  /// moves it (or zooms it on a double-click) instead of sending the press.
+  pub fn drags_window(&self, p: Point) -> bool {
+    drags_window(&self.ui.last, p)
+  }
+
+  /// The title bar over the content ([Ui::titlebar]), for a unified window
+  /// ([crate::Config::unified]), as the platform has it now; a change asks for a frame.
+  pub fn set_titlebar(&mut self, bar: Option<TitleBar>) {
+    let changed = self.ui.titlebar != bar;
+    self.ui.titlebar = bar;
+    self.ask(changed);
+  }
+
+  pub fn titlebar(&self) -> Option<&TitleBar> {
+    self.ui.titlebar.as_ref()
+  }
+
+  /// Whether the last frame built a toolbar ([Ui::toolbar]): under a title bar, the platform
+  /// gives the bar a toolbar's height (macOS an empty `NSToolbar`).
+  pub fn toolbar(&self) -> bool {
+    self.ui.toolbar
+  }
+
+  /// The file panel the app asked for ([Ui::file_dialog]), once: the platform shows it over the
+  /// window after an event or a frame and sends the answer as [Event::FileDialog].
+  pub fn take_file_dialog(&mut self) -> Option<FileDialog> {
+    self.ui.file_dialog.take()
+  }
+
+  /// The system alerts the app asked for ([crate::Alert::show]), each by its id, once: the
+  /// platform shows them over the window after an event or a frame and sends each answer as
+  /// [Event::Alert].
+  pub fn take_alerts(&mut self) -> Vec<(Id, Alert<usize>)> {
+    std::mem::take(&mut self.ui.alerts)
+  }
+
+  /// The drag out of the window a press began ([Ui::draggable]), once: the platform runs it
+  /// after the event, its image the element's rect of the last frame
+  /// ([crate::cpu::Renderer::snapshot_rect]).
+  pub fn take_drag(&mut self) -> Option<DragOut> {
+    self.ui.drag.take()
+  }
+
+  /// Whether the app asked for the system's emoji picker ([Ui::character_palette]) with a field
+  /// to type into focused, once: the platform shows it after an event or a frame.
+  pub fn take_character_palette(&mut self) -> bool {
+    std::mem::take(&mut self.ui.palette) && self.text_input().is_some()
+  }
+
+  /// The platform shows context menus itself ([Ui::context_menu]): the view asks for them
+  /// ([Runtime::take_context_menu]) instead of drawing them.
+  pub fn set_native_menus(&mut self, on: bool) {
+    self.ui.native_menus = on;
+  }
+
+  /// Text fields check their spelling with the checker `make` makes, the OS's, at the first that
+  /// checks ([Ui::spell_checking]); without it, as in the harness, with none.
+  pub fn set_spell_checker(&mut self, make: Make) {
+    self.ui.spell_os = Some(make);
+  }
+
+  /// The context menu the view asked for, once: its element, the point in the window and the
+  /// menu. The platform shows it after an event or a frame and sends the answer as
+  /// [Event::Menu].
+  pub fn take_context_menu(&mut self) -> Option<(Id, Point, crate::Menu<usize>)> {
+    self.ui.context_menu.take()
   }
 
   /// The content size the app asked the window for ([Ui::set_window_size]), once: the platform
@@ -490,14 +466,32 @@ impl<A: App> Runtime<A> {
   /// still gets it (an app focusing a search field on the first letter typed). A click runs
   /// the view once at once, without drawing, so the app sees it before the next frame is
   /// built; so does a key, text or command for the focused element (see [crate::keys] for
-  /// their order).
+  /// their order). An action of assistive technology ([Event::A11y]) returns whether it was
+  /// taken, not refused.
   pub fn event(&mut self, ev: Event) -> bool {
     if let Event::Appearance(a) = ev {
       return self.appearance(a);
     }
 
+    if let Event::A11y { id, role, action } = ev {
+      return self.act(id, role, action);
+    }
+
+    if let Event::Window(s) = ev {
+      return self.told(s);
+    }
+
+    // The app's alone: used, it redraws, the question it asks showing.
+    if ev == Event::CloseRequest {
+      let used = self.app_event(&ev);
+      self.ask(used);
+      self.stale |= used;
+      return used;
+    }
+
     let keys = matches!(ev, Event::KeyDown(_) | Event::Text(_) | Event::Command(_) | Event::Ime(_));
-    let keys = keys || matches!(ev, Event::Modifier { .. });
+    let keys =
+      keys || matches!(ev, Event::Modifier { .. } | Event::Menu { .. } | Event::Alert { .. });
     if keys {
       self.take_wake();
       self.fresh();
@@ -506,6 +500,17 @@ impl<A: App> Runtime<A> {
     let focus = self.ui.focus();
     let used = match ev {
       Event::KeyDown(k) => self.key_down(k),
+      // A context menu's answer: the element it is for, then the app; the menu is closed
+      // whether or not the element is there to take it.
+      Event::Menu { on, .. } => {
+        self.ui.close_menu(on);
+        self.deliver(on, ev.clone()) || self.app_event(&ev)
+      }
+      // A system alert's answer: the alert it is for, no longer up, then the app.
+      Event::Alert { on, .. } => {
+        self.ui.alerts_up.retain(|&id| id != on);
+        self.deliver(on, ev.clone()) || self.app_event(&ev)
+      }
       Event::Text(_) | Event::Command(_) | Event::Ime(_) | Event::Modifier { .. } => self.typed(ev),
       ev => self.pointer(ev),
     };
@@ -526,6 +531,118 @@ impl<A: App> Runtime<A> {
     self.told = true;
     self.ui.set_appearance(a);
     self.app_event(&Event::Appearance(a));
+    self.redraw();
+    true
+  }
+
+  /// The window's new state, as the OS tells it: the app hears of it and it redraws when the app
+  /// used it or the view read the state; nothing when it is the one told last.
+  fn told(&mut self, s: WindowState) -> bool {
+    if !self.ui.window.told(s) {
+      return false;
+    }
+
+    if let Some(name) = self.autosave {
+      frame_autosave::told(name, s, self.scale);
+    }
+
+    let used = self.app_event(&Event::Window(s)) | self.ui.window.read.get();
+    self.ask(used);
+    self.stale |= used;
+    used
+  }
+
+  /// Asks the window for `c` from outside it ([crate::Window]), as the app asks from inside
+  /// ([Ui::window]); a hint shows from now on, drawn by the runtime over the view.
+  pub fn control(&mut self, c: Control) {
+    match c {
+      Control::Hint(text, shows) => {
+        let now = self.clock.now();
+        self.hint = Some(Hint { text, from: now, until: now + shows, said: false });
+        self.redraw();
+      }
+
+      Control::Frame(at, size, zoomed, scale) => {
+        self.ui.resize = Some(size);
+        self.ui.window.ask(Control::Place(at, scale));
+        if zoomed {
+          self.ui.window.ask(Control::Zoom);
+        }
+      }
+
+      Control::Autosave(name) => {
+        self.autosave = Some(name);
+        frame_autosave::began(name, self.ui.window.state, self.scale);
+      }
+
+      c => self.ui.window.ask(c),
+    }
+  }
+
+  /// What the app asked of its window since the last call ([Ui::window]), in order, for the
+  /// platform to do after an event or a frame, outside the runtime's borrow; a title shows in a
+  /// unified window's title bar as the platform reads it back ([Runtime::set_titlebar]).
+  pub fn take_controls(&mut self) -> Vec<Control> {
+    std::mem::take(&mut self.ui.window.asked)
+  }
+
+  /// The window as the OS last told it ([Event::Window]).
+  pub fn window_state(&self) -> WindowState {
+    self.ui.window.state
+  }
+
+  /// An action of assistive technology on `id`, through the input paths, so it runs what a
+  /// click or a key runs: a press is a left click at the centre of its node, the pointer and
+  /// the hover left as they are; an increment or a decrement the Right or Left arrow delivered
+  /// to it; focus moves to it and its scroll areas show it (scrolling to it does only that); a
+  /// field's new text is delivered to it. The app hears it after. Refused (false) when the
+  /// last frame, laid out again if an event changed it, has no node `id` that takes it
+  /// ([crate::ui::A11yNode::can]): one behind a modal dialog has none.
+  fn act(&mut self, id: Id, role: Role, action: Action) -> bool {
+    self.take_wake();
+    self.fresh();
+    let tree = self.ui.a11y_tree();
+    let node = tree.nodes.iter().find(|n| n.id == id && n.props.role == role);
+    let Some((r, scroll)) = node.filter(|n| n.can(&action)).map(|n| (n.rect, n.scroll)) else {
+      return false;
+    };
+
+    match &action {
+      Action::Press | Action::ToggleSelection => {
+        let at = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let mods = if action == Action::Press { Modifiers::empty() } else { CMD };
+        self.ui.input.click = Some(Click { mods, ..self.ui.input.click_at(id, at) });
+        self.pass();
+      }
+
+      // Escape to the focus, which a modal dialog keeps inside it.
+      Action::Cancel => {
+        let (key, code) = (Key::Named(NamedKey::Escape), Code::Escape);
+        let k = KeyEvent { key, text: None, code, mods: Modifiers::empty(), repeat: false };
+        self.deliver(self.ui.focus().unwrap_or(id), Event::KeyDown(k));
+      }
+
+      Action::Increment | Action::Decrement => {
+        let to = if action == Action::Increment { Move::Right } else { Move::Left };
+        self.deliver(id, Event::Command(Command::Move(to, Extent::Caret)));
+      }
+      Action::Focus => {
+        self.ui.set_focus(Some(id));
+        self.ui.reveal_in_scrolls(id);
+      }
+      Action::ScrollToVisible => self.ui.reveal_in_scrolls(id),
+
+      // A menu's list scrolls for it.
+      &Action::ScrollBy(x, y) => {
+        self.ui.scroll_by_points(scroll.map_or(id, |s| s.id), [x.into(), y.into()]);
+      }
+      Action::SetValue(_) | Action::SetSelection(_) => {
+        _ = self.deliver(id, Event::A11y { id, role, action: action.clone() })
+      }
+    }
+
+    self.app_event(&Event::A11y { id, role, action });
+    self.ui.input.click = None;
     self.redraw();
     true
   }
@@ -556,11 +673,22 @@ impl<A: App> Runtime<A> {
   /// The pointer follows the mouse's events; a scroll or pinch carries its own position and
   /// may come after the pointer left (macOS momentum goes on to the view it started in).
   fn pointer(&mut self, ev: Event) -> bool {
+    let ev = self.ui.secondary(ev);
+    // The pointer hidden until the mouse moves shows at a move (a window's move to where the
+    // pointer already is is none), a press or the pointer leaving.
+    let shows = match ev {
+      Event::MouseMove { pos, .. } => self.mouse != Some(pos),
+      Event::MouseDown { .. } | Event::MouseExit | Event::DragOver { .. } => true,
+      _ => false,
+    };
+
+    self.ui.input.hidden &= !shows;
     match ev {
       Event::MouseMove { pos, .. } | Event::MouseDown { pos, .. } | Event::MouseUp { pos, .. } => {
         self.mouse = Some(pos)
       }
-      Event::MouseExit => self.mouse = None,
+      Event::DragOver { pos, .. } | Event::Drop { pos, .. } => self.mouse = Some(pos),
+      Event::MouseExit | Event::DragExit => self.mouse = None,
       _ => {}
     }
 
@@ -584,11 +712,11 @@ impl<A: App> Runtime<A> {
       return true;
     }
 
-    let mut at = self.ui.focus().and_then(|id| self.ui.last.find(id));
+    let (os, mut at) = (self.ui.os, self.ui.focus().and_then(|id| self.ui.last.find(id)));
     while let Some(i) = at {
       let n = &self.ui.last.nodes[i as usize];
       let (id, parent) = (n.id, n.parent);
-      if let Some(cmd) = self.ui.last.keymap(i).and_then(|m| keys::lookup(m, &k))
+      if let Some(cmd) = self.ui.last.keymap(i).and_then(|m| os.lookup(m, &k))
         && self.deliver(id, Event::Command(cmd))
       {
         return true;
@@ -596,7 +724,7 @@ impl<A: App> Runtime<A> {
       at = (i != 0).then_some(parent);
     }
 
-    if let Some(cmd) = keys::lookup(self.app.keymap(), &k)
+    if let Some(cmd) = os.lookup(self.app.keymap(), &k)
       && self.app_event(&Event::Command(cmd))
     {
       return true;
@@ -609,23 +737,56 @@ impl<A: App> Runtime<A> {
     self.app_event(&Event::KeyDown(k))
   }
 
-  /// Text, a command, an input method's event or a modifier key: the focused element, the app,
-  /// then Tab and Shift-Tab move focus.
+  /// Text, a command, an input method's event or a modifier key: the focused element (a command
+  /// it didn't use then the elements above it that bind it, as its key would reach them: the
+  /// menu bar's Copy), the app, then Tab and Shift-Tab move focus.
   fn typed(&mut self, ev: Event) -> bool {
-    if let Some(id) = self.ui.focus()
+    let focus = self.ui.focus();
+    if let Some(id) = focus
       && self.deliver(id, ev.clone())
     {
       return true;
     }
+    if let Event::Command(cmd) = ev {
+      for id in self.binding(cmd).into_iter().filter(|&id| Some(id) != focus) {
+        if self.deliver(id, ev.clone()) {
+          return true;
+        }
+      }
+    }
+
     if self.app_event(&ev) {
       return true;
     }
 
     match ev {
-      Event::Command(Command::InsertTab) => self.ui.focus_next(true),
-      Event::Command(Command::InsertBacktab) => self.ui.focus_next(false),
+      Event::Command(Command::InsertTab) => self.ui.focus_next(FocusDirection::Next),
+      Event::Command(Command::InsertBacktab) => self.ui.focus_next(FocusDirection::Previous),
       _ => false,
     }
+  }
+
+  /// Whether a command chosen in the menu bar (Edit's Copy) has someone to run it: the focused
+  /// element or one above it binds it, or the app does ([App::keymap]). Lays the view out again
+  /// first when an event changed it.
+  pub fn can(&mut self, cmd: Command) -> bool {
+    self.fresh();
+    !self.binding(cmd).is_empty() || self.app.keymap().iter().any(|b| b.command == cmd)
+  }
+
+  /// The elements from the focused one up whose bindings run `cmd`, nearest first.
+  fn binding(&self, cmd: Command) -> Vec<Id> {
+    let (mut out, mut at) = (Vec::new(), self.ui.focus().and_then(|id| self.ui.last.find(id)));
+    while let Some(i) = at {
+      let n = &self.ui.last.nodes[i as usize];
+      if self.ui.last.keymap(i).is_some_and(|m| m.iter().any(|b| b.command == cmd)) {
+        out.push(n.id);
+      }
+
+      at = (i != 0).then_some(n.parent);
+    }
+
+    out
   }
 
   fn app_event(&mut self, ev: &Event) -> bool {
@@ -695,15 +856,20 @@ impl<A: App> Runtime<A> {
   pub fn frame(&mut self) -> bool {
     self.scene.clear();
     let (size, scale, now) = (self.size, self.scale, self.clock.now());
-    // The view asks again for the timers it still needs.
+    // The view asks again for the timers it still needs, and reads the window's state again.
     self.ui.due = None;
+    self.ui.window.read.set(false);
     if self.ui.after.is_some_and(|d| d <= now) {
       self.ui.after = None;
     }
 
-    // A flash that ended asks for no more frames.
+    // A flash that ended asks for no more frames, nor does a hint gone.
     if self.ui.input.flash.is_some_and(|(_, until)| until <= now) {
       self.ui.input.flash = None;
+    }
+
+    if self.hint.as_ref().is_some_and(|h| h.until <= now) {
+      self.hint = None;
     }
 
     self.ui.tick(now);
@@ -714,9 +880,14 @@ impl<A: App> Runtime<A> {
       let t0 = Instant::now();
       let mut ui = Ui::new(std::mem::take(&mut self.ui), size, self.mouse, now);
       run_view(&mut self.app, &mut self.text, &mut self.images, &mut ui);
+      if let Some(h) = &self.hint {
+        h.show(&mut ui);
+      }
+
       let t1 = Instant::now();
       ui.layout(&mut Sys { text: &mut self.text, images: &self.images, scale }, scale);
       let moved = ui.rehover();
+
       // Content built in part shows what it didn't build: again, on this layout's viewports.
       let short = ui.partial_short();
       (view, layout) = (view + (t1 - t0), layout + t1.elapsed());
@@ -724,8 +895,13 @@ impl<A: App> Runtime<A> {
         break (ui, moved);
       }
 
-      self.ui = if short { ui.finish() } else { ui.discard() };
+      self.ui = if short { ui.relayout() } else { ui.discard() };
     };
+
+    // Read out with the first frame that shows it.
+    if let Some(h) = &mut self.hint {
+      h.said = true;
+    }
 
     let shifted = ui.shifted();
     let t2 = Instant::now();
@@ -745,11 +921,13 @@ impl<A: App> Runtime<A> {
     self.ui_passes = passes;
     let count = self.ui.stats.count + 1;
     self.ui.stats = FrameStats { view, layout, paint: self.ui_times[2], passes, count };
+
     // In a layer of its own, so the app's paint covers the view's text too (a layer draws its
     // glyphs over its quads).
     f.layer();
     self.app.paint(&mut f);
     self.animating = f.animate || self.ui.animating || !self.ui.input.moving.is_empty();
+
     // Glyphs dropped, the hover moved again, or an overlay opened or closed or the window
     // resized, so what the view read from the last frame is behind: draw once more, but not
     // over and over.
@@ -765,8 +943,67 @@ impl<A: App> Runtime<A> {
   }
 }
 
+/// How long the quit hint takes to fade in, and out.
+const HINT_FADE: Duration = Duration::from_millis(150);
+
+/// The quit hint over the view ([Control::Hint]): its text, when it came and goes on the
+/// runtime's clock, and whether assistive technology heard it.
+struct Hint {
+  text: String,
+  from: Duration,
+  until: Duration,
+  said: bool,
+}
+
+impl Hint {
+  /// The theme's popup box as a pill of text in the middle of the window, fading in and out,
+  /// over everything and taking no input, as Chrome's "Press ⌘Q again to quit"; announced as
+  /// it first shows.
+  fn show(&self, ui: &mut Ui) {
+    let now = ui.now();
+    let part = |d: Duration| (d.as_secs_f32() / HINT_FADE.as_secs_f32()).min(1.0);
+    let opacity = part(now.saturating_sub(self.from)).min(part(self.until.saturating_sub(now)));
+    match opacity < 1.0 {
+      true => ui.request_frame(),
+      false => ui.request_frame_in(self.until.saturating_sub(now + HINT_FADE)),
+    }
+
+    if !self.said {
+      AccessibilityNotification::Announcement(self.text.clone()).post(ui);
+    }
+
+    let (t, size) = (ui.theme(), ui.size());
+    let pill = t.popup().pad_xy(18.0, 10.0).radius(20.0).opacity(opacity);
+    let (x, y) = (size.w / 2.0, size.h / 2.0);
+    let at = Float::window().anchor(UnitPoint::CENTER).offset(x, y).z(HINT_Z);
+    let ui = ui.with_id(Id::of("nimbo.quit-hint")).allows_hit_testing(false).float(at);
+    ui.row(pill, |ui| ui.text(&self.text, t.label()));
+  }
+}
+
+/// The hint's place among overlays: over the tooltips and the menus.
+const HINT_Z: i32 = 3000;
+
+/// The window's looks, System Settings': what the core and the headless widgets don't name.
+fn styled_defaults(ui: &mut UiState) {
+  ui.set_environment_default::<&dyn ButtonStyle>(&BorderedButtonStyle);
+  ui.set_environment_default::<&dyn ToggleStyle>(&SwitchToggleStyle);
+  ui.set_environment_default::<&dyn DisclosureGroupStyle>(&AutomaticDisclosureGroupStyle);
+  ui.set_environment_default::<&dyn SliderStyle>(&LinearSliderStyle);
+  ui.set_environment_default::<&dyn TextFieldStyle>(&RoundedBorderTextFieldStyle);
+  ui.set_environment_default::<&dyn PickerStyle>(&MenuPickerStyle);
+  ui.set_environment_default::<&dyn ListStyle>(&InsetListStyle);
+  ui.set_environment_default::<&dyn MenuStyle>(&DefaultMenuStyle);
+  ui.set_environment_default::<&dyn HelpStyle>(&TooltipHelpStyle);
+  ui.set_environment_default::<&dyn DatePickerStyle>(&StepperFieldDatePickerStyle);
+  // The edit menu drawn where the platform shows none (the harness), in the window's menu style.
+  ui.set_environment_default(DrawnEditMenu(|ui, id, at, m| ui.drawn_context_menu(id, at, || m)));
+}
+
 /// Runs `app`'s view on `ui`, lending it the text system for [Ui::measure] and the images for
-/// [Ui::rgba_image] (moved in and back: an empty one holds its place, which allocates nothing).
+/// [Ui::rgba_image] (moved in and back: an empty one holds its place, which allocates nothing);
+/// then shows the tooltips it asked for ([Ui::help]), in the window's help style, and puts the
+/// theme's focus ring.
 fn run_view<'a, A: App>(
   app: &'a mut A,
   text: &mut TextSystem,
@@ -777,6 +1014,14 @@ fn run_view<'a, A: App>(
   ui.text = Some(std::mem::replace(text, TextSystem::new(scale)));
   std::mem::swap(images, &mut ui.images);
   app.view(ui);
+  // Taken in every build: taking them gives assistive technology their descriptions.
+  let tips = ui.take_tooltips();
+  for (id, tip) in tips {
+    ui.tooltip(id, &tip);
+  }
+
+  // The theme's focus ring, as the view left the theme.
+  ui.set_default_focus_ring(ui.theme().focus_ring());
   std::mem::swap(images, &mut ui.images);
   if let Some(t) = ui.text.take() {
     *text = t;
@@ -788,9 +1033,12 @@ mod tests {
   use std::sync::mpsc;
 
   use super::*;
-  use crate::keys::{CMD, Key};
+  use crate::clipboard::MemClipboard;
+  use crate::harness::mac_titlebar;
+  use crate::keys::{CMD, Key, Shortcut};
   use crate::scene::Rect;
-  use crate::ui::{Kind, Style, Theme, Transition, px};
+  use crate::ui::{Float, Kind, Style, TextStyle, Theme, Transition, grow, px};
+  use crate::{Code, Harness, Modifiers};
 
   #[derive(Default)]
   struct Probe {
@@ -803,9 +1051,14 @@ mod tests {
     fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
       self.events += 1;
       if let Event::KeyDown(k) = ev
-        && k.is("c")
+        && k.is(Shortcut::char('c'))
       {
-        cx.clipboard().write("copied");
+        cx.clipboard().write("copied".into());
+      }
+      if let Event::KeyDown(k) = ev
+        && k.is(Shortcut::char('h'))
+      {
+        cx.hide_pointer_until_mouse_moves();
       }
       matches!(ev, Event::KeyDown { .. })
     }
@@ -884,7 +1137,7 @@ mod tests {
     impl App for Meter {
       fn view(&mut self, ui: &mut Ui) {
         self.0.push(ui.last_frame().count);
-        ui.el(crate::ui::Style::new().w(crate::ui::px(10.0)).h(crate::ui::px(10.0)));
+        ui.el(Style::new().w(px(10.0)).h(px(10.0)));
       }
     }
     let clock = Clock::Virtual(Duration::ZERO);
@@ -914,7 +1167,7 @@ mod tests {
       self.seen.push(ui.rect(crate::Id::of("pop")).is_some());
       if self.open {
         let s = Style::new().w(px(10.0)).h(px(10.0));
-        ui.id("pop").float(crate::ui::Float::window()).el(s);
+        ui.id("pop").float(Float::window()).el(s);
       }
     }
   }
@@ -926,6 +1179,7 @@ mod tests {
     let mut rt = Runtime::new(Pop::default(), size, 1.0, clock, Box::new(MemClipboard::default()));
     rt.frame();
     assert!(!rt.needs_frame());
+
     // Opened, then closed: the frame after each sees the last one's overlay, so one more
     // follows, which sees it as it is; then nothing.
     for open in [true, false] {
@@ -965,7 +1219,7 @@ mod tests {
   #[derive(Default)]
   struct Themed {
     pin: bool,
-    seen: Vec<(bool, crate::Color)>,
+    seen: Vec<(ColorScheme, crate::Color)>,
   }
 
   impl App for Themed {
@@ -976,9 +1230,43 @@ mod tests {
       }
 
       let t = ui.theme();
-      self.seen.push((t.dark, t.accent));
+      self.seen.push((t.scheme, t.accent));
       ui.el(Style::new().grow().bg(t.bg));
     }
+  }
+
+  /// The app hides the pointer until the mouse moves: hidden whatever the OS's setting for
+  /// typing, handed to the platform once, shown again by a move elsewhere, a press or the
+  /// pointer leaving.
+  #[test]
+  fn a_hidden_pointer_shows_at_a_move_a_press_or_leaving() {
+    let mut rt = runtime();
+    let at = |x| Point::new(x, 10.0);
+    let mods = Modifiers::empty();
+    rt.event(Event::MouseMove { pos: at(10.0), mods });
+    rt.set_hide_pointer_while_typing(false);
+    let key = KeyEvent { key: Key::Char('h'), text: None, code: Code::KeyH, mods, repeat: false };
+    let hide = |rt: &mut Runtime<Probe>| {
+      rt.event(Event::KeyDown(key));
+      assert_eq!(rt.cursor(), Cursor::Hidden);
+    };
+
+    hide(&mut rt);
+    assert!(rt.take_pointer_hidden() && !rt.take_pointer_hidden(), "handed over once");
+    rt.event(Event::MouseMove { pos: at(10.0), mods });
+    assert_eq!(rt.cursor(), Cursor::Hidden, "a move to where it is");
+    rt.event(Event::MouseMove { pos: at(11.0), mods });
+    assert_eq!(rt.cursor(), Cursor::Arrow);
+
+    hide(&mut rt);
+    let (button, clicks) = (MouseButton::Left, 1);
+    rt.event(Event::MouseDown { pos: at(11.0), button, clicks, mods });
+    assert_eq!(rt.cursor(), Cursor::Arrow, "a press");
+    rt.event(Event::MouseUp { pos: at(11.0), button, mods });
+
+    hide(&mut rt);
+    rt.event(Event::MouseExit);
+    assert_eq!(rt.cursor(), Cursor::Arrow, "left");
   }
 
   #[test]
@@ -987,23 +1275,51 @@ mod tests {
     let ground = |h: &mut crate::Harness<Themed>| h.render().pixel(20.0, 20.0);
     let px = |c: crate::Color| c.map(|v| (v * 255.0).round() as u8);
     assert_eq!(ground(&mut h), px(Theme::PLATES_DARK.bg));
+
     // The OS turns light: the next frame is light, from the view up.
     assert!(h.event(Event::Appearance(Appearance::LIGHT)));
-    assert!(h.rt.needs_frame());
+    assert!(h.needs_frame());
     assert_eq!(ground(&mut h), px(Theme::PLATES_LIGHT.bg));
-    assert_eq!(h.app().seen.last(), Some(&(false, Theme::PLATES_LIGHT.accent)));
+    assert_eq!(h.app().seen.last(), Some(&(ColorScheme::Light, Theme::PLATES_LIGHT.accent)));
+
     // The same again is nothing new; an accent comes with it.
     assert!(!h.event(Event::Appearance(Appearance::LIGHT)));
     let red = crate::rgb(0xff3b30);
-    h.event(Event::Appearance(Appearance { dark: true, accent: Some(red) }));
+    h.event(Event::Appearance(Appearance { scheme: ColorScheme::Dark, accent: Some(red) }));
     assert_eq!(ground(&mut h), px(Theme::PLATES_DARK.bg));
-    assert_eq!(h.app().seen.last(), Some(&(true, red)));
+    assert_eq!(h.app().seen.last(), Some(&(ColorScheme::Dark, red)));
+
     // The app's own theme draws, and stays over the OS's appearance.
     h.app_mut().pin = true;
     h.event(Event::Appearance(Appearance::LIGHT));
     assert_eq!(ground(&mut h), px(MINE.bg));
-    assert_eq!(h.app().seen.last(), Some(&(true, MINE.accent)));
+    assert_eq!(h.app().seen.last(), Some(&(ColorScheme::Dark, MINE.accent)));
     assert_eq!(h.rt.ui.appearance(), Appearance::LIGHT);
+  }
+
+  /// A change of the system the app shows redraws; one it ignores doesn't.
+  #[test]
+  fn a_system_change_redraws_when_used() {
+    use crate::system::Change;
+
+    #[derive(Default)]
+    struct Lid(u32);
+    impl App for Lid {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
+        let lid = matches!(ev, Event::System(Change::Lid));
+        self.0 += lid as u32;
+        lid
+      }
+    }
+
+    let mut h = crate::Harness::new(Lid::default(), Size::new(40.0, 40.0), 1.0);
+    h.frame();
+    assert!(h.event(Event::System(Change::Lid)));
+    assert!(h.needs_frame());
+    h.frame();
+    assert!(!h.event(Event::System(Change::AudioInputs)));
+    assert!(!h.needs_frame());
+    assert_eq!(h.app().0, 1);
   }
 
   #[test]
@@ -1012,7 +1328,7 @@ mod tests {
     struct Over;
     impl App for Over {
       fn view(&mut self, ui: &mut Ui) {
-        ui.text("Hello", crate::ui::TextStyle::new(crate::Font::ui(20.0), [1.0; 4]));
+        ui.text("Hello", TextStyle::new(crate::Font::ui(20.0), [1.0; 4]));
       }
 
       fn paint(&mut self, f: &mut Frame) {
@@ -1030,6 +1346,63 @@ mod tests {
     }
   }
 
+  /// The window's state the OS tells reaches the app once per change, and redraws only a view
+  /// that read it.
+  #[test]
+  fn the_window_state_redraws_who_reads_it() {
+    /// A view that reads the window's state or not, and the states its app heard.
+    struct Reads(bool, usize);
+    impl App for Reads {
+      fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
+        self.1 += matches!(ev, Event::Window(_)) as usize;
+        false
+      }
+
+      fn view(&mut self, ui: &mut Ui) {
+        if self.0 {
+          ui.window().state();
+        }
+      }
+    }
+
+    for read in [false, true] {
+      let mut h = Harness::new(Reads(read, 0), Size::new(100.0, 100.0), 1.0);
+      h.frame();
+      let mut s = h.window().0;
+      s.position = Some(Point::new(5.0, 5.0));
+      assert_eq!((h.event(Event::Window(s)), h.needs_frame()), (read, read));
+      h.frame();
+      assert!(!h.event(Event::Window(s)), "a repeat");
+      assert_eq!((h.app().1, h.window().0.position), (1, s.position));
+    }
+  }
+
+  /// A title the app asks for, from the view or from outside it, shows in a unified window's
+  /// title bar as the platform reads it back.
+  #[test]
+  fn a_title_reaches_the_title_bar() {
+    /// A view that asks for its title, unless it is empty.
+    struct Titled(&'static str);
+    impl App for Titled {
+      fn view(&mut self, ui: &mut Ui) {
+        if !self.0.is_empty() {
+          ui.window().set_title(self.0);
+        }
+      }
+    }
+
+    let mut h = Harness::new(Titled("Notes"), Size::new(200.0, 100.0), 1.0);
+    h.set_titlebar(Some(mac_titlebar("", false)));
+    h.frame();
+    let title = |h: &Harness<Titled>| h.rt.titlebar().map(|b| b.title.clone());
+    assert_eq!((h.window().1, title(&h)), ("Notes", Some("Notes".into())));
+
+    h.app_mut().0 = "";
+    h.rt.control(Control::Title("Drafts".into()));
+    h.frame();
+    assert_eq!(title(&h).as_deref(), Some("Drafts"));
+  }
+
   #[test]
   fn the_app_asks_for_its_window_size() {
     /// A window whose height follows a page, as a preferences window's does.
@@ -1043,16 +1416,19 @@ mod tests {
     let mut h = crate::Harness::new(Tall(100.0), Size::new(100.0, 100.0), 1.0);
     h.frame();
     assert_eq!((h.rt.size, h.rt.take_resize()), (Size::new(100.0, 100.0), None));
+
     // Another page: the frame is built at the new size.
     h.app_mut().0 = 60.0;
-    h.rt.redraw();
+    h.redraw();
     h.frame();
     assert_eq!(h.rt.size, Size::new(100.0, 60.0));
     assert_eq!(h.rt.ui.last.nodes[1].rect.h, 60.0);
+
     // Asked every frame, the same size is nothing new: a size the user set stays.
     h.rt.resize(Size::new(200.0, 80.0), 1.0);
     h.frame();
     assert_eq!((h.rt.size, h.rt.take_resize()), (Size::new(200.0, 80.0), None));
+
     // From an event handler too.
     let cx_size = |rt: &mut Runtime<Tall>| {
       let mut quit = false;
@@ -1083,10 +1459,10 @@ mod tests {
       fn view(&mut self, ui: &mut Ui) {
         ui.fit_window_height(200.0, 50.0, 500.0);
         ui.col(Style::new().grow(), |ui| {
-          ui.el(Style::new().w(crate::ui::grow()).h(px(40.0)));
+          ui.el(Style::new().w(grow()).h(px(40.0)));
           ui.id("list").scroll_area(Style::new().grow(), |ui| {
             for _ in 0..self.rows {
-              ui.el(Style::new().w(crate::ui::grow()).h(px(30.0)));
+              ui.el(Style::new().w(grow()).h(px(30.0)));
             }
           });
         });
@@ -1098,14 +1474,14 @@ mod tests {
 
     // More than the most: the rest scrolls.
     h.app_mut().rows = 30;
-    h.rt.redraw();
+    h.redraw();
     h.frame();
     let list = h.rt.ui.last.get(crate::Id::of("list")).unwrap();
     assert_eq!((h.rt.size, list.rect.h, list.content[1]), (Size::new(200.0, 500.0), 460.0, 900.0));
 
     // Nothing in it: the least.
     h.app_mut().rows = 0;
-    h.rt.redraw();
+    h.redraw();
     h.frame();
     assert_eq!(h.rt.size, Size::new(200.0, 50.0));
   }
@@ -1133,11 +1509,48 @@ mod tests {
     );
 
     // Built again: kept; not built: dropped.
-    h.rt.redraw();
+    h.redraw();
     h.frame();
     assert_eq!(h.rt.images.size(images[0]), Some((2, 2)));
     h.app_mut().0 = 0;
-    h.rt.redraw();
+    h.redraw();
+    h.frame();
+    assert_eq!((h.rt.images.size(images[0]), h.rt.ui.pictures.len()), (None, 0));
+  }
+
+  /// A decoded picture shows as one image for it and its clones, kept while built, then dropped;
+  /// another decode of the same file is another image.
+  #[test]
+  fn bitmaps_live_while_built() {
+    struct Photos(Vec<crate::Bitmap>);
+    impl App for Photos {
+      fn view(&mut self, ui: &mut Ui) {
+        for b in &self.0 {
+          ui.image(b, Style::new().w(px(32.0)).h(px(24.0)));
+        }
+      }
+    }
+
+    let file = include_bytes!("../tests/images/quadrants.jpg");
+    let one = crate::Bitmap::decode(file, 32).unwrap();
+    let photos = vec![one.clone(), one, crate::Bitmap::decode(file, 32).unwrap()];
+    let mut h = crate::Harness::new(Photos(photos), Size::new(96.0, 24.0), 1.0);
+    h.frame();
+    let images: Vec<_> = h.rt.ui.pictures.iter().map(|p| p.1).collect();
+    assert_eq!(images.len(), 2, "a clone is the same picture");
+    assert_eq!(h.rt.images.size(images[0]), Some((32, 24)));
+    let red = h.render().pixel(4.0, 4.0);
+    assert!(red[0] > 200 && red[1] < 60 && red[2] < 60, "{red:?}");
+
+    // Shown, the pixels are the bitmap's own allocation, not a copy.
+    let kept = h.cpu.image_pixels(images[0]).unwrap();
+    assert!(std::sync::Arc::ptr_eq(kept, &h.app().0[0].px));
+
+    h.redraw();
+    h.frame();
+    assert_eq!(h.rt.ui.pictures.len(), 2);
+    h.app_mut().0.clear();
+    h.redraw();
     h.frame();
     assert_eq!((h.rt.images.size(images[0]), h.rt.ui.pictures.len()), (None, 0));
   }
@@ -1172,7 +1585,7 @@ mod tests {
       }
 
       let sq = Style::new().w(px(40.0)).h(px(40.0));
-      ui.id("count").text(self.count, crate::ui::TextStyle::new(crate::Font::ui(13.0), [1.0; 4]));
+      ui.id("count").text(self.count, TextStyle::new(crate::Font::ui(13.0), [1.0; 4]));
       if ui.id("plus").el(sq).clicked {
         self.count += 1;
       }
@@ -1190,7 +1603,7 @@ mod tests {
         self.timer = false;
       }
 
-      ui.id("line").text(&self.line, crate::ui::TextStyle::new(crate::Font::ui(13.0), [1.0; 4]));
+      ui.id("line").text(&self.line, TextStyle::new(crate::Font::ui(13.0), [1.0; 4]));
     }
   }
 
@@ -1250,17 +1663,20 @@ mod tests {
     let mut rt = ui_runtime();
     rt.frame();
     let b = rt.ui.last.rect(Id::of("box")).unwrap();
+
     // Just under the box: nothing hovered.
     rt.event(Event::MouseMove {
       pos: Point::new(b.x + 5.0, b.y + b.h + 5.0),
       mods: Modifiers::empty(),
     });
     assert!(!rt.needs_frame());
+
     // The box moves under the pointer: the view runs again and sees the hover.
     rt.app.shift = true;
     rt.redraw();
     rt.frame();
     assert_eq!((rt.app.saw_hover, rt.ui_passes), (true, 2));
+
     // The fade starts at 0 and runs frames until it gets to 1 in 250 ms.
     assert_eq!(rt.app.fade, 0.0);
     assert!(rt.needs_frame());
@@ -1285,6 +1701,7 @@ mod tests {
         ui.with_id(b).el(Style::new().w(px(40.0)).h(px(40.0)));
       }
     }
+
     let clock = Clock::Virtual(Duration::ZERO);
     let mut rt =
       Runtime::new(Dodge, Size::new(200.0, 200.0), 1.0, clock, Box::new(MemClipboard::default()));
@@ -1319,13 +1736,15 @@ mod tests {
     item_takes: bool,
   }
 
-  const ITEM_KEYS: &[Binding] = &[keys::bind("cmd+z", Command::Undo)];
+  const ITEM_KEYS: &[Binding] = &[Binding::new(Shortcut::char('z').cmd(), Command::Undo)];
   const PANEL_KEYS: &[Binding] = &[
-    keys::bind("cmd+z", Command::Action("panel undo")),
-    keys::bind("cmd+p", Command::Action("panel")),
+    Binding::new(Shortcut::char('z').cmd(), Command::Action("panel undo")),
+    Binding::new(Shortcut::char('p').cmd(), Command::Action("panel")),
   ];
-  const APP_KEYS: &[Binding] =
-    &[keys::bind("cmd+p", Command::Action("app")), keys::bind("cmd+n", Command::Action("new"))];
+  const APP_KEYS: &[Binding] = &[
+    Binding::new(Shortcut::char('p').cmd(), Command::Action("app")),
+    Binding::new(Shortcut::char('n').cmd(), Command::Action("new")),
+  ];
 
   impl App for Keyed {
     fn keymap(&self) -> &[Binding] {
@@ -1373,10 +1792,12 @@ mod tests {
         KeyEvent { key: Key::Char(c), text: None, code: Code::KeyA, mods: CMD, repeat: false };
       rt.event(Event::KeyDown(k))
     };
+
     // No focus: only the app's bindings; a key nobody binds is unused.
     assert!(!key(&mut rt, 'z'));
     assert!(key(&mut rt, 'n'));
     assert!(rt.event(Event::Text("a".into())));
+
     // Focused: the item's binding, else (passed) the panel's, which also beats the app's.
     rt.ui.set_focus(Some(Id::of("item")));
     rt.app.item_takes = true;
@@ -1394,12 +1815,36 @@ mod tests {
       "app Action(\"new\")",
     ];
     assert_eq!(rt.app.log, log);
+
     // Tab with nothing taking it moves focus; with one element it stays there.
     rt.ui.set_focus(None);
     assert!(rt.event(Event::Command(Command::InsertTab)));
     assert_eq!(rt.ui.focus(), Some(Id::of("item")));
     assert!(rt.event(Event::Command(Command::InsertBacktab)));
     assert_eq!(rt.ui.focus(), Some(Id::of("item")));
+  }
+
+  /// A command chosen in the menu bar goes from the focused element up to those that bind it,
+  /// then the app; it can run while one of them binds it.
+  #[test]
+  fn menu_commands_reach_who_binds_them() {
+    let clock = Clock::Virtual(Duration::ZERO);
+    let size = Size::new(100.0, 100.0);
+    let mut rt =
+      Runtime::new(Keyed::default(), size, 1.0, clock, Box::new(MemClipboard::default()));
+    rt.frame();
+    assert!(!rt.can(Command::Undo) && rt.can(Command::Action("new")));
+
+    rt.ui.set_focus(Some(Id::of("item")));
+    assert!(rt.can(Command::Undo) && rt.can(Command::Action("panel")));
+    assert!(!rt.can(Command::Copy));
+    // The item passes it on: the panel above, which binds it, takes it.
+    assert!(rt.event(Event::Command(Command::Action("panel"))));
+    rt.app.item_takes = true;
+    assert!(rt.event(Event::Command(Command::Undo)));
+    assert!(rt.event(Event::Command(Command::Action("new"))));
+    let log = ["panel Action(\"panel\")", "item Undo", "item Action(\"new\")"];
+    assert_eq!(rt.app.log, log);
   }
 
   /// Counts its views, and the views run when each key came.
@@ -1467,7 +1912,7 @@ mod tests {
 
     fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
       if let Event::KeyDown(k) = ev
-        && k.is("a")
+        && k.is(Shortcut::char('a'))
       {
         cx.focus(Some(Id::of("field")));
       }
@@ -1537,11 +1982,12 @@ mod tests {
     struct Measured(f32);
     impl App for Measured {
       fn view(&mut self, ui: &mut Ui) {
-        let style = crate::ui::TextStyle::new(crate::Font::ui(20.0), [1.0; 4]);
+        let style = TextStyle::new(crate::Font::ui(20.0), [1.0; 4]);
         self.0 = ui.measure("1,234.5", style);
         ui.id("t").text("1,234.5", style.nowrap());
       }
     }
+
     let clock = Clock::Virtual(Duration::ZERO);
     let size = Size::new(200.0, 100.0);
     let mut rt =
@@ -1550,9 +1996,10 @@ mod tests {
     assert!(rt.app.0 > 40.0, "{}", rt.app.0);
     // The layout's width, snapped to pixels.
     assert!((rt.ui.last.rect(Id::of("t")).unwrap().w - rt.app.0).abs() <= 0.5);
+
     // Outside a runtime there is nothing to measure with.
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
-    assert_eq!(ui.measure("1", crate::ui::TextStyle::new(crate::Font::ui(20.0), [1.0; 4])), 0.0);
+    assert_eq!(ui.measure("1", TextStyle::new(crate::Font::ui(20.0), [1.0; 4])), 0.0);
   }
 
   #[test]
@@ -1562,6 +2009,7 @@ mod tests {
     rt.app.rx = Some(rx);
     rt.frame();
     assert!(!rt.needs_frame());
+
     let waker = rt.waker().clone();
     std::thread::spawn(move || {
       tx.send("loaded 42 rows".to_owned()).unwrap();
@@ -1572,5 +2020,25 @@ mod tests {
     assert!(rt.needs_frame());
     rt.frame();
     assert_eq!(text(&rt, "line"), "loaded 42 rows");
+  }
+
+  /// The quit hint shows in the middle of the window over the view, fades in and out, and is gone
+  /// after its time, asking for no more frames.
+  #[test]
+  fn the_quit_hint_shows_for_its_time() {
+    let mut h = crate::Harness::new(Probe::default(), Size::new(400.0, 300.0), 1.0);
+    let ground = h.render().pixel(200.0, 150.0);
+    h.rt.control(Control::Hint("Press ⌘Q again to quit".into(), Duration::from_millis(1500)));
+    h.wait(Duration::from_millis(400));
+    let r = h.rect(Id::of("nimbo.quit-hint")).expect("the hint shows");
+    assert_eq!((r.x + r.w / 2.0, r.y + r.h / 2.0), (200.0, 150.0));
+    let shown = h.render().pixel(200.0, 150.0);
+    assert_ne!(shown, ground);
+    assert!(h.find(Role::StaticText, "Press ⌘Q again to quit").is_some());
+
+    h.wait(Duration::from_millis(1200));
+    assert!(h.rect(Id::of("nimbo.quit-hint")).is_none());
+    assert_eq!(h.render().pixel(200.0, 150.0), ground);
+    assert!(!h.needs_frame());
   }
 }

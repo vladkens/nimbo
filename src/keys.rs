@@ -1,46 +1,82 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Keys: what a key press reports ([KeyEvent]: our [Key], and the W3C UI Events [Code] and
-//! [Modifiers] of the `keyboard-types` crate), shortcuts as keymaps and settings write them
+//! Keys: what a key press reports ([KeyEvent]: its [Key], [Code] and [Modifiers], by their W3C
+//! UI Events names), shortcuts as keymaps and settings write them
 //! ([Shortcut], global [Hotkey]s) and their labels, bindings ([Binding]), and the commands keys
 //! become ([Command]), named after AppKit's key binding selectors (`moveWordLeft:`,
 //! `deleteBackward:`, `insertNewline:`).
 //!
-//! A key press travels in this order (the runtime routes it, [crate::Runtime::event]):
+//! The order a key press travels in is in the crate's doc (`lib.rs`).
 //!
-//! 0. A focused element that grabs the keys ([crate::Ui::grab_keys]: a shortcut recorder recording,
-//!    a modal dialog) gets the key itself first.
-//! 1. Bindings of the focused element, then of its ancestors ([crate::Ui::keymap]): a match becomes
-//!    a [Command] for that element, which reads it with [crate::Ui::command].
-//! 2. The app's bindings ([crate::App::keymap]): a match goes to `App::event` as
-//!    [crate::Event::Command].
-//! 3. The key itself: the focused element ([crate::Ui::key_down]), then `App::event` as
-//!    [crate::Event::KeyDown].
-//! 4. Nobody used it: AppKit's `interpretKeyEvents:` turns it into typed text (`insertText:`,
-//!    [crate::Event::Text]) or a command (`doCommandBySelector:`, [crate::Event::Command]), with
-//!    the system's bindings: arrows, Option and Cmd moves, Emacs-style Ctrl keys. Text and commands
-//!    go to the focused element, then the app; an unused Tab or Shift-Tab moves focus. A key with
-//!    Cmd that nobody used goes on to the menu (Cmd-Q), then to step 4.
-//!
-//! The harness has no AppKit: it builds key events on a US layout ([us_char]) and interprets them
-//! with [standard], the part of AppKit's standard bindings we model.
+//! Windows and Linux have no `interpretKeyEvents:`: their windows get step 4's commands from
+//! [Os::command], the keys their own text fields bind. The harness has no AppKit either: it
+//! builds key events on a US layout ([us_char]) and interprets them with [Os::command] of the
+//! platform it plays ([crate::Harness::set_os]), for macOS [standard], the part of AppKit's
+//! standard bindings we model.
 
-use keyboard_types::{Code, Modifiers, NamedKey};
+mod w3c;
+
+pub use w3c::{Code, Modifiers, NamedKey};
+
+use crate::{Error, platform};
 
 /// The command key, `cmd` in a shortcut in the app: ⌘ ([Modifiers::META]) on macOS, Ctrl
 /// ([Modifiers::CONTROL]) on Windows and Linux, as their shortcuts use them.
-pub const CMD: Modifiers =
-  if cfg!(target_os = "macos") { Modifiers::META } else { Modifiers::CONTROL };
+pub const CMD: Modifiers = Os::CURRENT.cmd();
 
 /// `ctrl` in a shortcut in the app: Control on macOS; the Windows or Super key elsewhere, Ctrl
 /// being [CMD].
-pub const CTRL: Modifiers =
-  if cfg!(target_os = "macos") { Modifiers::CONTROL } else { Modifiers::META };
+pub const CTRL: Modifiers = Os::CURRENT.ctrl();
 
-/// A key: the character it types, or its name. A [Copy] twin of `keyboard_types::Key`, whose
-/// characters are a `String`: a key press types one character here, and keymaps match keys in
-/// `const` patterns, without an allocation per key and binding.
+/// Whose keyboard conventions keys follow: what `cmd` and `ctrl` in a binding are, and the
+/// command a key nobody used runs in a text field ([Os::command]). The runtime keeps the
+/// platform's ([Os::CURRENT]); the harness may take another's
+/// ([crate::Harness::set_os]), so tests check every platform's keys on any host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Os {
+  Mac,
+  Windows,
+  Linux,
+}
+
+impl Os {
+  /// The platform built for.
+  pub const CURRENT: Os = match () {
+    _ if cfg!(target_os = "macos") => Os::Mac,
+    _ if cfg!(windows) => Os::Windows,
+    _ => Os::Linux,
+  };
+
+  /// `cmd` in a binding: ⌘ on macOS, Ctrl elsewhere.
+  pub const fn cmd(self) -> Modifiers {
+    if let Os::Mac = self { Modifiers::META } else { Modifiers::CONTROL }
+  }
+
+  /// `ctrl` in a binding: Control on macOS, the Windows or Super key elsewhere.
+  pub const fn ctrl(self) -> Modifiers {
+    if let Os::Mac = self { Modifiers::CONTROL } else { Modifiers::META }
+  }
+
+  /// The command of the first binding in `map` that matches `k`, `cmd` and `ctrl` as this
+  /// platform's.
+  pub fn lookup(self, map: &[Binding], k: &KeyEvent) -> Option<Command> {
+    let hit = |b: &&Binding| b.keys.on(self).matches(k);
+    map.iter().find(hit).map(|b| b.command)
+  }
+
+  /// The command a key that types nothing runs in a text field when nobody used it, as the
+  /// platform's own text fields bind it: AppKit's (`standard`), or Windows' and GTK's (`pc`).
+  pub fn command(self, k: &KeyEvent) -> Option<Command> {
+    if let Os::Mac = self { standard(k) } else { pc(k, self) }
+  }
+}
+
+/// A key: the character it types, or its name. [Copy], unlike W3C's `key` string: a key press
+/// types one character here, and keymaps match keys in `const` patterns, without an allocation
+/// per key and binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Key {
   /// A key that types a character: the character on the current layout with Shift applied
   /// but no other modifier (`charactersIgnoringModifiers`): `'a'`, `'A'` with Shift, `'!'` for
@@ -137,6 +173,7 @@ pub fn us_code(c: char) -> Option<(Code, bool)> {
 
 /// A key press or release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KeyEvent {
   pub key: Key,
   /// What the key types with every modifier applied (`characters`): `'å'` for Option-A on a US
@@ -155,9 +192,9 @@ pub struct KeyEvent {
 }
 
 impl KeyEvent {
-  /// Whether this is the shortcut `s` in the app (`cmd+shift+z`, `escape`); see [Shortcut].
-  pub fn is(&self, s: &str) -> bool {
-    Shortcut::parse(s).is_ok_and(|k| k.matches(self))
+  /// Whether this is the shortcut `s` ([Shortcut::matches]).
+  pub fn is(&self, s: Shortcut) -> bool {
+    s.matches(self)
   }
 }
 
@@ -216,6 +253,7 @@ const CHAR_NAMES: [(char, &str); 12] = [
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ShortcutError {
   Empty,
   Unknown(String),
@@ -243,9 +281,53 @@ impl std::fmt::Display for ShortcutError {
 impl std::error::Error for ShortcutError {}
 
 impl Shortcut {
+  /// `key` alone, as SwiftUI's `KeyboardShortcut(key)`; the modifiers follow as builders:
+  /// `Shortcut::char('z').cmd().shift()`, a constant.
+  pub const fn new(key: Key) -> Self {
+    Self { key, mods: Modifiers::empty() }
+  }
+
+  /// [Shortcut::new] of the key typing `c`, lowercase for a letter.
+  pub const fn char(c: char) -> Self {
+    Self::new(Key::Char(c.to_ascii_lowercase()))
+  }
+
+  /// With the platform's command key, [CMD]: ⌘ on macOS, Ctrl elsewhere (`cmd` in its text).
+  pub const fn cmd(self) -> Self {
+    Self { mods: self.mods.union(CMD), ..self }
+  }
+
+  /// With the platform's other one, [CTRL]: Control on macOS, the Windows or Super key elsewhere.
+  pub const fn ctrl(self) -> Self {
+    Self { mods: self.mods.union(CTRL), ..self }
+  }
+
+  pub const fn shift(self) -> Self {
+    Self { mods: self.mods.union(Modifiers::SHIFT), ..self }
+  }
+
+  /// With Option, Alt elsewhere.
+  pub const fn option(self) -> Self {
+    Self { mods: self.mods.union(Modifiers::ALT), ..self }
+  }
+
+  /// As `os` writes it: this platform's command keys ([CMD], [CTRL]) as `os`'s, for its keymaps
+  /// on any host ([Os::lookup]).
+  pub(crate) fn on(self, os: Os) -> Self {
+    let swap = |m: Modifiers, from: Modifiers, to: Modifiers| match m.contains(from) {
+      true => (m - from) | to,
+      false => m,
+    };
+    let (cmd, ctrl) = (self.mods & CMD, self.mods & CTRL);
+    let rest = self.mods - CMD - CTRL;
+    let cmd = swap(cmd, CMD, os.cmd());
+    let ctrl = swap(ctrl, CTRL, os.ctrl());
+    Self { mods: rest | cmd | ctrl, ..self }
+  }
+
   /// A shortcut in the app: `cmd` is the command key [CMD]; see [Shortcut].
   pub fn parse(text: &str) -> Result<Self, ShortcutError> {
-    parse(text, false)
+    parse(text, Some(Os::CURRENT))
   }
 
   /// Letters match in either case, Shift given by the modifiers: `cmd+shift+z` is Cmd-Shift-Z.
@@ -285,10 +367,12 @@ impl Shortcut {
   }
 }
 
-/// The shortcut `text` writes, in the app or `global` (where its key needs a place). Its parts are
-/// split at `+` and `-`; a separator that would leave a part empty is the key itself: `cmd++`,
-/// `cmd+-`, `-`. No allocation unless it fails: bindings are parsed on every key press.
-fn parse(text: &str, global: bool) -> Result<Shortcut, ShortcutError> {
+/// The shortcut `text` writes, in the app of platform `app` or, with `None`, global (where its
+/// key needs a place). Its parts are split at `+` and `-`; a separator that would leave a part
+/// empty is the key itself: `cmd++`, `cmd+-`, `-`. No allocation unless it fails: bindings are
+/// parsed on every key press.
+fn parse(text: &str, app: Option<Os>) -> Result<Shortcut, ShortcutError> {
+  let global = app.is_none();
   use ShortcutError::*;
   let text = text.trim();
   if text.is_empty() {
@@ -309,12 +393,12 @@ fn parse(text: &str, global: bool) -> Result<Shortcut, ShortcutError> {
       return Err(Fn);
     }
 
-    match modifier(name) {
+    match (modifier(name), app) {
       // In the app, the platform's command key and its other one.
-      Some(m) if !global && m == Modifiers::META => mods |= CMD,
-      Some(m) if !global && m == Modifiers::CONTROL => mods |= CTRL,
-      Some(m) => mods |= m,
-      None => {
+      (Some(m), Some(os)) if m == Modifiers::META => mods |= os.cmd(),
+      (Some(m), Some(os)) if m == Modifiers::CONTROL => mods |= os.ctrl(),
+      (Some(m), _) => mods |= m,
+      (None, _) => {
         let k = parse_key(part, name).filter(|&k| !global || place(k).is_some());
         let k = k.ok_or_else(|| Unknown(part.to_owned()))?;
         if let Some((_, first)) = key {
@@ -437,12 +521,6 @@ fn key_label(key: Key, mac: bool) -> String {
   }
 }
 
-/// The modifiers held, as the platform shows them before a key: `⌃⌥` on macOS, `Ctrl+Alt+`
-/// elsewhere.
-pub fn modifiers_label(m: Modifiers) -> String {
-  mods_label(m, cfg!(target_os = "macos"))
-}
-
 fn mods_label(m: Modifiers, mac: bool) -> String {
   let held = MODS.iter().filter(|r| m.contains(r.0));
   held.map(|r| if mac { r.2.to_string() } else { format!("{}+", r.3) }).collect()
@@ -459,6 +537,7 @@ fn lower(c: char) -> char {
 /// `fn` (macOS only: the event tap sees it go down and up, and a key pressed while it is held
 /// makes it a chord of the user's instead).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Hotkey {
   Shortcut(Shortcut),
   /// A modifier key by its place: [Code::AltRight], [Code::Fn].
@@ -516,7 +595,7 @@ impl Hotkey {
       return Ok(Hotkey::Modifier(key));
     }
 
-    parse(text, true).map(Hotkey::Shortcut)
+    parse(text, None).map(Hotkey::Shortcut)
   }
 
   /// As the platform shows it: `⌃⌥Space`, `Right ⌥`, `fn`; `Ctrl+Alt+Space`, `Right Alt`.
@@ -525,6 +604,23 @@ impl Hotkey {
       Hotkey::Shortcut(s) => s.label(),
       Hotkey::Modifier(key) => modifier_label(*key),
     }
+  }
+
+  /// The global hotkey a key press makes, or `None` when it makes none: a key with Ctrl, Alt
+  /// (Option) or Meta (⌘, Windows), or an F-key with any. The key is the physical one, as a US
+  /// keyboard has it (Shift-1 is `shift+1`).
+  pub fn from_key_event(k: &KeyEvent) -> Option<Self> {
+    let f = (1..=20).any(|n| f_key(n).is_some_and(|(c, _)| c == k.code));
+    if !(f || k.mods.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)) {
+      return None;
+    }
+
+    let key = match us_char(k.code, false) {
+      Some(c) => Key::Char(c),
+      None => Key::named(k.code).filter(|k| *k != Key::Named(NamedKey::Unidentified))?,
+    };
+
+    Some(Hotkey::Shortcut(Shortcut { key, mods: k.mods }))
   }
 }
 
@@ -558,88 +654,118 @@ impl std::fmt::Display for Hotkey {
 
 // MARK: Bindings
 
-/// A shortcut in the app ([Shortcut] syntax) and the command it runs. `const`, so a keymap is a
-/// constant: `const KEYS: &[Binding] = &[bind("cmd+z", Command::Undo)]`.
+/// A shortcut in the app and the command it runs, as SwiftUI's `.keyboardShortcut` on a command.
+/// `const`, so a keymap is a constant:
+/// `const KEYS: &[Binding] = &[Binding::new(Shortcut::char('z').cmd(), Command::Undo)]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
-  pub keys: &'static str,
+  pub keys: Shortcut,
   pub command: Command,
 }
 
-pub const fn bind(keys: &'static str, command: Command) -> Binding {
-  Binding { keys, command }
+impl Binding {
+  /// `keys` running `command`.
+  pub const fn new(keys: Shortcut, command: Command) -> Self {
+    Self { keys, command }
+  }
 }
 
 /// The shortcut of the first binding in `map` that runs `cmd`: to show it beside the command,
 /// in a menu item or a tooltip ([Shortcut::label]).
 pub fn shortcut(map: &[Binding], cmd: Command) -> Option<Shortcut> {
-  map.iter().find(|b| b.command == cmd).and_then(|b| Shortcut::parse(b.keys).ok())
+  map.iter().find(|b| b.command == cmd).map(|b| b.keys)
 }
 
-/// The command of the first binding in `map` that matches `k`.
-pub fn lookup(map: &[Binding], k: &KeyEvent) -> Option<Command> {
-  map.iter().find(|b| k.is(b.keys)).map(|b| b.command)
-}
-
-/// The edit menu's keys, which a text field binds on itself (AppKit gets them from the
-/// menu's key equivalents, which we don't have).
+/// The edit menu's keys, which a text field binds on itself: the key goes to it before the menu
+/// bar's items, which show them ([crate::Commands]); Windows and Linux send one nobody used on
+/// as its command, not as the item's.
 pub const EDIT_KEYS: &[Binding] = &[
-  bind("cmd+a", Command::SelectAll),
-  bind("cmd+c", Command::Copy),
-  bind("cmd+x", Command::Cut),
-  bind("cmd+v", Command::Paste),
-  bind("cmd+z", Command::Undo),
-  bind("cmd+shift+z", Command::Redo),
+  Binding::new(Shortcut::char('a').cmd(), Command::SelectAll),
+  Binding::new(Shortcut::char('c').cmd(), Command::Copy),
+  Binding::new(Shortcut::char('x').cmd(), Command::Cut),
+  Binding::new(Shortcut::char('v').cmd(), Command::Paste),
+  Binding::new(Shortcut::char('z').cmd(), Command::Undo),
+  Binding::new(Shortcut::char('z').cmd().shift(), Command::Redo),
 ];
 
 /// The keys of selectable text: select all and copy.
-pub const SELECT_KEYS: &[Binding] =
-  &[bind("cmd+a", Command::SelectAll), bind("cmd+c", Command::Copy)];
+pub const SELECT_KEYS: &[Binding] = &[
+  Binding::new(Shortcut::char('a').cmd(), Command::SelectAll),
+  Binding::new(Shortcut::char('c').cmd(), Command::Copy),
+];
 
 // MARK: Commands
 
-/// Where a caret move goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Move {
-  Left,
-  Right,
-  WordLeft,
-  WordRight,
-  /// To the start of the visual line (Cmd-Left).
-  LineStart,
-  LineEnd,
-  /// To the start of the line between line breaks (Ctrl-A).
-  ParagraphStart,
-  ParagraphEnd,
-  Up,
-  Down,
-  PageUp,
-  PageDown,
-  DocStart,
-  DocEnd,
+/// The editor's moves and deletes, which [Command::Move] and [Command::Delete] carry from the
+/// platform's keys to a text field: `pub` in a private module, so the commands can carry them
+/// while an app can't name them.
+mod edit {
+  /// Where a caret move goes.
+  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+  pub enum Move {
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    /// To the start of the visual line (Cmd-Left).
+    LineStart,
+    LineEnd,
+    /// To the start of the line between line breaks (Ctrl-A).
+    ParagraphStart,
+    ParagraphEnd,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    DocStart,
+    DocEnd,
+  }
+
+  /// What a delete removes when nothing is selected (a selection is removed as a whole).
+  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+  pub enum Delete {
+    Backward,
+    Forward,
+    WordBackward,
+    WordForward,
+    /// To the start of the visual line (Cmd-Backspace).
+    ToLineStart,
+    ToLineEnd,
+    ToParagraphStart,
+    /// To the end of the line between line breaks (Ctrl-K).
+    ToParagraphEnd,
+  }
+
+  /// What a move does ([super::Command::Move]): moves the caret, or extends the selection
+  /// from its anchor, as Shift does.
+  #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+  pub enum Extent {
+    Caret,
+    Selection,
+  }
+
+  impl Extent {
+    /// [Extent::Selection] with Shift held, else Caret.
+    pub const fn by(shift: bool) -> Self {
+      if shift { Extent::Selection } else { Extent::Caret }
+    }
+  }
 }
 
-/// What a delete removes when nothing is selected (a selection is removed as a whole).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delete {
-  Backward,
-  Forward,
-  WordBackward,
-  WordForward,
-  /// To the start of the visual line (Cmd-Backspace).
-  ToLineStart,
-  ToLineEnd,
-  ToParagraphStart,
-  /// To the end of the line between line breaks (Ctrl-K).
-  ToParagraphEnd,
-}
+pub(crate) use edit::{Delete, Extent, Move};
 
 /// A command from a key: AppKit's text commands (`doCommandBySelector:`), the edit menu's
 /// (from bindings) and the app's own ([Command::Action]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Command {
-  /// Moves the caret; `true` extends the selection (the `…AndModifySelection:` selectors).
-  Move(Move, bool),
+  /// Moves the caret, or extends the selection (the `…AndModifySelection:` selectors): the
+  /// editor's, for a field, a list or a menu to take. Hidden, as [Command::Delete]: a variant
+  /// can't be private, and its payload is the editor's own type, which an app can't name.
+  #[doc(hidden)]
+  Move(Move, Extent),
+  /// Deletes text: the editor's.
+  #[doc(hidden)]
   Delete(Delete),
   InsertNewline,
   InsertTab,
@@ -652,12 +778,15 @@ pub enum Command {
   Paste,
   Undo,
   Redo,
+  /// Edit ▸ Emoji & Symbols: the system's emoji picker for the focused field
+  /// ([crate::character_palette]).
+  CharacterPalette,
   /// Scrolls without moving the caret (Page Up / Down, Home / End on a Mac).
   ScrollPageUp,
   ScrollPageDown,
   ScrollToTop,
   ScrollToBottom,
-  /// The app's own command, by name: `bind("cmd+n", Command::Action("new"))`.
+  /// The app's own command, by name: `Command::Action("new")` in a [Binding].
   Action(&'static str),
 }
 
@@ -668,8 +797,8 @@ impl Command {
   pub fn from_selector(name: &str) -> Option<Self> {
     use Move::*;
     let (base, select) = match name.strip_suffix("AndModifySelection:") {
-      Some(base) => (base, true),
-      None => (name.strip_suffix(':')?, false),
+      Some(base) => (base, Extent::Selection),
+      None => (name.strip_suffix(':')?, Extent::Caret),
     };
 
     let to = |m| Some(Self::Move(m, select));
@@ -688,7 +817,7 @@ impl Command {
       "moveToEndOfDocument" => return to(DocEnd),
       "pageUp" => return to(PageUp),
       "pageDown" => return to(PageDown),
-      _ if select => return None,
+      _ if select == Extent::Selection => return None,
       _ => {}
     }
 
@@ -730,8 +859,8 @@ impl Command {
 pub fn standard(k: &KeyEvent) -> Option<Command> {
   use Move::*;
   use NamedKey as N;
-  let (shift, ctrl, alt, cmd) = flags(k.mods);
-  let to = |m| Some(Command::Move(m, shift));
+  let (shift, ctrl, alt, cmd) = flags(k.mods, Os::Mac);
+  let to = |m| Some(Command::Move(m, Extent::by(shift)));
   let del = |d| Some(Command::Delete(d));
   let Key::Named(key) = k.key else {
     // Emacs keys.
@@ -787,7 +916,7 @@ pub fn standard(k: &KeyEvent) -> Option<Command> {
 fn by_unit(key: NamedKey, shift: bool) -> Option<[Option<Command>; 3]> {
   use Move::*;
   use NamedKey as N;
-  let to = |m| Some(Command::Move(m, shift));
+  let to = |m| Some(Command::Move(m, Extent::by(shift)));
   let del = |d| Some(Command::Delete(d));
   Some(match key {
     N::ArrowLeft => [to(Left), to(WordLeft), to(LineStart)],
@@ -800,36 +929,49 @@ fn by_unit(key: NamedKey, shift: bool) -> Option<[Option<Command>; 3]> {
   })
 }
 
-/// The modifiers as shortcuts in the app name them: Shift, [CTRL], Alt, [CMD].
-pub(crate) fn flags(m: Modifiers) -> (bool, bool, bool, bool) {
-  (m.shift(), m.contains(CTRL), m.alt(), m.contains(CMD))
+/// The modifiers as shortcuts in the app of `os` name them: Shift, `ctrl`, Alt, `cmd`.
+fn flags(m: Modifiers, os: Os) -> (bool, bool, bool, bool) {
+  (m.shift(), m.contains(os.ctrl()), m.alt(), m.contains(os.cmd()))
 }
 
-/// The command a key that types nothing runs on Linux and Windows, as their text fields do
-/// (GTK, Win32 edit controls): the window gets it from here where AppKit's bindings would be.
+/// The command a key nobody used runs on Windows and Linux (`os`), as their text fields do
+/// (Win32 edit controls, GTK): the window gets it from here where AppKit's bindings would be.
 /// Ctrl is the command modifier there and arrives as `cmd`: Ctrl-Left a word, Home and End the
-/// line, Ctrl-Home the document, Ctrl-Backspace a word.
-pub fn pc(k: &KeyEvent) -> Option<Command> {
+/// line, Ctrl-Home the document, Ctrl-Backspace a word; Ctrl-Y redoes, and the old Shift-Delete,
+/// Ctrl-Insert and Shift-Insert cut, copy and paste. Ctrl-Enter does nothing on Windows.
+fn pc(k: &KeyEvent, os: Os) -> Option<Command> {
   use Move::*;
   use NamedKey as N;
-  let (shift, ctrl, alt, cmd) = flags(k.mods);
-  let to = |m| Some(Command::Move(m, shift));
-  let Key::Named(key) = k.key else { return None };
+  let (shift, ctrl, alt, cmd) = flags(k.mods, os);
+  let to = |m| Some(Command::Move(m, Extent::by(shift)));
   if alt || ctrl {
     return None;
   }
 
+  let key = match k.key {
+    Key::Char('y' | 'Y') if cmd && !shift => return Some(Command::Redo),
+    Key::Char(_) => return None,
+    Key::Named(key) => key,
+  };
+
   if let Some([alone, word, _]) = by_unit(key, shift) {
-    return if cmd { word } else { alone };
+    return match (key, cmd, shift) {
+      (N::Delete, false, true) => Some(Command::Cut),
+      _ if cmd => word,
+      _ => alone,
+    };
   }
 
   match (key, cmd) {
+    (N::Insert, true) => Some(Command::Copy),
+    (N::Insert, false) if shift => Some(Command::Paste),
     (N::Home, false) => to(LineStart),
     (N::Home, true) => to(DocStart),
     (N::End, false) => to(LineEnd),
     (N::End, true) => to(DocEnd),
     (N::PageUp, false) => to(PageUp),
     (N::PageDown, false) => to(PageDown),
+    (N::Enter, true) if os == Os::Windows => None,
     (N::Enter, _) => Some(Command::InsertNewline),
     (N::Tab, false) if shift => Some(Command::InsertBacktab),
     (N::Tab, false) => Some(Command::InsertTab),
@@ -846,6 +988,14 @@ pub fn printable(s: &str) -> bool {
 
 // MARK: Posting keys
 
+/// Whether [post] works now without asking the user: macOS has Accessibility access, Linux on
+/// Wayland has the RemoteDesktop portal's session or its saved approval (which the user may have
+/// revoked since: only the next session tells), X11 has XTest; Windows always. An app offers its
+/// own "Allow Pasting…" only until it does (wavo-app).
+pub fn ready() -> bool {
+  platform::post::ready()
+}
+
 /// Sends shortcut `s` to the app in focus as key presses, as if typed: `cmd+v` pastes there. A
 /// character is the key that types it on the layout in use (on macOS with ⌘ held, as apps match
 /// ⌘ shortcuts: ⌘V on a Russian layout, or in Dvorak), with Shift added where it needs it
@@ -855,14 +1005,14 @@ pub fn printable(s: &str) -> bool {
 /// |---|---|---|
 /// | macOS | `CGEvent`s posted at the HID level, the modifiers as their flags | Accessibility ([crate::permissions::accessibility]); Secure Input may swallow them |
 /// | Windows | `SendInput`: the modifier keys down, the key, the modifiers up | an app in focus that does not run elevated above this one |
-/// | Linux | XTest (`libXtst`, loaded at run time) on X11 | X11: on Wayland it fails, no protocol lets an app type into another |
-pub fn post(s: Shortcut) -> Result<(), String> {
+/// | Linux | XTest (`libXtst`, loaded at run time) on X11; on Wayland the RemoteDesktop portal's keyboard | Wayland: the user's approval, asked once (the desktop's dialog) |
+pub fn post(s: Shortcut) -> Result<(), Error> {
   let key = match s.key {
     Key::Char(c) => Key::Char(lower(c)),
     k => k,
   };
 
-  crate::platform::post::post(Shortcut { key, ..s })
+  platform::post::post(Shortcut { key, ..s }).map_err(Error::System)
 }
 
 /// The presses that send `key` with modifiers `want` where modifier keys are pressed (Windows,
@@ -903,8 +1053,11 @@ pub(crate) fn strokes<K: Copy>(
 
 #[cfg(test)]
 mod tests {
-  use NamedKey as N;
+  use Extent::*;
+  use NamedKey::*;
 
+  // `Delete` is the edit command's; the key is written `NamedKey::Delete`.
+  use super::Delete;
   use super::*;
 
   fn ev(key: Key, mods: Modifiers) -> KeyEvent {
@@ -929,7 +1082,7 @@ mod tests {
   #[test]
   fn posted_keys_hold_the_modifiers_around_the_key() {
     use Code::{
-      AltRight as RAlt, ControlLeft as LCtrl, ControlRight as RCtrl, F24 as Mask, KeyA, KeyV,
+      AltRight as RAlt, ControlLeft as LCtrl, ControlRight as RCtrl, F20 as Mask, KeyA, KeyV,
       MetaRight as RWin, ShiftRight as RShift,
     };
     let s = |want, held: &[Code], key| strokes(want, key, Some, |c| held.contains(&c), Some(Mask));
@@ -958,22 +1111,28 @@ mod tests {
     assert_eq!(Shortcut::parse("cmd+z"), k(Key::Char('z'), CMD));
     assert_eq!(Shortcut::parse("cmd+shift+z"), k(Key::Char('z'), CMD_SHIFT));
     assert_eq!(Shortcut::parse("cmd-shift-Z"), k(Key::Char('z'), CMD_SHIFT), "dashes");
+
     assert_eq!(Shortcut::parse("cmd+-"), k(Key::Char('-'), CMD));
     assert_eq!(Shortcut::parse("cmd--"), k(Key::Char('-'), CMD));
     assert_eq!(Shortcut::parse("cmd++"), k(Key::Char('+'), CMD));
     assert_eq!(Shortcut::parse("ctrl + -"), k(Key::Char('-'), CTRL));
     assert_eq!(Shortcut::parse("-"), k(Key::Char('-'), Modifiers::empty()));
-    assert_eq!(Shortcut::parse("alt+left"), k(Key::Named(N::ArrowLeft), Modifiers::ALT));
-    assert_eq!(Shortcut::parse("escape"), k(Key::Named(N::Escape), Modifiers::empty()));
-    assert_eq!(Shortcut::parse("f12"), k(Key::Named(N::F12), Modifiers::empty()));
+
+    assert_eq!(Shortcut::parse("alt+left"), k(Key::Named(ArrowLeft), Modifiers::ALT));
+    assert_eq!(Shortcut::parse("escape"), k(Key::Named(Escape), Modifiers::empty()));
+    assert_eq!(Shortcut::parse("f12"), k(Key::Named(F12), Modifiers::empty()));
     assert_eq!(Shortcut::parse("space"), k(Key::Char(' '), Modifiers::empty()));
     assert_eq!(Shortcut::parse("cmd+?"), k(Key::Char('?'), CMD));
     assert_eq!(Shortcut::parse("shift+İ"), k(Key::Char('İ'), Modifiers::SHIFT));
+
     // `delete` is ⌫ in the app too, as in settings; ⌦ is `forwarddelete`.
-    let backspace = Key::Named(N::Backspace);
+    let backspace = Key::Named(Backspace);
     assert_eq!(Shortcut::parse("cmd+delete"), k(backspace, CMD));
     assert_eq!(Shortcut::parse("backspace"), k(backspace, Modifiers::empty()));
-    assert_eq!(Shortcut::parse("forwarddelete"), k(Key::Named(N::Delete), Modifiers::empty()));
+    assert_eq!(
+      Shortcut::parse("forwarddelete"),
+      k(Key::Named(NamedKey::Delete), Modifiers::empty())
+    );
     assert_eq!(hot("delete").map(|s| s.key), Ok(backspace));
     assert_eq!(Shortcut::parse("a+!"), Err(ShortcutError::TwoKeys("a".into(), "!".into())));
     for bad in ["", "cmd+", "hyper+a", "ab", "cmd+ab", "f21"] {
@@ -991,17 +1150,20 @@ mod tests {
   #[test]
   fn matches_letters_in_either_case_and_symbols_with_shift() {
     // Cmd-Shift-Z reports 'Z'.
-    assert!(ev(Key::Char('Z'), CMD_SHIFT).is("cmd+shift+z"));
-    assert!(!ev(Key::Char('Z'), CMD_SHIFT).is("cmd+z"));
-    assert!(ev(Key::Char('z'), CMD).is("cmd+z"));
+    assert!(ev(Key::Char('Z'), CMD_SHIFT).is(Shortcut::char('z').cmd().shift()));
+    assert!(!ev(Key::Char('Z'), CMD_SHIFT).is(Shortcut::char('z').cmd()));
+    assert!(ev(Key::Char('z'), CMD).is(Shortcut::char('z').cmd()));
     // Cmd-Shift-= types '+' on a US layout.
-    assert!(ev(Key::Char('+'), CMD_SHIFT).is("cmd++"));
-    assert!(!ev(Key::Char('+'), CMD_SHIFT).is("cmd+="));
-    assert!(ev(Key::Char('='), CMD).is("cmd+="));
-    assert!(!ev(Key::Named(N::ArrowLeft), Modifiers::SHIFT).is("left"));
-    let map = [bind("cmd+z", Command::Undo), bind("cmd+shift+z", Command::Redo)];
-    assert_eq!(lookup(&map, &ev(Key::Char('Z'), CMD_SHIFT)), Some(Command::Redo));
-    assert_eq!(lookup(&map, &ev(Key::Char('y'), CMD)), None);
+    assert!(ev(Key::Char('+'), CMD_SHIFT).is(Shortcut::char('+').cmd()));
+    assert!(!ev(Key::Char('+'), CMD_SHIFT).is(Shortcut::char('=').cmd()));
+    assert!(ev(Key::Char('='), CMD).is(Shortcut::char('=').cmd()));
+    assert!(!ev(Key::Named(ArrowLeft), Modifiers::SHIFT).is(Shortcut::new(Key::Named(ArrowLeft))));
+    let map = [
+      Binding::new(Shortcut::char('z').cmd(), Command::Undo),
+      Binding::new(Shortcut::char('z').cmd().shift(), Command::Redo),
+    ];
+    assert_eq!(Os::CURRENT.lookup(&map, &ev(Key::Char('Z'), CMD_SHIFT)), Some(Command::Redo));
+    assert_eq!(Os::CURRENT.lookup(&map, &ev(Key::Char('y'), CMD)), None);
   }
 
   #[test]
@@ -1023,7 +1185,10 @@ mod tests {
     }
 
     // In the app, the command key: ⌘ on macOS, Ctrl elsewhere.
-    let map = [bind("cmd+z", Command::Undo), bind("cmd+shift+z", Command::Redo)];
+    let map = [
+      Binding::new(Shortcut::char('z').cmd(), Command::Undo),
+      Binding::new(Shortcut::char('z').cmd().shift(), Command::Redo),
+    ];
     let redo = shortcut(&map, Command::Redo).map(|k| k.label());
     let want = if cfg!(target_os = "macos") { "⇧⌘Z" } else { "Ctrl+Shift+Z" };
     assert_eq!(redo.as_deref(), Some(want));
@@ -1032,17 +1197,17 @@ mod tests {
 
   #[test]
   fn named_keys_by_place() {
-    assert_eq!(Key::named(Code::ArrowLeft), Some(Key::Named(N::ArrowLeft)));
-    assert_eq!(Key::named(Code::NumpadEnter), Some(Key::Named(N::Enter)));
-    assert_eq!(Key::named(Code::F12), Some(Key::Named(N::F12)));
+    assert_eq!(Key::named(Code::ArrowLeft), Some(Key::Named(ArrowLeft)));
+    assert_eq!(Key::named(Code::NumpadEnter), Some(Key::Named(Enter)));
+    assert_eq!(Key::named(Code::F12), Some(Key::Named(F12)));
     assert_eq!(Key::named(Code::KeyA), None);
-    let some = [N::Enter, N::Tab, N::Escape, N::PageDown, N::Insert, N::ContextMenu, N::F1, N::F20];
+    let some = [Enter, Tab, Escape, PageDown, Insert, ContextMenu, F1, F20];
     for n in some {
       assert_eq!(Key::Named(n).code().and_then(Key::named), Some(Key::Named(n)));
     }
 
-    assert_eq!(Key::Named(N::Enter).code(), Some(Code::Enter));
-    assert_eq!((f_key(13), f_key(0), f_key(21)), (Some((Code::F13, N::F13)), None, None));
+    assert_eq!(Key::Named(Enter).code(), Some(Code::Enter));
+    assert_eq!((f_key(13), f_key(0), f_key(21)), (Some((Code::F13, F13)), None, None));
     assert_eq!(Key::Char('a').code(), None);
   }
 
@@ -1071,7 +1236,7 @@ mod tests {
     assert_eq!(labels(true), "↩ ⇥ ⌫ ⌦ ⎋ ↑ ↓ ← → ↖ ↘ ⇞ ⇟");
     let pc = "Enter Tab Backspace Delete Esc Up Down Left Right Home End Page Up Page Down";
     assert_eq!(labels(false), pc);
-    let other = [Key::Char(' '), Key::Char('ß'), Key::Named(N::F5), Key::Named(N::Insert)];
+    let other = [Key::Char(' '), Key::Char('ß'), Key::Named(F5), Key::Named(Insert)];
     assert_eq!(other.map(|k| key_label(k, false)), ["Space", "SS", "F5", "Insert"]);
   }
 
@@ -1100,6 +1265,7 @@ mod tests {
           format!("ctrl+shift+{name} ⌃⇧{symbol} Ctrl+Shift+{names}")
         }),
     );
+
     assert_eq!(want.len(), 26 + 10 + 20 + 25);
     for row in want {
       let name = row.split(' ').next().unwrap();
@@ -1143,12 +1309,13 @@ mod tests {
     let k = |key, mods| Ok(Shortcut { key, mods });
     let (ctrl, alt, meta) = (Modifiers::CONTROL, Modifiers::ALT, Modifiers::META);
     assert_eq!(hot("option+space"), k(Key::Char(' '), alt));
-    assert_eq!(hot("ctrl+option+cmd+F12"), k(Key::Named(N::F12), ctrl | alt | meta));
+    assert_eq!(hot("ctrl+option+cmd+F12"), k(Key::Named(F12), ctrl | alt | meta));
     assert_eq!(hot(" Control + Alt + Command + f12 "), hot("ctrl+option+cmd+f12"));
     assert_eq!(hot("option+shift+space"), k(Key::Char(' '), alt | Modifiers::SHIFT));
     assert_eq!(hot("cmd+K"), k(Key::Char('k'), meta));
     assert_eq!(hot("ctrl+/"), k(Key::Char('/'), ctrl));
     assert_eq!(hot("escape"), hot("esc"));
+
     for (text, canonical, symbols, names) in [
       ("ctrl+option+cmd+F12", "ctrl+option+cmd+f12", "⌃⌥⌘F12", "Ctrl+Alt+Super+F12"),
       ("Alt+Space", "option+space", "⌥Space", "Alt+Space"),
@@ -1166,7 +1333,7 @@ mod tests {
     }
 
     let held = if cfg!(target_os = "macos") { "⌃⌥" } else { "Ctrl+Alt+" };
-    assert_eq!(modifiers_label(Modifiers::CONTROL | Modifiers::ALT), held);
+    assert_eq!(mods_label(Modifiers::CONTROL | Modifiers::ALT, cfg!(target_os = "macos")), held);
   }
 
   #[test]
@@ -1234,11 +1401,14 @@ mod tests {
   #[test]
   fn selectors() {
     let sel = Command::from_selector;
-    assert_eq!(sel("moveWordLeft:"), Some(Command::Move(Move::WordLeft, false)));
-    assert_eq!(sel("moveWordLeftAndModifySelection:"), Some(Command::Move(Move::WordLeft, true)));
+    assert_eq!(sel("moveWordLeft:"), Some(Command::Move(Move::WordLeft, Caret)));
+    assert_eq!(
+      sel("moveWordLeftAndModifySelection:"),
+      Some(Command::Move(Move::WordLeft, Selection))
+    );
     assert_eq!(
       sel("moveToBeginningOfParagraph:"),
-      Some(Command::Move(Move::ParagraphStart, false))
+      Some(Command::Move(Move::ParagraphStart, Caret))
     );
     assert_eq!(sel("deleteBackward:"), Some(Command::Delete(Delete::Backward)));
     assert_eq!(sel("insertNewline:"), Some(Command::InsertNewline));
@@ -1250,49 +1420,88 @@ mod tests {
 
   #[test]
   fn standard_bindings_agree_with_selectors() {
-    let alt = Modifiers::ALT;
-    let ctrl = CTRL;
+    let (alt, ctrl, cmd) = (Modifiers::ALT, Modifiers::CONTROL, Modifiers::META);
     let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
     // StandardKeyBinding.dict: key → selector.
     for (key, mods, selector) in [
-      (Key::Named(N::ArrowLeft), Modifiers::empty(), "moveLeft:"),
-      (Key::Named(N::ArrowLeft), alt_shift, "moveWordLeftAndModifySelection:"),
-      (Key::Named(N::ArrowRight), CMD, "moveToRightEndOfLine:"),
-      (Key::Named(N::ArrowUp), CMD, "moveToBeginningOfDocument:"),
-      (Key::Named(N::Backspace), alt, "deleteWordBackward:"),
-      (Key::Named(N::Backspace), CMD, "deleteToBeginningOfLine:"),
-      (Key::Named(N::Backspace), ctrl, "deleteBackward:"),
-      (Key::Named(N::Delete), alt, "deleteWordForward:"),
+      (Key::Named(ArrowLeft), Modifiers::empty(), "moveLeft:"),
+      (Key::Named(ArrowLeft), alt_shift, "moveWordLeftAndModifySelection:"),
+      (Key::Named(ArrowRight), cmd, "moveToRightEndOfLine:"),
+      (Key::Named(ArrowUp), cmd, "moveToBeginningOfDocument:"),
+      (Key::Named(Backspace), alt, "deleteWordBackward:"),
+      (Key::Named(Backspace), cmd, "deleteToBeginningOfLine:"),
+      (Key::Named(Backspace), ctrl, "deleteBackward:"),
+      (Key::Named(NamedKey::Delete), alt, "deleteWordForward:"),
       (Key::Char('a'), ctrl, "moveToBeginningOfParagraph:"),
       (Key::Char('k'), ctrl, "deleteToEndOfParagraph:"),
-      (Key::Named(N::Tab), Modifiers::SHIFT, "insertBacktab:"),
-      (Key::Named(N::Escape), Modifiers::empty(), "cancelOperation:"),
-      (Key::Named(N::Home), Modifiers::empty(), "scrollToBeginningOfDocument:"),
+      (Key::Named(Tab), Modifiers::SHIFT, "insertBacktab:"),
+      (Key::Named(Escape), Modifiers::empty(), "cancelOperation:"),
+      (Key::Named(Home), Modifiers::empty(), "scrollToBeginningOfDocument:"),
     ] {
-      assert_eq!(standard(&ev(key, mods)), Command::from_selector(selector), "{selector}");
+      let want = Command::from_selector(selector);
+      assert_eq!(Os::Mac.command(&ev(key, mods)), want, "{selector}");
     }
-    assert_eq!(standard(&ev(Key::Char('c'), CMD)), None);
-    assert_eq!(standard(&ev(Key::Named(N::ArrowLeft), ctrl)), None);
-    assert_eq!(standard(&ev(Key::Named(N::Delete), CMD)), None);
+    assert_eq!(standard(&ev(Key::Char('c'), cmd)), None);
+    assert_eq!(standard(&ev(Key::Named(ArrowLeft), ctrl)), None);
+    assert_eq!(standard(&ev(Key::Named(NamedKey::Delete), cmd)), None);
   }
 
+  /// Windows' and GTK's text keys, Ctrl the command key there whatever the host.
   #[test]
   fn pc_bindings_use_ctrl_as_cmd() {
-    let cmd_shift = CMD | Modifiers::SHIFT;
-    let alt = Modifiers::ALT;
-    for (key, mods, want) in [
-      (Key::Named(N::ArrowLeft), CMD, Command::Move(Move::WordLeft, false)),
-      (Key::Named(N::Home), Modifiers::empty(), Command::Move(Move::LineStart, false)),
-      (Key::Named(N::End), cmd_shift, Command::Move(Move::DocEnd, true)),
-      (Key::Named(N::Backspace), CMD, Command::Delete(Delete::WordBackward)),
-      (Key::Named(N::Delete), Modifiers::empty(), Command::Delete(Delete::Forward)),
-      (Key::Named(N::ArrowUp), cmd_shift, Command::Move(Move::ParagraphStart, true)),
-      (Key::Named(N::Tab), Modifiers::SHIFT, Command::InsertBacktab),
-    ] {
-      assert_eq!(pc(&ev(key, mods)), Some(want), "{key:?} {mods:?}");
+    let (ctrl, shift) = (Modifiers::CONTROL, Modifiers::SHIFT);
+    for os in [Os::Windows, Os::Linux] {
+      for (key, mods, want) in [
+        (Key::Named(ArrowLeft), ctrl, Command::Move(Move::WordLeft, Caret)),
+        (Key::Named(ArrowRight), ctrl | shift, Command::Move(Move::WordRight, Selection)),
+        (Key::Named(Home), Modifiers::empty(), Command::Move(Move::LineStart, Caret)),
+        (Key::Named(End), ctrl | shift, Command::Move(Move::DocEnd, Selection)),
+        (Key::Named(Backspace), ctrl, Command::Delete(Delete::WordBackward)),
+        (Key::Named(NamedKey::Delete), ctrl, Command::Delete(Delete::WordForward)),
+        (Key::Named(NamedKey::Delete), Modifiers::empty(), Command::Delete(Delete::Forward)),
+        (Key::Named(ArrowUp), ctrl | shift, Command::Move(Move::ParagraphStart, Selection)),
+        (Key::Named(Tab), shift, Command::InsertBacktab),
+        (Key::Named(Enter), Modifiers::empty(), Command::InsertNewline),
+        (Key::Char('y'), ctrl, Command::Redo),
+        (Key::Named(NamedKey::Delete), shift, Command::Cut),
+        (Key::Named(Insert), ctrl, Command::Copy),
+        (Key::Named(Insert), shift, Command::Paste),
+      ] {
+        assert_eq!(os.command(&ev(key, mods)), Some(want), "{os:?} {key:?} {mods:?}");
+      }
+
+      for (key, mods) in [
+        (Key::Named(ArrowLeft), Modifiers::ALT),
+        (Key::Named(ArrowLeft), Modifiers::META),
+        (Key::Char('a'), ctrl),
+        (Key::Char('y'), ctrl | shift),
+      ] {
+        assert_eq!(os.command(&ev(key, mods)), None, "{os:?} {key:?} {mods:?}");
+      }
     }
-    assert_eq!(pc(&ev(Key::Named(N::ArrowLeft), alt)), None);
-    assert_eq!(pc(&ev(Key::Char('a'), CMD)), None);
+
+    let ctrl_enter = ev(Key::Named(Enter), ctrl);
+    assert_eq!(Os::Windows.command(&ctrl_enter), None);
+    assert_eq!(Os::Linux.command(&ctrl_enter), Some(Command::InsertNewline));
+  }
+
+  /// `cmd` in a binding is each platform's command key, whatever the host.
+  #[test]
+  fn bindings_follow_the_platform() {
+    let map = [
+      Binding::new(Shortcut::char('v').cmd(), Command::Paste),
+      Binding::new(Shortcut::char('a').ctrl(), Command::SelectAll),
+    ];
+    let (ctrl, meta) = (Modifiers::CONTROL, Modifiers::META);
+    for (os, cmd, other) in
+      [(Os::Mac, meta, ctrl), (Os::Windows, ctrl, meta), (Os::Linux, ctrl, meta)]
+    {
+      assert_eq!(os.lookup(&map, &ev(Key::Char('v'), cmd)), Some(Command::Paste), "{os:?}");
+      assert_eq!(os.lookup(&map, &ev(Key::Char('v'), other)), None, "{os:?}");
+      assert_eq!(os.lookup(&map, &ev(Key::Char('a'), other)), Some(Command::SelectAll), "{os:?}");
+    }
+
+    assert_eq!((CMD, CTRL), (Os::CURRENT.cmd(), Os::CURRENT.ctrl()));
   }
 
   #[test]

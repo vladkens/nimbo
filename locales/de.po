@@ -1,0 +1,298 @@
+# nimbo's own strings in German, as macOS names them (`make i18n` merges the code's changes).
+# MIT License, as nimbo.
+msgid ""
+msgstr ""
+"Project-Id-Version: nimbo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-29 01:29+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: \n"
+"Language-Team: none\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Translators: the menu bar's menus.
+msgid "File"
+msgstr "Ablage"
+
+msgid "Edit"
+msgstr "Bearbeiten"
+
+msgid "View"
+msgstr "Darstellung"
+
+msgid "Window"
+msgstr "Fenster"
+
+msgid "Help"
+msgstr "Hilfe"
+
+msgid "Preferences"
+msgstr "Einstellungen"
+
+msgid "Settings…"
+msgstr "Einstellungen …"
+
+#, rust-format
+msgid "About {name}"
+msgstr "Über {name}"
+
+msgid "Services"
+msgstr "Dienste"
+
+#, rust-format
+msgid "Hide {name}"
+msgstr "{name} ausblenden"
+
+msgid "Hide Others"
+msgstr "Andere ausblenden"
+
+msgid "Show All"
+msgstr "Alle einblenden"
+
+#, rust-format
+msgid "Quit {name}"
+msgstr "{name} beenden"
+
+#. Translators: File's last item on Windows, which ends the app.
+msgid "Exit"
+msgstr "Beenden"
+
+#. Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+msgid "Quit"
+msgstr "Beenden"
+
+msgid "Close Window"
+msgstr "Fenster schließen"
+
+msgid "Undo"
+msgstr "Widerrufen"
+
+msgid "Redo"
+msgstr "Wiederholen"
+
+msgid "Cut"
+msgstr "Ausschneiden"
+
+msgid "Copy"
+msgstr "Kopieren"
+
+msgid "Paste"
+msgstr "Einsetzen"
+
+msgid "Select All"
+msgstr "Alles auswählen"
+
+msgid "Enter Full Screen"
+msgstr "Vollbildmodus aktivieren"
+
+msgid "Minimize"
+msgstr "Im Dock ablegen"
+
+msgid "Zoom"
+msgstr "Zoomen"
+
+msgid "Bring All to Front"
+msgstr "Alle nach vorne bringen"
+
+#, rust-format
+msgid "{n} new notification"
+msgid_plural "{n} new notifications"
+msgstr[0] "{n} neue Benachrichtigung"
+msgstr[1] "{n} neue Benachrichtigungen"
+
+#. Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+msgid "now"
+msgstr "jetzt"
+
+msgid "yesterday"
+msgstr "gestern"
+
+msgid "tomorrow"
+msgstr "morgen"
+
+msgid "last week"
+msgstr "letzte Woche"
+
+msgid "next week"
+msgstr "nächste Woche"
+
+msgid "last month"
+msgstr "letzten Monat"
+
+msgid "next month"
+msgstr "nächsten Monat"
+
+msgid "last year"
+msgstr "letztes Jahr"
+
+msgid "next year"
+msgstr "nächstes Jahr"
+
+#, rust-format
+msgid "{n} second ago"
+msgid_plural "{n} seconds ago"
+msgstr[0] "vor {n} Sekunde"
+msgstr[1] "vor {n} Sekunden"
+
+#, rust-format
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "in {n} Sekunde"
+msgstr[1] "in {n} Sekunden"
+
+#, rust-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "vor {n} Minute"
+msgstr[1] "vor {n} Minuten"
+
+#, rust-format
+msgid "in {n} minute"
+msgid_plural "in {n} minutes"
+msgstr[0] "in {n} Minute"
+msgstr[1] "in {n} Minuten"
+
+#, rust-format
+msgid "{n} hour ago"
+msgid_plural "{n} hours ago"
+msgstr[0] "vor {n} Stunde"
+msgstr[1] "vor {n} Stunden"
+
+#, rust-format
+msgid "in {n} hour"
+msgid_plural "in {n} hours"
+msgstr[0] "in {n} Stunde"
+msgstr[1] "in {n} Stunden"
+
+#, rust-format
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "vor {n} Tag"
+msgstr[1] "vor {n} Tagen"
+
+#, rust-format
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "in {n} Tag"
+msgstr[1] "in {n} Tagen"
+
+#, rust-format
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "vor {n} Woche"
+msgstr[1] "vor {n} Wochen"
+
+#, rust-format
+msgid "in {n} week"
+msgid_plural "in {n} weeks"
+msgstr[0] "in {n} Woche"
+msgstr[1] "in {n} Wochen"
+
+#, rust-format
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "vor {n} Monat"
+msgstr[1] "vor {n} Monaten"
+
+#, rust-format
+msgid "in {n} month"
+msgid_plural "in {n} months"
+msgstr[0] "in {n} Monat"
+msgstr[1] "in {n} Monaten"
+
+#, rust-format
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "vor {n} Jahr"
+msgstr[1] "vor {n} Jahren"
+
+#, rust-format
+msgid "in {n} year"
+msgid_plural "in {n} years"
+msgstr[0] "in {n} Jahr"
+msgstr[1] "in {n} Jahren"
+
+msgid "Emoji & Symbols"
+msgstr "Emoji & Symbole"
+
+msgid "No Guesses Found"
+msgstr "Keine Vorschläge gefunden"
+
+msgid "Ignore Spelling"
+msgstr "Schreibweise ignorieren"
+
+msgid "Learn Spelling"
+msgstr "Schreibweise lernen"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgid "Appearance"
+msgstr "Erscheinungsbild"
+
+msgid "Options"
+msgstr "Optionen"
+
+msgid "Info"
+msgstr "Info"
+
+msgid "Warning"
+msgstr "Warnung"
+
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Folder"
+msgstr "Ordner"
+
+msgid "Document"
+msgstr "Dokument"
+
+msgid "Open"
+msgstr "Öffnen"
+
+msgid "Done"
+msgstr "Fertig"
+
+msgid "Search"
+msgstr "Suchen"
+
+msgid "Play"
+msgstr "Wiedergeben"
+
+msgid "Clear"
+msgstr "Leeren"
+
+msgid "Download"
+msgstr "Herunterladen"
+
+msgid "History"
+msgstr "Verlauf"
+
+msgid "Stop"
+msgstr "Stoppen"
+
+msgid "Dictate"
+msgstr "Diktieren"
+
+msgid "Sidebar"
+msgstr "Seitenleiste"
+
+msgid "Close"
+msgstr "Schließen"
+
+msgid "Accessibility"
+msgstr "Bedienungshilfen"

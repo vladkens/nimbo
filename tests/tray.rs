@@ -1,18 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! `examples/tray.rs`'s menu, hotkey and icon, and the detached tray's scenario
-//! (`tests/tray/detached.rs`) where it needs no main thread: everywhere but macOS.
-
-#[path = "../examples/tray.rs"]
-// The example sets the Windows subsystem, an attribute of its own crate, not of this module.
-#[allow(dead_code, unused_attributes)]
-mod example;
+//! The tray with nothing on screen: the detached tray's scenario (`tests/tray/detached.rs`)
+//! where it needs no main thread, everywhere but macOS; and an icon read from an SVG file's path
+//! data as the app gives it. The messenger's tray menu is `tests/messenger.rs`'s.
 
 #[cfg(not(target_os = "macos"))]
 #[path = "tray/detached.rs"]
 mod detached;
 
-use example::Shown;
+use nimbo::tray::TrayIcon;
 
 #[cfg(not(target_os = "macos"))]
 #[test]
@@ -20,24 +16,13 @@ fn detached_tray() {
   detached::run();
 }
 
-/// The example's menu as the window opens and closes and launch at login changes, its hotkey
-/// and its icon.
+/// A ring, filled even-odd.
+const RING: &str = "M9 1a8 8 0 1 0 0 16A8 8 0 1 0 9 1Zm0 4a4 4 0 1 1 0 8 4 4 0 1 1 0-8Z";
+
+/// The icon's path data reads from an icon file of it, its size and fill rule with it.
 #[test]
-fn the_example() {
-  let labels = |s: &Shown| {
-    let m = example::menu(s);
-    m.items.iter().map(|i| (i.label.clone(), i.enabled, i.checked)).collect::<Vec<_>>()
-  };
-  let idle = Shown { count: None, login: None, hotkey: "Ctrl+Alt+Space".into() };
-  let l = labels(&idle);
-  assert_eq!(l[0], ("Ctrl+Alt+Space opens the counter".into(), false, false));
-  assert_eq!((l[1].0.as_str(), l[3].1), ("Open Counter", false), "no launch at login");
-  let open = Shown { count: Some(3), login: Some(true), ..idle };
-  let l = labels(&open);
-  assert_eq!((l[0].0.as_str(), l[1].0.as_str()), ("Count: 3", "Close Counter"));
-  assert_eq!(l[3], ("Launch at Login".into(), true, true));
-  assert!(nimbo::Hotkey::parse(example::HOTKEY).is_ok());
-  let mut rings = Vec::new();
-  nimbo::svg::flatten(example::ICON, 1.0, &mut rings).unwrap();
-  assert_eq!(rings.len(), 2, "a ring: two circles");
+fn an_icon_reads_from_an_svg_file() {
+  let file = format!(r#"<svg viewBox="0 0 18 18"><path fill-rule="evenodd" d="{RING}"/></svg>"#);
+  let icon = TrayIcon::Path { size: 18.0, d: RING.into(), even_odd: true };
+  assert_eq!(TrayIcon::from_svg(&file).unwrap(), icon);
 }

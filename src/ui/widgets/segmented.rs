@@ -1,97 +1,125 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The segmented control: segments side by side, one selected, over the pick behaviour
-//! ([Ui::pick_behavior]).
+//! The picker's segmented look, [SegmentedPickerStyle]: segments side by side, one selected, over
+//! the segments' input ([PickerConfiguration::segments]).
 
-use super::select::Choice;
 use crate::scene::alpha;
-use crate::ui::{Align, Response, Style, Ui, grow, px, rigid};
+use crate::ui::{
+  Align, Behavior, Id, PickerConfiguration, PickerStyle, Style, TextStyle, Theme, Ui, grow, px,
+  rigid,
+};
 
-impl Ui<'_> {
-  /// Segments side by side, one selected (`cur`): view modes, zoom levels, filters with counts.
-  /// `options` are `(value, label)` or `(value, label, count)`, the count drawn after the
-  /// label, dimmed ([Choice]). The segments are `id.key(i)`; a click picks one, Left and Right
-  /// step a focused control. Flat ([crate::Theme::flat]), System Settings' look: one raised
-  /// capsule, the selected segment the accent over it, dividers between unselected ones; else a
-  /// bordered box holding inset segments. `changed` when `cur` changed.
-  pub fn segmented<T: PartialEq + Copy, S: Choice<T>>(
-    &mut self,
-    cur: &mut T,
-    options: &[S],
-  ) -> Response {
-    let t = self.theme();
-    let id = self.take_id();
-    let was = *cur;
-    let mut at = options.iter().position(|o| o.value() == *cur);
-    let b = self.pick_behavior(id, options.len(), |i| id.key(i), &mut at);
-    if b.changed
-      && let Some(i) = at
-    {
-      *cur = options[i].value();
-    }
+/// Segments side by side, the selected one in the accent, as SwiftUI's `.segmented`: view modes,
+/// filters with a count after the label ([crate::Tag::count]). Flat ([crate::Theme::flat]), one
+/// raised capsule with dividers between unselected segments, as System Settings; else a bordered
+/// box of inset segments. As wide as its labels.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SegmentedPickerStyle;
 
-    let (off, flat, h) = (b.disabled, t.flat(), t.sizes.control_h);
-    let frame = match flat {
-      true => Style::new().h(px(h)).bg(t.raised).radius(t.radius),
-      false => Style::new().h(px(h)).pad(2.0).gap(2.0).radius(t.radius).border(t.border, t.line),
-    };
-
+impl PickerStyle for SegmentedPickerStyle {
+  fn make_body(&self, ui: &mut Ui<'_>, mut c: PickerConfiguration<'_>) {
+    let t = ui.controls_theme();
+    let b = c.segments(ui);
     // Its labels' width: text beside it wraps instead.
-    let frame = self.control(frame.w(rigid()), &b);
-    let n = options.len();
-    let on_at = |i: usize| options.get(i).is_some_and(|o| o.value() == *cur);
-    // macOS's divider, 1 × 14: #bdbdbd on the light capsule, #6d6d6d on the dark one.
-    let ink = if t.dark { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
-    let divider = alpha(ink, if t.dark { 0.26 } else { 0.18 });
-    let mut r = self.with_id(id).row(frame, |ui| {
-      for (i, o) in options.iter().enumerate() {
-        let seg = id.key(i);
-        let on = on_at(i);
-        let down = !off && !on && ui.pressed(seg);
-        let hot = ui.ctl_hot(seg, !off && !on && ui.hovered(seg));
-        let (bg, text) = match (on, flat) {
-          (true, _) => (t.accent, t.label().color(t.on_accent)),
-          // Over the raised capsule: pressed reads macOS's #c6c6c6 / #606060.
-          (false, true) if down => (t.pressed, t.label()),
-          (false, true) => (alpha(t.text, 0.04 * hot), t.label()),
-          (false, false) => (alpha(t.text, 0.08 * hot), t.muted()),
-        };
-
-        let pad = (h * 0.375).round();
-        let s = Style::new().h(grow()).pad_xy(pad, 0.0).gap(5.0).center();
-        let radius = if flat { t.radius } else { t.radius - 2.0 };
-        ui.with_id(seg).row(b.pointer(s.radius(radius).bg(bg)), |ui| {
-          ui.text(o.label(), text);
-          if let Some(n) = o.count() {
+    let frame = ui.dim_style(segmented_frame(&t).w(rigid()), b.disabled);
+    let (n, sel) = (c.len(), c.selection());
+    ui.row(frame, |ui| {
+      segments(
+        ui,
+        &t,
+        &b,
+        n,
+        sel,
+        |i| c.item_id(i),
+        |ui, i, text| {
+          ui.text(c.label(i), text);
+          if let Some(n) = c.count(i) {
             ui.text(n, text.color(alpha(text.color, 0.65)).nowrap());
           }
-        });
-        if flat && i + 1 < n {
-          let shown = !on && !on_at(i + 1);
-          let line = Style::new().w(px(1.0)).h(px(14.0)).bg(if shown { divider } else { [0.0; 4] });
-          ui.col(Style::new().h(grow()).align(Align::Start, Align::Center), |ui| ui.el(line));
-        }
-      }
+        },
+      );
     });
-    (r.changed, r.clicked) = (*cur != was, *cur != was);
-    r
+  }
+}
+
+/// The segmented control's box in theme `t`: flat ([Theme::flat]), one raised capsule, as System
+/// Settings; else a bordered box the segments sit inset in. The segments go in it ([segments]).
+pub(crate) fn segmented_frame(t: &Theme) -> Style {
+  let h = t.sizes.control_h;
+  match t.flat() {
+    true => Style::new().h(px(h)).bg(t.raised).radius(t.radius),
+    false => Style::new()
+      .h(px(h))
+      .pad(2.0)
+      .gap(2.0)
+      .radius(t.radius)
+      .border(t.control_border.width(), t.line),
+  }
+}
+
+/// `n` segments of a pick `b` ([Ui::pick_behavior]) in a [segmented_frame], segment `i` the
+/// element `item(i)` with what `label(ui, i, style)` builds: the `sel` one in the accent, the
+/// others hovered and pressed as macOS's, dividers between unselected ones when flat. Theme `t` is
+/// the controls' ([Ui::controls_theme]).
+pub(crate) fn segments(
+  ui: &mut Ui<'_>,
+  t: &Theme,
+  b: &Behavior,
+  n: usize,
+  sel: Option<usize>,
+  item: impl Fn(usize) -> Id,
+  label: impl Fn(&mut Ui<'_>, usize, TextStyle),
+) {
+  let (off, flat, h) = (b.disabled, t.flat(), t.sizes.control_h);
+  // macOS's divider, 1 × 14: #bdbdbd on the light capsule, #6d6d6d on the dark one.
+  let ink = if t.scheme.is_dark() { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
+  let divider = alpha(ink, if t.scheme.is_dark() { 0.26 } else { 0.18 });
+  for i in 0..n {
+    let seg = item(i);
+    let on = sel == Some(i);
+    let down = !off && !on && ui.pressed(seg);
+    let hot = ui.ctl_hot(seg, !off && !on && ui.hovered(seg));
+    let (bg, text) = match (on, flat) {
+      (true, _) => (t.accent, t.label().color(t.on_accent)),
+      // Over the raised capsule: pressed reads macOS's #c6c6c6 / #606060.
+      (false, true) if down => (t.pressed, t.label()),
+      (false, true) => (alpha(t.text, 0.04 * hot), t.label()),
+      (false, false) => (alpha(t.text, 0.08 * hot), t.muted()),
+    };
+
+    let pad = (h * 0.375).round();
+    let s = Style::new().h(grow()).pad_xy(pad, 0.0).gap(5.0).center();
+    let radius = if flat { t.radius } else { t.radius - 2.0 };
+    ui.with_id(seg).row(b.pointer(s.radius(radius).bg(bg)), |ui| label(ui, i, text));
+
+    if flat && i + 1 < n {
+      let shown = !on && sel != Some(i + 1);
+      let line = Style::new().w(px(1.0)).h(px(14.0)).bg(if shown { divider } else { [0.0; 4] });
+      ui.col(Style::new().h(grow()).align(Align::Start, Align::Center), |ui| ui.el(line));
+    }
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use keyboard_types::{Modifiers, NamedKey};
-
+  use super::SegmentedPickerStyle;
   use crate::app::App;
-  use crate::harness::Harness;
   use crate::scene::Size;
-  use crate::ui::{Id, Ui};
+  use crate::ui::{Id, Style, Tag, Ui, px};
+  use crate::{Harness, Modifiers, NamedKey};
 
   struct Seg(u8);
 
   impl App for Seg {
     fn view(&mut self, ui: &mut Ui) {
-      ui.id("v").segmented(&mut self.0, &[(1, "List", 12), (2, "Grid", 3), (3, "Columns", 0)]);
+      ui.picker_style(&SegmentedPickerStyle).id("v").picker(
+        &mut self.0,
+        &[
+          Tag::new(1, "List").count(12),
+          Tag::new(2, "Grid").count(3),
+          Tag::new(3, "Columns").count(0),
+        ],
+      );
     }
   }
 
@@ -100,9 +128,11 @@ mod tests {
 
   impl App for Beside {
     fn view(&mut self, ui: &mut Ui) {
-      ui.row(crate::ui::Style::new().w(crate::ui::px(self.0)), |ui| {
+      ui.row(Style::new().w(px(self.0)), |ui| {
         ui.label("A note beside the control that wraps");
-        ui.id("v").segmented(&mut 1, &[(1, "List"), (2, "Grid")]);
+        ui.picker_style(&SegmentedPickerStyle)
+          .id("v")
+          .picker(&mut 1, &[Tag::new(1, "List"), Tag::new(2, "Grid")]);
       });
     }
   }
@@ -122,10 +152,10 @@ mod tests {
   fn segments_pick_by_click_and_arrows() {
     let mut h = Harness::new(Seg(1), Size::new(400.0, 100.0), 1.0);
     h.frame();
-    assert!(h.click_id(Id::of("v").key(2)));
+    assert!(h.click_id(Id::of("v").key(("item", 2usize))));
     assert_eq!(h.app().0, 3);
     h.key(NamedKey::Tab, Modifiers::empty());
-    assert_eq!(h.focused(), Some(Id::of("v")));
+    assert_eq!(h.focus_id(), Some(Id::of("v")));
     h.key(NamedKey::ArrowLeft, Modifiers::empty());
     assert_eq!(h.app().0, 2);
   }

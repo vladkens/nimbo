@@ -22,8 +22,8 @@ use objc2_core_text::{
   CTFont, CTFontOrientation, CTFontSymbolicTraits, CTLine, CTRun, kCTFontAttributeName,
 };
 
-use crate::text::edit::Utf16Bytes;
-use crate::text::{Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster, Weight};
+use crate::platform::Utf16Bytes;
+use crate::text::{Design, Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster, Weight};
 
 /// A CTFont at its point size.
 #[derive(Clone)]
@@ -35,7 +35,8 @@ impl PartialEq for Face {
   }
 }
 
-/// The system font (SF Pro, or SF Mono when `font.mono`) at its size and weight.
+/// The system font (SF Pro, or SF Mono for [Design::Monospaced]) at its size and weight, its
+/// italic face when asked (upright if CoreText finds none).
 pub fn face(font: Font) -> Face {
   let weight = unsafe {
     match font.weight {
@@ -45,12 +46,18 @@ pub fn face(font: Font) -> Face {
       Weight::Bold => NSFontWeightBold,
     }
   };
-  let ns = match font.mono {
-    true => NSFont::monospacedSystemFontOfSize_weight(font.size as f64, weight),
-    false => NSFont::systemFontOfSize_weight(font.size as f64, weight),
+  let ns = match font.design {
+    Design::Monospaced => NSFont::monospacedSystemFontOfSize_weight(font.size as f64, weight),
+    Design::Default => NSFont::systemFontOfSize_weight(font.size as f64, weight),
   };
 
-  Face(ns_font(ns))
+  let upright = ns_font(ns);
+  let italic = CTFontSymbolicTraits::TraitItalic;
+  let size = font.size as f64;
+  let slanted = font
+    .italic
+    .then(|| unsafe { upright.copy_with_symbolic_traits(size, std::ptr::null(), italic, italic) });
+  Face(slanted.flatten().unwrap_or(upright))
 }
 
 pub fn metrics(face: &Face) -> Metrics {
@@ -96,6 +103,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
     let attrs = unsafe { run.attributes() };
     let attrs = unsafe { attrs.cast_unchecked::<CFString, CTFont>() };
     let face = index(Face(attrs.get(key).unwrap()));
+
     let n = unsafe { run.glyph_count() } as usize;
     let mut ids = vec![0u16; n];
     let mut pos = vec![CGPoint::new(0.0, 0.0); n];
@@ -106,6 +114,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       run.positions(all, NonNull::new(pos.as_mut_ptr()).unwrap());
       run.string_indices(all, NonNull::new(idx.as_mut_ptr()).unwrap());
     }
+
     let at = |&u: &CFIndex| bytes.at(u as usize);
     glyphs.extend(ids.iter().zip(&pos).map(|(&id, p)| Glyph {
       face,
@@ -116,7 +125,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
     clusters.extend(idx.iter().map(at));
   }
 
-  Line { glyphs, clusters, width, ink: Ink::default(), epoch: 0 }
+  Line { glyphs, clusters, width, ink: Ink::default() }
 }
 
 fn ns_font(font: Retained<NSFont>) -> CFRetained<CTFont> {
@@ -210,12 +219,14 @@ fn draw_coverage(
   let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
   let info = CGImageAlphaInfo::NoneSkipLast.0;
   let ctx = unsafe { CGBitmapContextCreate(ptr, w, h, 8, w * 4, space.as_deref(), info) }?;
+
   let (bg, fg) = if raster.dark { (1.0, 0.0) } else { (0.0, 1.0) };
   CGContext::set_rgb_fill_color(Some(&ctx), bg, bg, bg, 1.0);
   CGContext::fill_rect(Some(&ctx), CGRect::new(CGPoint::ZERO, CGSize::new(w as _, h as _)));
   CGContext::set_rgb_fill_color(Some(&ctx), fg, fg, fg, 1.0);
   context_setup(&ctx, scale, true);
   unsafe { font.draw_glyphs(glyph, origin_ptr, 1, &ctx) };
+
   drop(ctx);
   let flip = if raster.dark { 255 } else { 0 };
   Some(rgba.as_chunks::<4>().0.iter().map(|p| p[1] ^ flip).collect())

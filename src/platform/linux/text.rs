@@ -18,13 +18,13 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use super::dl::{Lib, fns};
 use crate::text::edit::graphemes;
-use crate::text::{Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster};
+use crate::text::{Design, Font, Glyph, GlyphBox, Ink, Line, Metrics, Raster};
 
 // MARK: FFI
 
 type P = *mut c_void;
 
-fns!(Fc {
+fns!(#[expect(non_snake_case, reason = "Fontconfig's names")] Fc {
   fn FcInitLoadConfigAndFonts() -> P;
   fn FcPatternCreate() -> P;
   fn FcPatternDestroy(p: P);
@@ -52,8 +52,10 @@ const FC_MATCH_PATTERN: c_int = 0;
 const FC_RESULT_MATCH: c_int = 0;
 /// `FC_WEIGHT_REGULAR`, `_MEDIUM`, `_DEMIBOLD`, `_BOLD`, by [crate::text::Weight].
 const FC_WEIGHTS: [c_int; 4] = [80, 100, 180, 200];
+/// `FC_SLANT_ITALIC`.
+const FC_SLANT_ITALIC: c_int = 100;
 
-fns!(Ft {
+fns!(#[expect(non_snake_case, reason = "FreeType's names")] Ft {
   fn FT_Init_FreeType(lib: *mut P) -> c_int;
   fn FT_New_Face(lib: P, path: *const c_char, index: c_long, face: *mut *mut FtFaceRec) -> c_int;
   fn FT_Set_Char_Size(f: *mut FtFaceRec, w: c_long, h: c_long, x: c_uint, y: c_uint) -> c_int;
@@ -420,11 +422,19 @@ impl Cache {
 
     let s = sys();
     let fc = &s.fc;
-    let family = if font.mono { c"monospace" } else { c"sans-serif" };
+    let family = match font.design {
+      Design::Monospaced => c"monospace",
+      Design::Default => c"sans-serif",
+    };
+
     let (matched, set) = unsafe {
       let pat = (fc.FcPatternCreate)();
       (fc.FcPatternAddString)(pat, c"family".as_ptr(), family.as_ptr());
       (fc.FcPatternAddInteger)(pat, c"weight".as_ptr(), FC_WEIGHTS[font.weight as usize]);
+      if font.italic {
+        (fc.FcPatternAddInteger)(pat, c"slant".as_ptr(), FC_SLANT_ITALIC);
+      }
+
       (fc.FcConfigSubstitute)(s.config, pat, FC_MATCH_PATTERN);
       (fc.FcDefaultSubstitute)(pat);
       let mut res = 0;
@@ -621,7 +631,7 @@ impl PartialEq for Face {
 }
 
 /// The system UI font (fontconfig's `sans-serif`), or its monospaced one, at the size and
-/// weight.
+/// weight, upright or italic (the family's italic face, upright where it has none).
 pub fn face(font: Font) -> Face {
   let mut c = cache();
   let chain = c.chain(font);
@@ -691,11 +701,13 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       (hb.hb_buffer_add_utf8)(buf, s.as_ptr().cast(), s.len() as c_int, off, len);
       (hb.hb_buffer_guess_segment_properties)(buf);
       (hb.hb_shape)(font, buf, std::ptr::null(), 0);
+
       let mut n = 0;
       let infos = (hb.hb_buffer_get_glyph_infos)(buf, &mut n);
       let infos = std::slice::from_raw_parts(infos, n as usize);
       let pos = (hb.hb_buffer_get_glyph_positions)(buf, &mut n);
       let pos = std::slice::from_raw_parts(pos, n as usize);
+
       let mut space = 0;
       (hb.hb_font_get_nominal_glyph)(font, ' ' as u32, &mut space);
       for (g, p) in infos.iter().zip(pos) {
@@ -714,7 +726,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
     }
   }
 
-  Line { glyphs, clusters, width: pen, ink: Ink::default(), epoch: 0 }
+  Line { glyphs, clusters, width: pen, ink: Ink::default() }
 }
 
 // MARK: Glyph raster
@@ -961,7 +973,7 @@ mod tests {
   use std::cell::Cell;
 
   use super::*;
-  use crate::text::Font;
+  use crate::text::{Font, TextSystem};
 
   thread_local! {
     /// FreeType renders on this thread.
@@ -987,7 +999,7 @@ mod tests {
 
     // An emoji's colours take no tint: its box's render is kept too (CBDT, or COLR in its
     // palette's colours).
-    let mut ts = crate::text::TextSystem::new(2.0);
+    let mut ts = TextSystem::new(2.0);
     let g = ts.layout("😀\u{fe0f}", Font::ui(13.0)).glyphs[0];
     let f = ts.faces[g.face as usize].clone();
     if !f.file.color || color_glyph(&f, g.id) == Some(true) {
@@ -1007,7 +1019,7 @@ mod tests {
   /// renders each glyph it draws once, and none for a space.
   #[test]
   fn layout_renders_no_glyph() {
-    let mut ts = crate::text::TextSystem::new(2.0);
+    let mut ts = TextSystem::new(2.0);
     RENDERS.with(|n| n.set(0));
     let line = ts.layout("Wavy jq", Font::ui(13.0));
     assert!(line.ink.up > 8.0 && line.ink.down > 2.0, "{:?}", line.ink);
@@ -1051,6 +1063,7 @@ mod tests {
       (s.fc.FcPatternAddInteger)(pat, c"weight".as_ptr(), FC_WEIGHTS[0]);
       (s.fc.FcConfigSubstitute)(s.config, pat, FC_MATCH_PATTERN);
       (s.fc.FcDefaultSubstitute)(pat);
+
       let mut res = 0;
       let set = (s.fc.FcFontSort)(s.config, pat, 0, std::ptr::null_mut(), &mut res);
       (s.fc.FcPatternDestroy)(pat);
@@ -1157,7 +1170,7 @@ mod tests {
   /// such a font (CBDT emoji have no layers).
   #[test]
   fn colr_glyphs_draw_by_their_layers() {
-    let mut ts = crate::text::TextSystem::new(2.0);
+    let mut ts = TextSystem::new(2.0);
     // Asked for as emoji: a colour font, where there is one.
     let g = ts.layout("😀\u{fe0f}", Font::ui(13.0)).glyphs[0];
     let f = ts.faces[g.face as usize].clone();

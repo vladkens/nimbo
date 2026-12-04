@@ -4,7 +4,7 @@
 //! premultiplied (One, OneMinusSourceAlpha) into `BGRA8Unorm`, each channel rounded to 8 bits
 //! after every draw. Spans of one colour (a panel's inside) skip the per-pixel maths.
 
-use crate::scene::{Color, Quad, Segment, Sprite};
+use crate::scene::{Color, Quad, Rect, Segment, Sprite};
 
 /// A rect of whole pixels, half-open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -231,6 +231,15 @@ fn rounded_rect(c: (f32, f32), half: (f32, f32), r: f32) -> f32 {
   length(q.0.max(0.0), q.1.max(0.0)) + q.0.max(q.1).min(0.0) - r
 }
 
+/// How much of the pixel centred at `p` (points) the rect `r` with corners `radii` covers, at
+/// `scale` pixels a point: a drag's image cut to its element's corners.
+pub fn rounded_coverage(r: Rect, radii: [f32; 4], p: (f32, f32), scale: f32) -> f32 {
+  let half = (r.w * 0.5, r.h * 0.5);
+  let c = (p.0 - (r.x + half.0), p.1 - (r.y + half.1));
+  let rad = pick_radius(c, radii).min(half.0.min(half.1));
+  saturate(0.5 - rounded_rect(c, half, rad) * scale)
+}
+
 /// `quad_fs` at the point `p` (points).
 fn shade_quad(q: &Quad, p: (f32, f32), scale: f32, fill: [f32; 4], border: [f32; 4]) -> [f32; 4] {
   let half = (q.rect.w * 0.5, q.rect.h * 0.5);
@@ -321,6 +330,7 @@ pub fn quad(t: &mut Target, q: &Quad, clip: IRect, scale: f32) {
   let (cx, cy) = (q.rect.x + half.0, q.rect.y + half.1);
   let radii = q.radii.map(|v| v.min(half.0.min(half.1)));
   let border_w = q.borders.iter().fold(0.0f32, |a, &v| a.max(v));
+
   // Deeper than this inside, a pixel gets the fill (full coverage, inside the inner edge, past
   // the blur); farther than this outside, nothing.
   let inside = border_w + q.blur + 0.5 * px + px / 64.0;
@@ -445,6 +455,7 @@ pub fn line(t: &mut Target, s: &Segment, clip: IRect, scale: f32) {
   let ext = s.width.max(1.0 / scale) * 0.5 + 1.0 / scale;
   let (mx, my) = ((s.a.x + s.b.x) * 0.5, (s.a.y + s.b.y) * 0.5);
   let hl = len * 0.5 + ext;
+
   for y in r.y0..r.y1 {
     let dy = centre(y, scale) - my;
     let u = band(dir.0, dy * dir.1, hl);
@@ -453,6 +464,7 @@ pub fn line(t: &mut Target, s: &Segment, clip: IRect, scale: f32) {
     if lo > hi {
       continue;
     }
+
     // Outside the quad the coverage is zero, so a pixel more on each side changes nothing.
     let x0 = (((mx + lo) * scale - 0.5).floor() as i32 - 1).max(r.x0);
     let x1 = (((mx + hi) * scale - 0.5).ceil() as i32 + 2).min(r.x1);
@@ -548,7 +560,9 @@ fn fetch(tex: Tex, x: usize, y: usize) -> [f32; 4] {
   [p[2], p[1], p[0], p[3]].map(|v| v as f32 * (1.0 / 255.0))
 }
 
-/// Bilinear filtering in pixel coordinates, clamped to the edge, as the `linear` sampler.
+/// Bilinear filtering in pixel coordinates, clamped to the edge, as the `linear` sampler. In
+/// every image loop that calls it: called per pixel, it is the loop.
+#[inline(always)]
 fn sample(tex: Tex, u: f32, v: f32) -> [f32; 4] {
   let (u, v) = (u - 0.5, v - 0.5);
   let (fu, fv) = (u.floor(), v.floor());
@@ -686,7 +700,7 @@ mod tests {
   fn plain_quad_covers_its_pixels() {
     let mut px = vec![0xff00_0000u32; 16];
     let mut t = Target { px: &mut px, stride: 4, y0: 0 };
-    let q = Quad::new(crate::scene::Rect::new(1.0, 1.0, 2.0, 2.0), [1.0; 4]);
+    let q = Quad::new(Rect::new(1.0, 1.0, 2.0, 2.0), [1.0; 4]);
     quad(&mut t, &q, IRect::new(0, 0, 4, 4), 1.0);
     let lit: Vec<_> = px.iter().map(|&p| p == 0xffff_ffff).collect();
     let want = [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0].map(|v| v == 1);
