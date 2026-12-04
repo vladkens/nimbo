@@ -95,18 +95,18 @@ struct Edit {
 }
 
 impl Ui<'_> {
-  /// A date picker `id` over `date` within `range` ([Date::bounds]), in the environment's
-  /// [DateFormat]. A press on it focuses it, as a text field's does. While it has focus one of its
-  /// segments is selected (the first as focus comes in; a press on a segment selects it): Left and
-  /// Right move the selection, Up and Down step its number (the day and the month round within the
-  /// month and the year, the year on), and digits typed set it, moving on once no other digit fits
-  /// (`4` in a day, `12` or `01` in a month, four in a year), as does a mark (`.`, `/`) unless they
-  /// just did; Backspace takes the last digit typed back. A year of one or two digits is in this
-  /// century as the segment is left. A click on [DatePickerBehavior::increment] or
-  /// [DatePickerBehavior::decrement] steps the selected segment. The date stays real (the day
-  /// within its month) and in `range`, a date outside it brought in; `changed` when it moved.
-  /// A date the app sets, or the picker disabled, ends what was typed. Assistive technology reads
-  /// it as a text field with the date in the format, and sets it so.
+  /// A date picker `id` over `date` within `range` (an open end at [Date::MIN] or [Date::MAX]),
+  /// in the environment's [DateFormat]. A press on it focuses it, as a text field's does. While it
+  /// has focus one of its segments is selected (the first as focus comes in; a press on a segment
+  /// selects it): Left and Right move the selection, Up and Down step its number (the day and the
+  /// month round within the month and the year, the year on), and digits typed set it, moving on
+  /// once no other digit fits (`4` in a day, `12` or `01` in a month, four in a year), as does a
+  /// mark (`.`, `/`) unless they just did; Backspace takes the last digit typed back. A year of one
+  /// or two digits is in this century as the segment is left. A click on
+  /// [DatePickerBehavior::increment] or [DatePickerBehavior::decrement] steps the selected segment.
+  /// The date stays real (the day within its month) and in `range`, a date outside it brought in;
+  /// `changed` when it moved. A date the app sets, or the picker disabled, ends what was typed.
+  /// Assistive technology reads it as a text field with the date in the format, and sets it so.
   pub fn date_picker_behavior(
     &mut self,
     id: Id,

@@ -77,8 +77,9 @@ impl Ui<'_> {
   /// Text the user can select and copy in `style`, as SwiftUI's `.textSelection(.enabled)` on a
   /// `Text`, selected in the theme's field colour ([crate::ui::Theme::field]): an I-beam over it,
   /// focus without a ring for the keys, its selection dimmed when the focus goes; its id from
-  /// [Ui::id] or [Ui::key], else its place. A `&str` or an [AttributedString] (`&code`), whose
-  /// characters it copies. [Ui::disabled] makes it plain text, dimmed as a disabled label.
+  /// [Ui::id] or [Ui::key], else its place. A `&str` or an
+  /// [AttributedString](crate::ui::AttributedString) (`&code`), whose characters it copies.
+  /// [Ui::disabled] makes it plain text, dimmed as a disabled label.
   pub fn selectable_text<'s>(
     &mut self,
     text: impl Into<Selectable<'s>>,
