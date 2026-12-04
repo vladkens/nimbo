@@ -98,20 +98,20 @@ little memory and one process, and takes the Sublime Text way: a small UI drawn 
 the system's window, input and text. How it was built, by agents in a month:
 [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
 
-The same counter in each, on macOS:
+The same counter in each, built and run on macOS:
 
-| | Crates | Build, s | Binary, MB | First frame, ms | Memory, MB |
+| | Crates macOS / Win / Linux | Build, s | Binary, MB | First frame, ms | Memory, MB |
 |---|---:|---:|---:|---:|---:|
-| **nimbo** | **15** | **11** | **1.8** | **157** | **18** |
-| iced | 149 | 26 | 8.2 | 183 | 51 |
-| Tauri | 203 | 34 | 6.7 | 484 | 56 |
-| egui | 176 | 39 | 11.3 | 222 | 61 |
-| Xilem | 220 | 41 | 10.2 | 236 | 231 |
-| Slint | 246 | 50 | 11.3 | 345 | 30 |
-| GPUI | 268 | 61 | 7.8 | – | 61 |
-| GPUI Kit | 387 | 111 | 16.2 | 186 | 46 |
+| **nimbo** | **15 / 3 / 1** | **11** | **1.8** | **157** | **18** |
+| iced | 149 / 153 / 229 | 26 | 8.2 | 183 | 51 |
+| Tauri | 203 / 208 / 236 | 34 | 6.7 | 484 | 56 |
+| egui | 176 / 174 / 274 | 39 | 11.3 | 222 | 61 |
+| Xilem | 220 / 226 / 316 | 41 | 10.2 | 236 | 231 |
+| Slint | 246 / 239 / 334 | 50 | 11.3 | 345 | 30 |
+| GPUI | 268 / 251 / 310 | 61 | 7.8 | – | 61 |
+| GPUI Kit | 387 / 362 / 499 | 111 | 16.2 | 186 | 46 |
 
-Windows and Linux, versions, the method, features and OS integration, Qt and SwiftUI:
+Versions, the method, features and OS integration, Qt and SwiftUI:
 [docs/compare.md](docs/compare.md).
 
 ## 🤝 Contributing
