@@ -4,10 +4,11 @@
 //! block by group (layout, text, controls, form, list, containers, presentation, modifiers) and a
 //! page for the one chosen, with the SwiftUI line, the nimbo line and the block live in its
 //! variants (enabled and disabled, small and large where it has sizes), in the system's light or
-//! dark; in a window, the menu bar the menu bar block counts. The same table makes `docs/api.md`
-//! and its pictures (`make api-shots`), each shot staged as a person would ([stage]). After the
-//! table, a Canvas page draws into the frame (shapes, text in fonts and scripts) and shows the
-//! raw pointer and keys.
+//! dark; in a window, the menu bar the menu bar block counts and the system's sleep, lock, network
+//! and displays, which their blocks list. The same table makes `docs/api.md` and its pictures
+//! (`make api-shots`), each shot staged as a person would ([stage]). After the table, a Canvas
+//! page draws into the frame (shapes, text in fonts and scripts) and shows the raw pointer and
+//! keys.
 //!
 //! `cargo run --release --example gallery [-- <block>] [--shot <file.png>]`: with a block's slug
 //! the window is that block's variants alone, as high as they are; `--page <block>` opens the
