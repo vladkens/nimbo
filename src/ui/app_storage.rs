@@ -99,7 +99,7 @@ mod tests {
   fn another_window_redraws() {
     let (mut one, mut two) = (window(None), window(None));
     let dir = std::env::temp_dir().join(format!("nimbo-app-storage-{}", std::process::id()));
-    let mut apart = window(Some(UserDefaults::open(dir.join("settings.json"))));
+    let mut apart = window(Some(UserDefaults::open(dir.join("defaults.json"))));
     assert!(one.click_id(Id::of("b")));
     assert!(two.needs_frame());
     assert!(!apart.needs_frame());

@@ -51,7 +51,7 @@ use crate::{
 /// the hook runs once the loop has stopped, then `app` returns, as it does at Linux's session end
 /// and on SIGTERM.
 pub fn app(info: AppInfo, start: impl FnOnce(&mut Main)) {
-  defaults::start(paths::config_dir(info.id).join("settings.json"));
+  defaults::start(paths::config_dir(info.id).join("defaults.json"));
   running(|| {
     // What the command line opens, kept for [Main::on_open].
     opened_with(&mut Main::here(), open::args(std::env::args_os()));
