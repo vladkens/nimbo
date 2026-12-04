@@ -275,7 +275,7 @@ mod tests {
   use crate::keys::CMD;
   use crate::ui::layout::Elide;
   use crate::ui::{Id, Kind, Style, Ui, px};
-  use crate::{App, Harness, Modifiers, Size};
+  use crate::{App, Harness, Size};
 
   const RED: Color = [1.0, 0.0, 0.0, 1.0];
   const BLUE: Color = [0.0, 0.0, 1.0, 1.0];
@@ -465,7 +465,7 @@ mod tests {
     let x =
       r.x + h.measure("Hello ", style.font) + h.measure("WWWW", style.font.weight(Weight::Bold))
         - 3.0;
-    h.press_with(x, r.y + r.h / 2.0, 2, Modifiers::empty());
+    h.clicks(2).press(x, r.y + r.h / 2.0);
     h.release(x, r.y + r.h / 2.0);
     h.frame();
     assert_eq!(h.selection(Id::of("t")), Some((6, 10)));

@@ -6,9 +6,10 @@
 //! as of 2026-10), and files dragged onto a window, GTK 3's drag destination on its area.
 //!
 //! A panel is a portal request: its `Response` signal, subscribed before the call, brings the
-//! URIs picked to the window as [Event::FileDialog]; without a portal the answer is none at
-//! once. A drag's files come from GTK only on request (`text/uri-list`): asked on its first
-//! motion, they come with each [Event::DragOver] after it and with the [Event::Drop].
+//! URIs picked to the window as [Event::FileDialog], kept until the window is free; without a
+//! portal the answer is none at once. A drag's files come from GTK only on request
+//! (`text/uri-list`): asked on its first motion, they come with each [Event::DragOver] after it and
+//! with the [Event::Drop].
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_ulong};
@@ -18,7 +19,7 @@ use std::ptr::{null, null_mut};
 
 use super::super::file_path;
 use super::dbus::{self, Gv, V};
-use super::{FALSE, Fp, P, S, TRUE, connect_id, display, gtk, lib, point, with_data};
+use super::{FALSE, Fp, P, S, TRUE, connect_id, display, gtk, lib, point, window_busy, with_data};
 use crate::file_dialog::FileDialogKind;
 use crate::scene::Point;
 use crate::{Event, FileDialog};
@@ -139,7 +140,7 @@ fn parent(window: P) -> String {
 }
 
 /// A request's `Response(u code, a{sv} results)`: for a panel of ours, the files of its `uris`
-/// on success (code 0) to its window.
+/// on success (code 0) to its window ([on_answer]).
 unsafe extern "C" fn on_response(_: P, _: S, path: S, _: S, _: S, args: P, _: P) {
   let path = dbus::text(path);
   let id = OPEN.with_borrow_mut(|o| Some(o.remove(o.iter().position(|r| r.1 == path)?).0));
@@ -147,7 +148,25 @@ unsafe extern "C" fn on_response(_: P, _: S, path: S, _: S, _: S, args: P, _: P)
   let args = Gv::borrowed(args);
   let uris = (args.child(0).u32() == 0).then(|| args.child(1).get("uris")).flatten();
   let paths = uris.map(|u| (0..u.len()).filter_map(|i| file_path(&u.child(i).str())).collect());
-  with_data(id as usize as P, false, |w| w.send(Event::FileDialog(paths.unwrap_or_default())));
+  let answer: Box<Answer> = Box::new((id, paths.unwrap_or_default()));
+  unsafe { on_answer(Box::into_raw(answer).cast()) };
+}
+
+/// A panel's answer: its window and the files picked.
+type Answer = (u64, Vec<PathBuf>);
+
+/// Sends answer `data` (a boxed [Answer], ours) to its window; while the window is in use up the
+/// stack (a nested loop), it waits for it.
+unsafe extern "C" fn on_answer(data: P) -> c_int {
+  let id = unsafe { &*data.cast::<Answer>() }.0;
+  if window_busy(id) {
+    unsafe { (gtk().g_timeout_add)(10, on_answer as Fp, data) };
+    return FALSE;
+  }
+
+  let (id, paths) = *unsafe { Box::from_raw(data.cast::<Answer>()) };
+  with_data(id as usize as P, false, |w| w.send(Event::FileDialog(paths)));
+  FALSE
 }
 
 // MARK: Drops

@@ -49,3 +49,7 @@ Two paths that should agree, the layout's measure and the paint, drifted apart: 
 ## Each part scans the whole
 
 A loop over the parts of a thing that scans the whole thing for each is quadratic, and a test's few parts don't show it (#123): styled text found each run's extent by walking every glyph of its line, so a line of 8,000 characters in alternating colours took 750 ms a frame against 1 ms in one colour. Find all the parts' answers in one pass over the whole, and time it at a size a real app reaches (a minified file, a long log line).
+
+## The window's own menu takes its focus
+
+A grab the toolkit takes for a window's own menu can read as the window losing the keys. GTK's context menu grabs the seat: X11's FocusOut of the grab and Wayland's keyboard leave for the popup turned the window's `is-active` off, so a tray window closed under the menu it had just opened, and every window's app got `Focus(false)` for its own menu, which AppKit and Win32 never send (the final review before 0.1.0). Check what a window's own menus, popups and panels do to its focus on each platform, and that a window that really lost it while one was up still hears it.
