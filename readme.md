@@ -115,6 +115,8 @@ The same counter (a label and two buttons) in each, default features, a clean re
 Crates are the packages in `cargo tree` besides the app, the toolkit's own included. Built one
 after another on an Apple M5, rustc 1.100, no compiler cache, 2026-12-04.
 
+Widgets, text and what each does with the OS, side by side: [docs/compare.md](docs/compare.md).
+
 ## 🤝 Contributing
 
 Pull requests are welcome, including ones made with agents: point yours at [agents.md](agents.md).
