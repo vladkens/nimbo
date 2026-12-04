@@ -104,8 +104,10 @@ struct Hooks {
   change: Option<OnChange>,
   changes: Option<VecDeque<Change>>,
   badge: Option<u32>,
-  /// The alerts with no window asked for ([Main::alert]), until the loop shows them.
+  /// The alerts with no window asked for ([Main::alert]), until the loop shows them, and whether
+  /// one shows now.
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
+  alert_up: bool,
   chosen: Option<OnChosen>,
   picked: Option<VecDeque<usize>>,
   /// [Main::on_quit_request]'s hook, and where a quit asked of it is.
@@ -334,9 +336,29 @@ fn redraw(ids: Vec<u64>) {
 /// Shows the first alert with no window waiting ([Main::alert]): from the loop's own work, outside
 /// any callback's borrow, as AppKit's and Windows' alerts run a modal loop until they close.
 fn show_alert() {
-  if let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) {
-    imp::alert(alert, done);
+  show_alerts(imp::alert);
+}
+
+/// The platform's alert with no window ([show_alert]), a fake in tests.
+type AlertFn = fn(Alert<usize>, OnAlert);
+
+/// The next alert waiting, once the one up is answered: a modal one's loop runs posted work, the
+/// next one's showing too, and Linux's answers after it returns.
+fn show_alerts(show: AlertFn) {
+  if hooks(|h| h.alert_up) {
+    return;
   }
+
+  let Some((alert, done)) = hooks(|h| h.alerts.pop_front()) else { return };
+  hooks(|h| h.alert_up = true);
+  show(
+    alert,
+    Box::new(move |button, suppressed| {
+      hooks(|h| h.alert_up = false);
+      done(button, suppressed);
+      show_alerts(show);
+    }),
+  );
 }
 
 /// Where a quit asked of the hook ([Main::on_quit_request]) is.
@@ -964,8 +986,8 @@ impl<A: App + 'static> Window<A> {
 }
 
 /// Hands work to the main thread from any thread: `Clone`, `Send` and `Sync`. It runs from the
-/// loop also while a menu is open or a window resizes (macOS: the main dispatch queue, in every
-/// run-loop mode; Windows: a message to the app's hidden window; Linux: a GLib source). Work
+/// loop also while a menu is open, an alert waits or a window resizes (macOS: a run-loop source
+/// in every mode; Windows: a message to the app's hidden window; Linux: a GLib source). Work
 /// posted after the loop ended is dropped unrun.
 #[derive(Clone, Debug)]
 pub struct Proxy(pub(crate) ());
@@ -1187,6 +1209,49 @@ mod tests {
       d
     };
     POSTED.take().into_iter().map(run).collect()
+  }
+
+  /// A fake modal alert: its loop runs the next alert's posted showing, then it is answered.
+  fn modal(a: Alert<usize>, done: OnAlert) {
+    seen(format!("show {}", a.title));
+    show_alerts(modal);
+    done(Some(0), false);
+  }
+
+  thread_local! {
+    static LATER: RefCell<Option<OnAlert>> = RefCell::default();
+  }
+
+  /// A fake alert answered after it returns, as Linux's: the answer waits in [LATER].
+  fn modeless(a: Alert<usize>, done: OnAlert) {
+    seen(format!("show {}", a.title));
+    LATER.set(Some(done));
+  }
+
+  fn ask(titles: &[&'static str]) {
+    for &t in titles {
+      let done: OnAlert = Box::new(move |_, _| seen(format!("done {t}")));
+      hooks(|h| h.alerts.push_back((Alert::new(t), done)));
+    }
+  }
+
+  /// Alerts with no window show one at a time, in order, though an alert's modal loop runs the
+  /// next one's showing, or it returns before its answer: each is answered before the next shows.
+  #[test]
+  fn alerts_show_one_at_a_time() {
+    ask(&["a", "b"]);
+    show_alerts(modal);
+    assert_eq!(SEEN.take(), ["show a", "done a", "show b", "done b"]);
+
+    ask(&["c", "d"]);
+    show_alerts(modeless);
+    show_alerts(modeless);
+    assert_eq!(SEEN.take(), ["show c"]);
+    LATER.take().unwrap()(None, false);
+    assert_eq!(SEEN.take(), ["done c", "show d"]);
+    LATER.take().unwrap()(None, false);
+    assert_eq!(SEEN.take(), ["done d"]);
+    assert!(!hooks(|h| h.alert_up));
   }
 
   fn two_windows() {
