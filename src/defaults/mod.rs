@@ -519,33 +519,20 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
 }
 
 /// The values to write over the file at `path` that read as no store (`e`): it is moved aside
-/// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, by a link that never replaces
-/// one kept before (a rename where the file system has no links), so none is lost. If another
-/// writer put its store there meanwhile, the link took that one: its values go on.
+/// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, so one kept before stays.
+/// Another writer may have moved it first: then its store goes on.
 fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, Value>> {
-  for n in 0.. {
-    let to = match n {
+  let to = (0..)
+    .map(|n| match n {
       0 => path.with_file_name(format!("{name}.unreadable")),
       n => path.with_file_name(format!("{name}.unreadable.{n}")),
-    };
-
-    match std::fs::hard_link(path, &to) {
-      Ok(()) => {}
-      Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-      // Another writer moved it aside first.
-      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
-      // No links on this file system (FAT, some network mounts): a rename to the free name.
-      Err(_) => std::fs::rename(path, &to)?,
-    }
-
-    _ = std::fs::remove_file(path);
-    if let Ok(values) = read(&to) {
-      _ = std::fs::remove_file(&to);
-      return Ok(values);
-    }
-
-    eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display());
-    break;
+    })
+    .find(|p| !p.exists())
+    .unwrap_or_default();
+  match std::fs::rename(path, &to) {
+    Ok(()) => eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display()),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
+    Err(e) => return Err(e),
   }
 
   Ok(BTreeMap::new())
