@@ -495,9 +495,21 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
   let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
   let mut values = match read(path) {
     Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-      let aside = path.with_file_name(format!("{name}.unreadable"));
-      std::fs::rename(path, &aside)?;
-      eprintln!("settings: {}: {e}; moved to {}", path.display(), aside.display());
+      // A name of its own, so one kept aside before stays; another writer may have moved it.
+      let aside = (0..)
+        .map(|n| match n {
+          0 => format!("{name}.unreadable"),
+          n => format!("{name}.unreadable.{n}"),
+        })
+        .map(|n| path.with_file_name(n))
+        .find(|p| !p.exists())
+        .unwrap_or_default();
+      match std::fs::rename(path, &aside) {
+        Ok(()) => eprintln!("settings: {}: {e}; moved to {}", path.display(), aside.display()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+      }
+
       BTreeMap::new()
     }
     read => read?,
@@ -640,6 +652,12 @@ mod tests {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\n  \"on\": true\n}\n");
     let aside = dir.join("defaults.json.unreadable");
     assert_eq!(std::fs::read_to_string(aside).unwrap(), theirs);
+
+    std::fs::write(&path, "{").unwrap();
+    d.set(&ON, false);
+    d.flush().unwrap();
+    let again = dir.join("defaults.json.unreadable.1");
+    assert_eq!(std::fs::read_to_string(again).unwrap(), "{", "the first one kept");
     _ = std::fs::remove_dir_all(&dir);
   }
 
