@@ -1,5 +1,7 @@
 # Paste on Hyprland and Sway
 
+Done: 2026-12-02
+
 Goal: `paste::text` pastes on Wayland compositors whose portals have no RemoteDesktop (Hyprland, Sway and the other wlroots ones), and tells where the user types there (#125). wavo-app logs `Ctrl+V was not sent: CreateSession: … No such interface "org.freedesktop.portal.RemoteDesktop"` for every dictation on Hyprland today.
 
 Today (main at aa73ed0): Wayland keys only through the RemoteDesktop portal (`remote.rs`); the clipboard through the portal's, else XWayland's CLIPBOARD, which Hyprland and Sway don't hand to their Wayland apps (the offer is `UNREACHED`); `focus::current()` is `None` on Wayland.
@@ -19,3 +21,7 @@ Today (main at aa73ed0): Wayland keys only through the RemoteDesktop portal (`re
 
 - `make check`, `make test`.
 - Headless Sway with the tray example and a GTK 3 entry, Wayland and XWayland; wavo-app built against the branch on Hyprland.
+
+## Result
+
+Merged as #126 (keys through the virtual keyboard, the clipboard through data control) and #127 (the focus from the foreign toplevel list). On Hyprland and Sway `paste::text` pastes without the RemoteDesktop portal and `focus::current()` names the window in focus; checked in headless Sway. Not run here: Hyprland itself, a moved focus and a look from another thread, left to wavo-app on the developer's Hyprland.
