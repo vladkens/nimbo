@@ -285,12 +285,13 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   SHELL.take();
 }
 
-/// Ends the loop after the event in progress (`stop:` takes effect after the next event: one
-/// that does nothing is posted).
+/// An overlay is a non-activating panel: showing it never takes the keys from the key window.
 pub fn overlay_takes_focus() -> bool {
   false
 }
 
+/// Ends the loop after the event in progress (`stop:` takes effect after the next event: one
+/// that does nothing is posted).
 pub fn quit() {
   if shell(|s| s.held) {
     return defer(terminate);

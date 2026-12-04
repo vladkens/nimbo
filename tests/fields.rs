@@ -359,10 +359,10 @@ fn the_mouse_selects() {
   // A double click selects the word under it, a triple click the line.
   let w = h.rect(text_of(NAME)).unwrap().w;
   let mid = t.x + w / 2.0;
-  h.press_with(mid, y, 2, NONE);
+  h.clicks(2).press(mid, y);
   h.release(mid, y);
   assert_eq!(selected(h, name), "beta");
-  h.press_with(mid, y, 3, NONE);
+  h.clicks(3).press(mid, y);
   h.release(mid, y);
   assert_eq!(selected(h, name), "alpha beta gamma");
 
@@ -384,7 +384,7 @@ fn the_mouse_selects() {
 
   // Shift-click extends from the anchor.
   h.click(t.x + 1.0, y);
-  h.press_with(mid, y, 1, Modifiers::SHIFT);
+  h.modifiers(Modifiers::SHIFT).press(mid, y);
   h.release(mid, y);
   let s = sel(h, NAME);
   assert!(s.0 == 0 && (6..=11).contains(&s.1), "{s:?}");
@@ -536,7 +536,7 @@ fn placeholder_disabled_and_selectable() {
   // Selectable text: a word by a double click, copied; typing changes nothing.
   let about = Id::of(ABOUT);
   let r = h.rect(about).unwrap();
-  h.press_with(r.x + 20.0, r.y + 8.0, 2, NONE);
+  h.clicks(2).press(r.x + 20.0, r.y + 8.0);
   h.release(r.x + 20.0, r.y + 8.0);
   assert_eq!(h.focus_id(), Some(about));
   assert_eq!(selected(h, about), "Selectable");

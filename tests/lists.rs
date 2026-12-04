@@ -307,7 +307,7 @@ fn offset(h: &H, id: Id) -> f32 {
 fn click_with(h: &mut H, id: Id, mods: Modifiers) {
   let (x, y) = mid(h.rect(id).unwrap());
   h.move_to(x, y);
-  h.press_with(x, y, 1, mods);
+  h.modifiers(mods).press(x, y);
   h.release(x, y);
 }
 

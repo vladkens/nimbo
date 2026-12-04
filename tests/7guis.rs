@@ -536,7 +536,7 @@ fn cell(r: usize, c: usize) -> Id {
 /// Double-clicks a cell, which opens its field.
 fn edit(h: &mut H, r: usize, c: usize) {
   let (x, y) = mid(h.rect(cell(r, c)).unwrap());
-  h.press_with(x, y, 2, Modifiers::default());
+  h.clicks(2).press(x, y);
   h.release(x, y);
   h.frame();
 }

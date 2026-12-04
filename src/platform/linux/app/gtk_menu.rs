@@ -12,6 +12,13 @@
 //! window is free. A request while a menu is up replaces it, the old one answered `None`. GTK 3
 //! menus have no destructive style: such an item shows plain; a header is a disabled item.
 //!
+//! The menu's grab takes the keys from its window (X11's FocusOut of the grab, Wayland's
+//! keyboard leave for the popup), which GTK takes for the window losing them. AppKit's and
+//! Win32's menus leave their window key, so here the window keeps them while its menu is up
+//! ([is_up]): a tray window stays open ([super::super::panel]) and the app gets no
+//! [Event::Focus] pair ([super::super::input]). Once the menu went and the focus came back
+//! from the server, a window still not active loses the keys then ([on_settled]).
+//!
 //! An item's icon: `GtkImageMenuItem` is deprecated, so a menu with icons puts a box in each
 //! item, a drawing area before the label (empty where the item has none, lining the labels up),
 //! which draws the icon's coverage in the colour its style has now: the label's, white on
@@ -24,7 +31,9 @@ use std::sync::OnceLock;
 
 use super::super::dl::fns;
 use super::super::keys::keysym;
-use super::super::{FALSE, Fp, P, S, TRUE, connect_id, gtk, lib, slot, window_busy, with_data};
+use super::super::{
+  FALSE, Fp, P, S, TRUE, connect_id, gtk, lib, panel, slot, window_busy, with_data,
+};
 use super::bar;
 use crate::app::Event;
 use crate::keys::Shortcut;
@@ -74,6 +83,7 @@ fns!(Menus {
   fn gtk_accel_label_set_accel(label: P, key: c_uint, mods: c_uint);
   fn gdk_keyval_from_name(name: S) -> c_uint;
   fn g_object_ref_sink(obj: P) -> P;
+  fn gdk_display_sync(display: P);
 });
 
 fn menus() -> &'static Menus {
@@ -98,6 +108,15 @@ struct Up {
 thread_local! {
   static UP: RefCell<Vec<Up>> = const { RefCell::new(Vec::new()) };
   static NEXT: Cell<u64> = const { Cell::new(0) };
+  /// The windows with a menu of theirs up, an entry a menu, from its request until the focus
+  /// settled after it ([on_settled]).
+  static OWN: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Window `win` has a context menu of its own up, or one gone whose focus hasn't settled: the
+/// keys it lost went to its menu.
+pub fn is_up(win: u64) -> bool {
+  OWN.with_borrow(|o| o.contains(&win))
 }
 
 /// Window `win` (its area `area`) asks for `menu` on `on` at `at` (in GTK's units), after the
@@ -119,6 +138,9 @@ pub fn ask(win: u64, area: P, press: P, on: Id, at: Point, menu: &Menu<usize>) {
   let at = [at.x.round() as c_int, at.y.round() as c_int, 1, 1];
   let up = Up { n, win, on, chosen: None, menu: m, press, at, icons };
   UP.with_borrow_mut(|u| u.push(up));
+
+  // Its window keeps the keys from now: the grab comes with the popup.
+  OWN.with_borrow_mut(|o| o.push(win));
   unsafe { (gtk().g_idle_add)(on_ask as Fp, n as usize as P) };
 }
 
@@ -323,10 +345,34 @@ unsafe extern "C" fn on_done(data: P) -> c_int {
   let up = UP.with_borrow_mut(|u| Some(u.remove(u.iter().position(|u| u.n == n)?)));
   let Some(up) = up else { return FALSE };
   with_data(win as usize as P, false, |w| w.send(Event::Menu { on: up.on, item: up.chosen }));
-  let g = gtk();
+  let (g, f) = (gtk(), menus());
+  // The grab ended as the menu went: a round trip brings in the focus the server gave back,
+  // which GDK dispatches before an idle runs.
   unsafe {
     (g.gtk_widget_destroy)(up.menu);
     (g.g_object_unref)(up.menu);
+    (f.gdk_display_sync)((g.gdk_display_get_default)());
+    (g.g_idle_add)(on_settled as Fp, win as usize as P);
+  }
+
+  FALSE
+}
+
+/// A menu of window `data`'s went and the focus came back: with no other menu of its up, the
+/// window, not active now, loses the keys it kept ([super::super::input]); a tray
+/// window closes. While the window is in use up the stack, this waits for it.
+unsafe extern "C" fn on_settled(data: P) -> c_int {
+  let win = data as usize as u64;
+  if window_busy(win) {
+    unsafe { (gtk().g_timeout_add)(10, on_settled as Fp, data) };
+    return FALSE;
+  }
+
+  OWN.with_borrow_mut(|o| o.iter().position(|&w| w == win).map(|i| o.remove(i)));
+  if !is_up(win) {
+    let active = slot(win, |s| unsafe { (gtk().gtk_window_is_active)(s.window) } != 0);
+    with_data(data, (), |w| w.menu_gone(active == Some(true)));
+    panel::inactive(win);
   }
 
   FALSE

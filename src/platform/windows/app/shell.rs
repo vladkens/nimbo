@@ -149,11 +149,13 @@ fn make_host(name: &str) -> HWND {
   hwnd
 }
 
-/// Ends the loop after the message in progress; the windows close after it.
+/// An overlay is a popup shown without activation: it never takes the focus from the active
+/// window.
 pub fn overlay_takes_focus() -> bool {
   false
 }
 
+/// Ends the loop after the message in progress; the windows close after it.
 pub fn quit() {
   unblock();
   let looping = shell(|s| !std::mem::replace(&mut s.quitting, true) && s.looping);

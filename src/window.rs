@@ -276,7 +276,8 @@ impl Config {
   /// size; it never activates the app or takes the keys, the mouse goes through it, it shows on
   /// every Space and over full-screen apps. [Window::front] shows it at `anchor` on the screen with
   /// the pointer (again at each call), [Window::hide] hides it. Size it to the widest the app
-  /// draws, as it draws its own shape and shadow inside.
+  /// draws, as it draws its own shape and shadow inside. A window is an overlay or a tray window
+  /// ([Config::tray_window]), not both: the later call wins.
   ///
   /// Per OS: macOS a borderless non-activating `NSPanel` at the status bar level. Windows a
   /// layered, click-through, topmost tool window with no activation, shown on the current
@@ -286,7 +287,7 @@ impl Config {
   /// the compositor picks; without it (GNOME) a borderless toplevel that the compositor places
   /// and may focus and stack as any window.
   pub const fn overlay(self, anchor: Anchor) -> Self {
-    Self { overlay: Some(anchor), resizable: false, ..self }
+    Self { overlay: Some(anchor), tray: None, resizable: false, ..self }
   }
 
   /// A window at a tray icon, as SwiftUI's `MenuBarExtra` with `.window` style: at `icon`, the
@@ -294,8 +295,9 @@ impl Config {
   /// taskbar's; no title bar, fixed, over the other windows, out of the Dock and the taskbar. It
   /// takes the keys as it shows and closes as it loses them, as a menu does, the app keeping what
   /// it shows. Wayland places no window: it opens on XWayland, else where the compositor puts it.
+  /// It replaces an overlay ([Config::overlay]) asked before: the later call wins.
   pub const fn tray_window(self, icon: Rect) -> Self {
-    Self { tray: Some(icon), resizable: false, ..self }
+    Self { tray: Some(icon), overlay: None, resizable: false, ..self }
   }
 }
 
@@ -447,6 +449,16 @@ mod tests {
     let cfg = Config::new("", 400.0, 300.0);
     assert_eq!(cfg.max(), None);
     assert_eq!(cfg.max_size(800.0, 200.0).max(), Some(Size::new(800.0, 300.0)));
+  }
+
+  /// A window is an overlay or a tray window, the later call winning, the same on every OS.
+  #[test]
+  fn an_overlay_and_a_tray_window_exclude_each_other() {
+    let (cfg, icon) = (|| Config::new("", 200.0, 100.0), Rect::new(10.0, 0.0, 24.0, 24.0));
+    let tray = cfg().overlay(Anchor::Center).tray_window(icon);
+    assert_eq!((tray.overlay, tray.tray), (None, Some(icon)));
+    let overlay = cfg().tray_window(icon).overlay(Anchor::Center);
+    assert_eq!((overlay.overlay, overlay.tray), (Some(Anchor::Center), None));
   }
 
   /// A title asked again, from the view or from outside, is nothing new; the rest always are.
