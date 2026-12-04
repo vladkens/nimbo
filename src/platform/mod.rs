@@ -229,9 +229,10 @@
 //!   `attach_console()` ([crate::attach_console]), in `app/`.
 //! - Linux only, `startup_complete(token: &str)`: the launcher's busy cursor stops for a launch
 //!   whose command ([crate::Main::serve]) brought no window forward.
-//! - macOS only, `pub mod permissions` ([crate::permissions]): `accessibility(prompt: bool) ->
-//!   bool`, `secure_input() -> bool`, `microphone() -> Access`, `request_microphone(Box<dyn
-//!   FnOnce(bool) + Send>)`.
+//! - `pub mod permissions` ([crate::permissions]), macOS's own, Windows and Linux sharing
+//!   `permissions.rs`, where nothing asks: `accessibility(prompt: bool) -> bool`, `secure_input()
+//!   -> bool`, `microphone() -> Access`, `request_microphone(Box<dyn FnOnce(bool) + Send>)`,
+//!   `system_audio() -> Access`, `request_system_audio(Box<dyn FnOnce(bool) + Send>)`.
 //! - `pub mod keychain` ([crate::keychain]), from any thread, each call waiting for the OS and the
 //!   prompt it shows, never a loop of the app's: `set(service, account, secret: &[u8]) ->
 //!   Result<(), Error>`, `get(service, account) -> Result<Option<Vec<u8>>, Error>` and
@@ -389,6 +390,9 @@ use std::time::Instant;
 
 #[cfg(target_os = "macos")]
 pub(crate) use imp::permissions;
+/// Windows and Linux ask nothing ([crate::permissions]).
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod permissions;
 #[cfg(target_os = "linux")]
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
