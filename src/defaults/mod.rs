@@ -520,8 +520,8 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
 
 /// The values to write over the file at `path` that read as no store (`e`): it is moved aside
 /// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, by a link that never replaces
-/// one kept before, so none is lost. If another writer put its store there meanwhile, the link
-/// took that one: its values go on.
+/// one kept before (a rename where the file system has no links), so none is lost. If another
+/// writer put its store there meanwhile, the link took that one: its values go on.
 fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, Value>> {
   for n in 0.. {
     let to = match n {
@@ -534,7 +534,8 @@ fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, 
       Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
       // Another writer moved it aside first.
       Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
-      Err(e) => return Err(e),
+      // No links on this file system (FAT, some network mounts): a rename to the free name.
+      Err(_) => std::fs::rename(path, &to)?,
     }
 
     _ = std::fs::remove_file(path);
