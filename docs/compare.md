@@ -1,7 +1,9 @@
-# nimbo and other Rust desktop toolkits
+# nimbo and other desktop toolkits
 
-What nimbo and iced, Tauri, egui, Xilem, Slint and GPUI (with GPUI Kit) give a desktop app, checked
-against each one's source, docs and releases on 2026-12-04.
+What nimbo and the Rust toolkits iced, Tauri, egui, Xilem, Slint and GPUI (with GPUI Kit) give a
+desktop app, and how it stands against Qt, SwiftUI and Electron
+([below](#beyond-rust-qt-swiftui-electron)), checked against each one's source, docs and releases
+on 2026-12-04.
 
 Versions: nimbo 0.1, iced 0.14, Tauri 2.13, egui 0.38 (with eframe), Xilem 0.5, Slint 1.19,
 GPUI as `gpui-pre` 0.3.15 (a weekly snapshot of Zed's) with GPUI Kit 0.12.
@@ -111,6 +113,51 @@ Tauri's text is its webview's: WebKit on macOS and Linux, Chromium on Windows.
 | Renderer | own, on the CPU | wgpu, tiny-skia on the CPU | the system's webview | wgpu or OpenGL | Vello on wgpu | FemtoVG, Skia, own software | Metal, DirectX 11, wgpu |
 | Maturity | 0.1, first release | 0.x, a release a year; COSMIC | 2.x, stable since 2024 | 0.x, a release every 2 months; Rerun | 0.x, alpha | 1.x, stable since 2023 | 0.x, weekly, breaking; Zed |
 | License | MIT | MIT | MIT / Apache-2.0 | MIT / Apache-2.0 | Apache-2.0 | GPL-3.0, royalty-free or commercial | Apache-2.0 |
+
+## Beyond Rust: Qt, SwiftUI, Electron
+
+Qt 6.12 (Widgets and QML), SwiftUI with AppKit on the macOS 27 SDK, Electron 45.6.
+
+| | nimbo | Qt 6 | SwiftUI + AppKit | Electron |
+|---|---|---|---|---|
+| Language, runtime | Rust; one binary | C++, QML with JavaScript, Python (PySide6); Qt's libraries | Swift; the frameworks in macOS | JavaScript, HTML, CSS; Chromium and Node.js in each app |
+| Platforms | macOS 11+, Windows 10+, Linux (GTK 3) | macOS 14.4+, Windows 10+, Linux; also mobile, embedded, web | macOS only on the desktop; also iOS, watchOS, tvOS, visionOS | macOS 13+, Windows 10+, Linux |
+| Look | own drawing after macOS System Settings | Widgets: drawn in the OS's style (macOS, Windows 11), Fusion on Linux; QML: own styles | the OS's own controls | HTML and CSS; native menus, dialogs, tray |
+| Counter on disk, macOS | 1.8 MB | the app plus 23 MB of Qt's libraries | 57 KB | 257 MB of Electron before the app's code |
+| Text | the OS's shaping and spell checker | HarfBuzz, the OS's fonts; no spell checker (Sonnet) | TextKit, CoreText; the OS's spell checker | Chromium's; spell checking the OS's on macOS, Hunspell elsewhere |
+| Translations, mirrored layout | ✓ / ✗ | ✓ Qt Linguist / ✓ | ✓ string catalogs / ✓ | the web's |
+| Widget breadth | basic controls, lists, forms ([above](#widgets-and-layout)) | ✓ tables, trees, charts, a web view, printing | ✓ tables, outlines, charts (Swift Charts) | any web library |
+| Tray icon with a menu | ✓ | ✓ | ✓ `MenuBarExtra`, macOS 13+ | ✓ |
+| Global hotkeys | ✓ | ✗ (QHotkey; KGlobalAccel on KDE) | ✗ in-app only (KeyboardShortcuts) | ✓ Wayland through the portal |
+| Keys and a paste into other apps | ✓ the clipboard given back | ✗ | ✗ `CGEvent` by hand | ✗ (nut.js) |
+| Focus of other apps | ✓ the app, window, a password field | ✗ | partial: the frontmost app; the rest through AX by hand | ✗ |
+| Launch at login | ✓ macOS 13+ | ✗ | ✓ `SMAppService`, macOS 13+ | partial: macOS, Windows |
+| One instance, a second launch's message | ✓ | partial: `QLockFile`, `QLocalServer` by hand | ✓ the OS's | ✓ |
+| Keychain | ✓ | ✗ (QtKeychain) | ✓ Security framework | partial: `safeStorage` encrypts, the app stores |
+| Permissions | ✓ Accessibility, Input Monitoring, microphone | partial: camera, microphone, location, Bluetooth, contacts, calendar | ✓ each framework's | partial: macOS Accessibility, media |
+| Drag and drop with other apps | files in; out files, text, HTML, image | ✓ both ways, any type | ✓ both ways, `Transferable` | in ✓; out files only |
+| Clipboard | text, HTML, image, files | ✓ any type | ✓ any type | text, HTML, RTF, image, bookmark; files ? |
+| System notifications | ✗ | partial: a tray balloon (KNotifications) | ✓ UserNotifications | ✓ |
+| Screen readers: macOS / Windows / Linux | ✓ / ✓ / ✗ | ✓ / ✓ / ✓ | ✓ / – / – | ✓ / ✓ / ? Chromium's |
+| Tests | ✓ headless: clicks, keys, pixels, the screen reader's tree | ✓ Qt Test: clicks, keys, offscreen; Squish, paid | partial: UI tests drive the real app (ViewInspector) | partial: WebdriverIO, Playwright (experimental) drive the real app |
+| Maturity | 0.1, first release | since 1995; KDE, industrial and car UIs | since 2019; Apple's own apps | since 2013; VS Code, Slack, Discord |
+| License, cost | MIT | LGPL-3.0 (some modules GPL-3.0 only) or a paid commercial license | Apple's, free; a Mac to build, $99 a year to sign for outside the App Store | MIT |
+
+- Counter on disk: nimbo's stripped binary; SwiftUI's built with `swiftc -O`, stripped; Qt's
+  libraries a Widgets window loads on macOS (QtCore, QtGui, QtWidgets, QtDBus, the Cocoa and
+  macOS style plugins, arm64, from Qt 6.12.1's PySide6 wheel); Electron's macOS arm64 app,
+  unpacked (121 MB zipped). Memory isn't compared: none of these three was launched for this page.
+- Qt is the broadest and oldest: every widget a desktop app needs, accessibility on all three
+  OSes, any type through the clipboard and drag and drop, mobile and embedded too. What it leaves
+  out is the OS around the window: global hotkeys, launch at login, a keychain, notifications,
+  input into other apps; KDE Frameworks and third-party libraries fill some of it.
+- SwiftUI is the reference nimbo's components follow, and on a Mac it is the native answer: the
+  OS's own controls, tiny apps, every Apple framework at hand. It runs on Apple's systems only,
+  and global hotkeys or typing into other apps go through AppKit, Carbon and Accessibility by
+  hand.
+- Electron brings the web's ecosystem and the OS's shell in one API (tray, global shortcuts,
+  notifications, one instance), at the size of a browser in every app; it can't type or paste
+  into other apps nor see their focus, and launch at login has no Linux.
 
 ## Where nimbo leads
 
