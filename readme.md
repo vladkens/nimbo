@@ -96,7 +96,8 @@ counterpart, with a picture, in [docs/api.md](docs/api.md); more in [examples](e
 nimbo grew out of [wavo-app](https://github.com/vladkens/wavo-app), a dictation app that wanted
 little memory, a fast reaction and one process. Tauri took 565 MB at idle; GPUI brought 465
 crates and slow rebuilds; egui was light but hard to make look native. nimbo takes the Sublime
-Text way: a small UI drawn by itself over the system's window, input and text.
+Text way: a small UI drawn by itself over the system's window, input and text. How it was built,
+by agents in a month: [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
 
 ## 🤝 Contributing
 
