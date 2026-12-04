@@ -84,6 +84,7 @@ fns!(Menus {
   fn gdk_keyval_from_name(name: S) -> c_uint;
   fn g_object_ref_sink(obj: P) -> P;
   fn gdk_display_sync(display: P);
+  fn gtk_widget_get_display(w: P) -> P;
 });
 
 fn menus() -> &'static Menus {
@@ -346,12 +347,16 @@ unsafe extern "C" fn on_done(data: P) -> c_int {
   let Some(up) = up else { return FALSE };
   with_data(win as usize as P, false, |w| w.send(Event::Menu { on: up.on, item: up.chosen }));
   let (g, f) = (gtk(), menus());
-  // The grab ended as the menu went: a round trip brings in the focus the server gave back,
-  // which GDK dispatches before an idle runs.
+  // The grab ended as the menu went: a round trip to the window's display (XWayland's for a
+  // tray window on Wayland) brings in the focus the server gave back, which GDK dispatches
+  // before an idle runs.
   unsafe {
     (g.gtk_widget_destroy)(up.menu);
     (g.g_object_unref)(up.menu);
-    (f.gdk_display_sync)((g.gdk_display_get_default)());
+    if let Some(window) = slot(win, |s| s.window) {
+      (f.gdk_display_sync)((f.gtk_widget_get_display)(window));
+    }
+
     (g.g_idle_add)(on_settled as Fp, win as usize as P);
   }
 
