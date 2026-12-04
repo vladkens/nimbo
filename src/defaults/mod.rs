@@ -4,10 +4,12 @@
 //! `@AppStorage`: typed keys with their defaults ([AppStorage]), read and written through a store
 //! ([UserDefaults]), and a view's control bound to one ([crate::Ui::app_storage]).
 //!
-//! The app's own store ([UserDefaults::standard]) is `settings.json` in its settings folder
+//! The app's own store ([UserDefaults::standard]) is `defaults.json` in its settings folder
 //! ([crate::paths::config_dir]), read when it is first used and written after each change. A
 //! write goes to a file of its own, then takes the old one's place, so the file is the old one or
-//! the new one whole, never half written. Every window, and every thread, of the app shares one
+//! the new one whole, never half written; a file there that isn't the store's (the app's own
+//! settings by that name, a hand edit gone wrong) is moved aside to `defaults.json.unreadable`,
+//! never lost. Every window, and every thread, of the app shares one
 //! store: a value set in one is read in all at once, and the windows that read it redraw.
 //!
 //! ```no_run
@@ -293,7 +295,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl UserDefaults {
-  /// The app's own store, `settings.json` in [crate::paths::config_dir] by its id, once
+  /// The app's own store, `defaults.json` in [crate::paths::config_dir] by its id, once
   /// [crate::app] started (in its start closure and after, from any thread). Outside an app (the
   /// harness, tests) one in memory per thread, so tests running side by side don't share values.
   pub fn standard() -> Self {
@@ -487,11 +489,12 @@ fn read(path: &Path) -> io::Result<BTreeMap<String, Value>> {
 }
 
 /// `dirty` put over the file as it is now (another process's keys kept; a file that can't be
-/// read as settings replaced), written to a file of its own beside it, flushed to the disk, then
-/// renamed over it.
+/// read as settings moved aside to `<name>.unreadable`, not lost), written to a file of its own
+/// beside it, flushed to the disk, then renamed over it.
 fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()> {
+  let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
   let mut values = match read(path) {
-    Err(e) if e.kind() == io::ErrorKind::InvalidData => BTreeMap::new(),
+    Err(e) if e.kind() == io::ErrorKind::InvalidData => aside(path, &name, &e)?,
     read => read?,
   };
 
@@ -506,7 +509,6 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
     std::fs::create_dir_all(dir)?;
   }
 
-  let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
   let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
   let done = synced(&tmp, &json::write(&values)).and_then(|()| std::fs::rename(&tmp, path));
   if done.is_err() {
@@ -514,6 +516,33 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
   }
 
   done
+}
+
+/// The values to write over the file at `path` that read as no store (`e`): it is moved aside
+/// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, so one kept before stays.
+/// Another writer may have moved it first: then its store goes on.
+fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, Value>> {
+  let to = (0..)
+    .map(|n| match n {
+      0 => path.with_file_name(format!("{name}.unreadable")),
+      n => path.with_file_name(format!("{name}.unreadable.{n}")),
+    })
+    .find(|p| !p.exists())
+    .unwrap_or_default();
+  match std::fs::rename(path, &to) {
+    Ok(()) => {}
+    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
+    Err(e) => return Err(e),
+  }
+
+  // Another writer's store put there meanwhile: back in its place, its values go on.
+  if let Ok(values) = read(&to) {
+    _ = std::fs::rename(&to, path);
+    return Ok(values);
+  }
+
+  eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display());
+  Ok(BTreeMap::new())
 }
 
 /// `text` written to a new file at `path` and flushed to the disk.
@@ -582,7 +611,7 @@ mod tests {
   #[test]
   fn survives_a_restart() {
     let dir = dir("restart");
-    let path = dir.join("sub").join("settings.json");
+    let path = dir.join("sub").join("defaults.json");
     {
       let d = UserDefaults::open(&path);
       assert_eq!(d.get(&COUNT), 3);
@@ -608,11 +637,11 @@ mod tests {
   }
 
   /// Another process's keys, written since this store read the file, are kept by its write; a
-  /// file another program spoiled reads as empty and is replaced by the next write.
+  /// file that isn't the store's reads as empty and is moved aside whole by the next write.
   #[test]
   fn another_writer_loses_nothing() {
     let dir = dir("merge");
-    let path = dir.join("settings.json");
+    let path = dir.join("defaults.json");
     let d = UserDefaults::open(&path);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(&path, "{\"theirs\": true, \"count\": 1}").unwrap();
@@ -624,12 +653,21 @@ mod tests {
     assert_eq!(on_disk.get("count"), Some(&Value::Int(2)));
     drop(d);
 
-    std::fs::write(&path, "{\"count\": ").unwrap();
+    let theirs = "{\"models\": {\"ru\": \"gigaam\"}, \"model\": null}";
+    std::fs::write(&path, theirs).unwrap();
     let d = UserDefaults::open(&path);
     assert_eq!(d.get(&COUNT), 3);
     d.set(&ON, true);
     d.flush().unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\n  \"on\": true\n}\n");
+    let aside = dir.join("defaults.json.unreadable");
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), theirs);
+
+    std::fs::write(&path, "{").unwrap();
+    d.set(&ON, false);
+    d.flush().unwrap();
+    let again = dir.join("defaults.json.unreadable.1");
+    assert_eq!(std::fs::read_to_string(again).unwrap(), "{", "the first one kept");
     _ = std::fs::remove_dir_all(&dir);
   }
 
@@ -637,7 +675,7 @@ mod tests {
   #[test]
   fn writes_from_several_threads() {
     let dir = dir("threads");
-    let path = dir.join("settings.json");
+    let path = dir.join("defaults.json");
     let d = UserDefaults::open(&path);
     let threads: Vec<_> = (0..4)
       .map(|t| {
@@ -664,7 +702,7 @@ mod tests {
     let dir = dir("fail");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("file"), "").unwrap();
-    let d = UserDefaults::open(dir.join("file").join("settings.json"));
+    let d = UserDefaults::open(dir.join("file").join("defaults.json"));
     d.set(&ON, true);
     assert!(d.flush().is_err());
     assert!(d.get(&ON), "kept in memory all the same");
