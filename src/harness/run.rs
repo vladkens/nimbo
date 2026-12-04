@@ -47,6 +47,8 @@ pub struct Harness<A> {
   before: Option<(Option<Point>, Size)>,
   /// The app closed its window ([crate::WindowControl::close]).
   closed: bool,
+  /// The next press's click count and modifiers ([Harness::clicks], [Harness::modifiers]).
+  next: (u32, Modifiers),
 }
 
 impl<A: App> Harness<A> {
@@ -60,7 +62,8 @@ impl<A: App> Harness<A> {
     rt.ui.window.state = WindowState { position: Some(center(size)), size, ..Default::default() };
     let cpu = cpu::Renderer::new();
     let (title, before, closed) = (String::new(), None, false);
-    Self { rt, cpu, alerts: VecDeque::new(), title, before, closed }
+    let next = (1, Modifiers::empty());
+    Self { rt, cpu, alerts: VecDeque::new(), title, before, closed, next }
   }
 
   /// The app, to read its state.
@@ -253,32 +256,47 @@ impl<A: App> Harness<A> {
     self.event(Event::MouseMove { pos: Point::new(x, y), mods: Modifiers::empty() })
   }
 
+  /// The next press ([Self::press], [Self::click], [Self::right_click]) is the `n`-th click in a
+  /// row, as SwiftUI's `onTapGesture(count:)`: `h.clicks(2).click(x, y)` is a double click.
+  pub fn clicks(&mut self, n: u32) -> &mut Self {
+    self.next.0 = n;
+    self
+  }
+
+  /// The next press, and the rest of its click, with `mods` held, as SwiftUI's
+  /// `Gesture.modifiers`: `h.modifiers(Modifiers::SHIFT).click(x, y)`.
+  pub fn modifiers(&mut self, mods: Modifiers) -> &mut Self {
+    self.next.1 = mods;
+    self
+  }
+
   /// A left click at (x, y): move, press, release. Returns whether any of them was used.
   pub fn click(&mut self, x: f32, y: f32) -> bool {
-    let moved = self.move_to(x, y);
-    let down = self.press(x, y);
-    let up = self.release(x, y);
-    moved | down | up
+    self.click_button(x, y, MouseButton::Left)
   }
 
   /// A right click at (x, y): move, press, release, as for a context menu. Returns whether any
   /// of them was used.
   pub fn right_click(&mut self, x: f32, y: f32) -> bool {
-    let (pos, button, mods) = (Point::new(x, y), MouseButton::Right, Modifiers::empty());
-    let moved = self.move_to(x, y);
-    let down = self.event(Event::MouseDown { pos, button, clicks: 1, mods });
+    self.click_button(x, y, MouseButton::Right)
+  }
+
+  fn click_button(&mut self, x: f32, y: f32, button: MouseButton) -> bool {
+    let (pos, (clicks, mods)) = (Point::new(x, y), self.take_next());
+    let moved = self.event(Event::MouseMove { pos, mods });
+    let down = self.event(Event::MouseDown { pos, button, clicks, mods });
     moved | down | self.event(Event::MouseUp { pos, button, mods })
   }
 
-  /// Presses the left button at (x, y).
+  /// Presses the left button at (x, y), as the next press ([Self::clicks], [Self::modifiers]).
   pub fn press(&mut self, x: f32, y: f32) -> bool {
-    self.press_with(x, y, 1, Modifiers::empty())
+    let (pos, (clicks, mods)) = (Point::new(x, y), self.take_next());
+    self.event(Event::MouseDown { pos, button: MouseButton::Left, clicks, mods })
   }
 
-  /// Presses the left button at (x, y) as the `clicks`-th click in a row, with `mods` held.
-  pub fn press_with(&mut self, x: f32, y: f32, clicks: u32, mods: Modifiers) -> bool {
-    let (pos, button) = (Point::new(x, y), MouseButton::Left);
-    self.event(Event::MouseDown { pos, button, clicks, mods })
+  /// The next press's click count and modifiers, a single click with none after it.
+  fn take_next(&mut self) -> (u32, Modifiers) {
+    std::mem::replace(&mut self.next, (1, Modifiers::empty()))
   }
 
   /// Releases the left button at (x, y).

@@ -21,7 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dispatch2::{DispatchQueue, MainThreadBound};
+use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
@@ -43,6 +43,7 @@ use objc2_quartz_core::{CADisplayLink, CALayer, kCAGravityTopLeft};
 
 use super::input::*;
 use super::link::{Link, Wake, refresh};
+use super::queue::post;
 use super::surface::Presenter;
 use super::{a11y, keyboard, titlebar};
 use crate::Modifiers;
@@ -565,25 +566,15 @@ impl View {
 
     let link = Link::new(&view);
 
-    // A wake from any thread hops to the main queue and restarts the display link.
+    // A wake from any thread hops to the main thread and restarts the display link.
     let weak = view.weak();
-    rt.waker().set_notify(Box::new(move || {
-      let weak = weak.clone();
-      DispatchQueue::main().exec_async(move || {
-        let mtm = MainThreadMarker::new().unwrap();
-        if let Some(view) = weak.get(mtm).load() {
-          view.wake();
-        }
-      });
-    }));
+    rt.waker().set_notify(Box::new(move || post_to(weak.clone(), Duration::ZERO, Self::wake)));
 
+    // The timer fires on a background queue and hops to the main thread as posted work does.
     let weak = view.weak();
-    let wake = Wake::new(DispatchQueue::main(), move || {
-      let mtm = MainThreadMarker::new().unwrap();
-      if let Some(view) = weak.get(mtm).load() {
-        view.timer_fired();
-      }
-    });
+    let qos = GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInteractive);
+    let queue = DispatchQueue::global_queue(qos);
+    let wake = Wake::new(&queue, move || post_to(weak.clone(), Duration::ZERO, Self::timer_fired));
     *view.ivars().state.borrow_mut() = Some(State { rt, presenter, link, wake });
     view
   }
@@ -690,13 +681,7 @@ impl View {
       // window, and AppKit tells this one it lost the keys): sent once it is done, in order.
       let mut waiting = self.ivars().waiting.borrow_mut();
       if waiting.is_empty() {
-        let weak = self.weak();
-        DispatchQueue::main().exec_async(move || {
-          let mtm = MainThreadMarker::new().unwrap();
-          if let Some(view) = weak.get(mtm).load() {
-            view.flush();
-          }
-        });
+        post_to(self.weak(), Duration::ZERO, Self::flush);
       }
 
       waiting.push_back(ev);
@@ -707,11 +692,16 @@ impl View {
     self.deliver(ev)
   }
 
-  /// Sends the events that waited, unless the runtime is still busy.
+  /// Sends the events that waited; while the runtime is still busy (a nested loop up the stack
+  /// runs this), tried again a moment later.
   fn flush(&self) {
     while self.ivars().state.try_borrow_mut().is_ok() {
       let Some(ev) = self.ivars().waiting.borrow_mut().pop_front() else { return };
       self.deliver(ev);
+    }
+
+    if !self.ivars().waiting.borrow().is_empty() {
+      post_to(self.weak(), Duration::from_millis(16), Self::flush);
     }
   }
 
@@ -1081,6 +1071,20 @@ impl View {
 
     self.sync_cursor(st);
   }
+}
+
+/// Runs `f` on the view from the main thread after `delay`, after the work posted before, if it is
+/// still there.
+fn post_to(weak: WeakView, delay: Duration, f: fn(&View)) {
+  post(
+    delay,
+    Box::new(move || {
+      let mtm = MainThreadMarker::new().expect("posted work runs on the main thread");
+      if let Some(view) = weak.get(mtm).load() {
+        f(&view);
+      }
+    }),
+  );
 }
 
 /// How long a timer due in `left` waits, `since` the last frame started: until a refresh after

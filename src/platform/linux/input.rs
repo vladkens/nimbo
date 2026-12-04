@@ -16,7 +16,7 @@ use std::ffi::{CStr, c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
-use super::app::bar;
+use super::app::{bar, gtk_menu};
 use super::dl::fns;
 use super::{
   CURRENT, Fp, P, TRUE, Win, as_window, busy, connect, gtk, keys, lib, point, window_busy, with,
@@ -227,6 +227,8 @@ pub struct Input {
   ime_call: bool,
   /// The window has the keyboard focus: the keymap's modifiers are ours.
   focused: bool,
+  /// The focus its own context menu's grab took, kept as the window's ([gtk_menu::is_up]).
+  kept: bool,
   /// The window's id, and its input context's number ([new_ime]).
   id: u64,
   ime_n: usize,
@@ -260,6 +262,7 @@ impl Input {
       ime_marked: false,
       ime_call: false,
       focused: false,
+      kept: false,
       id,
       ime_n,
       press: null_mut(),
@@ -621,11 +624,24 @@ impl Win {
   }
 
   /// The window took or lost the focus: taking it, the modifiers held now are ours; losing it,
-  /// no key or modifier stays down.
+  /// no key or modifier stays down. Its own context menu's grab keeps the focus the window's, as
+  /// AppKit's and Win32's menus do: no [Event::Focus] pair for it.
   fn focus(&mut self, on: bool) {
     let g = gdk();
-    self.input.focused = on;
+    if !on && self.input.focused && gtk_menu::is_up(self.id) {
+      // The keys go to the menu, their releases too.
+      self.input.kept = true;
+      self.input.held.clear();
+      return;
+    }
+
     let state = unsafe { (g.gdk_keymap_get_modifier_state)(keymap()) };
+    if on && std::mem::take(&mut self.input.kept) {
+      self.mods(keys::mods(state));
+      return;
+    }
+
+    self.input.focused = on;
     let ime = self.input.ime_on.map(|_| self.input.ime);
     for im in std::iter::once(self.input.im).chain(ime) {
       match on {
@@ -645,6 +661,14 @@ impl Win {
 
     self.mods(if on { keys::mods(state) } else { Modifiers::empty() });
     self.send(Event::Focus(on));
+  }
+
+  /// Its context menu went and the focus settled ([gtk_menu]): the focus kept for it is lost
+  /// now unless the window is `active`.
+  pub(super) fn menu_gone(&mut self, active: bool) {
+    if std::mem::take(&mut self.input.kept) && !active {
+      self.focus(false);
+    }
   }
 
   /// Sends what the input method did since the last call; an empty preedit only while composing

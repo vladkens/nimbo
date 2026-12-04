@@ -212,7 +212,7 @@ mod tests {
     h.move_to(250.0, 250.0);
     h.release(250.0, 250.0);
     h.move_to(b.x + 5.0, b.y + 5.0);
-    h.press_with(b.x + 5.0, b.y + 5.0, 1, CMD);
+    h.modifiers(CMD).press(b.x + 5.0, b.y + 5.0);
     h.release(b.x + 5.0, b.y + 5.0);
     assert!(h.app().sel.is_empty());
     h.click(b.x + 5.0, b.y + 5.0);
@@ -656,7 +656,7 @@ mod tests {
 
     let r = h.rect(Id::of(("t", 4))).unwrap();
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    h.press_with(x, y, 1, crate::CMD);
+    h.modifiers(crate::CMD).press(x, y);
     h.release(x, y);
     h.frame();
     assert_eq!(sorted(&h.app().sel), [1, 4]);
@@ -739,7 +739,7 @@ mod tests {
     let (t, b) = (h.rect(Id::of(("t", 0))).unwrap(), h.rect(Id::of(("b", 0))).unwrap());
     let (x, y) = ((t.x + t.w + b.x) / 2.0, t.y + t.h / 2.0);
     for mods in [CMD, Modifiers::SHIFT] {
-      h.press_with(x, y, 1, mods);
+      h.modifiers(mods).press(x, y);
       h.release(x, y);
       h.frame();
     }

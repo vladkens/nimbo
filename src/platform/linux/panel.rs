@@ -2,17 +2,18 @@
 
 //! Tray windows on Linux ([crate::Config::tray_window]): an undecorated toplevel kept above, out
 //! of the taskbar and pager, that the window manager focuses as it shows and that closes as it
-//! stops being the active window (`notify::is-active`). On X11 it moves to its icon in the work
-//! area of the icon's monitor before it shows (`gtk_window_move` before the map is the user's
-//! position, which window managers keep). Wayland lets no app place itself, nor a popup without a
-//! parent: there it opens on XWayland's display (`DISPLAY`) to be placed as on X11, the
-//! panel's point being the compositor's, drawn at XWayland's scale; with no XWayland, a Wayland
-//! toplevel the compositor places.
+//! stops being the active window (`notify::is-active`), its own context menu's grab aside. On X11
+//! it moves to its icon in the work area of the icon's monitor before it shows (`gtk_window_move`
+//! before the map is the user's position, which window managers keep). Wayland lets no app place
+//! itself, nor a popup without a parent: there it opens on XWayland's display (`DISPLAY`) to be
+//! placed as on X11, the panel's point being the compositor's, drawn at XWayland's scale; with no
+//! XWayland, a Wayland toplevel the compositor places.
 
 use std::cell::RefCell;
 use std::ffi::c_int;
 use std::sync::OnceLock;
 
+use super::app::gtk_menu;
 use super::display::{is_wayland, wayland, xdisplay};
 use super::dl::fns;
 use super::{FALSE, Fp, P, TRUE, connect_id, lib};
@@ -136,9 +137,20 @@ pub fn activate(id: u64) {
   }
 }
 
-/// A tray window's `notify::is-active`: no longer the active window, it closes.
-unsafe extern "C" fn on_active(window: P, _: P, data: P) {
+/// A tray window's `notify::is-active`: no longer the active window, it closes, unless its own
+/// context menu took the keys, which checks it again as it goes ([gtk_menu::is_up]).
+unsafe extern "C" fn on_active(_: P, _: P, data: P) {
   let id = data as usize as u64;
+  if !gtk_menu::is_up(id) {
+    inactive(id);
+  }
+}
+
+/// Closes tray window `id`, if one, when it isn't the active window.
+pub fn inactive(id: u64) {
+  let Some(window) = PANELS.with_borrow(|p| p.iter().find(|p| p.0 == id).map(|p| p.1)) else {
+    return;
+  };
   if unsafe { (gdk().gtk_window_is_active)(window) } == 0 {
     dismissed(id);
     super::app::shell::close(id);

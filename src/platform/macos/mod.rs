@@ -23,6 +23,7 @@ mod keyboard;
 mod link;
 mod overlay;
 mod panel;
+mod queue;
 pub mod shell;
 mod surface;
 pub mod text;
