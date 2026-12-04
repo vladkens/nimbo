@@ -530,11 +530,18 @@ fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, 
     .find(|p| !p.exists())
     .unwrap_or_default();
   match std::fs::rename(path, &to) {
-    Ok(()) => eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display()),
+    Ok(()) => {}
     Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read(path).unwrap_or_default()),
     Err(e) => return Err(e),
   }
 
+  // Another writer's store put there meanwhile: its values go on.
+  if let Ok(values) = read(&to) {
+    _ = std::fs::remove_file(&to);
+    return Ok(values);
+  }
+
+  eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display());
   Ok(BTreeMap::new())
 }
 
