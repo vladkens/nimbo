@@ -94,32 +94,25 @@ counterpart, with a picture, in [docs/api.md](docs/api.md); more in [examples](e
 ## ⚖️ Compared to other toolkits
 
 nimbo grew out of [wavo-app](https://github.com/vladkens/wavo-app), a dictation app that wanted
-little memory, a fast reaction and one process: Tauri took 565 MB at idle, GPUI and egui brought
-hundreds of crates. nimbo takes the Sublime Text way, a small UI drawn by itself over the
-system's window, input and text. How it was built, by agents in a month:
+little memory and one process, and takes the Sublime Text way: a small UI drawn by itself over
+the system's window, input and text. How it was built, by agents in a month:
 [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
 
-The same counter (a label and two buttons) in each, default features:
+The same counter in each, on macOS:
 
-| Toolkit | Crates macOS / Windows / Linux | Build | Binary / stripped | First frame | Memory |
+| | Crates | Build, s | Binary, MB | First frame, ms | Memory, MB |
 |---|---:|---:|---:|---:|---:|
-| **nimbo** 0.1 | **15 / 3 / 1** | **11 s** | **2.3 / 1.8 MB** | **157 ms** | **18 MB** |
-| iced 0.14 | 149 / 153 / 229 | 26 s | 10.8 / 8.2 MB | 183 ms | 51 MB |
-| Tauri 2.13 | 203 / 208 / 236 | 34 s | 10.2 / 6.7 MB + WebView | 484 ms | 56 MB |
-| egui 0.38 | 176 / 174 / 274 | 39 s | 14.4 / 11.3 MB | 222 ms | 61 MB |
-| Xilem 0.5 | 220 / 226 / 316 | 41 s | 13.1 / 10.2 MB | 236 ms | 231 MB |
-| Slint 1.19 | 246 / 239 / 334 | 50 s | 13.6 / 11.3 MB | 345 ms | 30 MB |
-| GPUI 0.3 | 268 / 251 / 310 | 61 s | 10.1 / 7.8 MB | – | 61 MB |
-| GPUI Kit 0.12 | 387 / 362 / 499 | 111 s | 21.1 / 16.2 MB | 186 ms | 46 MB |
+| **nimbo** | **15** | **11** | **1.8** | **157** | **18** |
+| iced | 149 | 26 | 8.2 | 183 | 51 |
+| Tauri | 203 | 34 | 6.7 | 484 | 56 |
+| egui | 176 | 39 | 11.3 | 222 | 61 |
+| Xilem | 220 | 41 | 10.2 | 236 | 231 |
+| Slint | 246 | 50 | 11.3 | 345 | 30 |
+| GPUI | 268 | 61 | 7.8 | – | 61 |
+| GPUI Kit | 387 | 111 | 16.2 | 186 | 46 |
 
-Crates are the packages in `cargo tree` besides the app, the toolkit's own included. Builds are
-clean release builds one after another on an Apple M5, rustc 1.100, no compiler cache. First frame
-(from the launch until the window shows the drawn counter) and memory (phys_footprint, idle) are
-medians of 3 launches on an Apple M2, macOS 27; Tauri's memory includes its WebKit processes.
-Measured 2026-12-04. A nimbo frame itself takes microseconds: the gallery's view, layout and paint
-0.06 ms, a full re-raster of its 920×640 window at 2x 0.8 ms, on the M2.
-
-Widgets, text and what each does with the OS, side by side: [docs/compare.md](docs/compare.md).
+Windows and Linux, versions, the method, features and OS integration, Qt and SwiftUI:
+[docs/compare.md](docs/compare.md).
 
 ## 🤝 Contributing
 

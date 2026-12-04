@@ -1,8 +1,7 @@
 # nimbo and other Rust desktop toolkits
 
 What nimbo and iced, Tauri, egui, Xilem, Slint and GPUI (with GPUI Kit) give a desktop app, checked
-against each one's source, docs and releases on 2026-12-04. The size and build time of the same
-counter in each are in the [readme](../readme.md).
+against each one's source, docs and releases on 2026-12-04.
 
 Versions: nimbo 0.1, iced 0.14, Tauri 2.13, egui 0.38 (with eframe), Xilem 0.5, Slint 1.19,
 GPUI as `gpui-pre` 0.3.15 (a weekly snapshot of Zed's) with GPUI Kit 0.12.
@@ -10,6 +9,35 @@ GPUI as `gpui-pre` 0.3.15 (a weekly snapshot of Zed's) with GPUI Kit 0.12.
 ✓ built in (for Tauri: an official plugin), partial, ✗ missing; a common third-party crate in
 brackets; ? could not be confirmed. GPUI has no widgets of its own (Zed's are GPL-3.0), so in the
 widget rows "Kit" is what GPUI Kit adds.
+
+## Size and speed
+
+The same counter (a label and two buttons) in each, default features, measured 2026-12-04.
+
+| | Crates macOS / Windows / Linux | Build, s | Binary, MB | Stripped, MB | First frame, ms | Memory, MB |
+|---|---:|---:|---:|---:|---:|---:|
+| **nimbo** | **15 / 3 / 1** | **11** | **2.3** | **1.8** | **157** | **18** |
+| iced | 149 / 153 / 229 | 26 | 10.8 | 8.2 | 183 | 51 |
+| Tauri | 203 / 208 / 236 | 34 | 10.2 | 6.7 | 484 | 56 |
+| egui | 176 / 174 / 274 | 39 | 14.4 | 11.3 | 222 | 61 |
+| Xilem | 220 / 226 / 316 | 41 | 13.1 | 10.2 | 236 | 231 |
+| Slint | 246 / 239 / 334 | 50 | 13.6 | 11.3 | 345 | 30 |
+| GPUI | 268 / 251 / 310 | 61 | 10.1 | 7.8 | – | 61 |
+| GPUI Kit | 387 / 362 / 499 | 111 | 21.1 | 16.2 | 186 | 46 |
+
+- Crates: the packages in `cargo tree -e normal --target <triple>` besides the app, the toolkit's
+  own included (nimbo alone brings 14 / 2 / 0).
+- Build: a clean `cargo build --release`, one toolkit after another, on an Apple M5, rustc 1.100,
+  no compiler cache.
+- Binary: the counter's release binary on macOS; Tauri's draws in the system's WebView, which is
+  not in it.
+- First frame: from the launch until the window shows the drawn counter. Memory: phys_footprint
+  of the idle window, Tauri's with its WebKit processes. Medians of 3 launches on an Apple M2,
+  macOS 27. GPUI's counter drew no text there, so its first frame is not counted; one Xilem launch
+  in three stayed blank.
+- A nimbo frame itself, without a window, on the M2: the gallery's view, layout and paint 0.06
+  ms, a full raster of its 920×640 window at 2x 0.8 ms; a window rasters only the tiles that
+  changed.
 
 ## Widgets and layout
 
@@ -92,9 +120,8 @@ Tauri's text is its webview's: WebKit on macOS and Linux, Chromium on Windows.
   others need a crate per item, where one exists.
 - The system's text on each OS (CoreText, DirectWrite, HarfBuzz with FreeType) and its spell
   checker; translations with plural forms, which only Slint also has.
-- Small and light: the fewest crates, the fastest build and the smallest binary (the
-  [readme](../readme.md)); no GPU or driver, and an idle window
-  draws nothing.
+- Small and light: the fewest crates, the fastest build, the smallest binary and memory
+  ([above](#size-and-speed)); no GPU or driver, and an idle window draws nothing.
 - Tests drive the app headless and check the pixels the window shows and what a screen reader
   reads, in parallel.
 
