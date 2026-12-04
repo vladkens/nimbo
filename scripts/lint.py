@@ -780,6 +780,7 @@ PLACES = {
     **{f"platform/{x}/text.rs": "text" for x in ("linux", "macos", "windows")},
     **{f"platform/{x}/image.rs": "render" for x in ("linux", "macos", "windows")},
     **{f"platform/{x}/clipboard.rs": "service" for x in ("linux", "macos", "windows")},
+    "platform/permissions.rs": "service",
     **{
         f"platform/{os}/app/{x}": "service"
         for os, names in (
