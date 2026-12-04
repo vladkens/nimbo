@@ -45,16 +45,14 @@ nimbo is written by AI agents (Claude Code, Codex) following [agents.md](agents.
 
 ## 📥 Installation
 
-nimbo isn't released yet; take it from git:
-
 ```sh
-cargo add nimbo --git https://github.com/vladkens/nimbo
+cargo add nimbo
 ```
 
 <details>
 <summary>Requirements per OS</summary>
 
-- **macOS** 14 or later: an app sets `MACOSX_DEPLOYMENT_TARGET=14.0`, as `.cargo/config.toml` here does.
+- **macOS** 11 or later, rustc's default deployment target, so an app sets none.
 - **Windows**: `#![cfg_attr(windows, windows_subsystem = "windows")]` in `main.rs`, so no console opens with the window.
 - **Linux**: GTK 3 at run time (every desktop has it), on Wayland or X11. Overlays on Wayland need `libgtk-layer-shell`, the tray icon a panel with StatusNotifierItems, file panels the desktop's portals (GNOME, KDE), and on Wayland hotkeys and a paste into another app the portals too (X11 grabs the hotkey and types with XTest).
 
