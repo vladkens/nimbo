@@ -1,18 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tests of `examples/messenger.rs` through the harness, the contacts answering at once on
-//! their thread: Return sends and the bot answers ("typing…" meanwhile), Shift-Return breaks the
-//! line and the composer grows; a chat not open counts its answers unread, a muted one doesn't;
-//! Herald posts by itself on the window's clock, unread until its chat is read; people and bots
-//! marked apart; the archive's thousands of messages open at once, build lazily, scroll with the
-//! wheel and the trackpad and stay at the bottom until scrolled up; the search opens a chat at the
-//! message found; a message's menu copies and deletes; emoji from the system's picker, IME, files
-//! from the open panel and dropped on the chat (lit while dragged over) go into the composer; the
-//! contact's card exports the chat through the save panel and clears it after asking; the
-//! window's keys; the chat list's selection in the accent wherever the focus is; the sidebar's
-//! toggle in macOS's title bar, its slide, its drag between its bounds and the bar that moves the
-//! window; a closed window's chats for the next. The tray's and the menu bar's menus, the settings
-//! window, Russian and what assistive technology reads.
+//! Harness tests of `examples/messenger.rs`, its contacts answering at once: sending and the
+//! bots' answers, unread counts, the lazy archive and its scroll, search, menus, files, the
+//! sidebar, the tray and menu bar, Russian and what a screen reader reads. Each test is named by
+//! what it checks.
 
 #[path = "../examples/messenger.rs"]
 #[expect(dead_code, reason = "its main and what this file doesn't use")]

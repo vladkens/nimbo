@@ -1,14 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tests through the harness of the app below: the 100k-row list builds only the rows in view and
-//! scrolls by the wheel and the keys, selects by click, Shift-click, Cmd-click and the arrows,
-//! opens a row by Enter; the menu opens, moves over its enabled items and runs one, closes by
-//! Escape or a click outside; a right-click keeps a selection it is inside or selects its row, and
-//! opens the row menu (drawn, or asked of the platform) on the press or, on Windows, the release,
-//! never off the rows; the pop-up button chooses by letters typed, closed and open; the tabs switch
-//! and keep the hidden page's scroll; the split's divider drags. Assistive technology reads the
-//! rows, the selection and the cursor, the menu's highlight, the tabs, presses a tab and scrolls a
-//! cut row into view.
+//! Harness tests of the app below: the 100k-row lazy list (scroll, selection, keys, the row
+//! menu), menus, the pop-up button, tabs, the split's divider, and what a screen reader reads and
+//! does there. Each test is named by what it checks.
 
 #[expect(dead_code, reason = "what the tests don't read")]
 mod app {

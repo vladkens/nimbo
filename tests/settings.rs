@@ -1,19 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tests through the harness of the settings window below: the toolbar turns pages and the window
-//! follows their height; switches flip, a row disabled by another setting ignores clicks; a select
-//! opens over its button and chooses by letters typed, closed and open; the shortcut recorder
-//! records a chord and a modifier key alone, Escape and a click elsewhere stop it, Backspace clears
-//! it, the reset puts the default back; the slider drags and steps, greys with the selected
-//! segment while the window isn't key; the dialog asks before clearing
-//! the cache and resetting all: Return chooses its default, Escape cancels, Tab and Space the
-//! action, its backdrop dims the page and takes the pointer; a row's switch keeps its width and
-//! place beside a long description that wraps. A row's warning takes its ⓘ's place, in the
-//! theme's warning colour, and shows in one tooltip with the ⓘ's tip under it; a disabled row's
-//! ⓘ stays enabled and shows its tip. Assistive technology reads the controls by their
-//! rows with their values, and the dialog as modal, its default button focused until it gives
-//! the focus back, and the focus only while the window has it; its actions flip a switch, step
-//! the slider, choose in a select, move the focus, and reach only the dialog while it is open.
+//! Harness tests of the settings window below: the toolbar's pages, switches, selects, the
+//! shortcut recorder, the slider, the confirming dialog, rows with long notes and warnings, and
+//! what a screen reader reads and does there. Each test is named by what it checks.
 
 mod app {
 

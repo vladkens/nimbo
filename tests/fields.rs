@@ -1,15 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Tests through the harness of the app below: typing, moves by word and line, selection by Shift
-//! and the mouse (click, drag, double and triple click), the clipboard, undo and redo, Enter and
-//! Tab; an input method's composition kept out of the value until committed, a commit and a new
-//! composition back to back, a value the app sets meanwhile held, Enter completing it; the
-//! password's dots, clipboard and input method; the placeholder, the disabled field, selectable
-//! text, and the caret's blink timers only while a field has focus (the first one from the start).
-//! Assistive technology reads the fields' text as shown, a composition in it, never the password's,
-//! and sets it, over a value the app set while composing. Windows' and Linux's keys (Ctrl, Insert,
-//! Home and End) and macOS's, each played on any host; the edit menu of a right-click, its items
-//! enabled as they can act, and what it runs; the menu bar's Edit items.
+//! Harness tests of the text fields in the app below: typing, moves and selection, the clipboard,
+//! undo, input methods, the password field, the caret's blink, each system's keys, the edit menu
+//! and what a screen reader reads and sets. Each test is named by what it checks.
 
 mod app {
 
