@@ -13,7 +13,7 @@
 
 nimbo draws every widget itself, on the CPU, over a thin native layer for the window, the input
 and the text. The look follows macOS System Settings on all three systems. A settings window, a
-tray app or a HUD takes a few hundred lines and builds from scratch in about 10 seconds.
+tray app or a HUD takes a few hundred lines and builds from scratch in about 11 seconds.
 
 ```sh
 cargo add nimbo
@@ -91,13 +91,29 @@ fn main() {
 The design is in the [docs](https://docs.rs/nimbo); every building block beside its SwiftUI
 counterpart, with a picture, in [docs/api.md](docs/api.md); more in [examples](examples).
 
-## ⚖️ Compared to Tauri, GPUI and egui
+## ⚖️ Compared to other toolkits
 
 nimbo grew out of [wavo-app](https://github.com/vladkens/wavo-app), a dictation app that wanted
-little memory, a fast reaction and one process. Tauri took 565 MB at idle; GPUI brought 465
-crates and slow rebuilds; egui was light but hard to make look native. nimbo takes the Sublime
-Text way: a small UI drawn by itself over the system's window, input and text. How it was built,
-by agents in a month: [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
+little memory, a fast reaction and one process: Tauri took 565 MB at idle, GPUI and egui brought
+hundreds of crates. nimbo takes the Sublime Text way, a small UI drawn by itself over the
+system's window, input and text. How it was built, by agents in a month:
+[Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
+
+The same counter (a label and two buttons) in each, default features, a clean release build:
+
+| Toolkit | Crates macOS / Windows / Linux | Build | Binary / stripped |
+|---|---:|---:|---:|
+| **nimbo** 0.1 | **15 / 3 / 1** | **11 s** | **2.3 / 1.8 MB** |
+| iced 0.14 | 149 / 153 / 229 | 26 s | 10.8 / 8.2 MB |
+| Tauri 2.13 | 203 / 208 / 236 | 34 s | 10.2 / 6.7 MB + WebView |
+| egui 0.38 | 176 / 174 / 274 | 39 s | 14.4 / 11.3 MB |
+| Xilem 0.5 | 220 / 226 / 316 | 41 s | 13.1 / 10.2 MB |
+| Slint 1.19 | 246 / 239 / 334 | 50 s | 13.6 / 11.3 MB |
+| GPUI 0.3 | 268 / 251 / 310 | 61 s | 10.1 / 7.8 MB |
+| GPUI Kit 0.12 | 387 / 362 / 499 | 111 s | 21.1 / 16.2 MB |
+
+Crates are the packages in `cargo tree` besides the app, the toolkit's own included. Built one
+after another on an Apple M5, rustc 1.100, no compiler cache, 2026-12-04.
 
 ## 🤝 Contributing
 
