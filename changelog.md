@@ -1,3 +1,13 @@
+## v0.1.1 – 2026-12-06
+
+### Features
+
+- Added the permission to record other apps' sound on macOS 14.4+ (System Audio Recording Only): reading it without a prompt, asking for it and opening its pane in System Settings (#169)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.1.0...v0.1.1
+
+---
+
 ## v0.1.0 – 2026-12-04
 
 ### Features
