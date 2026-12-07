@@ -213,13 +213,14 @@ ui.text(&prose, t.body())
 
 ### Selectable text
 
-SwiftUI: `Text(log).textSelection(.enabled)`
+SwiftUI: `Text(log).textSelection(.enabled); AttributedString's link`
 
 ```rust
 ui.selectable_text("Select this text and copy it.", t.body())
+linked.push_link("docs", url, a.color(t.link()).underline(LinePattern::Solid))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2633-L2638)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2634-L2645)
 
 ![Selectable text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/selectable-text.png)
 
@@ -231,7 +232,7 @@ SwiftUI: `Link("Learn more", destination: url)`
 ui.link("Learn more…")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2640-L2642)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2647-L2649)
 
 ![Link](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/link.png)
 
@@ -243,7 +244,7 @@ SwiftUI: `Image(systemName: "gear")`
 ui.icon(icon.stroke(1.6), 20.0, t.text())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2643-L2648)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2650-L2655)
 
 ![Image](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/image.png)
 
@@ -256,7 +257,7 @@ let labels: [Content; 3] = [Icon::FOLDER.into(), "Data folder".into(), Icon::INF
 label.build(ui, t.label())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2651-L2659)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2658-L2666)
 
 ![Label content](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/label-content.png)
 
@@ -268,7 +269,7 @@ SwiftUI: `Image(nsImage: NSImage(data: file)!).resizable().aspectRatio(contentMo
 ui.aspect_ratio(ContentMode::Fill).image(photo, square)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2661-L2670)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2668-L2677)
 
 ![Photo](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/photo.png)
 

@@ -239,7 +239,7 @@ pub use ui::{
   InlinePickerStyle, InsetGroupedListStyle, InsetListStyle, IntoText, LinePattern,
   LinearSliderStyle, List, ListBehavior, ListConfiguration, ListLayout, ListResponse,
   ListRowConfiguration, ListRows, ListStyle, MenuItemConfiguration, MenuPickerStyle, MenuPlacement,
-  MenuStyle, NativeMenu, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
+  MenuStyle, NativeMenu, OpenUrl, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
   PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle,
   PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Press, Response,
   RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior, ScrollerKnob, Section,

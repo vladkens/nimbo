@@ -74,7 +74,7 @@ pub const BLOCKS: &[Block] = &[
   b("Text", "Line limit", "Text(path).lineLimit(1).truncationMode(.middle)", "ui.text(path, t.body().truncation(TruncationMode::Middle))"),
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
-  b("Text", "Selectable text", "Text(log).textSelection(.enabled)", "ui.selectable_text(\"Select this text and copy it.\", t.body())"),
+  b("Text", "Selectable text", "Text(log).textSelection(.enabled); Text(\"Read the [docs](https://…)\")", "ui.selectable_text(\"Select this text and copy it.\", t.body())\nlinked.push_link(\"docs\", url, a.color(t.link()).underline(LinePattern::Solid))"),
   b("Text", "Link", "Link(\"Learn more\", destination: url)", "ui.link(\"Learn more…\")"),
   b("Text", "Image", "Image(systemName: \"gear\")", "ui.icon(icon.stroke(1.6), 20.0, t.text())"),
   b("Text", "Label content", "Label { Text(title) } icon: { Image(systemName: \"folder\") }; configuration.label in a style", "let labels: [Content; 3] = [Icon::FOLDER.into(), \"Data folder\".into(), Icon::INFO.into()];\nlabel.build(ui, t.label())"),
@@ -2630,10 +2630,17 @@ mod pages {
             });
           }),
 
+          // A link in it opens on a click, the pointing hand over it.
           "Selectable text" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            ui.col(Style::new().w(px(300.0)), |ui| {
-              _ = ui.selectable_text("Select this text and copy it.", t.body())
+            let a = Attributes::new();
+            let mut linked = AttributedString::from("Read the ");
+            let url = "https://github.com/vladkens/nimbo";
+            linked.push_link("docs", url, a.color(t.link()).underline(LinePattern::Solid));
+            linked.push(" on GitHub.", a);
+            ui.col(Style::new().w(px(300.0)).gap(6.0), |ui| {
+              _ = ui.selectable_text("Select this text and copy it.", t.body());
+              _ = ui.selectable_text(&linked, t.body());
             });
           }),
 

@@ -3,7 +3,8 @@
 //! Styled text: a paragraph of runs in colours, weights, italic, a design, lines and grounds of
 //! their own ([AttributedString], as SwiftUI's `AttributedString` and `Text` concatenation), laid
 //! out, wrapped and selected as one text ([Ui::text], [Ui::selectable_text]): syntax-coloured
-//! code, a coloured diff, a word in bold in a sentence.
+//! code, a coloured diff, a word in bold in a sentence, a link in a message
+//! ([AttributedString::push_link]).
 //!
 //! ```ignore
 //! let mut code = AttributedString::new();
@@ -22,10 +23,11 @@
 //! right-to-left text in logical order.
 
 use std::fmt::{Display, Write};
+use std::ops::Range;
 
 use crate::geom::Color;
 use crate::text::{Design, Font, Weight};
-use crate::ui::{LinePattern, TextStyle};
+use crate::ui::{EnvironmentValue, LinePattern, TextStyle, Ui};
 
 /// What a run of an [AttributedString] sets over the text's own [TextStyle], as SwiftUI's
 /// `AttributeContainer`: nothing by default. `const` builders, like [TextStyle].
@@ -118,11 +120,13 @@ pub(crate) struct Run {
 pub struct AttributedString {
   text: String,
   runs: Vec<Run>,
+  /// Its links: where each is in its text, and where it goes.
+  links: Vec<(Range<usize>, String)>,
 }
 
 impl AttributedString {
   pub const fn new() -> Self {
-    Self { text: String::new(), runs: Vec::new() }
+    Self { text: String::new(), runs: Vec::new(), links: Vec::new() }
   }
 
   /// Appends `s` in `attrs`, as `+=` of SwiftUI's; returns the string, so pushes chain.
@@ -141,6 +145,19 @@ impl AttributedString {
     self
   }
 
+  /// Appends `s` in `attrs` as a link to `url`, as SwiftUI's `link` attribute: selectable text
+  /// opens it on a click through the environment's [OpenUrl], the pointing hand over it; it
+  /// looks as `attrs` say, and [Ui::text] only draws it.
+  pub fn push_link(&mut self, s: &str, url: &str, attrs: Attributes) -> &mut Self {
+    let at = self.text.len();
+    self.push(s, attrs);
+    if !s.is_empty() {
+      self.links.push((at..self.text.len(), url.to_owned()));
+    }
+
+    self
+  }
+
   /// Its characters, without the runs: what selecting it copies.
   pub fn as_str(&self) -> &str {
     &self.text
@@ -154,10 +171,27 @@ impl AttributedString {
   pub fn clear(&mut self) {
     self.text.clear();
     self.runs.clear();
+    self.links.clear();
   }
 
   pub(crate) fn runs(&self) -> &[Run] {
     &self.runs
+  }
+
+  pub(crate) fn links(&self) -> &[(Range<usize>, String)] {
+    &self.links
+  }
+}
+
+/// What a click on a link in text does with its URL ([AttributedString::push_link]), as
+/// SwiftUI's `openURL` action: a window opens it in the app the OS picks ([crate::open::url]);
+/// the harness does nothing. Put one with [Ui::environment] to handle links in the app.
+#[derive(Clone, Copy)]
+pub struct OpenUrl(pub fn(&str));
+
+impl EnvironmentValue for OpenUrl {
+  fn default_value(_: &Ui) -> Self {
+    Self(|_| {})
   }
 }
 
@@ -274,7 +308,7 @@ mod tests {
   use super::*;
   use crate::keys::CMD;
   use crate::ui::layout::Elide;
-  use crate::ui::{Id, Kind, Style, Ui, px};
+  use crate::ui::{Cursor, Id, Kind, Style, Ui, px};
   use crate::{App, Harness, Size};
 
   const RED: Color = [1.0, 0.0, 0.0, 1.0];
@@ -472,6 +506,51 @@ mod tests {
     h.key('a', CMD);
     h.key('c', CMD);
     assert_eq!(h.clipboard().read().as_deref(), Some("Hello WWWW World"));
+  }
+
+  thread_local! {
+    /// The links the test's text opened.
+    static OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+  }
+
+  /// "Read the docs here", "docs" a link, selectable, its links handled by the app.
+  struct Linked;
+
+  impl App for Linked {
+    fn view(&mut self, ui: &mut Ui) {
+      let mut s = AttributedString::from("Read the ");
+      s.push_link("docs", "https://example.com/docs", Attributes::new().color(BLUE));
+      s.push(" here", Attributes::new());
+      let open = OpenUrl(|url| OPENED.with(|o| o.borrow_mut().push(url.into())));
+      let style = TextStyle::new(Font::ui(20.0), [0.0, 0.0, 0.0, 1.0]);
+      ui.environment(open).col(Style::new(), |ui| _ = ui.id("t").selectable_text(&s, style));
+    }
+  }
+
+  /// A link in selectable text shows the pointing hand, the rest the I-beam; a click opens it
+  /// through the environment's [OpenUrl], a drag over it selects and opens nothing.
+  #[test]
+  fn a_click_on_a_link_opens_it() {
+    let mut h = Harness::new(Linked, Size::new(400.0, 100.0), 1.0);
+    h.frame();
+    let (r, font) = (h.rect(Id::of("t")).unwrap(), Font::ui(20.0));
+    let (y, at) = (r.y + r.h / 2.0, |h: &mut Harness<Linked>, s: &str| r.x + h.measure(s, font));
+    let (start, link, plain) =
+      (at(&mut h, "Read the d"), at(&mut h, "Read the do"), at(&mut h, "Re"));
+    for (x, cursor) in [(link, Cursor::Pointer), (plain, Cursor::Text)] {
+      h.move_to(x, y);
+      h.frame();
+      assert_eq!(h.cursor(), cursor, "at {x}");
+    }
+
+    h.click(link, y);
+    h.frame();
+    h.press(start, y);
+    h.move_to(link + 30.0, y);
+    h.release(link + 30.0, y);
+    h.frame();
+    assert_eq!(OPENED.with(|o| o.take()), ["https://example.com/docs"]);
+    assert!(h.selection(Id::of("t")).is_some_and(|(a, b)| a < b));
   }
 
   /// One line of runs cut to fit ends in "…" within its box.

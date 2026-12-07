@@ -40,7 +40,7 @@ use std::time::Duration;
 
 pub use a11y::{Action, Role, State, Value};
 pub(crate) use attributed::Run;
-pub use attributed::{AttributedString, Attributes, IntoText, Selectable};
+pub use attributed::{AttributedString, Attributes, IntoText, OpenUrl, Selectable};
 pub(crate) use behavior::DrawnEditMenu;
 pub use behavior::{
   Behavior, Button, ButtonConfiguration, ButtonStyle, Content, ContentMarginPlacement, DatePicker,

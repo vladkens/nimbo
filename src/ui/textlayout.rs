@@ -206,6 +206,18 @@ impl<'t> TextLayout<'t> {
     self.hit_in(self.line_at(p.y), p.x - self.rect.x, hit)
   }
 
+  /// The offset starting the grapheme under `p` in the window, if `p` is over the text.
+  pub fn over(&self, p: Point) -> Option<usize> {
+    let (x, y) = (p.x - self.rect.x, p.y - self.rect.y);
+    let k = (y / self.line_h).floor();
+    if self.placeholder || y < 0.0 || k >= self.len() as f32 || x < 0.0 {
+      return None;
+    }
+
+    let s = self.line_stops(k as usize);
+    (x < s.last()?.x).then(|| self.hit_in(k as usize, x, Hit::Over))
+  }
+
   /// The caret at offset `i` in the window: zero wide, a line high.
   pub fn caret(&self, i: usize) -> Rect {
     let k = self.line_of(i);
