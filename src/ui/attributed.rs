@@ -183,11 +183,20 @@ impl AttributedString {
   }
 }
 
-/// What a click on a link in text does with its URL ([AttributedString::push_link]), as
-/// SwiftUI's `openURL` action: a window opens it in the app the OS picks ([crate::open::url]);
-/// the harness does nothing. Put one with [Ui::environment] to handle links in the app.
+/// What a click on a link in text does with its URL ([AttributedString::push_link]), SwiftUI's
+/// `openURL`: a window opens `http`, `https` and `mailto` in the OS's app ([crate::open::url]),
+/// the harness nothing; an app puts its own with [Ui::environment] for other schemes.
 #[derive(Clone, Copy)]
 pub struct OpenUrl(pub fn(&str));
+
+impl OpenUrl {
+  /// Whether a window opens `url` by default: `http`, `https` or `mailto`, not a file or another
+  /// app's scheme, which a link in text from elsewhere (a chat, a page) could start.
+  pub(crate) fn web(url: &str) -> bool {
+    let scheme = url.split_once(':').map_or("", |(s, _)| s);
+    ["http", "https", "mailto"].iter().any(|s| s.eq_ignore_ascii_case(scheme))
+  }
+}
 
 impl EnvironmentValue for OpenUrl {
   fn default_value(_: &Ui) -> Self {
@@ -524,6 +533,17 @@ mod tests {
       let open = OpenUrl(|url| OPENED.with(|o| o.borrow_mut().push(url.into())));
       let style = TextStyle::new(Font::ui(20.0), [0.0, 0.0, 0.0, 1.0]);
       ui.environment(open).col(Style::new(), |ui| _ = ui.id("t").selectable_text(&s, style));
+    }
+  }
+
+  #[test]
+  fn only_web_and_mail_links_open_by_default() {
+    for url in ["https://a.b/c", "HTTP://a.b", "mailto:me@a.b"] {
+      assert!(OpenUrl::web(url), "{url}");
+    }
+
+    for url in ["file:///bin/sh", "C:\\x.exe", "ssh://a.b", "javascript:x", "a.b", ""] {
+      assert!(!OpenUrl::web(url), "{url}");
     }
   }
 

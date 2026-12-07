@@ -279,11 +279,11 @@ impl<A: App> Runtime<A> {
     ui.clipboard = clipboard;
 
     styled_defaults(&mut ui);
-    // A window writes dates the user's way and opens links; the harness writes ISO dates, the
-    // same on every host, and opens nothing.
+    // A window writes dates the user's way and opens web links; the harness writes ISO dates,
+    // the same on every host, and opens nothing.
     if matches!(clock, Clock::Real(_)) {
       ui.set_environment_default(DateFormat::system());
-      ui.set_environment_default(OpenUrl(|url| _ = open::url(url)));
+      ui.set_environment_default(OpenUrl(|url| _ = OpenUrl::web(url).then(|| open::url(url))));
     }
 
     Self {
