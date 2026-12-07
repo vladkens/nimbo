@@ -1283,10 +1283,10 @@ pub(crate) mod tests {
       wrapped(url, 40.0),
       ["- https://github.com/beghou-core/beghou-", "pricing-web-app/pull/35"]
     );
-    // Not before a digit, nor after hyphens that start a word.
+    // Not before a digit, nor before a word's first letter or digit.
     assert_eq!(
-      wrapped("ab pull/35 -flag --verbose", 6.0),
-      ["ab", "pull/3", "5", "-flag", "--verb", "ose"]
+      wrapped("ab pull/35 -flag --verbose (--out) ./running", 6.0),
+      ["ab", "pull/3", "5", "-flag", "--verb", "ose", "(--out", ")", "./runn", "ing"]
     );
     assert_eq!(wrapped("сине-зелёный", 6.0), ["сине-", "зелёны", "й"]);
     // After a closing bracket, a percent sign or a combining mark too (decomposed `ё`).

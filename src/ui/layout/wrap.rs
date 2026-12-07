@@ -486,7 +486,7 @@ fn wrap_line(
 }
 
 /// The pieces a line of text wraps between: its words, and each after a hyphen, dash or slash
-/// before a letter, but not in the run of them a word starts with, as AppKit breaks
+/// before a letter, once the word has a letter or digit, as AppKit breaks
 /// `beghou-|core/|pull/35`, not `--word`.
 fn pieces(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
   let mark = |c: char| matches!(c, '-' | '/' | '\u{2010}' | '\u{2013}' | '\u{2014}');
@@ -495,7 +495,7 @@ fn pieces(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
     let at = pos;
     pos += word.len() + 1;
 
-    let lead = word.len() - word.trim_start_matches(mark).len();
+    let lead = word.find(char::is_alphanumeric).unwrap_or(word.len());
     let chars = word.char_indices().zip(word.chars().skip(1));
     let joints = chars.filter_map(move |((i, c), next)| {
       (mark(c) && i >= lead && next.is_alphabetic()).then_some(i + c.len_utf8())
