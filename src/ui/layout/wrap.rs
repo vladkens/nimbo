@@ -287,7 +287,7 @@ fn line_stops(
   }
 }
 
-/// Whether a text in `style` wraps at spaces: it does unless it is one line.
+/// Whether a text in `style` wraps: it does unless it is one line.
 fn wraps(style: TextStyle) -> bool {
   !matches!(style.lines, TextLines::NoWrap | TextLines::Limit(1, _))
 }
@@ -379,10 +379,9 @@ pub fn wrapped_size(s: &str, style: TextStyle, w: f32, m: &mut dyn Measure, k: &
 }
 
 /// Breaks the text into lines no wider than `width`, `base` added to their offsets: at
-/// newlines, and greedily at spaces when it wraps. A word wider than `width` starts a line and
-/// breaks between characters (graphemes), as AppKit's word wrapping does, each line at least one
-/// character. With `cover` (an editable text) the same breaks give lines that cover the text:
-/// each up to where the next starts, with the spaces it broke at, the first from the line break
+/// newlines, and greedily between [pieces] when it wraps. A piece wider than `width` starts a line
+/// and breaks between graphemes, as AppKit's word wrapping does. With `cover` (an editable text)
+/// the lines cover the text: each up to where the next starts, the first from the line break
 /// before it. Each line of text is broken once per width and kept.
 pub fn wrap_text(
   sp: Span,
@@ -435,20 +434,15 @@ fn wrap_line(
   };
   // The line so far: start, end and width.
   let mut cur: Option<(usize, usize, f32)> = None;
-  let mut pos = 0;
-  for word in s.split(' ') {
-    let (a, b) = (pos, pos + word.len());
-    pos = b + 1;
-    if word.is_empty() {
-      continue;
-    }
-
+  for (a, b) in pieces(s) {
     let ww = wide(m, a, b);
     if let Some((start, end, cw)) = cur {
-      // The spaces between: each as wide as the first in one font, else as their runs set.
-      let gap = match sp.runs.is_empty() {
-        true => wide(m, end, end + 1) * (a - end) as f32,
-        false => wide(m, end, a),
+      // The spaces between: each as wide as the first in one font, else as their runs set; none
+      // within a word.
+      let gap = match (a == end, sp.runs.is_empty()) {
+        (true, _) => 0.0,
+        (false, true) => wide(m, end, end + 1) * (a - end) as f32,
+        (false, false) => wide(m, end, a),
       };
 
       let next = cw + gap + ww;
@@ -489,6 +483,27 @@ fn wrap_line(
   let (start, end) = cur.map_or((0, 0), |(a, b, _)| (a, b));
   push(m, start, if cover { s.len() } else { end });
   out
+}
+
+/// The pieces a line of text wraps between: its words, and each after a hyphen, dash or slash
+/// before a letter, as UAX #14 and AppKit break `beghou-|core/|pull/35` but not `-word`.
+fn pieces(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+  let mut pos = 0;
+  s.split(' ').flat_map(move |word| {
+    let at = pos;
+    pos += word.len() + 1;
+    let joints = word.char_indices().zip(word.chars().skip(1)).filter_map(|((i, c), next)| {
+      let mark = matches!(c, '-' | '/' | '\u{2010}' | '\u{2013}' | '\u{2014}');
+      (mark && i > 0 && next.is_alphabetic()).then_some(i + c.len_utf8())
+    });
+    let ends = joints.chain((!word.is_empty()).then_some(word.len()));
+    let mut from = 0;
+    ends.map(move |end| {
+      let piece = (at + from, at + end);
+      from = end;
+      piece
+    })
+  })
 }
 
 /// Where the word `a..b`, wider than `width`, breaks: after the longest runs of whole graphemes

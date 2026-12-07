@@ -440,8 +440,8 @@ impl std::ops::BitOr for Axes {
 /// How a text takes lines, as SwiftUI's `lineLimit`, `truncationMode` and `fixedSize`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextLines {
-  /// Wraps at spaces onto as many lines as it needs at the width the layout gives it; a word
-  /// longer than that breaks between characters.
+  /// Wraps at spaces, and after a hyphen or a slash in a word, onto as many lines as it needs at
+  /// the width the layout gives it; a word longer than that breaks between characters.
   #[default]
   Wrap,
   /// One line (a line per line break) as wide as the text, never cut: a button's label;

@@ -368,8 +368,8 @@ fn soft(s: &str, line: &Range<usize>) -> bool {
   line.end < s.len() && !s[line.end..].starts_with('\n')
 }
 
-/// The caret position at the end of `line`: before the last grapheme at a soft wrap, as the
-/// wrap point itself shows at the start of the next line.
+/// The caret position at the end of `line`: before the last grapheme at a soft wrap (the space,
+/// hyphen or slash it broke after), as the wrap point itself shows at the start of the next line.
 fn line_end(s: &str, line: Range<usize>) -> usize {
   match soft(s, &line) {
     true => prev_grapheme(s, line.end).max(line.start),
