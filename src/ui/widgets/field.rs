@@ -104,9 +104,48 @@ impl Ui<'_> {
 mod tests {
   use crate::app::{App, Event, Phase};
   use crate::keys::{CMD, Command};
+  use crate::menu::{Item, Menu};
   use crate::scene::{Point, Size};
   use crate::ui::{Axes, Cursor, Id, Style, Theme, Ui, px};
   use crate::{Harness, Modifiers, NamedKey};
+
+  /// A message: selectable text in a box with a context menu of its own.
+  struct Message;
+
+  impl App for Message {
+    fn view(&mut self, ui: &mut Ui) {
+      let body = ui.theme().body();
+      let page = Style::new().w(px(200.0)).pad(10.0);
+      ui.id("box").col(page, |ui| _ = ui.id("t").selectable_text("Hello world", body));
+      _ = ui.context_menu(Id::of("box"), || Menu::new(vec![Item::button(1u8, "Reply")]));
+    }
+  }
+
+  /// A secondary click on the message's text opens the message's menu, and its own edit menu
+  /// once it has a selection, as a web page's text does.
+  #[test]
+  fn selectable_text_leaves_its_menu_to_the_one_around_until_selected() {
+    let mut h = Harness::new(Message, Size::new(300.0, 100.0), 1.0);
+    h.set_native_menus(true);
+    h.frame();
+    h.frame();
+    let r = h.rect(Id::of("t")).unwrap();
+    h.right_click(r.x + 5.0, r.y + 5.0);
+    h.frame();
+    let (_, m) = h.context_menu(None).expect("the box's menu");
+    assert_eq!(m.items[0].label(), "Reply");
+
+    // Selected, its own: drawn by the harness, as the edit menu is.
+    h.frame();
+    h.click(r.x + 5.0, r.y + 5.0);
+    h.key('a', CMD);
+    h.set_native_menus(false);
+    h.right_click(r.x + 5.0, r.y + 5.0);
+    h.frame();
+    h.frame();
+    assert!(h.rect(Id::of("t").key("edit").key("menu")).is_some());
+    assert!(h.rect(Id::of("box").key("menu")).is_none());
+  }
 
   /// Disabled selectable text, then a button and a field.
   #[derive(Default)]
