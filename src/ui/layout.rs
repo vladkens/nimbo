@@ -1289,6 +1289,9 @@ pub(crate) mod tests {
       ["ab", "pull/3", "5", "-flag", "--verb", "ose"]
     );
     assert_eq!(wrapped("сине-зелёный", 6.0), ["сине-", "зелёны", "й"]);
+    // After a closing bracket, a percent sign or a combining mark too (decomposed `ё`).
+    let after = ["(ab)-", "cd", "50%-", "off", "е\u{308}-", "abcd"];
+    assert_eq!(wrapped("(ab)-cd 50%-off е\u{308}-abcd", 6.0), after);
     // An editable text's lines cover it, the spaces with the line they end.
     assert_eq!(lines("a b-cd ef", 3.0, true), ["a ", "b-", "cd ", "ef"]);
   }
