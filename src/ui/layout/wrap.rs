@@ -486,15 +486,16 @@ fn wrap_line(
 }
 
 /// The pieces a line of text wraps between: its words, and each after a hyphen, dash or slash
-/// before a letter, as UAX #14 and AppKit break `beghou-|core/|pull/35` but not `-word`.
+/// between a letter or digit and a letter, as AppKit breaks `beghou-|core/|pull/35`, not `--word`.
 fn pieces(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
   let mut pos = 0;
   s.split(' ').flat_map(move |word| {
     let at = pos;
     pos += word.len() + 1;
-    let joints = word.char_indices().zip(word.chars().skip(1)).filter_map(|((i, c), next)| {
+    let chars = word.chars().zip(word.char_indices().skip(1)).zip(word.chars().skip(2));
+    let joints = chars.filter_map(|((before, (i, c)), next)| {
       let mark = matches!(c, '-' | '/' | '\u{2010}' | '\u{2013}' | '\u{2014}');
-      (mark && i > 0 && next.is_alphabetic()).then_some(i + c.len_utf8())
+      (mark && before.is_alphanumeric() && next.is_alphabetic()).then_some(i + c.len_utf8())
     });
     let ends = joints.chain((!word.is_empty()).then_some(word.len()));
     let mut from = 0;

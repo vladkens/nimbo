@@ -1283,8 +1283,11 @@ pub(crate) mod tests {
       wrapped(url, 40.0),
       ["- https://github.com/beghou-core/beghou-", "pricing-web-app/pull/35"]
     );
-    // Not before a digit, nor after a hyphen that starts a word.
-    assert_eq!(wrapped("ab pull/35 -flag", 6.0), ["ab", "pull/3", "5", "-flag"]);
+    // Not before a digit, nor after hyphens that start a word.
+    assert_eq!(
+      wrapped("ab pull/35 -flag --verbose", 6.0),
+      ["ab", "pull/3", "5", "-flag", "--verb", "ose"]
+    );
     assert_eq!(wrapped("сине-зелёный", 6.0), ["сине-", "зелёны", "й"]);
     // An editable text's lines cover it, the spaces with the line they end.
     assert_eq!(lines("a b-cd ef", 3.0, true), ["a ", "b-", "cd ", "ef"]);
