@@ -48,8 +48,8 @@ use super::a11y::LabeledPairRole;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
-  Align, Content, Cursor, Enabled, Float, Response, Role, Shadow, State, Style, Tag, TextStyle, Ui,
-  UnitPoint, grow, px, rigid,
+  Align, Content, Cursor, Enabled, Response, Role, Shadow, State, Style, Tag, TextStyle, Ui, grow,
+  px, rigid,
 };
 use crate::locale::Localized;
 use crate::scene::{Color, Frame, Point, Quad, Rect, alpha, mix, rgb};
@@ -494,11 +494,6 @@ struct Plate {
 
 const WHITE: Color = [1.0; 4];
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
-/// A toolbar tab's indicator ([Tag::indicator]): a dot this wide in the danger colour over the
-/// icon's top-trailing corner, its top 1 under the icon's and its right edge 2 past it, in a
-/// ring of the ground under it (Wavo's design, after macOS 26's `NSItemBadge.indicator`).
-const DOT: f32 = 7.0;
-const RING: f32 = 2.0;
 
 impl FormStyle {
   /// macOS 26 System Settings' plates under toolbar tabs, as measured:
@@ -1045,7 +1040,7 @@ impl Ui<'_> {
       }
 
       r = ui.with_id(id).row(bar, |ui| {
-        for (i, &Tag { value: v, icon, label, indicator, .. }) in items.iter().enumerate() {
+        for (i, &Tag { value: v, icon, label, .. }) in items.iter().enumerate() {
           let tab = id.key(i);
           let on = v == *cur;
           // No hover fill, as System Settings' toolbar: the pointing hand says it's a tab.
@@ -1077,22 +1072,6 @@ impl Ui<'_> {
             }
 
             ui.text(label, fs.tab_text.color(color));
-            // The dot over the icon's top-trailing corner, ringed in the ground under it.
-            if indicator {
-              let ground = match (on, glass) {
-                (true, Some(g)) => g.fill,
-                (true, None) => fs.tab_on.bg,
-                (false, _) => fs.toolbar.bg,
-              };
-
-              let side = DOT + 2.0 * RING;
-              let ring = Style::new().w(px(side)).h(px(side)).radius(side / 2.0).bg(ground);
-              let dot = Style::new().w(px(DOT)).h(px(DOT)).radius(DOT / 2.0).bg(t.danger);
-              let at = Float::parent().attach(UnitPoint::TOP);
-              let at = at.offset(fs.tab_icon / 2.0 - DOT, fs.tab.pad[0] - RING / 2.0);
-              let ui = ui.with_id(tab.key("indicator")).float(at).allows_hit_testing(false);
-              ui.col(ring.center(), |ui| ui.el(dot));
-            }
           });
         }
       });
@@ -1734,52 +1713,6 @@ mod tests {
       assert!(drawn.abs_diff(right) <= 2, "right at {x}, {y}: {drawn} and {right}");
       assert!(drawn.abs_diff(left) <= 2, "left at {x}, {y}: {drawn} and {left}");
     }
-  }
-
-  /// Toolbar tabs in the light theme, the first selected: General with its indicator, About
-  /// with it while `.0`.
-  struct Dots(bool);
-
-  impl App for Dots {
-    fn view(&mut self, ui: &mut Ui) {
-      ui.set_theme(Theme::PLATES_LIGHT);
-      let fs = FormStyle::plates(&ui.theme());
-      let tabs = [
-        Tag::new(0, "General").icon(Icon::GEAR).indicator(true),
-        Tag::new(1, "About").icon(Icon::INFO).indicator(self.0),
-      ];
-      ui.col(Style::new().grow().bg(fs.bg), |ui| ui.id("bar").toolbar_tabs(&fs, &mut 0, &tabs));
-    }
-  }
-
-  /// An indicator is a red dot over the icon's top-trailing corner, ringed in the ground under
-  /// it: the selected tab's tile, the bar's ground; a tab without one has none.
-  #[test]
-  fn a_tabs_indicator_is_a_red_dot_ringed_in_its_ground() {
-    let (t, bar) = (Theme::PLATES_LIGHT, Id::of("bar"));
-    let near =
-      |a: [u8; 4], c: Color| (0..3).all(|k| a[k].abs_diff((c[k] * 255.0).round() as u8) <= 2);
-    let mut h = Harness::new(Dots(true), Size::new(300.0, 80.0), 2.0);
-    h.frame();
-    let img = h.render();
-
-    for (k, ground) in [(0, t.tab_tile()), (1, t.bg)] {
-      let (tab, ring) = (h.rect(bar.key(k)).unwrap(), h.rect(bar.key(k).key("indicator")).unwrap());
-      assert_eq!((ring.w, ring.h), (DOT + 2.0 * RING, DOT + 2.0 * RING));
-      let mid = tab.x + tab.w / 2.0;
-      // Off the middle by 6, or a half point either way where the tab's width is odd.
-      let dx = ring.x - mid;
-      assert!((dx - 6.0).abs() <= 0.5 && ring.y - tab.y == 2.0, "tab {k}: {ring:?} in {tab:?}");
-
-      let (cx, cy) = (ring.x + ring.w / 2.0, ring.y + ring.h / 2.0);
-      assert!(near(img.pixel(cx, cy), t.danger), "tab {k}'s dot: {:?}", img.pixel(cx, cy));
-      let edge = img.pixel(cx + DOT / 2.0 + RING / 2.0, cy);
-      assert!(near(edge, ground), "tab {k}'s ring: {edge:?}");
-    }
-
-    let mut h = Harness::new(Dots(false), Size::new(300.0, 80.0), 2.0);
-    h.frame();
-    assert!(h.rect(bar.key(1).key("indicator")).is_none());
   }
 
   #[test]

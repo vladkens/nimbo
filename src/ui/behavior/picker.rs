@@ -45,13 +45,11 @@ pub struct Tag<'s, T> {
   /// A count drawn after the label, dimmed, by the styles that show one (the segments); the
   /// menu shows none.
   pub(crate) count: Option<usize>,
-  /// A dot at a toolbar tab's icon ([Tag::indicator]); the pickers show none.
-  pub(crate) indicator: bool,
 }
 
 impl<'s, T> Tag<'s, T> {
   pub const fn new(value: T, label: &'s str) -> Self {
-    Self { value, label, icon: None, count: None, indicator: false }
+    Self { value, label, icon: None, count: None }
   }
 }
 
@@ -64,13 +62,6 @@ impl<'s, T: Copy> Tag<'s, T> {
   /// With `n` after the label, dimmed: a filter's matches.
   pub const fn count(self, n: usize) -> Self {
     Self { count: Some(n), ..self }
-  }
-
-  /// With a red dot at its icon while `on`, as AppKit's `NSItemBadge.indicator` on a toolbar
-  /// item: something under way or waiting on the tab's page (a recording). A toolbar's tab shows
-  /// it ([Ui::toolbar_tabs]); the pickers show none.
-  pub const fn indicator(self, on: bool) -> Self {
-    Self { indicator: on, ..self }
   }
 
   pub const fn value(&self) -> T {

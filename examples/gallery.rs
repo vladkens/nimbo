@@ -123,7 +123,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Row tile", "Label { Text(title) } icon: { Image(systemName: \"folder\") }", "let row = FormRow::new(\"Data folder\").caption(\"~/Library/Application Support\");\nui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button(\"Show\"))"),
   b("Form", "Row footer", "Section { VStack { Toggle(…); Slider(…) } }", "let footer = |ui: &mut Ui, _: TextStyle| { … };\nlet row = FormRow::new(&name).caption(\"Only on battery.\").footer(footer);\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
-  b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene; NSToolbarItem.badge = .indicator (AppKit, macOS 26)", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), Tag::new(1, \"Meetings\").icon(Icon::MIC).indicator(true), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
+  b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
   b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\"))\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
@@ -1233,12 +1233,8 @@ mod pages {
           "Toolbar tabs" => Self::variants(ui, Shown::Plain, |ui| {
             let fs = FormStyle::plates(&ui.theme());
             let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
-            // Meetings with its indicator: a recording under way.
-            let tabs = [
-              Tag::new(0, "General").icon(Icon::GEAR),
-              Tag::new(1, "Meetings").icon(Icon::MIC).indicator(true),
-              Tag::new(2, "About").icon(Icon::INFO),
-            ];
+            let tabs =
+              [Tag::new(0, "General").icon(Icon::GEAR), Tag::new(1, "About").icon(Icon::INFO)];
             ui.col(form, |ui| ui.toolbar_tabs(&fs, &mut self.tab, &tabs));
           }),
           "Footer" => Self::variants(ui, Shown::Plain, |ui| {
