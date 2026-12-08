@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 06:36+0200\n"
+"POT-Creation-Date: 2026-12-08 01:57+0200\n"
 "PO-Revision-Date: 2026-11-15 04:28+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -287,6 +287,12 @@ msgstr "Боковая панель"
 
 msgid "Close"
 msgstr "Закрыть"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Forward"
+msgstr "Вперёд"
 
 msgid "Accessibility"
 msgstr "Универсальный доступ"

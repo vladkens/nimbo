@@ -705,14 +705,22 @@ impl<A: App> Runtime<A> {
   /// Bindings from the focused element up, then the app's; then the key itself, to the
   /// focused element and the app.
   fn key_down(&mut self, k: KeyEvent) -> bool {
-    // A recorder recording or a dialog open takes the keys before any binding.
-    if let Some(id) = self.ui.grab.filter(|&g| self.ui.focus() == Some(g))
-      && self.deliver(id, Event::KeyDown(k))
-    {
-      return true;
+    // A recorder recording or a dialog open takes the keys before any binding; what a dialog
+    // leaves goes to its focus's own bindings, then to the text input for it, never further.
+    let os = self.ui.os;
+    if let Some(id) = self.ui.grab.filter(|&g| self.ui.focus() == Some(g)) {
+      if self.deliver(id, Event::KeyDown(k)) {
+        return true;
+      }
+
+      if self.ui.modal {
+        let own = self.ui.last.find(id).and_then(|i| self.ui.last.keymap(i));
+        let cmd = own.and_then(|m| os.lookup(m, &k));
+        return cmd.is_some_and(|cmd| self.deliver(id, Event::Command(cmd)));
+      }
     }
 
-    let (os, mut at) = (self.ui.os, self.ui.focus().and_then(|id| self.ui.last.find(id)));
+    let mut at = self.ui.focus().and_then(|id| self.ui.last.find(id));
     while let Some(i) = at {
       let n = &self.ui.last.nodes[i as usize];
       let (id, parent) = (n.id, n.parent);
@@ -747,6 +755,12 @@ impl<A: App> Runtime<A> {
     {
       return true;
     }
+
+    // Nothing under a dialog hears what its focus left.
+    if self.ui.modal && self.ui.grab.is_some_and(|g| focus == Some(g)) {
+      return false;
+    }
+
     if let Event::Command(cmd) = ev {
       for id in self.binding(cmd).into_iter().filter(|&id| Some(id) != focus) {
         if self.deliver(id, ev.clone()) {

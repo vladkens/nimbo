@@ -1681,6 +1681,40 @@ mod tests {
     }
   }
 
+  /// The disclosure's chevron pointing right, [Icon::CHEVRON_RIGHT] stroked as wide beside it,
+  /// and [Icon::CHEVRON_LEFT], each in a box as the disclosure's, black on white.
+  struct Chevrons;
+
+  impl App for Chevrons {
+    fn view(&mut self, ui: &mut Ui) {
+      const INK: Color = [0.0, 0.0, 0.0, 1.0];
+      let s = Style::new().w(px(14.0)).h(px(14.0));
+      ui.row(Style::new().grow().bg(WHITE), |ui| {
+        ui.canvas(s, |f, r| chevron(f, r, 0.0, INK));
+        for icon in [Icon::CHEVRON_RIGHT, Icon::CHEVRON_LEFT] {
+          ui.canvas(s, move |f, r| icon.stroke(1.5 * 24.0 / 14.0).draw(f, r, INK));
+        }
+      });
+    }
+  }
+
+  /// The chevron icons are the disclosure's chevron: the right one draws its pixels, the left
+  /// one them mirrored.
+  #[test]
+  fn the_chevron_icons_are_the_disclosures_chevron() {
+    let mut h = Harness::new(Chevrons, Size::new(42.0, 14.0), 2.0);
+    h.frame();
+    let img = h.render();
+    let at = |x: usize, y: usize| img.pixel(x as f32 / 2.0, y as f32 / 2.0)[0];
+    let px = || (0..28).flat_map(|x| (0..28).map(move |y| (x, y)));
+    assert!(px().filter(|&(x, y)| at(x, y) < 128).count() > 20, "the chevron has ink");
+    for (x, y) in px() {
+      let (drawn, right, left) = (at(x, y), at(28 + x, y), at(56 + 27 - x, y));
+      assert!(drawn.abs_diff(right) <= 2, "right at {x}, {y}: {drawn} and {right}");
+      assert!(drawn.abs_diff(left) <= 2, "left at {x}, {y}: {drawn} and {left}");
+    }
+  }
+
   #[test]
   fn a_disabled_toolbar_dims_its_icons() {
     // The unselected tab's icon, above its label.

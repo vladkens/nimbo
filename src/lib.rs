@@ -103,7 +103,8 @@
 //! A key press travels in this order:
 //!
 //! 0. A focused element that grabs the keys ([Ui::grab_keys]: a hotkey recorder recording, a modal
-//!    dialog) gets the key itself first.
+//!    dialog) gets the key itself first; what a dialog leaves goes to its focus's own bindings,
+//!    then to step 4 for it alone (its field types): nothing under it hears it, nor the app.
 //! 1. Bindings of the focused element, then of its ancestors ([Ui::keymap]): a match becomes a
 //!    [Command] for that element, which reads it with [Ui::command].
 //! 2. The app's bindings ([App::keymap]): a match goes to `App::event` as [Event::Command].

@@ -223,6 +223,13 @@ impl Ui<'_> {
     self.st.grab = Some(id);
   }
 
+  /// Grabs the keys for `id` as [Ui::grab_keys] does, and keeps to it what it doesn't use: its
+  /// own bindings and the text input get that, nothing above it or under it nor the app (a modal
+  /// dialog's focus: its field types, nothing under it hears).
+  pub(crate) fn grab_modal(&mut self, id: Id) {
+    (self.st.grab, self.st.modal) = (Some(id), true);
+  }
+
   /// A button: hover, press, and a click or Space while focused.
   pub fn button_behavior(&mut self, id: Id) -> Behavior {
     if let Some(b) = self.begin(id, Role::Button) {

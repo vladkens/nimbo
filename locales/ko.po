@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nimbo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 06:36+0200\n"
+"POT-Creation-Date: 2026-12-08 01:57+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -258,6 +258,12 @@ msgstr "사이드바"
 
 msgid "Close"
 msgstr "닫기"
+
+msgid "Back"
+msgstr "뒤로"
+
+msgid "Forward"
+msgstr "앞으로"
 
 msgid "Accessibility"
 msgstr "손쉬운 사용"
