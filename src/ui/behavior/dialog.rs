@@ -1,9 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A modal dialog's behaviour ([Ui::dialog_behavior]): its keys, its focus kept among its
-//! buttons and its fade; `Dialog` draws one, `Ui::modal` is its backdrop and card.
+//! field and buttons and its fade; `Dialog` draws one, `Ui::modal` is its backdrop and card.
 
-use crate::keys::Key;
+use super::field::FieldState;
+use crate::app::Event;
+use crate::keys::{Command, Key};
 use crate::ui::{Id, Transition, Ui};
 use crate::{Modifiers, NamedKey};
 
@@ -24,19 +26,22 @@ pub struct DialogBehavior {
 }
 
 impl Ui<'_> {
-  /// A modal dialog `id` over the window while `open`, its buttons `buttons` (the app builds
-  /// each on [Ui::control], for the Tab focus and its ring): opening, it takes focus to its
+  /// A modal dialog `id` over the window while `open`, with a text `field` over its buttons if it
+  /// has one, and its buttons `buttons` (the app builds each on [Ui::control], for the Tab focus
+  /// and its ring): opening, it takes focus to the field, its text selected, or else to its
   /// backdrop, which draws no ring (assistive technology sees the default button focused then),
-  /// and keeps it there and among the buttons: Tab and Shift-Tab move from the `default` button,
-  /// ringing the one they reach, and cycle them; nothing else gets focus. Return chooses the
-  /// default, Escape the `cancel` one, Space the focused one, a click any; choosing closes it
-  /// (`open` false) and gives focus back where it was. Keys go nowhere else while it is open. The
-  /// backdrop (`Ui::modal`) takes the pointer and does nothing with a click, as a macOS alert.
-  /// `shown` fades in from 0 as it opens.
+  /// and keeps it there and among the buttons: Tab and Shift-Tab move from the field or the
+  /// `default` button, ringing the one they reach, and cycle them; nothing else gets focus.
+  /// Return chooses the default, Escape the `cancel` one (in the field too, but not while an
+  /// input method composes there), Space the focused button, a click any; choosing closes it
+  /// (`open` false) and gives focus back where it was. The field types as any; nothing under the
+  /// dialog hears its keys while it is open. The backdrop (`Ui::modal`) takes the pointer and
+  /// does nothing with a click, as a macOS alert. `shown` fades in from 0 as it opens.
   pub fn dialog_behavior(
     &mut self,
     id: Id,
     open: &mut bool,
+    field: Option<Id>,
     buttons: &[Id],
     default: usize,
     cancel: usize,
@@ -49,7 +54,9 @@ impl Ui<'_> {
     }
 
     let backdrop = id.key("backdrop");
-    let inside = |f: Option<Id>| f.is_some_and(|f| f == backdrop || buttons.contains(&f));
+    // Tab's order: the field, then the buttons.
+    let order: Vec<Id> = field.into_iter().chain(buttons.iter().copied()).collect();
+    let inside = |f: Option<Id>| f.is_some_and(|f| f == backdrop || order.contains(&f));
     let mut m = std::mem::take(self.state::<Modal>(id));
     let mut b = DialogBehavior { id, ..DialogBehavior::default() };
     if !*open || buttons.is_empty() {
@@ -62,9 +69,14 @@ impl Ui<'_> {
     }
 
     let shown = id.key("shown");
+    let first = field.unwrap_or(backdrop);
     if !m.open {
       m = Modal { open: true, prev: self.focus_id().filter(|&f| !inside(Some(f))) };
-      self.focus(Some(backdrop));
+      self.focus(Some(first));
+      if let Some(f) = field {
+        self.field_command(f, Command::SelectAll);
+      }
+
       // What scrolls under it stops: a trackpad's gesture, a wheel's momentum.
       self.st.halt_scrolling();
       // From nothing, whatever an earlier opening left.
@@ -72,22 +84,27 @@ impl Ui<'_> {
     }
 
     if !inside(self.focus_id()) {
-      self.focus(Some(backdrop));
+      self.focus(Some(first));
     }
 
     let n = buttons.len();
     let at = self.focus_id().and_then(|f| buttons.iter().position(|&b| b == f));
+    let typing = field.filter(|&f| self.focused(f));
+
     if let Some(f) = self.focus_id()
       && let Some(k) = self.key_down(f)
     {
       match k.key {
+        Key::Named(NamedKey::Tab) => {
+          let from = order.iter().position(|&o| Some(o) == self.focus_id());
+          let from = from.unwrap_or(order.len() - n + default.min(n - 1));
+          let step = if k.mods.contains(Modifiers::SHIFT) { order.len() - 1 } else { 1 };
+          self.focus(Some(order[(from + step) % order.len()]));
+        }
+        // The field's: it types, moves and edits; Return and Escape come back as its commands.
+        _ if typing.is_some() => self.pass(f),
         Key::Named(NamedKey::Escape) => b.chosen = Some(cancel),
         Key::Named(NamedKey::Enter) => b.chosen = Some(default),
-        Key::Named(NamedKey::Tab) => {
-          let step = if k.mods.contains(Modifiers::SHIFT) { n - 1 } else { 1 };
-          let next = (at.unwrap_or(default.min(n - 1)) + step) % n;
-          self.focus(Some(buttons[next]));
-        }
         // Alt-Space opens the window menu on Windows.
         Key::Char(' ') if k.mods.contains(Modifiers::ALT) => self.pass(f),
         Key::Char(' ') if at.is_some() && (k.mods - Modifiers::SHIFT).is_empty() => {
@@ -99,9 +116,23 @@ impl Ui<'_> {
       }
     }
 
-    // So do commands and text for the focused element (a menu's, an input method's).
-    if let Some(f) = self.focus_id() {
-      _ = (self.command(f), self.typed(f));
+    match typing {
+      // Return and Escape in the field, unless they end an input method's composition there.
+      Some(f) if !self.st.store.peek::<FieldState>(f).is_some_and(|s| s.ed.marked().is_some()) => {
+        let answer = |e: &Event| match e {
+          Event::Command(Command::InsertNewline) => Some(default),
+          Event::Command(Command::Cancel) => Some(cancel),
+          _ => None,
+        };
+        b.chosen = b.chosen.or(self.st.take(f, answer));
+      }
+      Some(_) => {}
+      // So do commands and text for the focused element (a menu's, an input method's).
+      None => {
+        if let Some(f) = self.focus_id() {
+          _ = (self.command(f), self.typed(f));
+        }
+      }
     }
 
     if let Some(i) = buttons.iter().position(|&id| self.clicked(id)) {
@@ -121,7 +152,7 @@ impl Ui<'_> {
 
     // Keys go to the dialog before the app's bindings: nothing under it hears them.
     if let Some(f) = self.focus_id() {
-      self.grab_keys(f);
+      self.grab_modal(f);
     }
 
     // The backdrop holds the keys; a screen reader is led to the default button.

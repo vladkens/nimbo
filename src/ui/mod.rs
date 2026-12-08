@@ -204,6 +204,8 @@ pub(crate) struct UiState {
   /// The element that takes key presses before any binding ([Ui::grab_keys]), as the view
   /// built last asked.
   pub(crate) grab: Option<Id>,
+  /// The grab keeps what it leaves from the bindings above it and the app ([Ui::grab_modal]).
+  pub(crate) modal: bool,
   /// The element ringed in place of the focused one, as the view built last asked: a field
   /// whose edit menu has the focus.
   pub(crate) ring_on: Option<Id>,
@@ -278,6 +280,7 @@ impl Default for UiState {
       toolbar: false,
       pictures: Vec::new(),
       grab: None,
+      modal: false,
       ring_on: None,
       os: Os::CURRENT,
       posts: Vec::new(),
@@ -543,7 +546,7 @@ impl<'a> Ui<'a> {
 
     st.animating = false;
     st.input.moves = false;
-    (st.grab, st.ring_on, st.toolbar, st.own_ring) = (None, None, false, None);
+    (st.grab, st.modal, st.ring_on, st.toolbar, st.own_ring) = (None, false, None, false, None);
     st.input.now = now;
     st.scoped.clear();
     let (next_id, next_float, next_keymap) = (None, None, None);

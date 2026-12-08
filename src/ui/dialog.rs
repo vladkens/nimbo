@@ -1,10 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A modal dialog inside the window, a macOS 26 alert: a dimmed backdrop over all of it and a
-//! compact card in the middle with an optional icon on top, a title, a message and two capsule
-//! buttons of equal width, Cancel and the action, a primary one or a destructive one in red; they
-//! stack full width, the action on top, when a label doesn't fit half the row. It asks before
-//! something that can't be undone. Given no action, it tells: one OK across the card.
+//! compact card in the middle with an optional icon on top, a title, a message, an optional text
+//! field and two capsule buttons of equal width, Cancel and the action, a primary one or a
+//! destructive one in red; they stack full width, the action on top, when a label doesn't fit
+//! half the row. It asks before something that can't be undone, or for a name ("Rename…").
+//! Given no action, it tells: one OK across the card.
 //!
 //! ```ignore
 //! if ui.icon_button(Icon::TRASH).clicked { self.ask = true }
@@ -17,8 +18,9 @@
 //!
 //! Its keys, focus and fade are [Ui::dialog_behavior]: Return chooses the default button (the
 //! action, or Cancel when the action is destructive), Escape cancels, Tab and Shift-Tab move
-//! between the buttons, ringing the one focused (no ring until then), and focus stays in the
-//! dialog; the backdrop takes the pointer, and a click on it does nothing, as on a macOS alert.
+//! between the field and the buttons, ringing the one focused (no ring on a button until then),
+//! and focus stays in the dialog; it opens on the field, its text selected. The backdrop takes
+//! the pointer, and a click on it does nothing, as on a macOS alert.
 //! It fades in, rising 8 points, over 120 ms of the runtime's clock. [Ui::modal] is the
 //! backdrop and the card alone, for a dialog of the app's own over the same behaviour.
 
@@ -47,11 +49,13 @@ pub enum Answer {
 }
 
 /// A modal dialog in the theme's look ([super::Theme::dialog]); see the module's docs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Dialog<'s> {
   title: &'s str,
   message: &'s str,
   icon: Option<Icon>,
+  /// The text a field edits, and its prompt.
+  field: Option<(&'s mut String, &'s str)>,
   /// The buttons given: none is one OK, a cancel alone that one, an action Cancel beside it.
   action: Option<&'s str>,
   cancel: Option<&'s str>,
@@ -65,7 +69,8 @@ impl<'s> Dialog<'s> {
   /// action ([Dialog::button]) puts Cancel beside it.
   pub fn new(title: &'s str) -> Self {
     let (icon, role) = (None, ButtonRole::Confirm);
-    Self { title, message: "", icon, action: None, cancel: None, role, width: 260.0 }
+    let (action, cancel, field) = (None, None, None);
+    Self { title, message: "", icon, field, action, cancel, role, width: 260.0 }
   }
 
   /// Text under the title, wrapping.
@@ -76,6 +81,14 @@ impl<'s> Dialog<'s> {
   /// An icon over the title, 64 points: the accent's, or red in a destructive dialog.
   pub fn icon(self, icon: Icon) -> Self {
     Self { icon: Some(icon), ..self }
+  }
+
+  /// A text field editing `text` under the message, `prompt` shown while it is empty, as a
+  /// `TextField(prompt, text:)` among SwiftUI's alert's actions: the dialog opens on it, its text
+  /// selected, and Return in it chooses the default button, Escape Cancel. The app reads `text`
+  /// when the action answers ("Rename").
+  pub fn text_field(self, text: &'s mut String, prompt: &'s str) -> Self {
+    Self { field: Some((text, prompt)), ..self }
   }
 
   /// A button by its role, as SwiftUI's alert's `Button(label, role:)`: [ButtonRole::Cancel]
@@ -94,8 +107,8 @@ impl<'s> Dialog<'s> {
   }
 
   /// Shows it while `open`, as SwiftUI's `isPresented`: the answer once a button closed it
-  /// (`open` is then false). Its buttons are `id.key("cancel")` and `id.key("action")`; a lone
-  /// button answers as itself, Escape and Return alike.
+  /// (`open` is then false). Its buttons are `id.key("cancel")` and `id.key("action")`, its
+  /// field `id.key("field")`; a lone button answers as itself, Escape and Return alike.
   pub fn show(self, ui: &mut Ui, open: &mut bool) -> Option<Answer> {
     // The values put for it reach its card, and end with it when it is closed.
     ui.group(|ui| self.build(ui, open))
@@ -104,7 +117,7 @@ impl<'s> Dialog<'s> {
   fn build(self, ui: &mut Ui, open: &mut bool) -> Option<Answer> {
     let t = ui.theme();
     let id = ui.take_id();
-    let (cancel, action) = (id.key("cancel"), id.key("action"));
+    let (cancel, action, field) = (id.key("cancel"), id.key("action"), id.key("field"));
     let destructive = self.role == ButtonRole::Destructive;
     // The buttons shown, Cancel first, each with its answer.
     let ok = t!("OK").as_str();
@@ -121,7 +134,8 @@ impl<'s> Dialog<'s> {
 
     let ids: Vec<Id> = shown.iter().map(|b| b.0).collect();
     let default = if destructive { 0 } else { ids.len() - 1 };
-    let b = ui.dialog_behavior(id, open, &ids, default, 0);
+    let has_field = self.field.as_ref().map(|_| field);
+    let b = ui.dialog_behavior(id, open, has_field, &ids, default, 0);
     if let Some(i) = b.chosen {
       return Some(shown[i].1);
     }
@@ -156,6 +170,12 @@ impl<'s> Dialog<'s> {
           ui.text(self.message, t.body().line_h(16.0));
         }
       });
+
+      if let Some((text, prompt)) = self.field {
+        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]), |ui| {
+          ui.with_id(field).text_field(text, prompt)
+        });
+      }
 
       let role = |a: Answer| if a == Answer::Cancel { ButtonRole::Cancel } else { self.role };
       let button = |ui: &mut Ui, &(id, a, label): &(Id, Answer, &str)| {
@@ -290,6 +310,91 @@ mod tests {
     assert!(!h.app().open);
     h.key('z', CMD);
     assert_eq!(h.app().heard, 1);
+  }
+
+  /// A dialog renaming a speaker over an app that binds Cmd-K and hears every key and command.
+  struct Rename {
+    open: bool,
+    name: String,
+    answer: Option<Answer>,
+    heard: usize,
+  }
+
+  impl Rename {
+    fn harness() -> Harness<Self> {
+      let app = Rename { open: true, name: "Them 2".into(), answer: None, heard: 0 };
+      let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
+      h.frame();
+      h.frame();
+      h
+    }
+  }
+
+  impl App for Rename {
+    fn keymap(&self) -> &[Binding] {
+      const KEYS: &[Binding] = &[Binding::new(Shortcut::char('k').cmd(), Command::Action("k"))];
+      KEYS
+    }
+
+    fn event(&mut self, _: &mut Cx, ev: &Event) -> bool {
+      let heard = matches!(ev, Event::Command(_) | Event::KeyDown(_) | Event::Text(_));
+      self.heard += heard as usize;
+      heard
+    }
+
+    fn view(&mut self, ui: &mut Ui) {
+      let d = Dialog::new("Rename").text_field(&mut self.name, "Name");
+      let d = d.button("Rename", ButtonRole::Confirm);
+      self.answer = d.show(ui.id("d"), &mut self.open).or(self.answer);
+    }
+  }
+
+  /// The dialog opens on its field, its text selected: typing replaces it, keys type and move in
+  /// it, and nothing under the dialog hears them; Tab and Shift-Tab cycle the field and the
+  /// buttons, a click in the field stays, and Return in it answers with the action.
+  #[test]
+  fn a_dialog_field_types_and_answers_with_return() {
+    let mut h = Rename::harness();
+    let d = Id::of("d");
+    assert_eq!(h.focus_id(), Some(d.key("field")));
+    h.type_text("Ann");
+    h.key('a', Modifiers::empty());
+    h.key('k', CMD);
+    h.key(NamedKey::ArrowLeft, Modifiers::empty());
+    h.key('x', Modifiers::empty());
+    assert_eq!((h.app().name.as_str(), h.app().heard), ("Annxa", 0));
+
+    let tab = |h: &mut Harness<Rename>, mods| h.key(NamedKey::Tab, mods);
+    for to in ["cancel", "action", "field"] {
+      tab(&mut h, Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(d.key(to)));
+    }
+
+    tab(&mut h, Modifiers::SHIFT);
+    assert_eq!(h.focus_id(), Some(d.key("action")));
+
+    h.click_id(d.key("field"));
+    h.frame();
+    assert_eq!((h.app().open, h.focus_id()), (true, Some(d.key("field"))));
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    let app = h.app();
+    assert_eq!((app.open, app.answer, app.name.as_str()), (false, Some(Answer::Action), "Annxa"));
+    assert_eq!(app.heard, 0);
+  }
+
+  /// Escape in the field cancels; Return that ends an input method's composition there only
+  /// ends it.
+  #[test]
+  fn a_dialog_field_cancels_with_escape_and_keeps_a_composition_s_return() {
+    let mut h = Rename::harness();
+    h.ime_mark("に");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    assert_eq!((h.app().open, h.app().answer), (true, None), "the composition ended, no more");
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+    assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)));
   }
 
   /// Labelled by role: Cancel's own label, a destructive action, Return keeping things.

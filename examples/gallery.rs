@@ -123,7 +123,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Row tile", "Label { Text(title) } icon: { Image(systemName: \"folder\") }", "let row = FormRow::new(\"Data folder\").caption(\"~/Library/Application Support\");\nui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button(\"Show\"))"),
   b("Form", "Row footer", "Section { VStack { Toggle(…); Slider(…) } }", "let footer = |ui: &mut Ui, _: TextStyle| { … };\nlet row = FormRow::new(&name).caption(\"Only on battery.\").footer(footer);\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
-  b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
+  b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene; NSToolbarItem.badge = .indicator (AppKit, macOS 26)", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), Tag::new(1, \"Meetings\").icon(Icon::MIC).indicator(true), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
   b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\"))\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
@@ -134,6 +134,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Tabs", "TabView { … }", "Tabs::new(&mut self.tab, &[\"General\", \"Advanced\"]).show(ui, |ui, i| { … })"),
   b("Containers", "Split", "HSplitView { … }", "Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| { … })"),
   b("Containers", "Navigation split", "NavigationSplitView { Sidebar().navigationSplitViewColumnWidth(min: 80, ideal: 104, max: 180) } detail: { … }", "let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);\nsplit.max(180.0, f32::INFINITY).show(ui, |ui, pane| { … })"),
+  b("Containers", "Navigation stack", "NavigationStack(path: $path) { List { NavigationLink(name, value: i) }.navigationDestination(for: Int.self) { … } }", "ui.navigation_stack(self.path.len(), |ui| match self.path.last().copied() { … })\nif ui.navigation_bar(title, |ui| …).clicked { self.path.pop(); }"),
   b("Containers", "Custom split style", "struct Groove: SplitStyle (SwiftUI's split views have no style; AppKit's NSSplitView.dividerStyle)", "impl SplitStyle for Groove {\n  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) { … }\n}"),
   b("Containers", "Toolbar", "Detail().toolbar { ToolbarItem(placement: .principal) { … }; ToolbarItem(placement: .primaryAction) { … } } in a NavigationSplitView", "ui.toolbar(|ui| …)\nui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label(\"Notes\"))\nui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })"),
   b("Containers", "Unified toolbar", ".windowToolbarStyle(.unified)", "ui.window_toolbar_style(WindowToolbarStyle::Unified)"),
@@ -147,6 +148,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
+  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the speaker\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
@@ -347,14 +349,15 @@ mod pages {
   //! variants.
 
   mod containers {
-    //! The container blocks, built live: tabs, splits and a split style of the gallery's, toolbars,
-    //! disclosure groups, a menu, a lazy column, scrolling of the app's own and stack queries.
+    //! The container blocks, built live: tabs, splits and a split style of the gallery's, pages
+    //! pushed on a navigation stack, toolbars, disclosure groups, a menu, a lazy column, scrolling
+    //! of the app's own and stack queries.
 
     use nimbo::{
       Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
-      Float, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar, ScrollerKnob, Split,
-      SplitConfiguration, SplitStyle, Style, Tabs, TextStyle, ToolbarItemPlacement, Ui, UnitPoint,
-      Weight, WindowToolbarStyle, alpha, grow, px,
+      Float, FormRow, FormStyle, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar,
+      ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs, TextStyle,
+      ToolbarItemPlacement, Ui, UnitPoint, Weight, WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -405,6 +408,45 @@ mod pages {
                 };
 
                 ui.col(ground.grow().pad(10.0), |ui| ui.label(["Sidebar", "Detail"][pane]));
+              });
+            });
+          }),
+
+          // Two meetings in a section, each row's chevron opening its page over them; the page's
+          // back button pops it, the list as it was.
+          "Navigation stack" => Self::variants(ui, Shown::Alone, |ui| {
+            const MEETINGS: [&str; 2] = ["Standup", "Design review"];
+            let (t, fs) = (ui.theme(), FormStyle::plates(&ui.theme()));
+            let frame = Style::new().w(px(360.0)).h(px(136.0)).pad(10.0).radius(12.0);
+
+            ui.col(frame.border(1.0, t.line()).bg(fs.bg()), |ui| {
+              let stack = ui.id("navigation");
+
+              stack.navigation_stack(self.path.len(), |ui| match self.path.last().copied() {
+                None => {
+                  _ = ui.form_section(&fs, "Meetings", |ui| {
+                    for (i, name) in MEETINGS.into_iter().enumerate() {
+                      ui.form_row(&fs, FormRow::new(name), |ui| {
+                        if ui.a11y_label(name).icon_button(Icon::CHEVRON_RIGHT).clicked {
+                          self.path.push(i);
+                        }
+                      });
+                    }
+                  })
+                }
+                Some(i) => {
+                  let title = |ui: &mut Ui, s: TextStyle| {
+                    ui.text(MEETINGS[i], s);
+                    ui.text("Today, 11:00 · 32:05", fs.caption());
+                  };
+
+                  if ui.navigation_bar(title, |ui| _ = ui.button("Copy")).clicked {
+                    self.path.pop();
+                  }
+
+                  let page = Style::new().pads([10.0, 0.0, 0.0, 0.0]);
+                  ui.col(page, |ui| ui.text("The transcript goes here.", t.body()));
+                }
               });
             });
           }),
@@ -1191,8 +1233,12 @@ mod pages {
           "Toolbar tabs" => Self::variants(ui, Shown::Plain, |ui| {
             let fs = FormStyle::plates(&ui.theme());
             let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
-            let tabs =
-              [Tag::new(0, "General").icon(Icon::GEAR), Tag::new(1, "About").icon(Icon::INFO)];
+            // Meetings with its indicator: a recording under way.
+            let tabs = [
+              Tag::new(0, "General").icon(Icon::GEAR),
+              Tag::new(1, "Meetings").icon(Icon::MIC).indicator(true),
+              Tag::new(2, "About").icon(Icon::INFO),
+            ];
             ui.col(form, |ui| ui.toolbar_tabs(&fs, &mut self.tab, &tabs));
           }),
           "Footer" => Self::variants(ui, Shown::Plain, |ui| {
@@ -2185,6 +2231,28 @@ mod pages {
             }
           }),
 
+          // A speaker renamed: the dialog edits a draft of the name, kept when Rename answers.
+          "Dialog field" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            // As tall as the dialog's card, for its picture.
+            ui.col(Style::new().h(px(200.0)), |ui| {
+              ui.row(line(10.0), |ui| {
+                if ui.button("Rename…").clicked {
+                  self.rename = self.speaker.clone();
+                  self.renaming = true;
+                }
+
+                ui.text(format_args!("Speaker: {}", self.speaker), t.muted().nowrap());
+              })
+            });
+
+            let d = Dialog::new("Rename the speaker").text_field(&mut self.rename, "Name");
+            let d = d.button("Rename", ButtonRole::Confirm);
+            if d.show(ui.id("rename"), &mut self.renaming) == Some(Answer::Action) {
+              self.speaker = self.rename.trim().to_owned();
+            }
+          }),
+
           // Text files or folders, several at once; the panel's answer comes as an event, kept in
           // `picked` ([Gallery::event]), a line each.
           "File importer" => Self::variants(ui, Shown::Alone, |ui| {
@@ -3070,6 +3138,12 @@ pub struct Gallery {
   pub settings: usize,
   pub ask: bool,
   pub deleted: usize,
+  /// The navigation stack block's path: the meetings opened, the last on top.
+  pub path: Vec<usize>,
+  /// The dialog field block's: a speaker's name, the dialog's draft of it while it asks.
+  pub speaker: String,
+  pub rename: String,
+  pub renaming: bool,
   /// The file importer's last answer.
   pub picked: Vec<PathBuf>,
   pub copied: usize,
@@ -3186,6 +3260,10 @@ impl Default for Gallery {
       settings: 0,
       ask: false,
       deleted: 0,
+      path: Vec::new(),
+      speaker: "Them 2".into(),
+      rename: String::new(),
+      renaming: false,
       picked: Vec::new(),
       copied: 0,
       counted: 0,
@@ -3561,6 +3639,25 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Focus and pointer") => h.set_focus(Some(Id::of("focus and pointer"))),
+    // A meeting opened: its page over the list, with its bar.
+    Some("Navigation stack") => {
+      if let Some(b) = h.find(Role::Button, "Standup") {
+        h.click_id(b.id);
+      }
+
+      h.leave();
+    }
+
+    // The rename dialog open on its field, faded in.
+    Some("Dialog field") => {
+      if let Some(b) = h.find(Role::Button, "Rename…") {
+        h.click_id(b.id);
+      }
+
+      h.leave();
+      h.wait(std::time::Duration::from_millis(200));
+    }
+
     Some("Custom disclosure style") => {
       if let Some(tags) = h.find(Role::DisclosureTriangle, "TAGS") {
         h.click_id(tags.id);

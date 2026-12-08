@@ -170,6 +170,14 @@ impl Icon {
   .symbol("sidebar.left");
   /// A cross: cancel, close.
   pub const X: Self = Self::new("M7 7l10 10M17 7 7 17").symbol("xmark");
+  /// A chevron pointing left: back ([crate::Ui::navigation_bar]), [Icon::CHEVRON_RIGHT]
+  /// mirrored.
+  pub const CHEVRON_LEFT: Self = Self::new("M14.57 5.14 7.71 12l6.86 6.86").symbol("chevron.left");
+  /// A chevron pointing right, its arms at right angles, its box a little right of the middle
+  /// so its ink sits optically centred: a row that opens a page, forward; turned, the
+  /// disclosure chevron.
+  pub const CHEVRON_RIGHT: Self =
+    Self::new("M9.43 5.14 16.29 12l-6.86 6.86").symbol("chevron.right");
   /// A person in a circle: accessibility.
   pub const ACCESSIBILITY: Self = Self::new(concat!(
     "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0",
@@ -207,6 +215,8 @@ impl Icon {
     ("mic", Self::MIC, t!("Dictate")),
     ("sidebar", Self::SIDEBAR, t!("Sidebar")),
     ("x", Self::X, t!("Close")),
+    ("chevron-left", Self::CHEVRON_LEFT, t!("Back")),
+    ("chevron-right", Self::CHEVRON_RIGHT, t!("Forward")),
     ("accessibility", Self::ACCESSIBILITY, t!("Accessibility")),
     ("smile", Self::SMILE, t!("Emoji & Symbols")),
   ];
