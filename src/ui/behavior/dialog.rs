@@ -90,6 +90,10 @@ impl Ui<'_> {
     let n = buttons.len();
     let at = self.focus_id().and_then(|f| buttons.iter().position(|&b| b == f));
     let typing = field.filter(|&f| self.focused(f));
+    // An input method composing in the field: its Return and Escape end the composition.
+    let marked =
+      |f: Id| self.st.store.peek::<FieldState>(f).is_some_and(|s| s.ed.marked().is_some());
+    let composing = typing.is_some_and(marked);
 
     if let Some(f) = self.focus_id()
       && let Some(k) = self.key_down(f)
@@ -101,9 +105,10 @@ impl Ui<'_> {
           let step = if k.mods.contains(Modifiers::SHIFT) { order.len() - 1 } else { 1 };
           self.focus(Some(order[(from + step) % order.len()]));
         }
-        // The field's: it types, moves and edits; Return and Escape come back as its commands.
+        // From the keyboard, or alone from assistive technology (its cancel).
+        Key::Named(NamedKey::Escape) if !composing => b.chosen = Some(cancel),
+        // The field's: it types, moves and edits; Return comes back as its command.
         _ if typing.is_some() => self.pass(f),
-        Key::Named(NamedKey::Escape) => b.chosen = Some(cancel),
         Key::Named(NamedKey::Enter) => b.chosen = Some(default),
         // Alt-Space opens the window menu on Windows.
         Key::Char(' ') if k.mods.contains(Modifiers::ALT) => self.pass(f),
@@ -117,8 +122,8 @@ impl Ui<'_> {
     }
 
     match typing {
-      // Return and Escape in the field, unless they end an input method's composition there.
-      Some(f) if !self.st.store.peek::<FieldState>(f).is_some_and(|s| s.ed.marked().is_some()) => {
+      // Return in the field and its cancel command, unless they end a composition there.
+      Some(f) if !composing => {
         let answer = |e: &Event| match e {
           Event::Command(Command::InsertNewline) => Some(default),
           Event::Command(Command::Cancel) => Some(cancel),

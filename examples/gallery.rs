@@ -134,7 +134,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Tabs", "TabView { … }", "Tabs::new(&mut self.tab, &[\"General\", \"Advanced\"]).show(ui, |ui, i| { … })"),
   b("Containers", "Split", "HSplitView { … }", "Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| { … })"),
   b("Containers", "Navigation split", "NavigationSplitView { Sidebar().navigationSplitViewColumnWidth(min: 80, ideal: 104, max: 180) } detail: { … }", "let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);\nsplit.max(180.0, f32::INFINITY).show(ui, |ui, pane| { … })"),
-  b("Containers", "Navigation stack", "NavigationStack(path: $path) { List { NavigationLink(name, value: i) }.navigationDestination(for: Int.self) { … } }", "ui.navigation_stack(self.path.len(), |ui| match self.path.last().copied() { … })\nif ui.navigation_bar(title, |ui| …).clicked { self.path.pop(); }"),
+  b("Containers", "Navigation stack", "NavigationStack(path: $path) { List { NavigationLink(name, value: i) }.navigationDestination(for: Int.self) { … } }", "ui.navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() { … })\nif ui.navigation_bar(title, |ui| …).clicked { self.path.pop(); }"),
   b("Containers", "Custom split style", "struct Groove: SplitStyle (SwiftUI's split views have no style; AppKit's NSSplitView.dividerStyle)", "impl SplitStyle for Groove {\n  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) { … }\n}"),
   b("Containers", "Toolbar", "Detail().toolbar { ToolbarItem(placement: .principal) { … }; ToolbarItem(placement: .primaryAction) { … } } in a NavigationSplitView", "ui.toolbar(|ui| …)\nui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label(\"Notes\"))\nui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })"),
   b("Containers", "Unified toolbar", ".windowToolbarStyle(.unified)", "ui.window_toolbar_style(WindowToolbarStyle::Unified)"),
@@ -422,7 +422,7 @@ mod pages {
             ui.col(frame.border(1.0, t.line()).bg(fs.bg()), |ui| {
               let stack = ui.id("navigation");
 
-              stack.navigation_stack(self.path.len(), |ui| match self.path.last().copied() {
+              stack.navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() {
                 None => {
                   _ = ui.form_section(&fs, "Meetings", |ui| {
                     for (i, name) in MEETINGS.into_iter().enumerate() {

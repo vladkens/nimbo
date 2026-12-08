@@ -250,6 +250,7 @@ impl Ui<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::a11y::Action;
   use crate::app::{App, Cx, Event};
   use crate::keys::{Binding, CMD, Command, Shortcut};
   use crate::scene::Size;
@@ -393,6 +394,16 @@ mod tests {
     h.frame();
     assert_eq!((h.app().open, h.app().answer), (true, None), "the composition ended, no more");
     h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+    assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)));
+  }
+
+  /// Assistive technology's cancel, which comes as Escape alone, cancels from the field too.
+  #[test]
+  fn a_client_cancels_a_dialog_from_its_field() {
+    let mut h = Rename::harness();
+    let dialog = h.find_all(Role::Dialog).first().map(|d| d.id).expect("a dialog");
+    assert!(h.act(dialog, Action::Cancel));
     h.frame();
     assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)));
   }

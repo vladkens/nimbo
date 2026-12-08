@@ -5,7 +5,7 @@
 //! its bar ([Ui::navigation_bar]): a back button, its title and its actions.
 //!
 //! ```ignore
-//! ui.id("meetings").navigation_stack(self.path.len(), |ui| match self.path.last().copied() {
+//! ui.id("meetings").navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() {
 //!   None => self.list(ui), // a row's click: self.path.push(row)
 //!   Some(m) => {
 //!     if ui.navigation_bar(&self.titles[m], |ui| _ = ui.button("Copy")).clicked {
@@ -18,11 +18,14 @@
 //!
 //! The app keeps the path, as SwiftUI's binding: it pushes a value when a row is clicked
 //! (`NavigationLink(value:)`) and pops one when the back button is, or when the page's subject
-//! goes (deleted). Only the page on top is built; the pages under it keep their state (a list's
+//! goes (deleted), and replaces it to open another (`path = vec![m]`). A page is the path up to
+//! it, as SwiftUI's: only the one on top is built; the pages under it keep their state (a list's
 //! scroll offset and selection) by being retained ([Ui::retain]), as a tab view's hidden pages
 //! do, and the one a pop uncovers gets back the focus it had when the page over it was pushed.
-//! A page popped drops its state, so pushed again it starts afresh. A page shows at once, as a
-//! toolbar tab's does.
+//! A page popped or replaced drops its state, so shown again it starts afresh. A page shows at
+//! once, as a toolbar tab's does.
+
+use std::hash::Hash;
 
 use crate::ui::icon::Icon;
 use crate::ui::{Align, Content, Id, Response, Style, TextStyle, Ui, grow};
@@ -30,43 +33,47 @@ use crate::ui::{Align, Content, Id, Response, Style, TextStyle, Ui, grow};
 /// Between the back button, the title and the actions.
 const GAP: f32 = 10.0;
 
-/// What a stack keeps between frames: the focus each page under the top one had when the page
-/// over it was pushed, the root's first.
+/// What a stack keeps between frames: the pages it showed, the root first, each with the focus it
+/// had when the page over it was pushed.
 #[derive(Default)]
 struct Stack {
-  focus: Vec<Option<Id>>,
+  pages: Vec<(Id, Option<Id>)>,
 }
 
 impl Ui<'_> {
-  /// A stack of pages `depth` deep over its root (the length of the app's path: 0 shows the
-  /// root), as SwiftUI's `NavigationStack(path:)`: `content` builds the page on top, the root or
-  /// the page of the path's last value, in a column that grows, keyed by its depth
-  /// (`id.key(depth)`). The pages under it keep their state; the page a pop uncovers gets back the
-  /// focus it had when the page over it was pushed.
-  pub fn navigation_stack<R>(
+  /// A stack of pages over its root, as SwiftUI's `NavigationStack(path:)`: `path` is the app's
+  /// (a copy, as `content` pushes to it). `content` builds the page on top in a column that grows,
+  /// keyed by the path up to it (`id.key(&path[..n])` for the page `n` deep); the pages under it
+  /// keep their state, and the one a pop uncovers gets back the focus it had.
+  pub fn navigation_stack<K: Hash, R>(
     &mut self,
-    depth: usize,
+    path: &[K],
     content: impl FnOnce(&mut Self) -> R,
   ) -> Response {
-    let id = self.take_id();
-    let mut s = std::mem::take(self.state::<Stack>(id));
-    if depth > s.focus.len() {
-      let focus = self.focus_id();
-      s.focus.resize(depth, focus);
-    } else if depth < s.focus.len() {
-      let back = s.focus[depth];
-      s.focus.truncate(depth);
-      if back.is_some() {
-        self.focus(back);
-      }
+    let (id, focus) = (self.take_id(), self.focus_id());
+    let last = std::mem::take(&mut self.state::<Stack>(id).pages);
+    let at = |p: Id| last.iter().position(|l| l.0 == p);
+    // A page keeps the focus it had when covered; the top keeps the focus now, for a push.
+    let page = |d: usize| {
+      let p = id.key(&path[..d]);
+      (p, at(p).and_then(|i| if i + 1 == last.len() { focus } else { last[i].1 }))
+    };
+
+    let pages: Vec<(Id, Option<Id>)> = (0..=path.len()).map(page).collect();
+    let top = pages[path.len()].0;
+    if let Some(i) = at(top)
+      && i + 1 < last.len()
+      && let Some(back) = last[i].1
+    {
+      self.focus(Some(back));
     }
 
-    *self.state::<Stack>(id) = s;
-    for d in 0..depth {
-      self.retain(id.key(d));
+    for &(p, _) in &pages[..path.len()] {
+      self.retain(p);
     }
 
-    self.with_id(id.key(depth)).col(Style::new().grow(), content)
+    self.state::<Stack>(id).pages = pages;
+    self.with_id(top).col(Style::new().grow(), content)
   }
 
   /// The bar a pushed page starts with ([Ui::navigation_stack]), as a navigation stack's toolbar
@@ -112,7 +119,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let path = &mut self.path;
       let tall = Style::new().w(px(10.0)).h(px(1000.0));
-      ui.id("nav").navigation_stack(path.len(), |ui| match path.last().copied() {
+      ui.id("nav").navigation_stack(&path.clone(), |ui| match path.last().copied() {
         None => {
           _ = ui.id("list").scroll_area(Style::new().grow(), |ui| {
             for m in 0..2 {
@@ -129,10 +136,15 @@ mod tests {
             path.pop();
           }
 
-          ui.id("page").scroll_area(Style::new().grow(), |ui| _ = ui.el(tall));
+          ui.scroll_area(Style::new().grow(), |ui| _ = ui.el(tall));
         }
       });
     }
+  }
+
+  /// A meeting's page's scroll area, the page's second element.
+  fn page(m: usize) -> Id {
+    Id::of("nav").key(&[m][..]).nth(1)
   }
 
   fn harness() -> Harness<Meetings> {
@@ -158,7 +170,7 @@ mod tests {
     h.key(' ', Modifiers::empty());
     h.frame();
     assert_eq!(h.app().path, [1]);
-    assert!(h.rect(list).is_none() && h.rect(Id::of("page")).is_some());
+    assert!(h.rect(list).is_none() && h.rect(page(1)).is_some());
     assert!(h.find(Role::Button, "Back").is_some(), "{}", h.a11y());
 
     h.set_focus(None);
@@ -173,11 +185,10 @@ mod tests {
   #[test]
   fn a_popped_page_starts_afresh() {
     let mut h = harness();
-    let page = Id::of("page");
     h.click_id(Id::of(("row", 0usize)));
     h.frame();
-    scroll_to(&mut h, page, 60.0);
-    assert_eq!(h.scroll(page).unwrap().offset.y, 60.0);
+    scroll_to(&mut h, page(0), 60.0);
+    assert_eq!(h.scroll(page(0)).unwrap().offset.y, 60.0);
 
     h.click_id(Id::of("bar").key("back"));
     h.frame();
@@ -185,6 +196,27 @@ mod tests {
     h.frame();
     h.click_id(Id::of(("row", 0usize)));
     h.frame();
-    assert_eq!(h.scroll(page).unwrap().offset.y, 0.0);
+    assert_eq!(h.scroll(page(0)).unwrap().offset.y, 0.0);
+  }
+
+  /// Another meeting opened over the one shown (the path replaced) is a page of its own: it
+  /// starts at its top, and the one it replaced drops its state.
+  #[test]
+  fn a_replaced_page_starts_afresh() {
+    let mut h = harness();
+    h.click_id(Id::of(("row", 0usize)));
+    h.frame();
+    scroll_to(&mut h, page(0), 60.0);
+
+    h.app_mut().path = vec![1];
+    h.redraw();
+    h.frame();
+    assert_eq!(h.scroll(page(1)).unwrap().offset.y, 0.0);
+    h.redraw();
+    h.frame();
+    h.app_mut().path = vec![0];
+    h.redraw();
+    h.frame();
+    assert_eq!(h.scroll(page(0)).unwrap().offset.y, 0.0);
   }
 }
