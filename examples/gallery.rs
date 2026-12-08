@@ -148,7 +148,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
-  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the speaker\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
+  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
@@ -412,10 +412,10 @@ mod pages {
             });
           }),
 
-          // Two meetings in a section, each row's chevron opening its page over them; the page's
+          // Two documents in a section, each row's chevron opening its page over them; the page's
           // back button pops it, the list as it was.
           "Navigation stack" => Self::variants(ui, Shown::Alone, |ui| {
-            const MEETINGS: [&str; 2] = ["Standup", "Design review"];
+            const DOCUMENTS: [&str; 2] = ["Report", "Budget"];
             let (t, fs) = (ui.theme(), FormStyle::plates(&ui.theme()));
             let frame = Style::new().w(px(360.0)).h(px(136.0)).pad(10.0).radius(12.0);
 
@@ -424,8 +424,8 @@ mod pages {
 
               stack.navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() {
                 None => {
-                  _ = ui.form_section(&fs, "Meetings", |ui| {
-                    for (i, name) in MEETINGS.into_iter().enumerate() {
+                  _ = ui.form_section(&fs, "Documents", |ui| {
+                    for (i, name) in DOCUMENTS.into_iter().enumerate() {
                       ui.form_row(&fs, FormRow::new(name), |ui| {
                         if ui.a11y_label(name).icon_button(Icon::CHEVRON_RIGHT).clicked {
                           self.path.push(i);
@@ -436,8 +436,8 @@ mod pages {
                 }
                 Some(i) => {
                   let title = |ui: &mut Ui, s: TextStyle| {
-                    ui.text(MEETINGS[i], s);
-                    ui.text("Today, 11:00 · 32:05", fs.caption());
+                    ui.text(DOCUMENTS[i], s);
+                    ui.text("Edited today, 11:00", fs.caption());
                   };
 
                   if ui.navigation_bar(title, |ui| _ = ui.button("Copy")).clicked {
@@ -445,7 +445,7 @@ mod pages {
                   }
 
                   let page = Style::new().pads([10.0, 0.0, 0.0, 0.0]);
-                  ui.col(page, |ui| ui.text("The transcript goes here.", t.body()));
+                  ui.col(page, |ui| ui.text("The document goes here.", t.body()));
                 }
               });
             });
@@ -2227,25 +2227,25 @@ mod pages {
             }
           }),
 
-          // A speaker renamed: the dialog edits a draft of the name, kept when Rename answers.
+          // A document renamed: the dialog edits a draft of its name, kept when Rename answers.
           "Dialog field" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             // As tall as the dialog's card, for its picture.
             ui.col(Style::new().h(px(200.0)), |ui| {
               ui.row(line(10.0), |ui| {
                 if ui.button("Rename…").clicked {
-                  self.rename = self.speaker.clone();
+                  self.rename = self.document.clone();
                   self.renaming = true;
                 }
 
-                ui.text(format_args!("Speaker: {}", self.speaker), t.muted().nowrap());
+                ui.text(format_args!("Document: {}", self.document), t.muted().nowrap());
               })
             });
 
-            let d = Dialog::new("Rename the speaker").text_field(&mut self.rename, "Name");
+            let d = Dialog::new("Rename the document").text_field(&mut self.rename, "Name");
             let d = d.button("Rename", ButtonRole::Confirm);
             if d.show(ui.id("rename"), &mut self.renaming) == Some(Answer::Action) {
-              self.speaker = self.rename.trim().to_owned();
+              self.document = self.rename.trim().to_owned();
             }
           }),
 
@@ -3134,10 +3134,10 @@ pub struct Gallery {
   pub settings: usize,
   pub ask: bool,
   pub deleted: usize,
-  /// The navigation stack block's path: the meetings opened, the last on top.
+  /// The navigation stack block's path: the documents opened, the last on top.
   pub path: Vec<usize>,
-  /// The dialog field block's: a speaker's name, the dialog's draft of it while it asks.
-  pub speaker: String,
+  /// The dialog field block's: a document's name, the dialog's draft of it while it asks.
+  pub document: String,
   pub rename: String,
   pub renaming: bool,
   /// The file importer's last answer.
@@ -3257,7 +3257,7 @@ impl Default for Gallery {
       ask: false,
       deleted: 0,
       path: Vec::new(),
-      speaker: "Them 2".into(),
+      document: "Untitled".into(),
       rename: String::new(),
       renaming: false,
       picked: Vec::new(),
@@ -3635,9 +3635,9 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Focus and pointer") => h.set_focus(Some(Id::of("focus and pointer"))),
-    // A meeting opened: its page over the list, with its bar.
+    // A document opened: its page over the list, with its bar.
     Some("Navigation stack") => {
-      if let Some(b) = h.find(Role::Button, "Standup") {
+      if let Some(b) = h.find(Role::Button, "Report") {
         h.click_id(b.id);
       }
 

@@ -1,24 +1,24 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Pages pushed inside a view, as SwiftUI's `NavigationStack(path:)` on the Mac: a root (a list
-//! of meetings) and over it the page of the path's last value (one meeting), which starts with
+//! of documents) and over it the page of the path's last value (one document), which starts with
 //! its bar ([Ui::navigation_bar]): a back button, its title and its actions.
 //!
 //! ```ignore
-//! ui.id("meetings").navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() {
+//! ui.id("documents").navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() {
 //!   None => self.list(ui), // a row's click: self.path.push(row)
-//!   Some(m) => {
-//!     if ui.navigation_bar(&self.titles[m], |ui| _ = ui.button("Copy")).clicked {
+//!   Some(d) => {
+//!     if ui.navigation_bar(&self.titles[d], |ui| _ = ui.button("Copy")).clicked {
 //!       self.path.pop();
 //!     }
-//!     self.page(ui, m);
+//!     self.page(ui, d);
 //!   }
 //! });
 //! ```
 //!
 //! The app keeps the path, as SwiftUI's binding: it pushes a value when a row is clicked
 //! (`NavigationLink(value:)`) and pops one when the back button is, or when the page's subject
-//! goes (deleted), and replaces it to open another (`path = vec![m]`). A page is the path up to
+//! goes (deleted), and replaces it to open another (`path = vec![d]`). A page is the path up to
 //! it, as SwiftUI's: only the one on top is built; the pages under it keep their state (a list's
 //! scroll offset and selection) by being retained ([Ui::retain]), as a tab view's hidden pages
 //! do, and the one a pop uncovers gets back the focus it had when the page over it was pushed.
@@ -109,22 +109,22 @@ mod tests {
   use crate::ui::{Id, Style, Ui, px};
   use crate::{Harness, Modifiers};
 
-  /// A list of two meetings in a scroll area; a meeting's page, a scroll area too, under its bar.
+  /// A list of two documents in a scroll area; a document's page, a scroll area too, under its bar.
   #[derive(Default)]
-  struct Meetings {
+  struct Documents {
     path: Vec<usize>,
   }
 
-  impl App for Meetings {
+  impl App for Documents {
     fn view(&mut self, ui: &mut Ui) {
       let path = &mut self.path;
       let tall = Style::new().w(px(10.0)).h(px(1000.0));
       ui.id("nav").navigation_stack(&path.clone(), |ui| match path.last().copied() {
         None => {
           _ = ui.id("list").scroll_area(Style::new().grow(), |ui| {
-            for m in 0..2 {
-              if ui.id(("row", m)).button("Open").clicked {
-                path.push(m);
+            for d in 0..2 {
+              if ui.id(("row", d)).button("Open").clicked {
+                path.push(d);
               }
             }
 
@@ -132,7 +132,7 @@ mod tests {
           })
         }
         Some(_) => {
-          if ui.id("bar").navigation_bar("Standup", |_| {}).clicked {
+          if ui.id("bar").navigation_bar("Report", |_| {}).clicked {
             path.pop();
           }
 
@@ -142,18 +142,18 @@ mod tests {
     }
   }
 
-  /// A meeting's page's scroll area, the page's second element.
-  fn page(m: usize) -> Id {
-    Id::of("nav").key(&[m][..]).nth(1)
+  /// A document's page's scroll area, the page's second element.
+  fn page(d: usize) -> Id {
+    Id::of("nav").key(&[d][..]).nth(1)
   }
 
-  fn harness() -> Harness<Meetings> {
-    let mut h = Harness::new(Meetings::default(), Size::new(300.0, 200.0), 1.0);
+  fn harness() -> Harness<Documents> {
+    let mut h = Harness::new(Documents::default(), Size::new(300.0, 200.0), 1.0);
     h.frame();
     h
   }
 
-  fn scroll_to(h: &mut Harness<Meetings>, id: Id, y: f64) {
+  fn scroll_to(h: &mut Harness<Documents>, id: Id, y: f64) {
     h.rt.ui.store.raw::<ScrollState>(id).offset[1] = y;
     h.redraw();
     h.frame();
@@ -199,7 +199,7 @@ mod tests {
     assert_eq!(h.scroll(page(0)).unwrap().offset.y, 0.0);
   }
 
-  /// Another meeting opened over the one shown (the path replaced) is a page of its own: it
+  /// Another document opened over the one shown (the path replaced) is a page of its own: it
   /// starts at its top, and the one it replaced drops its state.
   #[test]
   fn a_replaced_page_starts_afresh() {

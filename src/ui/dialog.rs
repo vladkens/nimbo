@@ -313,7 +313,7 @@ mod tests {
     assert_eq!(h.app().heard, 1);
   }
 
-  /// A dialog renaming a speaker over an app that binds Cmd-K and hears every key and command.
+  /// A dialog renaming a document over an app that binds Cmd-K and hears every key and command.
   struct Rename {
     open: bool,
     name: String,
@@ -323,7 +323,7 @@ mod tests {
 
   impl Rename {
     fn harness() -> Harness<Self> {
-      let app = Rename { open: true, name: "Them 2".into(), answer: None, heard: 0 };
+      let app = Rename { open: true, name: "Untitled".into(), answer: None, heard: 0 };
       let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
       h.frame();
       h.frame();
