@@ -1095,6 +1095,7 @@ pub(crate) fn chevron(f: &mut Frame, r: Rect, turn: f32, color: Color) {
 
 #[cfg(test)]
 mod tests {
+  use std::collections::HashSet;
   use std::time::Duration;
 
   use super::*;
@@ -1106,17 +1107,23 @@ mod tests {
   use crate::ui::{ControlSize, Icon, Id, LinePattern, SegmentedPickerStyle, Tone};
   use crate::{Harness, Modifiers, NamedKey};
 
-  /// A section of one row and a footer with the "?" alone, nothing named.
+  /// A section of one row, an ⓘ and a warning on its label, and a footer with the "?" alone,
+  /// nothing named but the row's switch.
   #[derive(Default)]
   struct Page(bool);
 
   impl App for Page {
     fn view(&mut self, ui: &mut Ui) {
       let fs = FormStyle::plates(&ui.theme());
+      let label = |ui: &mut Ui, s: TextStyle| {
+        ui.text("Row", s);
+        ui.help("What it does").info_button();
+        ui.help("What is wrong").warning_button();
+      };
       ui.col(fs.page, |ui| {
         ui.form_section(&fs, "Section", |ui| {
           ui.disabled(true)
-            .form_row(&fs, FormRow::new("Row"), |ui| ui.id("t").toggle(&mut self.0, ()));
+            .form_row(&fs, FormRow::new(label), |ui| ui.id("t").toggle(&mut self.0, ()));
         });
         ui.form_footer(&fs, |_| {});
       });
@@ -1130,6 +1137,22 @@ mod tests {
     // The row's control is disabled with it.
     h.click_id(Id::of("t"));
     assert!(!h.app().0);
+  }
+
+  /// Marks no one named on a row's label, as apps write them: each has an id of its own, apart
+  /// from the box that sets it on the line, and reads with its tip.
+  #[test]
+  fn unnamed_marks_on_a_label_have_ids_of_their_own() {
+    let mut h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
+    h.frame();
+    let nodes = &h.rt.ui.last.nodes;
+    let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
+    assert_eq!(ids.len(), nodes.len(), "one id each");
+    let a = h.a11y();
+    for (name, tip) in [("Info", "What it does"), ("Warning", "What is wrong")] {
+      let read = format!("button {name:?} desc {tip:?}");
+      assert!(a.lines().any(|l| l.trim() == read), "{read}\n{a}");
+    }
   }
 
   /// A row labelled by a name and badges after it, one with a tooltip, over one with the name
