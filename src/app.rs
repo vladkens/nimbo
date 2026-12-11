@@ -22,12 +22,12 @@ use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
   DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, Float,
   FocusDirection, FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle,
-  MenuPickerStyle, MenuStyle, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
+  MenuPickerStyle, MenuStyle, OpenUrl, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
   StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
   TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
 };
 use crate::window::{Control, WindowControl, WindowState};
-use crate::{TitleBar, frame_autosave};
+use crate::{TitleBar, frame_autosave, open};
 
 /// An application: owns its state, reacts to events and draws the frame from it, as an element
 /// tree (`view`), by hand (`paint`), or both. A frame is built only when something changed.
@@ -279,9 +279,11 @@ impl<A: App> Runtime<A> {
     ui.clipboard = clipboard;
 
     styled_defaults(&mut ui);
-    // A window writes dates the user's way; the harness as ISO does, the same on every host.
+    // A window writes dates the user's way and opens web links; the harness writes ISO dates,
+    // the same on every host, and opens nothing.
     if matches!(clock, Clock::Real(_)) {
       ui.set_environment_default(DateFormat::system());
+      ui.set_environment_default(OpenUrl(|url| _ = OpenUrl::web(url).then(|| open::url(url))));
     }
 
     Self {

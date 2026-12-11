@@ -42,8 +42,8 @@ use crate::text::edit::{
 use crate::ui::input::ScrollState;
 use crate::ui::textlayout::{Edit, Hit};
 use crate::ui::{
-  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, Role, Run, Selectable, Style, TextInput,
-  TextLayout, TextStyle, Tree, Ui, UiState, grow,
+  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, OpenUrl, Role, Run, Selectable, Style,
+  TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
 };
 use crate::{character_palette, t};
 
@@ -110,8 +110,10 @@ pub(super) struct FieldState {
   synced: String,
   /// A value the app set while an input method composed, applied when the composition ends.
   held: Option<String>,
-  /// Selectable text's runs ([super::super::AttributedString]), ends from its start.
+  /// Selectable text's runs ([super::super::AttributedString]), ends from its start, and its
+  /// links.
   runs: Vec<Run>,
+  links: Vec<(Range<usize>, String)>,
   /// Drag-selecting since a press: what the press selected (a word or a line for double and
   /// triple clicks), and its clicks.
   drag: Option<(Range<usize>, u32)>,
@@ -176,6 +178,8 @@ pub struct FieldBehavior {
   pub editing: Editing,
   /// The edit menu a secondary click asked for, or that is open.
   pub menu: EditMenu,
+  /// Selectable text's link is under the pointer: its pointing hand ([FieldBehavior::style]).
+  pub on_link: bool,
   /// The selection, marked text, caret and reveal to draw, in offsets of the text shown;
   /// [Ui::field_text] fills in the colours.
   pub(crate) edit: Edit,
@@ -384,9 +388,9 @@ impl Ui<'_> {
     id: Id,
     text: impl Into<Selectable<'s>>,
   ) -> FieldBehavior {
-    let (text, runs) = match text.into() {
-      Selectable::Plain(s) => (s, &[][..]),
-      Selectable::Styled(a) => (a.as_str(), a.runs()),
+    let (text, runs, links) = match text.into() {
+      Selectable::Plain(s) => (s, &[][..], &[][..]),
+      Selectable::Styled(a) => (a.as_str(), a.runs(), a.links()),
     };
 
     let disabled = self.begin(id, Role::StaticText).is_some();
@@ -400,10 +404,14 @@ impl Ui<'_> {
 
     // Kept while its text is the one shown: none when the editor changed it (`\r\n` to `\n`).
     let shown = st.ed.text() == text;
-    let runs = if shown { runs } else { &[] };
+    let (runs, links) = if shown { (runs, links) } else { (&[][..], &[][..]) };
     if st.runs != runs {
       st.runs.clear();
       st.runs.extend(runs);
+    }
+
+    if st.links != links {
+      st.links = links.to_vec();
     }
 
     self.revealed(&mut st);
@@ -426,8 +434,33 @@ impl Ui<'_> {
     let mut b = self.field_state(id, &mut st, disabled);
     (b.submitted, b.cancelled, b.edit) = (submitted, cancelled, shown_edit(&st));
     b.edit.reveal = st.reveal;
+    b.on_link = !disabled && self.text_link(&st);
     *self.state::<FieldState>(id) = st;
     b
+  }
+
+  /// Whether a link of selectable text is under the pointer, followed as it moves over the
+  /// text; a click on one that selected nothing opens it ([OpenUrl]).
+  fn text_link(&mut self, st: &FieldState) -> bool {
+    let lay = TextLayout::of(&self.st.last, st.text_id).filter(|l| shows(l, st));
+    let at = |p: Point| {
+      let i = lay?.over(p)?;
+      st.links.iter().find(|(r, _)| r.contains(&i)).map(|(_, url)| url)
+    };
+    let click = self.st.click(st.text_id).filter(|c| c.button == MouseButton::Left);
+    if let Some(url) = click.filter(|c| c.clicks == 1 && !c.mods.shift()).and_then(|c| at(c.pos))
+      && st.ed.sel().is_empty()
+    {
+      (self.environment_value::<OpenUrl>().0)(url);
+    }
+
+    let hovered = self.hovered(st.text_id) && !st.links.is_empty();
+    let on = hovered && self.mouse.and_then(at).is_some();
+    if hovered {
+      self.track_moves();
+    }
+
+    on
   }
 
   /// A reveal asked for stays until a laid-out frame had it (a view pass that only delivers
@@ -614,9 +647,10 @@ impl FieldBehavior {
   /// The field's box, or selectable text's element: takes focus by a click or Tab, the I-beam
   /// over it; disabled, neither.
   pub const fn style(&self, s: Style) -> Style {
-    match self.disabled {
-      true => Style { focus: Focus::None, cursor: Cursor::Inherit, ..s },
-      false => s.focusable().cursor(Cursor::Text),
+    match (self.disabled, self.on_link) {
+      (true, _) => Style { focus: Focus::None, cursor: Cursor::Inherit, ..s },
+      (false, true) => s.focusable().cursor(Cursor::Pointer),
+      (false, false) => s.focusable().cursor(Cursor::Text),
     }
   }
 }
