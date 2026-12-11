@@ -1,7 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The laid-out text of an editable or selectable element: its wrapped lines (the layout's
-//! wrapping, at spaces, so a field wraps as plain text does) with a caret stop at every
+//! wrapping, at spaces and hyphens, so a field wraps as plain text does) with a caret stop at every
 //! grapheme boundary, from the shaper's glyph positions. It answers hit tests (a point to an
 //! offset), caret and selection rects, and the visual lines the editor moves by ([Lines]).
 //!

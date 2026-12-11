@@ -1268,6 +1268,34 @@ pub(crate) mod tests {
     assert_eq!(rect(&t, "t").2, 6.0);
   }
 
+  #[test]
+  fn words_wrap_after_hyphens_and_slashes() {
+    let lines = |s: &str, chars: f32, cover: bool| -> Vec<String> {
+      let (mut out, kept) = (Vec::new(), &mut Memo::default());
+      wrap_text(Span::plain(s, T), 0, chars * 6.0, cover, &mut Fake, kept, &mut out);
+      out.iter().map(|l| s[l.start as usize..l.end as usize].to_owned()).collect()
+    };
+    let wrapped = |s: &str, chars: f32| lines(s, chars, false);
+
+    // As AppKit wraps it at 320 points of 14-point system font.
+    let url = "- https://github.com/beghou-core/beghou-pricing-web-app/pull/35";
+    assert_eq!(
+      wrapped(url, 40.0),
+      ["- https://github.com/beghou-core/beghou-", "pricing-web-app/pull/35"]
+    );
+    // Not before a digit, nor before a word's first letter or digit.
+    assert_eq!(
+      wrapped("ab pull/35 -flag --verbose (--out) ./running", 6.0),
+      ["ab", "pull/3", "5", "-flag", "--verb", "ose", "(--out", ")", "./runn", "ing"]
+    );
+    assert_eq!(wrapped("сине-зелёный", 6.0), ["сине-", "зелёны", "й"]);
+    // After a closing bracket, a percent sign or a combining mark too (decomposed `ё`).
+    let after = ["(ab)-", "cd", "50%-", "off", "е\u{308}-", "abcd"];
+    assert_eq!(wrapped("(ab)-cd 50%-off е\u{308}-abcd", 6.0), after);
+    // An editable text's lines cover it, the spaces with the line they end.
+    assert_eq!(lines("a b-cd ef", 3.0, true), ["a ", "b-", "cd ", "ef"]);
+  }
+
   /// [Fake], counting the characters it measures.
   struct Counted(usize);
 
@@ -1642,10 +1670,11 @@ pub(crate) mod tests {
     assert_eq!(rect(&t, "row").3, 50.0);
     assert_eq!(rect(&build("a"), "ctl"), (60.0, 0.0, 60.0, 10.0));
 
-    // A word longer than the label's 60 (a path without spaces) breaks inside: the label keeps
-    // its 60, the control its place in the row.
+    // A word longer than the label's 60 (a path without spaces) breaks after its slashes and
+    // inside a part too long, in six lines: the label keeps its 60, the control its place in the
+    // row.
     let t = build("~/Library/Application/com.example.app/logs b");
-    assert_eq!(rect(&t, "label"), (0.0, 0.0, 60.0, 50.0));
+    assert_eq!(rect(&t, "label"), (0.0, 0.0, 60.0, 60.0));
     assert_eq!(rect(&t, "ctl"), (60.0, 0.0, 60.0, 10.0));
     let Kind::Text { lines: (a, b), .. } = t.get(Id::of("t")).unwrap().kind else { panic!() };
     assert!(t.lines[a as usize..b as usize].iter().all(|l| l.width <= 60.0));
