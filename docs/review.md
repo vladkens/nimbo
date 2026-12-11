@@ -53,3 +53,9 @@ A loop over the parts of a thing that scans the whole thing for each is quadrati
 ## The window's own menu takes its focus
 
 A grab the toolkit takes for a window's own menu can read as the window losing the keys. GTK's context menu grabs the seat: X11's FocusOut of the grab and Wayland's keyboard leave for the popup turned the window's `is-active` off, so a tray window closed under the menu it had just opened, and every window's app got `Focus(false)` for its own menu, which AppKit and Win32 never send (the final review before 0.1.0). Check what a window's own menus, popups and panels do to its focus on each platform, and that a window that really lost it while one was up still hears it.
+
+## An id taken for an element built later
+
+`Ui::take_id` hands a widget the id of the next element's place but doesn't take the place. A widget that builds another element first, a box around its root, gives that box the same place and so the root's id. The ⓘ and the warning mark on a form row's label sat in a box that sets them on the capitals' middle: the box and the mark had one id, a panic in a debug build and a "duplicate element id" line in a release one, on every settings page of wavo-app with an ⓘ (#176). nimbo's tests named every mark (`with_id`), which leaves the place free, so none saw it.
+
+After a `take_id` by place, build the root first, or key what comes before it off the id (`ui.with_id(id.key("box")).allows_hit_testing(false)`), or, in the core, build around the root in `Ui::control_body`. Test a widget unnamed, as apps write it, and that every element of the frame has an id of its own.

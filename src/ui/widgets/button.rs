@@ -252,10 +252,12 @@ impl Ui<'_> {
       return r;
     };
 
-    // On a form label's line: in a box as high as the mark, moved onto the capitals' middle.
+    // On a form label's line: in a box as high as the mark, moved onto the capitals' middle. The
+    // box comes first, keyed apart from the mark, which has the id.
     let help = self.take_help();
     let mut r = Response::default();
-    self.row(Style::new().w(px(size)).h(px(size)), |ui| {
+    let boxed = self.with_id(id.key("box")).allows_hit_testing(false);
+    boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
       if let Some(tip) = &help {
         ui.help(tip);
       }
