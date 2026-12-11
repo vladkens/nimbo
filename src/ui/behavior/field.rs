@@ -15,10 +15,12 @@
 //! triple-clicks a line, and Shift-click extends. A secondary click (the right button) focuses it
 //! and asks for its edit menu ([FieldBehavior::menu], opened by [Ui::edit_menu]), whose choice
 //! comes back as a command ([Ui::field_command]); the field keeps its focus look while the menu
-//! is open. The focus moving away (a click elsewhere in the window, Tab) ends the selection at
-//! its head as the frame ends ([end_selection]); a menu holding it (its item may cut)
-//! and the window losing its focus keep it, the window's half as strong. The caret blinks on
-//! timers, so a window sleeps between blinks and stops when the field loses focus.
+//! is open. Selectable text with nothing selected inside an element with a context menu leaves
+//! the click to that menu, as a web page's text does to the page's (a message's in a chat). The
+//! focus moving away (a click elsewhere in the window, Tab) ends the selection at its head as the
+//! frame ends ([end_selection]); a menu holding it (its item may cut) and the window losing its
+//! focus keep it, the window's half as strong. The caret blinks on timers, so a window sleeps
+//! between blinks and stops when the field loses focus.
 //!
 //! An input method's composition is marked text at the caret, apart from the value: the app's
 //! text changes only when it is committed, and a value the app sets meanwhile waits until the
@@ -567,7 +569,12 @@ impl Ui<'_> {
     }
 
     // A secondary click focuses it and asks for its edit menu there ([Ui::context_press]).
-    if let Some(pos) = self.context_press(id) {
+    // Selectable text with nothing selected leaves it to a menu around; new, it can't be pressed
+    // yet, so it waits a frame to know.
+    let new = self.rect(id).is_none();
+    let yields = !st.editable() && st.ed.sel().is_empty() && (new || self.menu_around(id));
+    let press = if yields { None } else { self.context_press(id) };
+    if let Some(pos) = press {
       self.focus(Some(id));
       // On a misspelled word, the word, as AppKit selects it for its guesses.
       let lay = TextLayout::of(&self.st.last, st.text_id).filter(|l| !st.secure() && shows(l, st));

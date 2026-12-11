@@ -422,6 +422,20 @@ impl Ui<'_> {
     Some(at)
   }
 
+  /// Whether an element around `id` had a context menu in the last frame ([Ui::context_press]).
+  pub(crate) fn menu_around(&self, id: Id) -> bool {
+    let t = &self.st.last;
+    let Some(mut i) = t.find(id) else { return false };
+    while i != 0 {
+      i = t.nodes[i as usize].parent;
+      if t.menus.contains(&t.nodes[i as usize].id) {
+        return true;
+      }
+    }
+
+    false
+  }
+
   /// Runs the view again before this frame is painted if the layout moves or resizes `id` or
   /// its content from what [Ui::rect] and [Ui::scroll] read of the last frame, or `id` wasn't
   /// laid out then: a split's panes fitted to its size, a scrollbar's thumb to its content.
