@@ -39,7 +39,8 @@ use std::time::Duration;
 use block2::StackBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-  NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor, NSColorSpace,
+  NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationOptions,
+  NSColor, NSColorSpace, NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{
   NSArray, NSDateFormatter, NSLocale, NSProcessInfo, NSString, NSUserDefaults, ns_string,
@@ -76,10 +77,16 @@ fn mtm() -> MainThreadMarker {
 }
 
 /// Brings the app to the front: `activate` on macOS 14+, `activateIgnoringOtherApps:` below it.
+/// 14+ refuses an app a terminal's background process started (Rex's server), so it also takes
+/// the front from the app there, as that app would hand it over.
 fn activate(mtm: MainThreadMarker) {
   let app = NSApplication::sharedApplication(mtm);
   if objc2::available!(macos = 14.0) {
     app.activate();
+    if let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() {
+      let me = NSRunningApplication::currentApplication();
+      me.activateFromApplication_options(&front, NSApplicationActivationOptions::empty());
+    }
   } else {
     #[expect(deprecated, reason = "its replacement, activate, is macOS 14+")]
     app.activateIgnoringOtherApps(true);
