@@ -620,6 +620,7 @@ mod tests {
   struct Buttons {
     sel: Selection,
     clicks: usize,
+    focused: bool,
   }
 
   impl crate::App for Buttons {
@@ -636,6 +637,7 @@ mod tests {
       });
       ui.context_menu(r.id, || crate::Menu::new(vec![crate::Item::button("row", "Row")]));
       self.clicks += clicks;
+      self.focused = r.focused;
     }
   }
 
@@ -688,6 +690,23 @@ mod tests {
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Own"));
     assert_eq!(h.app().sel.cursor(), Some(2));
+  }
+
+  /// A list looks focused under the drawn menu it opened, as under a native one, while the menu
+  /// has the keys; closed, the focus is back.
+  #[test]
+  fn a_list_looks_focused_under_its_drawn_menu() {
+    use crate::Harness;
+    let mut h = Harness::new(Buttons::default(), Size::new(200.0, 200.0), 1.0);
+    h.frame();
+    let r = h.rect(Id::of(("t", 2))).unwrap();
+    h.right_click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.frame();
+    assert!(h.menu_open(Id::of("list")) && h.app().focused);
+    assert_ne!(h.focus_id(), Some(Id::of("list")), "the menu has the keys");
+    h.key(crate::NamedKey::Escape, crate::Modifiers::empty());
+    h.frame();
+    assert_eq!((h.focus_id(), h.app().focused), (Some(Id::of("list")), true));
   }
 
   /// Six rows 20 high in two sections under headers 30 high, each with a text, a button and a
