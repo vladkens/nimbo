@@ -12,15 +12,16 @@
 //! [FieldBehavior::blurred]: an edit in place saves on Enter or blur and drops its draft on
 //! Escape. Keys come as commands ([crate::keys]), typed text and input method events ([Ime]);
 //! the mouse places the caret, drags a selection (scrolling at the edges), double-clicks a word,
-//! triple-clicks a line, and Shift-click extends. A secondary click (the right button) focuses it
-//! and asks for its edit menu ([FieldBehavior::menu], opened by [Ui::edit_menu]), whose choice
-//! comes back as a command ([Ui::field_command]); the field keeps its focus look while the menu
-//! is open. Selectable text with nothing selected inside an element with a context menu leaves
-//! the click to that menu, as a web page's text does to the page's (a message's in a chat). The
-//! focus moving away (a click elsewhere in the window, Tab) ends the selection at its head as the
-//! frame ends ([end_selection]); a menu holding it (its item may cut) and the window losing its
-//! focus keep it, the window's half as strong. The caret blinks on timers, so a window sleeps
-//! between blinks and stops when the field loses focus.
+//! triple-clicks a line, and Shift-click extends; in a selection area ([Ui::selection_area]) a
+//! press anywhere in the area is the nearest selectable text's. A secondary click (the right
+//! button) focuses it and asks for its edit menu ([FieldBehavior::menu], opened by
+//! [Ui::edit_menu]), whose choice comes back as a command ([Ui::field_command]); the field keeps
+//! its focus look while the menu is open. Selectable text with nothing selected inside an element
+//! with a context menu leaves the click to that menu, as a web page's text does to the page's (a
+//! message's in a chat). The focus moving away (a click elsewhere in the window, Tab) ends the
+//! selection at its head as the frame ends ([end_selection]); a menu holding it (its item may cut)
+//! and the window losing its focus keep it, the window's half as strong. The caret blinks on
+//! timers, so a window sleeps between blinks and stops when the field loses focus.
 //!
 //! An input method's composition is marked text at the caret, apart from the value: the app's
 //! text changes only when it is committed, and a value the app sets meanwhile waits until the
@@ -42,8 +43,8 @@ use crate::text::edit::{
 use crate::ui::input::ScrollState;
 use crate::ui::textlayout::{Edit, Hit};
 use crate::ui::{
-  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, OpenUrl, Role, Run, Selectable, Style,
-  TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
+  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, OpenUrl, Response, Role, Run, Selectable,
+  Style, TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
 };
 use crate::{character_palette, t};
 
@@ -57,6 +58,23 @@ const AUTOSCROLL_X: f32 = 16.0;
 const DOT: &str = "•";
 /// macOS's system red in light mode, the dots under a misspelled word.
 const MISSPELLING: Color = [1.0, 0.231, 0.188, 1.0];
+
+/// The selection area the elements built in it are in ([Ui::selection_area]).
+#[derive(Clone, Copy, Debug, Default)]
+struct SelectionArea(Option<Id>);
+
+impl EnvironmentValue for SelectionArea {
+  fn default_value(_: &Ui) -> Self {
+    Self(None)
+  }
+}
+
+/// The selectable text built in a selection area, by id: this frame's so far, and the last's.
+#[derive(Default)]
+struct AreaTexts {
+  now: Vec<Id>,
+  last: Vec<Id>,
+}
 
 /// What a text field takes, as SwiftUI's `TextField`, `TextField(axis: .vertical)` and
 /// `SecureField`.
@@ -133,6 +151,8 @@ pub(super) struct FieldState {
   queued: Option<Command>,
   /// The misspelled words of a field that checks its spelling ([Ui::spell_checking]).
   spell: Spelling,
+  /// The selection area selectable text is built in ([Ui::selection_area]).
+  area: Option<Id>,
 }
 
 impl FieldState {
@@ -306,7 +326,7 @@ impl Ui<'_> {
 
     let disabled = self.begin(id, role).is_some();
     let mut st = std::mem::take(self.state::<FieldState>(id));
-    (st.text_id, st.editing) = (id.key("text"), Editing::Field(kind));
+    (st.text_id, st.editing, st.area) = (id.key("text"), Editing::Field(kind), None);
     // A field edits plain text: the runs a selectable text under its id had go.
     st.runs.clear();
     st.ed.multiline = kind == FieldKind::MultiLine;
@@ -396,6 +416,11 @@ impl Ui<'_> {
     let disabled = self.begin(id, Role::StaticText).is_some();
     let mut st = std::mem::take(self.state::<FieldState>(id));
     (st.text_id, st.editing, st.ed.multiline) = (id, Editing::Selectable, true);
+    st.area = self.environment_value::<SelectionArea>().0;
+    if let Some(area) = st.area {
+      self.state::<AreaTexts>(area).now.push(id);
+    }
+
     if st.app != text {
       st.ed.set_text(text);
       st.ed.select(Sel::caret(0));
@@ -437,6 +462,28 @@ impl Ui<'_> {
     b.on_link = !disabled && self.text_link(&st);
     *self.state::<FieldState>(id) = st;
     b
+  }
+
+  /// A box in `style` around selectable text, as a read-only `NSTextView` around its text: a
+  /// press anywhere in it (past a line's end, under the last line, in the padding) is the press
+  /// of its selectable text nearest to it, at the nearest character, the I-beam over all of it.
+  /// Its id from [Ui::id], else its place.
+  pub fn selection_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+    let id = self.take_id();
+    let texts = self.state::<AreaTexts>(id);
+    texts.last = std::mem::take(&mut texts.now);
+    let ui = self.with_id(id).environment(SelectionArea(Some(id)));
+    ui.col(style.cursor(Cursor::Text), f)
+  }
+
+  /// The selectable text of selection area `area`, as the last frame laid them out, nearest to
+  /// `at`: down first, then across.
+  fn nearest(&self, area: Id, at: Point) -> Option<Id> {
+    let texts = self.st.store.peek::<AreaTexts>(area)?;
+    let gap = |a: f32, from: f32, len: f32| (from - a).max(a - from - len).max(0.0);
+    let far = |r: Rect| (gap(at.y, r.y, r.h), gap(at.x, r.x, r.w));
+    let laid = texts.last.iter().filter_map(|&t| Some((far(self.rect(t)?), t)));
+    laid.min_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1))).map(|(_, t)| t)
   }
 
   /// Whether a link of selectable text is under the pointer, followed as it moves over the
@@ -497,7 +544,8 @@ impl Ui<'_> {
   /// hit testing on the last frame's layout of its text; returns whether Enter submitted it
   /// and whether Escape cancelled it.
   fn edit_input(&mut self, id: Id, st: &mut FieldState) -> (bool, bool) {
-    let viewport = visible(&self.st.last, id);
+    // In a selection area, the area's part in view is where a drag stays inside.
+    let viewport = visible(&self.st.last, st.area.unwrap_or(id));
     let lay = TextLayout::of(&self.st.last, st.text_id).filter(|l| shows(l, st));
     let lay = lay.map(|mut l| {
       let rows = viewport.map_or(0.0, |r| r.h / l.line_h) as usize;
@@ -577,13 +625,20 @@ impl Ui<'_> {
       }
     }
 
-    // The mouse: a press places the caret (or selects a word or line), a drag extends.
-    let press = self.st.input.press.filter(|p| p.id == id && p.button == MouseButton::Left);
-    let click = self.st.input.click.filter(|c| c.id == id && c.button == MouseButton::Left);
+    // The mouse: a press places the caret (or selects a word or line), a drag extends; one on
+    // the selection area around it, when it is the area's text nearest to the press, as well.
+    let area = st.area;
+    let ours = |on: Id, at: Point| on == id || area == Some(on) && self.nearest(on, at) == Some(id);
+    let left = |b: MouseButton| b == MouseButton::Left;
+    let press = self.st.input.press.filter(|p| left(p.button) && ours(p.id, p.pos));
+    let click = self.st.input.click.filter(|c| left(c.button) && ours(c.id, c.pos));
+    let released = self.st.input.ended.filter(|(p, _)| left(p.button) && ours(p.id, p.pos));
+    // Pressed on the area, which takes no focus: the text takes it.
+    let lent = press.map(|p| p.id).or(click.map(|c| c.id)).or(released.map(|r| r.0.id));
+    let lent = lent.is_some_and(|on| on != id);
     let press = press.map(|p| (p.pos, p.clicks, p.mods.shift()));
     let click = click.map(|c| (c.pos, c.clicks, c.mods.shift()));
     // A press released before a view saw it held: the drag from it to where it went up.
-    let released = self.released(id).filter(|(p, _)| p.button == MouseButton::Left);
     let click = match released {
       Some((p, at)) if st.drag.is_none() => Some((p.pos, p.clicks, p.mods.shift())).zip(Some(at)),
       _ => click.map(|c| (c, c.0)),
@@ -599,6 +654,10 @@ impl Ui<'_> {
 
     if outside {
       self.request_frame_in(AUTOSCROLL);
+    }
+
+    if lent && !self.focused(id) {
+      self.focus(Some(id));
     }
 
     // A secondary click focuses it and asks for its edit menu there ([Ui::context_press]).
