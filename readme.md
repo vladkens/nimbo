@@ -9,7 +9,7 @@
 [<img src="https://badges.ws/github/license/vladkens/nimbo" alt="license" />](https://github.com/vladkens/nimbo/blob/main/LICENSE)
 [<img src="https://badges.ws/badge/code-51k-blue" alt="lines of code" />](#-features)
 [<img src="https://badges.ws/badge/platform-25k-blue" alt="lines of platform code" />](#-features)
-[<img src="https://badges.ws/badge/tests-31k-blue" alt="lines of tests" />](#-features)
+[<img src="https://badges.ws/badge/tests-32k-blue" alt="lines of tests" />](#-features)
 [<img src="https://badges.ws/badge/follow-@uid127-black" alt="follow @uid127" />](https://x.com/uid127)
 
 </div>
@@ -39,7 +39,7 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - 🌐 Translations with `t!` and `tn!` from one TOML file, every language side by side, plurals included
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel
 - 📦 **14 crates on macOS, 2 on Windows, none on Linux**: GTK is loaded at run time
-- 📏 **51k lines of code**, 25k of them platform code (macOS 7k, Windows 8k, Linux 10k), and 31k
+- 📏 **51k lines of code**, 25k of them platform code (macOS 7k, Windows 8k, Linux 10k), and 32k
   of tests, inline and in `tests/`; not counting blanks, comments and docs (`make size`)
 
 Requires macOS 11, Windows 10 or Linux with GTK 3, on Wayland or X11.

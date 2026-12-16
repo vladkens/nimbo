@@ -1,3 +1,55 @@
+## v0.2.0 – 2026-12-19
+
+### Breaking Changes
+
+- Containers return `InnerResponse { response, inner }`: the container's own response and what its closure returned, named apart; disclosure groups, tabs and menus put the content's result in `inner` (#195)
+- Removed `Style::grow()`, which grew both ways: a style names its axes, `.w(grow()).h(grow())` (#195)
+- Removed `Picker::width` and `Picker::max_width`: `ui.frame` and `ui.max_frame` size a picker (#195)
+- A list's `Selection` holds the app's own keys (`List::key`), and `select` and `toggle` take a key (#195)
+- Every menu label shows the menu indicator, as SwiftUI's `Menu`; `ui.menu_indicator(Visibility::Hidden)` hides it (#195)
+- `Dialog` is no longer `Copy` or `Clone`, and `Ui::dialog_behavior` takes the dialog's text field and its disabled buttons (#175, #195)
+- `Harness::new` builds the first frame (#195)
+- `TrayIcon::Path` holds a list of paths, each in its own colour or the template's (#194)
+
+### Features
+
+- Added a navigation stack: pages pushed inside a view over a path the app keeps, a bar with a back button, a title and actions, and the pages under the top one kept as they were, with their scroll and focus (#175)
+- Added popovers with an arrow at their anchor, kept in the window, with Tab and Escape inside (#194)
+- Added a text field in the in-window dialog, for a name: it opens with its text selected, Return chooses the default button and Escape cancels (#175)
+- Added invalid input: `ui.invalid(message)` gives a field a red frame, shows the message under a form row or a dialog's field and tells screen readers; `Dialog::disabled` disables the action button (#195)
+- Added sizing a widget in SwiftUI's way: `ui.frame`, `ui.min_frame` and `ui.max_frame` (#195)
+- Added links in text, opened by a click in selectable text; web and mail links open in the system's apps by default, and an app can open them its own way (#172)
+- Added a selection area around selectable text, and text lines aligned in their box (#194)
+- Added monospaced digits (`Font::monospaced_digit`) (#195)
+- Added window levels: a window kept above the others (`WindowLevel`), except on Wayland (#195)
+- Added the system's reduce motion setting, followed live: switches, chevrons and dialogs move instantly while it is on (#195)
+- Added a radio group picker style (#195)
+- Added menus with an icon or any content as their label (#195)
+- Added `Ui::timer` for work every period (#195)
+- Added a list's context menu on a clicked row outside the selection (#194)
+- Added overlays that take the pointer (`Config::allows_hit_testing`): clicks, hover and the pointing hand on a card over other apps, while the app in front keeps the focus and the keys; clicks on their clear pixels go through (#178, #194)
+- Added the app's credits in the About window (#194)
+- Added tray icons with paths in their own colours (`TrayPath::color`) (#194)
+- Added the back and forward chevron, circle, check circle, more and cloud download icons (#175, #194)
+- Added Home, End, Page Up and Page Down on sliders, and Enter on a focused button on Windows and Linux (#195)
+
+### Fixes
+
+- Fixed selectable text taking every right-click for its own edit menu: with nothing selected, the menu of the element around it opens (#171)
+- Fixed a window opening without the focus on macOS 14+ when the app was started from a background process, such as a terminal that runs its shells under one (#174)
+- Fixed a duplicate element id, a panic in debug builds, for an info or warning mark on a form row's label (#176)
+- Fixed a tooltip showing over the menu a quick click had opened (#195)
+- Fixed a tall tooltip running out of the window (#194)
+
+### Improvements
+
+- Improved text wrapping: a line also breaks after a hyphen, a slash or a dash before a letter, as macOS does, so a long URL wraps instead of moving to the next line whole (#173)
+- Improved the pop-up picker: bordered outside a form and borderless inside one (#195)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.1.1...v0.2.0
+
+---
+
 ## v0.1.1 – 2026-12-06
 
 ### Features
