@@ -49,8 +49,10 @@ impl Ui<'_> {
       return None;
     }
 
+    // The box takes the focus, for Escape, unless a field in it takes it.
     if !st.open {
       st = Open { open: true, prev: self.focus_id() };
+      self.focus(Some(card));
       self.request_frame();
     }
 
@@ -149,6 +151,8 @@ mod tests {
     shown: bool,
     name: String,
     saved: Option<String>,
+    /// Only a line, no field.
+    quote: bool,
   }
 
   impl App for Name {
@@ -158,10 +162,14 @@ mod tests {
         self.shown = !self.shown;
       }
 
-      let (name, saved) = (&mut self.name, &mut self.saved);
+      let (name, saved, quote) = (&mut self.name, &mut self.saved, self.quote);
       let mut shown = self.shown;
       ui.popover(b.id, &mut shown, |ui| {
         ui.text("Who is Them 2?", ui.theme().label());
+        if quote {
+          return;
+        }
+
         let f = ui.with_id(Id::of("name")).autofocus().text_field(name, "Name");
         if f.submitted {
           *saved = Some(name.clone());
@@ -203,6 +211,20 @@ mod tests {
     h.frame();
     assert!(!h.app().shown);
     assert!(h.rect(Id::of("who").key("popover")).is_none());
+  }
+
+  #[test]
+  fn escape_closes_one_without_a_field() {
+    let mut h = harness();
+    h.app_mut().quote = true;
+    h.click_id(Id::of("who"));
+    h.frame();
+    assert_eq!(h.focus_id(), Some(Id::of("who").key("popover")));
+    h.key(Key::Named(NamedKey::Escape), Modifiers::empty());
+    h.frame();
+    assert!(!h.app().shown);
+    // A click doesn't focus a button: back to none.
+    assert_eq!(h.focus_id(), None, "back where it was");
   }
 
   #[test]
