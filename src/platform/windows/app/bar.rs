@@ -23,7 +23,7 @@ use super::{menu, shell};
 use crate::commands::{Bar, Standard};
 use crate::keys::{Command, KeyEvent};
 use crate::menu::Item;
-use crate::platform::menu_bar::{access_keys, chosen_by, marked};
+use crate::platform::menu_bar::{access_keys, chosen_by, credit_lines, marked};
 use crate::{Event, shell as app, t};
 
 thread_local! {
@@ -117,10 +117,9 @@ fn build(menus: &[Item<usize>], scale: f32, icons: &mut Vec<HBITMAP>) -> HMENU {
   bar
 }
 
-/// The bar's command `id` in window `hwnd` (`WM_COMMAND` from a menu): the app's item goes to its
-/// answer ([crate::Main::set_commands]), Close Window closes the window as its close button does,
-/// Exit quits, About shows the app's name, and Edit's item runs its command in the window, as its
-/// key would.
+/// The bar's command `id` in window `hwnd` (`WM_COMMAND` from a menu): the app's item to its answer
+/// ([crate::Main::set_commands]), Close Window as the close button, Exit quits, About ([about]),
+/// Edit's item its command in the window, as its key would.
 pub(crate) fn command(hwnd: HWND, id: usize) {
   let Some(n) = id.checked_sub(1) else { return };
   let Some(standard) = BAR.with_borrow(|b| b.as_ref()?.1.get(n).copied()) else { return };
@@ -141,10 +140,18 @@ fn run(hwnd: isize, cmd: Command) {
   }
 }
 
-/// About: a message box over window `hwnd` with the app's name.
+/// About: a message box over window `hwnd` with the app's name and version, then its credits a
+/// line each.
 fn about(hwnd: HWND) {
-  let name = shell::name();
-  let (title, text) = (wide(&t!("About {name}", name)), wide(name));
+  let info = shell::info();
+  let name = info.name();
+  let mut text = info.get_version().map_or(name.to_owned(), |v| format!("{name} {v}"));
+  let credits = credit_lines(&info);
+  if !credits.is_empty() {
+    text = format!("{text}\n\n{credits}");
+  }
+
+  let (title, text) = (wide(&t!("About {name}", name)), wide(&text));
   unsafe { MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION) };
 }
 

@@ -1,11 +1,13 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! What Windows' and Linux's menu bars share, the windows' own ([crate::Main::set_commands]): the
-//! item a shortcut chooses ([chosen_by]) and the menus' access keys ([access_keys], [marked]).
+//! item a shortcut chooses ([chosen_by]), the menus' access keys ([access_keys], [marked]), and
+//! About's credits as text ([credit_lines]).
 
 use crate::commands::{Bar, Standard};
 use crate::keys::{KeyEvent, Shortcut};
 use crate::menu::Item;
+use crate::{AppInfo, Credit};
 
 /// The action number of the item in `bar` that key `k`, which nobody used, chooses (Windows and
 /// Linux, as AppKit runs a menu's key equivalents): the first enabled one with that shortcut, in
@@ -60,6 +62,14 @@ pub(crate) fn marked(label: &str, at: Option<usize>, mark: char) -> String {
   out
 }
 
+/// About's credits ([AppInfo::credits]) as plain text, translated now, one a line (`serde —
+/// Settings files`): GTK's about dialog has them as its comments, Windows' message box under the
+/// name and the version.
+pub(crate) fn credit_lines(info: &AppInfo) -> String {
+  let line = |c: &Credit| format!("{} — {}", c.name, c.what);
+  info.get_credits().iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -112,5 +122,20 @@ mod tests {
     assert_eq!(marked("Find & Replace", Some(7), '&'), "Find && &Replace");
     assert_eq!(marked("Save_as", Some(0), '_'), "_Save__as");
     assert_eq!(marked("ファイル", None, '&'), "ファイル");
+  }
+
+  /// About's credits as text: a name and what it gives a line, in the app's order; none without
+  /// them.
+  #[test]
+  fn credits_read_as_lines() {
+    use crate::Localized;
+    const CREDITS: [Credit; 2] = [
+      Credit::new(Localized::new("serde"), Localized::new("Settings files"), "https://serde.rs"),
+      Credit::new(Localized::new("The icons"), Localized::new("By their designers"), "https://a.b"),
+    ];
+    let app = AppInfo::new("com.example.app", "App");
+    assert_eq!(credit_lines(&app), "");
+    let lines = credit_lines(&app.credits(&CREDITS));
+    assert_eq!(lines, "serde — Settings files\nThe icons — By their designers");
   }
 }

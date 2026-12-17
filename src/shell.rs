@@ -20,7 +20,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::geom::Point;
-pub use crate::info::{AppInfo, Presence};
+pub use crate::info::{AppInfo, Credit, Presence};
 use crate::instance::{Instance, Message, OPEN, QUIT};
 use crate::keys::Shortcut;
 use crate::locale::{self, Locale, Localizations};

@@ -1,7 +1,10 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! The app as the OS knows it: its id, name and version, and where it shows besides its windows;
-//! what the services (files, launch at login, the launcher entry) name it by.
+//! The app as the OS knows it: its id, name and version, what its About window thanks, and where
+//! it shows besides its windows; what the services (files, launch at login, the launcher entry)
+//! name it by.
+
+use crate::locale::Localized;
 
 /// The app as the OS knows it:
 /// `AppInfo::new("com.example.app", "App").version(env!("CARGO_PKG_VERSION"))`.
@@ -10,13 +13,14 @@ pub struct AppInfo {
   pub(crate) id: &'static str,
   pub(crate) name: &'static str,
   pub(crate) version: Option<&'static str>,
+  pub(crate) credits: &'static [Credit],
   pub(crate) presence: Presence,
 }
 
 impl AppInfo {
-  /// A [Presence::Regular] app with no version.
+  /// A [Presence::Regular] app with no version and no credits.
   pub const fn new(id: &'static str, name: &'static str) -> Self {
-    Self { id, name, version: None, presence: Presence::Regular }
+    Self { id, name, version: None, credits: &[], presence: Presence::Regular }
   }
 
   /// Its version as the user reads it (`1.4.2`), for an About pane or a bug report: its crate's,
@@ -24,6 +28,12 @@ impl AppInfo {
   /// `CFBundleShortVersionString`, it is the same on every OS, in `cargo run` and in tests.
   pub const fn version(self, version: &'static str) -> Self {
     Self { version: Some(version), ..self }
+  }
+
+  /// What the About window (the app menu's About, Help's on Windows and Linux) thanks, under
+  /// the version, in this order: the libraries, the people, the data the app is made with.
+  pub const fn credits(self, credits: &'static [Credit]) -> Self {
+    Self { credits, ..self }
   }
 
   pub const fn presence(self, presence: Presence) -> Self {
@@ -46,8 +56,29 @@ impl AppInfo {
     self.version
   }
 
+  /// The credits [AppInfo::credits] gave, none without them.
+  pub const fn get_credits(&self) -> &'static [Credit] {
+    self.credits
+  }
+
   pub const fn get_presence(&self) -> Presence {
     self.presence
+  }
+}
+
+/// One of About's credits ([AppInfo::credits]): a name, a link to its page on macOS, and what it
+/// gives, both translated as About opens: `Localized::new("serde")` for a name kept in every
+/// language, `t!("The icons")` for one translated.
+#[derive(Clone, Copy, Debug)]
+pub struct Credit {
+  pub name: Localized,
+  pub what: Localized,
+  pub url: &'static str,
+}
+
+impl Credit {
+  pub const fn new(name: Localized, what: Localized, url: &'static str) -> Self {
+    Self { name, what, url }
   }
 }
 
