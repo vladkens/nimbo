@@ -9,15 +9,15 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{AnyThread, MainThreadMarker, sel};
+use objc2::{AnyThread, MainThreadMarker, Message, class, msg_send, sel};
 use objc2_app_kit::{
   NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionCredits, NSAboutPanelOptionVersion,
-  NSApplication, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-  NSLinkAttributeName, NSMenu, NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
-  NSTextAlignment,
+  NSApplication, NSColor, NSCursor, NSCursorAttributeName, NSFont, NSFontAttributeName,
+  NSForegroundColorAttributeName, NSLinkAttributeName, NSMenu, NSMenuItem, NSMutableParagraphStyle,
+  NSParagraphStyleAttributeName, NSTextAlignment, NSView,
 };
 use objc2_foundation::{
-  NSAttributedString, NSAttributedStringKey, NSDictionary, NSMutableAttributedString, NSString,
+  NSAttributedString, NSDictionary, NSMutableAttributedString, NSObjectProtocol, NSRange, NSString,
   NSURL,
 };
 
@@ -98,7 +98,7 @@ fn set(
 
 /// AppKit's About panel: the bundle's name and icon, [AppInfo::version] (else the bundle's) once,
 /// an empty Version dropping the build AppKit adds in parentheses, and [AppInfo::credits],
-/// translated now.
+/// translated now, their links in the link colour but not underlined ([calm_links]).
 pub fn about(mtm: MainThreadMarker, info: &AppInfo) {
   let empty = NSString::new();
   let version = info.get_version().map(NSString::from_str);
@@ -113,17 +113,17 @@ pub fn about(mtm: MainThreadMarker, info: &AppInfo) {
 
   let (keys, values): (Vec<_>, Vec<_>) = options.into_iter().unzip();
   let options = NSDictionary::from_slices(&keys, &values);
+  let ns_app = NSApplication::sharedApplication(mtm);
   // SAFETY: AppKit's keys with the values they take: strings, an attributed string.
-  unsafe {
-    NSApplication::sharedApplication(mtm).orderFrontStandardAboutPanelWithOptions(&options)
-  };
+  unsafe { ns_app.orderFrontStandardAboutPanelWithOptions(&options) };
+  if let Some(credits) = credits {
+    calm_links(&ns_app, &credits.string());
+  }
 }
 
-/// The credits as the About panel shows them, centred in the small system font: each name in
-/// bold, a link to its page (in the colour the panel gives links), what it gives under it in the
-/// secondary label colour, and a little room above each name but the first.
+/// The credits as the About panel shows them: a paragraph each, centred in the small system font
+/// and the secondary label colour, a little apart; each credit's names link to their pages.
 fn credits(credits: &[Credit]) -> Retained<NSAttributedString> {
-  type Attrs<'a> = [(&'a NSAttributedStringKey, &'a AnyObject)];
   let size = NSFont::smallSystemFontSize();
   let paragraph = |before: f64| {
     let p = NSMutableParagraphStyle::new();
@@ -131,76 +131,94 @@ fn credits(credits: &[Credit]) -> Retained<NSAttributedString> {
     p.setParagraphSpacingBefore(before);
     p
   };
-  let (tight, apart) = (paragraph(0.0), paragraph((size * 0.6).round()));
-  let (bold, regular) = (NSFont::boldSystemFontOfSize(size), NSFont::systemFontOfSize(size));
-  let (label, secondary) = (NSColor::labelColor(), NSColor::secondaryLabelColor());
+  let (tight, apart) = (paragraph(0.0), paragraph((size * 0.5).round()));
+  let (font, secondary) = (NSFont::systemFontOfSize(size), NSColor::secondaryLabelColor());
   // SAFETY: AppKit's attribute keys, static strings.
-  let (font, color, para, link) = unsafe {
-    (
-      NSFontAttributeName,
-      NSForegroundColorAttributeName,
-      NSParagraphStyleAttributeName,
-      NSLinkAttributeName,
-    )
-  };
+  let keys =
+    unsafe { (NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName) };
 
   let out = NSMutableAttributedString::new();
-  let run = |text: &str, attrs: &Attrs| {
-    let (keys, values): (Vec<_>, Vec<_>) = attrs.iter().copied().unzip();
-    let attrs = NSDictionary::from_slices(&keys, &values);
-    let text = NSString::from_str(text);
+  for (i, c) in credits.iter().enumerate() {
+    let text = format!("{}{}", if i == 0 { "" } else { "\n" }, c.text);
+    let style = if i == 0 { &tight } else { &apart };
+    let values: [&AnyObject; 3] = [font.as_ref(), secondary.as_ref(), style.as_ref()];
+    let attrs = NSDictionary::from_slices(&[keys.0, keys.1, keys.2], &values);
+    let at = out.length();
     // SAFETY: AppKit's attribute keys with the values they take: a font, a colour, a paragraph
-    // style, a URL.
+    // style.
     let run = unsafe {
       NSAttributedString::initWithString_attributes(
         NSAttributedString::alloc(),
-        &text,
+        &NSString::from_str(&text),
         Some(&attrs),
       )
     };
     out.appendAttributedString(&run);
-  };
+    for &(name, url) in c.links {
+      let (Some(start), Some(url)) =
+        (text.find(name), NSURL::URLWithString(&NSString::from_str(url)))
+      else {
+        continue;
+      };
 
-  let what: &Attrs =
-    &[(font, regular.as_ref()), (color, secondary.as_ref()), (para, tight.as_ref())];
-  for (i, c) in credits.iter().enumerate() {
-    if i > 0 {
-      run("\n", what);
+      let utf16 = |s: &str| s.encode_utf16().count();
+      let range = NSRange::new(at + utf16(&text[..start]), utf16(name));
+      // SAFETY: a static key with the URL it takes, over a range of the string.
+      unsafe { out.addAttribute_value_range(NSLinkAttributeName, &url, range) };
     }
-
-    let style = if i == 0 { &tight } else { &apart };
-    let url = NSURL::URLWithString(&NSString::from_str(c.url));
-    let mut name: Vec<_> =
-      vec![(font, bold.as_ref()), (color, label.as_ref()), (para, style.as_ref())];
-    name.extend(url.as_deref().map(|u| (link, u.as_ref())));
-    run(&c.name, &name);
-    run(&format!("\n{}", c.what), what);
   }
 
   out.into_super()
 }
 
+/// The links of the About panel's credits, found by their `text` among the app's windows: in the
+/// link colour with the pointing hand, as AppKit gives them, but not underlined, which an
+/// `NSTextView`'s link attributes are by default. A panel laid out otherwise keeps AppKit's.
+fn calm_links(ns_app: &NSApplication, text: &NSString) {
+  fn find(view: &NSView, text: &NSString) -> Option<Retained<NSView>> {
+    if view.isKindOfClass(class!(NSTextView)) {
+      // SAFETY: an `NSTextView`'s `string`, an NSString.
+      let shown: Retained<NSString> = unsafe { msg_send![view, string] };
+      if shown.isEqualToString(text) {
+        return Some(view.retain());
+      }
+    }
+
+    view.subviews().iter().find_map(|v| find(&v, text))
+  }
+
+  let view = ns_app.windows().iter().find_map(|w| find(&*w.contentView()?, text));
+  let Some(view) = view else { return };
+  // SAFETY: AppKit's attribute keys, static strings.
+  let keys = unsafe { [NSForegroundColorAttributeName, NSCursorAttributeName] };
+  let (color, hand) = (NSColor::linkColor(), NSCursor::pointingHandCursor());
+  let values: [&AnyObject; 2] = [color.as_ref(), hand.as_ref()];
+  let attrs = NSDictionary::from_slices(&keys, &values);
+  // SAFETY: an `NSTextView`'s link attributes, a dictionary of attributes and their values.
+  let _: () = unsafe { msg_send![&*view, setLinkTextAttributes: &*attrs] };
+}
+
 #[cfg(test)]
 mod tests {
-  use objc2_foundation::NSRange;
+  use objc2_app_kit::NSFontDescriptorSymbolicTraits;
 
   use super::*;
   use crate::Localized;
 
-  /// The credits read a name, then what it gives, a paragraph each; each name and only the name
-  /// links to its page.
+  /// The credits read a paragraph each, in the small system font and the secondary colour; each
+  /// name links to its page where the text has it, a name it lacks nowhere.
   #[test]
-  fn credits_link_each_name() {
+  fn credits_link_their_names() {
     const CREDITS: [Credit; 2] = [
-      Credit::new(Localized::new("serde"), Localized::new("Settings files"), "https://serde.rs/"),
       Credit::new(
-        Localized::new("The icons"),
-        Localized::new("By their designers"),
-        "https://a.b/",
+        Localized::new("Settings read by serde, ünïcode."),
+        &[("serde", "https://serde.rs/"), ("toml", "https://toml.io/")],
       ),
+      Credit::new(Localized::new("Иконки: Lucide."), &[("Lucide", "https://lucide.dev/")]),
     ];
     let text = credits(&CREDITS);
-    assert_eq!(text.string().to_string(), "serde\nSettings files\nThe icons\nBy their designers");
+    let plain = "Settings read by serde, ünïcode.\nИконки: Lucide.";
+    assert_eq!(text.string().to_string(), plain);
 
     let link = |at: usize| {
       let mut range = NSRange::new(0, 0);
@@ -210,8 +228,21 @@ mod tests {
       let url = url.and_then(|u| u.downcast::<NSURL>().ok()?.absoluteString());
       (url.map(|u| u.to_string()), range)
     };
-    assert_eq!(link(0), (Some("https://serde.rs/".into()), NSRange::new(0, 5)));
-    assert_eq!(link(6).0, None, "what it gives");
-    assert_eq!(link(21), (Some("https://a.b/".into()), NSRange::new(21, 9)));
+    assert_eq!(link(17), (Some("https://serde.rs/".into()), NSRange::new(17, 5)));
+    assert_eq!(link(0).0, None, "the text around it");
+    assert_eq!(link(41), (Some("https://lucide.dev/".into()), NSRange::new(41, 6)), "UTF-16");
+
+    // SAFETY: static keys; the index is inside the string.
+    let (font, color) = unsafe {
+      let attr = |key| text.attribute_atIndex_effectiveRange(key, 41, std::ptr::null_mut());
+      (attr(NSFontAttributeName), attr(NSForegroundColorAttributeName))
+    };
+    let font = font.and_then(|f| f.downcast::<NSFont>().ok()).unwrap();
+    assert_eq!(font.pointSize(), NSFont::smallSystemFontSize());
+    assert!(
+      !font.fontDescriptor().symbolicTraits().contains(NSFontDescriptorSymbolicTraits::TraitBold)
+    );
+    let color = color.and_then(|c| c.downcast::<NSColor>().ok()).unwrap();
+    assert_eq!(color, NSColor::secondaryLabelColor(), "a name too");
   }
 }

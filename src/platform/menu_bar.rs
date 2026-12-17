@@ -62,11 +62,11 @@ pub(crate) fn marked(label: &str, at: Option<usize>, mark: char) -> String {
   out
 }
 
-/// About's credits ([AppInfo::credits]) as plain text, translated now, one a line (`serde —
-/// Settings files`): GTK's about dialog has them as its comments, Windows' message box under the
-/// name and the version.
+/// About's credits ([AppInfo::credits]) as plain text, translated now, a paragraph a line, with
+/// no links: GTK's about dialog has them as its comments, Windows' message box under the name and
+/// the version.
 pub(crate) fn credit_lines(info: &AppInfo) -> String {
-  let line = |c: &Credit| format!("{} — {}", c.name, c.what);
+  let line = |c: &Credit| c.text.to_string();
   info.get_credits().iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
@@ -124,18 +124,18 @@ mod tests {
     assert_eq!(marked("ファイル", None, '&'), "ファイル");
   }
 
-  /// About's credits as text: a name and what it gives a line, in the app's order; none without
-  /// them.
+  /// About's credits as text: a paragraph a line, in the app's order, without their links; none
+  /// without them.
   #[test]
   fn credits_read_as_lines() {
     use crate::Localized;
     const CREDITS: [Credit; 2] = [
-      Credit::new(Localized::new("serde"), Localized::new("Settings files"), "https://serde.rs"),
-      Credit::new(Localized::new("The icons"), Localized::new("By their designers"), "https://a.b"),
+      Credit::new(Localized::new("Settings read by serde."), &[("serde", "https://serde.rs")]),
+      Credit::new(Localized::new("The icons by their designers."), &[]),
     ];
     let app = AppInfo::new("com.example.app", "App");
     assert_eq!(credit_lines(&app), "");
     let lines = credit_lines(&app.credits(&CREDITS));
-    assert_eq!(lines, "serde — Settings files\nThe icons — By their designers");
+    assert_eq!(lines, "Settings read by serde.\nThe icons by their designers.");
   }
 }

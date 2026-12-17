@@ -1254,11 +1254,11 @@ mod pages {
           // The app's version, credits and the OS's, then the user's folders and the app's as
           // the user reads them; a folder not on disk is "None".
           "About" => Self::variants(ui, Shown::Alone, |ui| {
-            // What the About window thanks; a name translated would be `t!("The icons")`.
+            // What the About window thanks, a paragraph and the names in it that link; one
+            // translated would be `t!("Settings saved by serde.")`.
             const CREDITS: [Credit; 1] = [Credit::new(
-              Localized::new("serde"),
-              Localized::new("Settings"),
-              "https://serde.rs",
+              Localized::new("Settings saved by serde."),
+              &[("serde", "https://serde.rs")],
             )];
             const APP: AppInfo = AppInfo::new("com.example.gallery", "Gallery")
               .version(env!("CARGO_PKG_VERSION"))
@@ -1295,9 +1295,7 @@ mod pages {
                 let os_version = os::version().unwrap_or("None");
                 ui.form_row(&fs, FormRow::new(os::name()), |ui| ui.text(os_version, value));
                 for c in APP.get_credits() {
-                  ui.form_row(&fs, FormRow::new(c.name.as_str()), |ui| {
-                    ui.text(c.what.as_str(), value)
-                  });
+                  ui.form_row(&fs, FormRow::new("Credits"), |ui| ui.text(c.text.as_str(), value));
                 }
               });
               ui.form_section(&fs, "Folders", |ui| {

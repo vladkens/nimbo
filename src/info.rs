@@ -30,8 +30,9 @@ impl AppInfo {
     Self { version: Some(version), ..self }
   }
 
-  /// What the About window (the app menu's About, Help's on Windows and Linux) thanks, under
-  /// the version, in this order: the libraries, the people, the data the app is made with.
+  /// What the About window (the app menu's About, Help's on Windows and Linux,
+  /// [crate::Main::show_about]) thanks under the version: a few short paragraphs, as polished Mac
+  /// apps credit what they are made with.
   pub const fn credits(self, credits: &'static [Credit]) -> Self {
     Self { credits, ..self }
   }
@@ -66,19 +67,19 @@ impl AppInfo {
   }
 }
 
-/// One of About's credits ([AppInfo::credits]): a name, a link to its page on macOS, and what it
-/// gives, both translated as About opens: `Localized::new("serde")` for a name kept in every
-/// language, `t!("The icons")` for one translated.
+/// A paragraph of About's credits ([AppInfo::credits]), translated as About opens, its names
+/// linking to their pages on macOS wherever the translation puts them (Windows and Linux show the
+/// text alone): `Credit::new(t!("Drawn with nimbo."), &[("nimbo", "https://…")])`.
 #[derive(Clone, Copy, Debug)]
 pub struct Credit {
-  pub name: Localized,
-  pub what: Localized,
-  pub url: &'static str,
+  pub text: Localized,
+  /// A name as the text has it in every language, and its page.
+  pub links: &'static [(&'static str, &'static str)],
 }
 
 impl Credit {
-  pub const fn new(name: Localized, what: Localized, url: &'static str) -> Self {
-    Self { name, what, url }
+  pub const fn new(text: Localized, links: &'static [(&'static str, &'static str)]) -> Self {
+    Self { text, links }
   }
 }
 
