@@ -91,6 +91,8 @@ pub struct Config {
   pub(crate) hidden: bool,
   /// An overlay and where it shows ([Config::overlay]); `None` for a window.
   pub(crate) overlay: Option<Anchor>,
+  /// The overlay takes the pointer ([Config::allows_hit_testing]).
+  pub(crate) hit_testing: bool,
   /// The content runs under the title bar ([Config::unified]).
   pub(crate) unified: bool,
   /// The window's icon off macOS ([Config::icon]): its side and straight RGBA pixels, `side`²
@@ -124,6 +126,7 @@ impl Config {
       resizable,
       hidden,
       overlay,
+      hit_testing: false,
       unified,
       icon,
       png_icon: None,
@@ -162,6 +165,11 @@ impl Config {
   /// Where the overlay shows ([Config::overlay]); `None` for a window.
   pub const fn get_overlay(&self) -> Option<Anchor> {
     self.overlay
+  }
+
+  /// The overlay takes the pointer ([Config::allows_hit_testing]).
+  pub const fn is_hit_testable(&self) -> bool {
+    self.hit_testing
   }
 
   /// The content runs under the title bar ([Config::unified]).
@@ -273,11 +281,12 @@ impl Config {
 
   /// An overlay, a HUD over everything: no frame, transparent where the app draws nothing
   /// (so is its shot: [Harness::set_transparent](crate::Harness::set_transparent)), of a fixed
-  /// size; it never activates the app or takes the keys, the mouse goes through it, it shows on
-  /// every Space and over full-screen apps. [Window::front] shows it at `anchor` on the screen with
-  /// the pointer (again at each call), [Window::hide] hides it. Size it to the widest the app
-  /// draws, as it draws its own shape and shadow inside. A window is an overlay or a tray window
-  /// ([Config::tray_window]), not both: the later call wins.
+  /// size; it never activates the app or takes the keys, the mouse goes through it (unless
+  /// [Config::allows_hit_testing]), it shows on every Space and over full-screen apps.
+  /// [Window::front] shows it at `anchor` on the screen with the pointer (again at each call),
+  /// [Window::hide] hides it. Size it to the widest the app draws, as it draws its own shape and
+  /// shadow inside. A window is an overlay or a tray window ([Config::tray_window]), not both: the
+  /// later call wins.
   ///
   /// Per OS: macOS a borderless non-activating `NSPanel` at the status bar level. Windows a
   /// layered, click-through, topmost tool window with no activation, shown on the current
@@ -288,6 +297,22 @@ impl Config {
   /// and may focus and stack as any window.
   pub const fn overlay(self, anchor: Anchor) -> Self {
     Self { overlay: Some(anchor), tray: None, resizable: false, ..self }
+  }
+
+  /// Whether an overlay ([Config::overlay]) takes the pointer, as SwiftUI's `.allowsHitTesting`:
+  /// `true` gives it clicks, hover, scrolling and the pointer's shape (the pointing hand over a
+  /// button while another app is active too), yet it never activates the app or takes the keys
+  /// from the app in front. All its frame takes the pointer, the margin for its shadow too (on
+  /// Windows only what it draws). `false`, the default, lets the mouse through; for a window or a
+  /// tray window it means nothing.
+  ///
+  /// Per OS: macOS a panel that doesn't ignore the mouse, the app let set the cursor from the
+  /// background (WindowServer's private `SetsCursorInBackground`; only overlays set it then).
+  /// Windows not click-through, its clicks activating nothing. Linux an input shape left whole:
+  /// the popup on X11 and XWayland and the layer surface take no focus; GNOME's toplevel with no
+  /// XWayland takes it ([Main::overlay_takes_focus]).
+  pub const fn allows_hit_testing(self, yes: bool) -> Self {
+    Self { hit_testing: yes, ..self }
   }
 
   /// A window at a tray icon, as SwiftUI's `MenuBarExtra` with `.window` style: at `icon`, the

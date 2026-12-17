@@ -26,8 +26,8 @@ use nimbo::harness::Image;
 use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
-  AlertAnswer, Appearance, ButtonRole, ColorScheme, Event, FileDialogKind, Harness, Icon, Id,
-  Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, Transfer, alpha, character_palette,
+  AlertAnswer, Anchor, Appearance, ButtonRole, ColorScheme, Event, FileDialogKind, Harness, Icon,
+  Id, Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, Transfer, alpha, character_palette,
   keychain, mix, os, paths,
 };
 
@@ -1613,6 +1613,33 @@ fn the_menu_bar_extra_keeps_its_settings() {
 
   let h = gallery(page("Menu bar extra"), true);
   assert_eq!(switch(&h.a11y()), after, "\n{}", h.a11y());
+}
+
+/// The overlay card takes the pointer ([nimbo::Config::allows_hit_testing]): over its button the
+/// pointing hand and a hover, a click counts, and Close closes it.
+#[test]
+fn the_overlay_card_takes_clicks_and_hover() {
+  let cfg = &CARD_CONFIG;
+  assert_eq!((cfg.get_overlay(), cfg.is_hit_testable()), (Some(Anchor::Top(8.0)), true));
+  let mut h = Harness::new(Card, cfg.size(), 2.0);
+  h.set_transparent(true);
+  h.frame();
+  assert_eq!(h.render().pixel(1.0, 1.0), [0; 4], "clear around the card");
+  let click = h.find(Role::Button, "Click").unwrap_or_else(|| panic!("{}", h.a11y()));
+  let (x, y) = (click.rect.x + 4.0, click.rect.y + 4.0);
+  let rest = h.render().pixel(x, y);
+
+  h.move_to(mid(click.rect).0, mid(click.rect).1);
+  h.wait(Duration::from_millis(300));
+  assert_eq!((h.hover().contains(&click.id), h.cursor()), (true, nimbo::Cursor::Pointer));
+  assert_ne!(h.render().pixel(x, y), rest, "the hover");
+
+  h.click_id(click.id);
+  h.frame();
+  reads(&h.a11y(), &["static text \"Clicks: 1; the keys stay where you type\""]);
+  let close = h.find(Role::Button, "Close").unwrap_or_else(|| panic!("{}", h.a11y()));
+  h.click_id(close.id);
+  assert!(h.is_closed());
 }
 
 /// The time block, staged at 9:41:05 on its day, writes the harness's ISO date and 24-hour clock

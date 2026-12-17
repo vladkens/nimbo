@@ -695,6 +695,8 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
       0
     }
 
+    // An overlay's click activates nothing: the app in front keeps the keys.
+    WM_MOUSEACTIVATE if with(|w| w.overlay.is_some()) == Some(true) => MA_NOACTIVATE as LRESULT,
     WM_ACTIVATE => {
       if wp & 0xFFFF == WA_INACTIVE as usize {
         panel::deactivated(hwnd);
@@ -749,12 +751,12 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
 
   // The content area at the system DPI, centred on the primary screen; a window on another
   // monitor gets WM_DPICHANGED.
-  // An overlay: no frame, blended by its alpha, the mouse going through, never activated, out
-  // of the taskbar and Alt+Tab, over other windows.
+  // An overlay: no frame, blended by its alpha, the mouse going through unless it takes it,
+  // never activated, out of the taskbar and Alt+Tab, over other windows.
   let (style, ex) = match (cfg.overlay, cfg.resizable) {
     (Some(_), _) => {
-      let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-      (WS_POPUP, ex | WS_EX_TOPMOST)
+      let ex = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+      (WS_POPUP, if cfg.hit_testing { ex } else { ex | WS_EX_TRANSPARENT })
     }
     _ if cfg.tray.is_some() => panel::STYLE,
     (None, true) => (WS_OVERLAPPEDWINDOW, 0),
@@ -1223,16 +1225,22 @@ mod tests {
     unsafe { DestroyWindow(hwnd) };
   }
 
-  /// An overlay: a layered, click-through, never activated tool window, drawn transparent.
+  /// An overlay: a layered, click-through, never activated tool window, drawn transparent; one
+  /// that takes the pointer isn't click-through, and a click on it activates nothing.
   #[test]
   fn an_overlay_is_layered_and_transparent() {
-    let cfg = Config::new("hud", 200.0, 60.0).overlay(Anchor::Bottom(40.0));
-    let hwnd = open(&cfg, Box::new(Busy));
-    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
-    let want = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-    assert_eq!(ex & want, want);
-    assert_eq!(with_window(hwnd, |w| w.renderer.transparent), Some(true));
-    unsafe { DestroyWindow(hwnd) };
+    let want = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    for hits in [false, true] {
+      let cfg = Config::new("hud", 200.0, 60.0).overlay(Anchor::Bottom(40.0));
+      let hwnd = open(&cfg.allows_hit_testing(hits), Box::new(Busy));
+      let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+      assert_eq!(ex & want, want);
+      assert_eq!(ex & WS_EX_TRANSPARENT == 0, hits);
+      assert_eq!(with_window(hwnd, |w| w.renderer.transparent), Some(true));
+      let click = unsafe { SendMessageW(hwnd, WM_MOUSEACTIVATE, 0, HTCLIENT as LPARAM) };
+      assert_eq!(click, MA_NOACTIVATE as LRESULT);
+      unsafe { DestroyWindow(hwnd) };
+    }
   }
 
   /// The keyboard focus coming and going reaches the app.

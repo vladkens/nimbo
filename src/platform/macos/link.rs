@@ -427,13 +427,13 @@ struct CoreVideo {
 
 // libSystem, <dlfcn.h>; CoreFoundation, which CVDisplayLink is a type of.
 unsafe extern "C" {
-  fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+  pub(super) fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
   fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
   fn CFRelease(cf: *const c_void);
 }
 
-const RTLD_LAZY: c_int = 0x1;
-const RTLD_LOCAL: c_int = 0x4;
+pub(super) const RTLD_LAZY: c_int = 0x1;
+pub(super) const RTLD_LOCAL: c_int = 0x4;
 
 /// CoreVideo's functions, looked up once; `None` (said once) when any is missing.
 fn core_video() -> Option<&'static CoreVideo> {
@@ -472,7 +472,7 @@ fn load() -> Option<CoreVideo> {
 /// # Safety
 ///
 /// `F` is a function pointer of the function's type.
-unsafe fn sym<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
+pub(super) unsafe fn sym<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
   // SAFETY: an open handle and a NUL-terminated name; `F` is pointer-sized, as the caller vouches.
   let p = unsafe { dlsym(lib, name.as_ptr()) };
   (!p.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&p) })
