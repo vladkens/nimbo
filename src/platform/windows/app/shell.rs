@@ -167,6 +167,13 @@ pub fn quit() {
 /// Windows has no Dock: the taskbar follows the windows (see the module docs).
 pub fn set_presence(_: Presence) {}
 
+/// Help's About ([bar::about]), over the window of the app's in front, else none.
+pub fn show_about() {
+  let (front, mut pid) = (unsafe { GetForegroundWindow() }, 0);
+  unsafe { GetWindowThreadProcessId(front, &mut pid) };
+  bar::about(if pid == std::process::id() { front } else { null_mut() });
+}
+
 /// The windows' taskbar buttons flash ([flash]); `None` while a window of the app's is in front,
 /// or with none to flash.
 pub fn request_attention(kind: UserAttentionType) -> Option<i64> {

@@ -180,12 +180,10 @@ define_class!(
       shell::quit_chosen(on, event.is_some());
     }
 
-    /// The app menu's About: AppKit's panel with the app's version and credits ([bar::about]).
+    /// The app menu's About ([show_about]).
     #[unsafe(method(about:))]
     fn about(&self, _sender: Option<&AnyObject>) {
-      if let Some(info) = shell(|s| s.info) {
-        bar::about(mtm(), &info);
-      }
+      show_about();
     }
 
     /// An item of the app's own in the menu bar ([set_commands]), by its action's number.
@@ -220,6 +218,13 @@ fn opened(url: &NSURL) -> Option<Opened> {
 fn reopen(later: impl FnOnce(fn())) -> bool {
   later(shell::reopened);
   true
+}
+
+/// AppKit's About panel with the app's version and credits ([bar::about]).
+pub fn show_about() {
+  if let Some(info) = shell(|s| s.info) {
+    bar::about(mtm(), &info);
+  }
 }
 
 /// The menu bar from `bar` for the app's name: the app's commands ([crate::Main::set_commands]),

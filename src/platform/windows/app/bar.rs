@@ -142,7 +142,7 @@ fn run(hwnd: isize, cmd: Command) {
 
 /// About: a message box over window `hwnd` with the app's name and version, then its credits a
 /// line each.
-fn about(hwnd: HWND) {
+pub(super) fn about(hwnd: HWND) {
   let info = shell::info();
   let name = info.name();
   let mut text = info.get_version().map_or(name.to_owned(), |v| format!("{name} {v}"));

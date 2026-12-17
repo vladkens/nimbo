@@ -596,6 +596,13 @@ impl Main {
     (type_of(id.0)? == TypeId::of::<A>()).then(|| Window::new(id))
   }
 
+  /// The About window, as the app menu's About opens it, from a click of the app's own (a
+  /// version line, an About button): the app's name, version and credits ([AppInfo::credits]) in
+  /// AppKit's standard panel (macOS), GTK's about dialog (Linux), a message box (Windows).
+  pub fn show_about(&mut self) {
+    imp::show_about();
+  }
+
   /// Where the app shows besides its windows ([Presence]).
   pub fn set_presence(&mut self, p: Presence) {
     imp::set_presence(p);

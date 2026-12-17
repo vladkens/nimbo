@@ -256,7 +256,7 @@ fn run(win: u64, c: Command, data: P) {
 /// GTK's about dialog over `parent`: the app's name (its title "About {name}" in GTK's language),
 /// version and credits as the comments, a line each, the window's icon or the theme's program icon
 /// (GTK's own is a missing image). Its constructor is variadic: looked up apart from [Bars].
-fn about(parent: P) {
+pub(super) fn about(parent: P) {
   type Show = unsafe extern "C" fn(P, *const c_char, ...);
   let Some(show) = lib().and_then(|l| unsafe { l.sym::<Show>("gtk_show_about_dialog\0") }) else {
     return;
