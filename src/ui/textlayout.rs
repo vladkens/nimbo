@@ -215,7 +215,7 @@ impl<'t> TextLayout<'t> {
     }
 
     let s = self.line_stops(k as usize);
-    (x < s.last()?.x).then(|| self.hit_in(k as usize, x, Hit::Over))
+    (x >= s.first()?.x && x < s.last()?.x).then(|| self.hit_in(k as usize, x, Hit::Over))
   }
 
   /// The caret at offset `i` in the window: zero wide, a line high.
