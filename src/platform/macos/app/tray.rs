@@ -390,14 +390,17 @@ impl Tray {
 
 // MARK: Icons
 
-/// The template image of `icon`.
+/// The template image of `icon`; a coloured one's, in its colour.
 fn image(icon: &TrayIcon) -> Retained<NSImage> {
-  let image = match icon {
-    TrayIcon::Rgba { w, h, scale, px } => rgba(*w, *h, *scale, px),
-    TrayIcon::Path { size, d, even_odd } => vector(*size, d, *even_odd),
+  let (image, template) = match icon {
+    TrayIcon::Rgba { w, h, scale, px } => (rgba(*w, *h, *scale, px), true),
+    TrayIcon::Path { size, d, even_odd } => (vector(*size, d, *even_odd, None), true),
+    TrayIcon::Colored { size, d, even_odd, rgb } => {
+      (vector(*size, d, *even_odd, Some(*rgb)), false)
+    }
   };
 
-  image.setTemplate(true);
+  image.setTemplate(template);
   image
 }
 
@@ -441,13 +444,19 @@ fn rgba(w: u32, h: u32, scale: f32, px: &[u8]) -> Retained<NSImage> {
 }
 
 /// An image that fills path data `d` (in a `size` box) whenever it is drawn, flattened finely
-/// enough for a Retina menu bar.
-fn vector(size: f32, d: &str, even_odd: bool) -> Retained<NSImage> {
+/// enough for a Retina menu bar: black for a template, else `rgb` (sRGB).
+fn vector(size: f32, d: &str, even_odd: bool, rgb: Option<[u8; 3]>) -> Retained<NSImage> {
   let k = SIZE.width / size.max(f32::EPSILON) as f64;
   let mut polys = Vec::new();
   _ = flatten(d, (k * 4.0) as f32, &mut polys);
+  let c = |v: u8| v as f64 / 255.0;
+  let ink = rgb.map(|[r, g, b]| (c(r), c(g), c(b)));
   let draw = RcBlock::new(move |_rect: NSRect| {
-    NSColor::blackColor().setFill();
+    match ink {
+      Some((r, g, b)) => NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0).setFill(),
+      None => NSColor::blackColor().setFill(),
+    }
+
     let path = NSBezierPath::bezierPath();
     for poly in &polys {
       let p = |i: usize| NSPoint::new(poly[i].x as f64 * k, poly[i].y as f64 * k);

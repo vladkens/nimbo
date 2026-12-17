@@ -8,6 +8,7 @@
 //! | | macOS | Windows | Linux |
 //! |---|---|---|---|
 //! | icon | NSStatusItem, a template NSImage | `Shell_NotifyIconW`, tinted for the taskbar | StatusNotifierItem over D-Bus (GIO), an SVG the panel colours |
+//! | [TrayIcon::Colored] | an NSImage in its colour | its colour | its colour |
 //! | title | the NSStatusItem's | none | `XAyatanaLabel`, where the panel shows it |
 //! | menu | NSMenu | `TrackPopupMenu` | `com.canonical.dbusmenu` |
 //! | opens on | a click | a left or right click | as the panel shows menus (KDE: a click) |
@@ -35,7 +36,7 @@ use crate::{Error, Main, Menu, svg};
 
 /// The icon, a template: only its alpha counts, and the OS's colour fills it (macOS tints it
 /// for the menu bar and the highlight; Windows fills it white on a dark taskbar, black on a light
-/// one; a Linux panel with its text colour).
+/// one; a Linux panel with its text colour); but [TrayIcon::Colored], in its own colour.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TrayIcon {
@@ -46,6 +47,9 @@ pub enum TrayIcon {
   /// size the OS shows it, so crisp at every scale: SVG's whole path syntax, arcs and curves
   /// flattened into pieces of about 2 pixels.
   Path { size: f32, d: String, even_odd: bool },
+  /// [TrayIcon::Path] in `rgb` and not a template: every OS shows it in that colour, on any menu
+  /// bar or taskbar and in the highlight, as a recording's red ([TrayIcon::colored]).
+  Colored { size: f32, d: String, even_odd: bool, rgb: [u8; 3] },
 }
 
 impl TrayIcon {
@@ -63,20 +67,32 @@ impl TrayIcon {
     Ok(Self::Path { size, d, even_odd })
   }
 
-  /// The icon as `side` × `side` straight RGBA filled with `tint`: an RGBA image scaled by
-  /// averaging, path data rasterized with 16 samples a pixel.
+  /// Path data in `rgb` instead of the OS's colour ([TrayIcon::Colored]); an image stays a
+  /// template.
+  pub fn colored(self, rgb: [u8; 3]) -> Self {
+    match self {
+      Self::Path { size, d, even_odd } | Self::Colored { size, d, even_odd, .. } => {
+        Self::Colored { size, d, even_odd, rgb }
+      }
+      image => image,
+    }
+  }
+
+  /// The icon as `side` × `side` straight RGBA filled with `tint`, a coloured one with its own: an
+  /// RGBA image scaled by averaging, path data rasterized with 16 samples a pixel.
   #[cfg(any(test, not(target_os = "macos")))]
   pub(crate) fn pixels(&self, side: u32, tint: [u8; 3]) -> Vec<u8> {
-    let alpha = match self {
-      TrayIcon::Rgba { w, h, px, .. } => icon::scale_alpha(*w, *h, px, side),
-      TrayIcon::Path { size, d, even_odd } => icon::fill(d, *size, side, *even_odd),
+    let (alpha, tint) = match self {
+      TrayIcon::Rgba { w, h, px, .. } => (icon::scale_alpha(*w, *h, px, side), tint),
+      TrayIcon::Path { size, d, even_odd } => (icon::fill(d, *size, side, *even_odd), tint),
+      TrayIcon::Colored { size, d, even_odd, rgb } => (icon::fill(d, *size, side, *even_odd), *rgb),
     };
 
     alpha.iter().flat_map(|&a| [tint[0], tint[1], tint[2], a]).collect()
   }
 
   /// The icon as an SVG a Linux panel fills with its text colour ([icon::symbolic]): path data
-  /// as it is, an image as its alpha at `side` pixels.
+  /// as it is, an image as its alpha at `side` pixels; a coloured one filled with its colour.
   #[cfg(any(test, target_os = "linux"))]
   pub(crate) fn svg(&self, side: u32, tint: [u8; 3]) -> String {
     match self {
@@ -87,6 +103,13 @@ impl TrayIcon {
       ),
       TrayIcon::Path { size, d, even_odd } => {
         icon::symbolic(*size, &[(d.clone(), *even_odd, 1.0)], tint)
+      }
+      TrayIcon::Colored { size, d, even_odd, rgb: [r, g, b] } => {
+        let rule = if *even_odd { "evenodd" } else { "nonzero" };
+        let d = d.replace(['<', '>', '"', '&'], "");
+        format!(
+          r##"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}"><path fill="#{r:02x}{g:02x}{b:02x}" fill-rule="{rule}" d="{d}"/></svg>"##
+        )
       }
     }
   }
@@ -386,6 +409,18 @@ mod tests {
     assert_eq!((alpha(12, 12), alpha(12, 4), alpha(0, 0)), (0, 255, 0));
     assert_eq!(px[..3], [1, 2, 3]);
     assert!(TrayIcon::from_svg("<svg/>").is_err());
+  }
+
+  /// A coloured icon fills with its colour whatever the OS's tint, in its pixels and its SVG; an
+  /// image stays a template.
+  #[test]
+  fn a_colored_icon_keeps_its_colour() {
+    let red = TrayIcon::path(2.0, "M0 0H2V2H0Z").colored([255, 59, 48]);
+    assert_eq!(red.pixels(1, [0; 3]), [255, 59, 48, 255]);
+    assert!(red.svg(2, [255; 3]).contains(r##"fill="#ff3b30""##));
+    assert!(!red.svg(2, [255; 3]).contains("ColorScheme-Text"), "no panel recolours it");
+    let image = TrayIcon::Rgba { w: 1, h: 1, scale: 1.0, px: vec![0, 0, 0, 255] };
+    assert_eq!(image.clone().colored([255, 0, 0]), image);
   }
 
   /// A menu set while it is open waits for it to close, the last one set winning, or with the
