@@ -117,15 +117,17 @@ impl Ui<'_> {
     // Placed by its size, measured last frame: built again before painting when it showed
     // only now, or its size changed.
     self.settle(tip);
-    // Measured last frame: moved left to fit the window, above the pointer near the bottom.
+    // Measured last frame: moved left to fit the window, above the pointer near the bottom; one
+    // fitting on neither side goes to the roomier one, kept inside the window.
     let (w, h) = self.rect(tip).map_or((0.0, 0.0), |r| (r.w, r.h));
     let x = p.x.min(size.w - 4.0 - w).max(4.0);
-    let (y, ay) = match p.y + 19.0 + h.max(20.0) + 4.0 > size.h {
-      true => (p.y - 4.0, 1.0),
-      false => (p.y + 19.0, 0.0),
+    let (below, above) = (size.h - 4.0 - (p.y + 19.0), p.y - 8.0);
+    let y = match h.max(20.0) <= below || below >= above {
+      true => (p.y + 19.0).min(size.h - 4.0 - h),
+      false => p.y - 4.0 - h,
     };
 
-    let at = Float::window().anchor(UnitPoint::new(0.0, ay)).offset(x, y).z(TIP_Z);
+    let at = Float::window().anchor(UnitPoint::new(0.0, 0.0)).offset(x, y.max(4.0)).z(TIP_Z);
     let style = self.environment_value::<&dyn HelpStyle>();
     let config = HelpConfiguration { target, text, opacity, anchor: p };
     let root = self.st.tree.nodes.len();
