@@ -185,8 +185,6 @@ pub struct Style {
   /// pointer. Named elements ([crate::Ui::id]), scroll containers, focusable elements and those
   /// with a cursor always do.
   pub(crate) hit: bool,
-  /// Lets the wheel through, from itself and what is inside it, to what is under it.
-  pub(crate) wheel_through: bool,
   /// Takes focus by Tab, and when clicked unless [Focus::Tab].
   pub(crate) focus: Focus,
   /// The pointer's shape over it and the elements inside it that don't set their own.
@@ -217,7 +215,6 @@ impl Style {
       opacity: 1.0,
       scroll: Axes::NONE,
       hit: false,
-      wheel_through: false,
       focus: Focus::None,
       cursor: Cursor::Inherit,
     }
@@ -354,13 +351,6 @@ impl Style {
   /// through.
   pub const fn hit(self) -> Self {
     Self { hit: true, ..self }
-  }
-
-  /// Takes pointer input as [Style::hit] but lets the wheel through, from itself and what is
-  /// inside it, to what is under it: a bar floating over a list scrolls the list, as a view
-  /// over an `NSScrollView`'s content passes `scrollWheel(with:)` on to it.
-  pub const fn wheel_through(self) -> Self {
-    Self { hit: true, wheel_through: true, ..self }
   }
 
   /// Takes focus when clicked and in Tab order (tree order), and takes pointer input.
