@@ -283,15 +283,14 @@ fn top(t: &Tree, p: Point) -> Option<u32> {
 }
 
 /// The topmost interactive node under `p`, the bars aside: overlays from the top by z, then the
-/// tree; none outside the window (a release after a drag out of it), where nothing shows. The
-/// wheel scrolls what is under it, under a title bar too: `through_bars` passes over the title
-/// bar and its items to the content under them.
-fn under(t: &Tree, p: Point, through_bars: bool) -> Option<u32> {
+/// tree; none outside the window. For the `wheel`, past the title bar, its items and what lets
+/// it through ([super::Style::wheel_through]) to the content under them.
+fn under(t: &Tree, p: Point, wheel: bool) -> Option<u32> {
   if t.nodes.len() <= 1 || !t.nodes[0].rect.contains(p) {
     return None;
   }
 
-  let keep = |i: u32| !through_bars || !in_bar(t, i);
+  let keep = |i: u32| !wheel || !(in_bar(t, i) || lets_wheel_through(t, i));
   t.floats
     .iter()
     .rev()
@@ -304,6 +303,23 @@ fn under(t: &Tree, p: Point, through_bars: bool) -> Option<u32> {
 /// layer: an overlay opened from an item (a menu) is not.
 fn in_bar(t: &Tree, i: u32) -> bool {
   t.drags.iter().any(|&d| holds(t, d, i) && layer(t, d) == layer(t, i))
+}
+
+/// Whether node `i` or one around it lets the wheel through ([super::Style::wheel_through]).
+fn lets_wheel_through(t: &Tree, i: u32) -> bool {
+  let mut k = i;
+  loop {
+    let n = &t.nodes[k as usize];
+    if n.style.wheel_through {
+      return true;
+    }
+
+    if k == 0 {
+      return false;
+    }
+
+    k = n.parent;
+  }
 }
 
 /// The scroll containers a wheel at `p` moves, innermost first: those around the topmost
@@ -1112,6 +1128,38 @@ mod tests {
     assert_eq!(at(&st, 60.0, 5.0), []);
     assert_eq!(at(&st, 60.0, 25.0), [Id::of("free")]);
     assert_eq!(st.last.float_clip(st.last.find(Id::of("clipped")).unwrap()).unwrap().w, 50.0);
+  }
+
+  /// A bar floating over a scrolled column takes clicks and lets the wheel through, from its
+  /// button too, to the column under it.
+  #[test]
+  fn the_wheel_goes_through_a_bar_over_a_list() {
+    let build = |st: UiState| {
+      frame(st, |ui| {
+        ui.col(Style::new().w(px(100.0)).h(px(100.0)), |ui| {
+          ui.id("list").col(Style::new().grow().scroll(Axes::VERTICAL), |ui| {
+            for i in 0..10 {
+              ui.id(("row", i)).el(Style::new().w(px(100.0)).h(px(30.0)));
+            }
+          });
+
+          let at = Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::BOTTOM);
+          let bar = Style::new().w(px(80.0)).h(px(20.0)).wheel_through();
+          ui.id("bar").float(at).row(bar, |ui| {
+            ui.id("button").el(Style::new().w(px(20.0)).h(px(20.0)));
+          });
+        });
+      })
+    };
+    let mut st = build(UiState::default());
+    assert_eq!(at(&st, 50.0, 90.0), [Id::of("bar")], "clicks stop at it");
+    assert_eq!(at(&st, 20.0, 90.0), [Id::of("button"), Id::of("bar")]);
+    for x in [50.0, 20.0] {
+      ev(&mut st, wheel(x, 90.0, 0.0, -10.0, true, Phase::None));
+      st = build(st);
+    }
+
+    assert_eq!(offset(&st, "list"), 20.0, "the list under it scrolled");
   }
 
   /// A 100-high column scrolling 10 rows of 30 (300 content), with an inner 50-high one
