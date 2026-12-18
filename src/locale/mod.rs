@@ -1,12 +1,13 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The app's strings in the user's language: marked with [t!](crate::t) and [tn!](crate::tn),
-//! looked up in gettext catalogs the app ships, keyed by the English text itself, as SwiftUI's
-//! `Text("…")` and gettext key them.
+//! looked up in the `locales.toml` the app ships, every language side by side, keyed by the
+//! English text itself, as SwiftUI's `Text("…")` keys them.
 //!
-//! How an app marks its strings and ships the catalogs is in the crate's doc (`lib.rs`).
+//! How an app marks its strings and ships the file is in the crate's doc (`lib.rs`).
 
-mod po;
+mod catalog;
+mod plural;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,38 +16,24 @@ use std::iter;
 use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use po::Catalog;
+use catalog::Catalog;
 
 use crate::platform;
 
-/// The catalogs an app ships: a language tag (`ru`, `pt-BR`) and its `.po` file's text, as
-/// `("ru", include_str!("../locales/ru.po"))`.
-pub type Localizations = &'static [(&'static str, &'static str)];
+/// The translations an app ships: its `locales.toml`'s text, every language in it,
+/// `include_str!("../locales.toml")`; `""` has none.
+pub type Localizations = &'static str;
 
-/// nimbo's own catalogs, for its strings (OK, Cancel, Copy, an icon button's name), each used
-/// with the app's of the same language (`make i18n` updates them from the code).
-pub(crate) const OWN: Localizations = &[
-  ("de", include_str!("../../locales/de.po")),
-  ("es", include_str!("../../locales/es.po")),
-  ("fr", include_str!("../../locales/fr.po")),
-  ("it", include_str!("../../locales/it.po")),
-  ("ja", include_str!("../../locales/ja.po")),
-  ("ko", include_str!("../../locales/ko.po")),
-  ("pl", include_str!("../../locales/pl.po")),
-  ("pt-BR", include_str!("../../locales/pt-BR.po")),
-  ("ru", include_str!("../../locales/ru.po")),
-  ("tr", include_str!("../../locales/tr.po")),
-  ("uk", include_str!("../../locales/uk.po")),
-  ("zh-Hans", include_str!("../../locales/zh-Hans.po")),
-];
+/// nimbo's own translations, for its strings (OK, Cancel, Copy, an icon button's name), each
+/// language used with the app's (`make i18n` updates them from the code).
+pub(crate) const OWN: Localizations = include_str!("../../locales.toml");
 
 /// The language the app's strings show in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
-  /// The first of the user's preferred languages the app has a catalog for, stopping at
-  /// English (macOS: `NSLocale.preferredLanguages`, with the app's own language from System
-  /// Settings first; Windows: `GetUserPreferredUILanguages`; Linux: `LANGUAGE`, then `LC_ALL`,
-  /// `LC_MESSAGES` or `LANG`).
+  /// The first of the user's preferred languages the app's file has, stopping at English (macOS:
+  /// `NSLocale.preferredLanguages`, the app's own from System Settings first; Windows:
+  /// `GetUserPreferredUILanguages`; Linux: `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`).
   #[default]
   System,
   /// A language tag the app picked (`ru`, `pt-BR`; `en` for the English texts).
@@ -127,17 +114,16 @@ pub fn plural(one: &str, other: &str, n: u64, args: &[(&str, &dyn Display)]) -> 
 
 // MARK: State
 
-/// The language chosen, the catalogs to find it in, and the one in use once a string asked.
+/// The language chosen, the translations to find it in, and the one in use once a string asked.
 struct State {
   locale: Locale,
-  catalogs: Localizations,
+  file: Localizations,
   lang: Option<&'static Lang>,
 }
 
-/// A language as it translates: the app's catalog and nimbo's own of the same language, or
-/// the pseudo language's strings made so far, or none (English). Made the first time a string
-/// asks after a language is chosen, and kept as long as the program, so that its strings are
-/// `&'static str`: a catalog's text per language the app chooses.
+/// A language as it translates: the app's strings in it and nimbo's own, the pseudo language's
+/// made so far, or none (English). Made the first time a string asks after a language is chosen
+/// and kept as long as the program, so that its strings are `&'static str`.
 #[derive(Default)]
 struct Lang {
   app: Option<Catalog>,
@@ -145,7 +131,7 @@ struct Lang {
   pseudo: Option<Mutex<HashMap<&'static str, &'static str>>>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State::new(Locale::System, &[]));
+static STATE: Mutex<State> = Mutex::new(State::new(Locale::System, ""));
 
 thread_local! {
   /// The harness's language on its thread, over the process's: tests run side by side.
@@ -166,82 +152,81 @@ fn lang() -> &'static Lang {
 pub(crate) fn set(locale: Locale) {
   let mut s = global();
   if s.locale != locale {
-    *s = State::new(locale, s.catalogs);
+    *s = State::new(locale, s.file);
   }
 }
 
-/// The catalogs of a window's config: the app's from now on, unless it has none.
-pub(crate) fn provide(catalogs: Localizations) {
-  if !catalogs.is_empty() {
-    replace(catalogs);
+/// The translations of a window's config: the app's from now on, unless it has none.
+pub(crate) fn provide(file: Localizations) {
+  if !file.is_empty() {
+    replace(file);
   }
 }
 
-/// The app's catalogs from now on, none too ([crate::Main::set_localizations]).
-pub(crate) fn replace(catalogs: Localizations) {
+/// The app's translations from now on, none too ([crate::Main::set_localizations]).
+pub(crate) fn replace(file: Localizations) {
   let mut s = global();
-  if !same(s.catalogs, catalogs) {
-    *s = State::new(s.locale, catalogs);
+  if !same(s.file, file) {
+    *s = State::new(s.locale, file);
   }
 }
 
-/// The harness's `locale` and `catalogs` on this thread ([crate::Harness::set_locale]).
-pub(crate) fn set_thread(locale: Locale, catalogs: Localizations) {
-  THREAD.set(Some(State::new(locale, catalogs)));
+/// The harness's `locale` and `file` on this thread ([crate::Harness::set_locale]).
+pub(crate) fn set_thread(locale: Locale, file: Localizations) {
+  THREAD.set(Some(State::new(locale, file)));
 }
 
 impl State {
-  const fn new(locale: Locale, catalogs: Localizations) -> Self {
-    Self { locale, catalogs, lang: None }
+  const fn new(locale: Locale, file: Localizations) -> Self {
+    Self { locale, file, lang: None }
   }
 
-  /// The language in use, its catalogs read the first time this language is chosen with
-  /// these catalogs: the languages made are kept, so that tests and a language picker read
-  /// each one once.
+  /// The language in use, read from the file the first time this language is chosen with this
+  /// file: the languages made are kept, so that tests and a language picker read each one once.
   fn lang(&mut self) -> &'static Lang {
     static MADE: Mutex<Vec<(Locale, Localizations, &'static Lang)>> = Mutex::new(Vec::new());
-    let (locale, catalogs) = (self.locale, self.catalogs);
+    let (locale, file) = (self.locale, self.file);
     self.lang.get_or_insert_with(|| {
       let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
-      if let Some(m) = made.iter().find(|m| m.0 == locale && same(m.1, catalogs)) {
+      if let Some(m) = made.iter().find(|m| m.0 == locale && same(m.1, file)) {
         return m.2;
       }
 
-      let lang: &'static Lang = Box::leak(Box::new(Lang::find(locale, catalogs)));
-      made.push((locale, catalogs, lang));
+      let lang: &'static Lang = Box::leak(Box::new(Lang::find(locale, file)));
+      made.push((locale, file, lang));
       lang
     })
   }
 }
 
-/// The same catalogs: the same tags and `.po` texts, wherever the lists are.
+/// The same translations: the same text, one the program holds once.
 fn same(a: Localizations, b: Localizations) -> bool {
-  let eq = |(x, y): (&(&str, &str), &(&str, &str))| x.0 == y.0 && std::ptr::eq(x.1, y.1);
-  a.len() == b.len() && a.iter().zip(b).all(eq)
+  std::ptr::eq(a, b)
 }
 
 impl Lang {
-  /// The first of the languages `locale` wants that `catalogs` has, with nimbo's own catalog of
-  /// it; English, the keys' language, ends the search.
-  fn find(locale: Locale, catalogs: Localizations) -> Self {
+  /// The first of the languages `locale` wants that `file` has, with nimbo's own strings in it;
+  /// English, the keys' language, ends the search.
+  fn find(locale: Locale, file: Localizations) -> Self {
     let wanted = match locale {
       Locale::System => platform::languages(),
       Locale::Tag(tag) => vec![tag.to_owned()],
     };
 
-    Self::first(wanted.iter().map(String::as_str), catalogs)
+    Self::first(wanted.iter().map(String::as_str), file)
   }
 
-  /// The first of `wanted` that `catalogs` has ([Lang::find]).
-  fn first<'a>(wanted: impl IntoIterator<Item = &'a str>, catalogs: Localizations) -> Self {
+  /// The first of `wanted` that `file` has ([Lang::find]).
+  fn first<'a>(wanted: impl IntoIterator<Item = &'a str>, file: Localizations) -> Self {
+    let (langs, own) = (read(file, None).0, read(OWN, None).0);
     for want in wanted {
       if want == "pseudo" {
         return Self { pseudo: Some(Mutex::default()), ..Self::default() };
       }
 
-      if let Some(po) = po_of(catalogs, want) {
-        let own = po_of(OWN, want).map(Catalog::parse);
-        return Self { app: Some(Catalog::parse(po)), own, pseudo: None };
+      if let Some(tag) = tag_of(&langs, want) {
+        let own = tag_of(&own, want).map(|tag| read(OWN, Some(tag)).1);
+        return Self { app: Some(read(file, Some(tag)).1), own, pseudo: None };
       }
 
       if want.split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("en")) {
@@ -264,14 +249,26 @@ impl Lang {
   }
 }
 
-/// The `.po` text of `catalogs` for `want`, else for a shorter tag (`zh-Hant-TW`, `zh-Hant`,
-/// `zh`); a language alone also takes the first longer one of it, as Apple's bundles match `zh`
-/// to `zh-Hans` and `pt` to `pt-BR`.
-fn po_of(catalogs: Localizations, want: &str) -> Option<&'static str> {
+/// `file`'s languages and its strings in `lang`; a file that doesn't read is said once on stderr
+/// and has none, its strings in English.
+fn read<'a>(file: &'a str, lang: Option<&str>) -> (Vec<&'a str>, Catalog) {
+  Catalog::read(file, lang).unwrap_or_else(|e| {
+    if lang.is_none() {
+      eprintln!("nimbo: locales.toml, {e}");
+    }
+
+    Default::default()
+  })
+}
+
+/// The language of `langs` for `want`, else for a shorter tag (`zh-Hant-TW`, `zh-Hant`, `zh`); a
+/// language alone also takes the first longer one of it, as Apple's bundles match `zh` to
+/// `zh-Hans` and `pt` to `pt-BR`.
+fn tag_of<'a>(langs: &[&'a str], want: &str) -> Option<&'a str> {
   let mut tag = want;
   loop {
-    if let Some((_, po)) = catalogs.iter().find(|c| c.0.eq_ignore_ascii_case(tag)) {
-      return Some(po);
+    if let Some(&found) = langs.iter().find(|l| l.eq_ignore_ascii_case(tag)) {
+      return Some(found);
     }
 
     let Some((shorter, _)) = tag.rsplit_once('-') else { break };
@@ -285,8 +282,14 @@ fn po_of(catalogs: Localizations, want: &str) -> Option<&'static str> {
   }
 
   let longer =
-    |c: &&(&str, &str)| c.0.split_once('-').is_some_and(|(lang, _)| lang.eq_ignore_ascii_case(tag));
-  catalogs.iter().find(longer).map(|c| c.1)
+    |l: &&&str| l.split_once('-').is_some_and(|(lang, _)| lang.eq_ignore_ascii_case(tag));
+  langs.iter().find(longer).copied()
+}
+
+/// The languages of `file` (`OWN`'s in the tests of other modules).
+#[cfg(test)]
+pub(crate) fn languages(file: Localizations) -> Vec<&'static str> {
+  read(file, None).0
 }
 
 // MARK: Text
@@ -364,9 +367,9 @@ macro_rules! t {
   };
 }
 
-/// A string with a count, translated now ([t!](crate::t)): `tn!("{n} file", "{n} files",
-/// count)`, the English singular and plural, the form the language's `Plural-Forms` picks for
-/// `count` (any integer), `{n}` filled with it; more arguments as [t!](crate::t) takes them.
+/// A string with a count, translated now ([t!](crate::t)): `tn!("{n} file", "{n} files", count)`,
+/// the English singular and plural, the form the language's `[plural]` formula picks for `count`
+/// (any integer), `{n}` filled with it; more arguments as [t!](crate::t) takes them.
 #[macro_export]
 macro_rules! tn {
   ($one:literal, $other:literal, $n:expr $(, $($args:tt)*)?) => {{
@@ -401,29 +404,26 @@ mod tests {
   use super::*;
   use crate::{App, Harness, Id, Size, Ui};
 
-  const RU: &str = r#"
-msgid ""
-msgstr "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+  const FILE: Localizations = r#"
+[plural]
+de = "n != 1"
+ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
 
-msgid "Keep the history"
-msgstr "Хранить историю"
+["Keep the history"]
+de = "Verlauf"
+ru = "Хранить историю"
 
-msgid "{chosen} is not on disk: {fallback} transcribes instead."
-msgstr "{chosen} нет на диске: вместо него распознаёт {fallback}."
+["{chosen} is not on disk: {fallback} transcribes instead."]
+ru = "{chosen} нет на диске: вместо него распознаёт {fallback}."
 
-msgid "{n} dictation"
-msgid_plural "{n} dictations"
-msgstr[0] "{n} диктовка"
-msgstr[1] "{n} диктовки"
-msgstr[2] "{n} диктовок"
+["{n} dictation"]
+ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
 "#;
-  const CATALOGS: Localizations =
-    &[("de", "msgid \"Keep the history\"\nmsgstr \"Verlauf\""), ("ru", RU)];
   const KEEP: Localized = t!("Keep the history");
 
   #[test]
   fn translates_on_this_thread() {
-    set_thread(Locale::Tag("ru"), CATALOGS);
+    set_thread(Locale::Tag("ru"), FILE);
     assert_eq!(Locale::current(), Locale::Tag("ru"));
     assert_eq!(KEEP.to_string(), "Хранить историю");
     assert_eq!(format!("{KEEP}!"), "Хранить историю!");
@@ -443,29 +443,27 @@ msgstr[2] "{n} диктовок"
     assert_eq!(format!("{KEEP:?}"), "\"Хранить историю\"");
   }
 
-  /// nimbo's own strings, in the language the app's catalogs give.
+  /// nimbo's own strings, in the language the app's file gives.
   #[test]
   fn own_strings_follow_the_app() {
-    set_thread(Locale::Tag("ru-RU"), CATALOGS);
+    set_thread(Locale::Tag("ru-RU"), FILE);
     assert_eq!([t!("Cancel"), t!("Copy")].map(Localized::as_str), ["Отменить", "Скопировать"]);
-    set_thread(Locale::Tag("ru"), &[("de", "")]);
+    let de = "[plural]\nde = \"n != 1\"\n";
+    set_thread(Locale::Tag("ru"), de);
     assert_eq!(t!("Cancel").as_str(), "Cancel");
-    set_thread(Locale::Tag("de-AT"), &[("de", "")]);
+    set_thread(Locale::Tag("de-AT"), de);
     assert_eq!(t!("Cancel").as_str(), "Abbrechen");
-    set_thread(Locale::Tag("zh-Hans-CN"), &[("zh-Hans", "")]);
+    set_thread(Locale::Tag("zh-Hans-CN"), "[plural]\nzh-Hans = \"0\"");
     assert_eq!(t!("Copy").as_str(), "拷贝");
-    for (tag, po) in OWN {
-      let entries = po.matches("\nmsgid ").count() - 1;
-      assert_eq!(Catalog::parse(po).len(), entries, "{tag}: each translated");
-    }
+    assert_eq!(languages(OWN).len(), 12);
   }
 
-  /// A language alone takes its first longer catalog, as Apple's (`zh` `zh-Hans`, `PT` `pt-BR`);
-  /// a tag with a script or a region doesn't take another's: `zh-Hant-TW` passes `zh-Hans` by
-  /// for the next language the user wants.
+  /// A language alone takes its first longer one, as Apple's (`zh` `zh-Hans`, `PT` `pt-BR`); a
+  /// tag with a script or a region doesn't take another's: `zh-Hant-TW` passes `zh-Hans` by for
+  /// the next language the user wants.
   #[test]
-  fn a_language_alone_takes_a_longer_catalog() {
-    let catalogs: Localizations = &[("zh-Hans", ""), ("ja", ""), ("pt-BR", "")];
+  fn a_language_alone_takes_a_longer_one() {
+    let file = "[plural]\nzh-Hans = \"0\"\nja = \"0\"\npt-BR = \"n > 1\"\n";
     let cases: [(&[&str], &str); 4] = [
       (&["zh-Hant-TW", "ja"], "キャンセル"),
       (&["zh"], "取消"),
@@ -473,7 +471,7 @@ msgstr[2] "{n} диктовок"
       (&["pt-PT", "zh-Hans-CN"], "取消"),
     ];
     for (wanted, cancel) in cases {
-      let lang: &'static Lang = Box::leak(Box::new(Lang::first(wanted.iter().copied(), catalogs)));
+      let lang: &'static Lang = Box::leak(Box::new(Lang::first(wanted.iter().copied(), file)));
       assert_eq!(lang.text("Cancel"), cancel, "{wanted:?}");
     }
   }
@@ -483,14 +481,25 @@ msgstr[2] "{n} диктовок"
   fn falls_back_to_the_language_then_english() {
     for (tag, want) in [("ru-RU", "Хранить историю"), ("DE", "Verlauf"), ("fr", "Keep the history")]
     {
-      set_thread(Locale::Tag(tag), CATALOGS);
+      set_thread(Locale::Tag(tag), FILE);
       assert_eq!(KEEP.to_string(), want, "{tag}");
     }
 
-    set_thread(Locale::Tag("ru"), &[]);
+    // A string the file has in other languages only.
+    set_thread(Locale::Tag("de"), FILE);
+    assert_eq!(
+      t!("{chosen} is not on disk: {fallback} transcribes instead.", chosen = 1, fallback = 2),
+      "1 is not on disk: 2 transcribes instead."
+    );
+    assert_eq!(tn!("{n} dictation", "{n} dictations", 2), "2 dictations");
+
+    set_thread(Locale::Tag("ru"), "");
     assert_eq!(KEEP.to_string(), "Keep the history");
     assert_eq!(tn!("{n} dictation", "{n} dictations", 1usize), "1 dictation");
     assert_eq!(tn!("{n} dictation", "{n} dictations", 0), "0 dictations");
+    // A file that doesn't read shows English.
+    set_thread(Locale::Tag("ru"), "[plural]\nru = 0\n");
+    assert_eq!(KEEP.to_string(), "Keep the history");
   }
 
   #[test]
@@ -509,7 +518,7 @@ msgstr[2] "{n} диктовок"
     assert_eq!(pseudo("Keep the history"), "[Ҝééþ ţĥé ĥîšţöŕý ~~~]");
     assert_eq!(pseudo("Hi {name}"), "[Ĥî {name} ~]");
     assert_eq!([LOWER, UPPER].map(|s| s.chars().count()), [26, 26]);
-    set_thread(Locale::Tag("pseudo"), CATALOGS);
+    set_thread(Locale::Tag("pseudo"), FILE);
     assert_eq!(t!("{n} left", n = 3), "[3 ĺéƒţ ~]");
   }
 
@@ -530,15 +539,15 @@ msgstr[2] "{n} диктовок"
     }
   }
 
-  /// A window shows the catalog's string in its language, the English key without a catalog,
-  /// and the next language set redraws it.
+  /// A window shows the file's string in its language, the English key without one, and the
+  /// next language set redraws it.
   #[test]
   fn a_window_shows_its_language() {
     let mut h = Harness::new(Shows, Size::new(200.0, 60.0), 1.0);
-    h.set_locale(Locale::Tag("ru"), CATALOGS);
+    h.set_locale(Locale::Tag("ru"), FILE);
     h.frame();
     assert_eq!(h.text(Id::of("keep")), Some("Хранить историю"));
-    h.set_locale(Locale::Tag("ru"), &[]);
+    h.set_locale(Locale::Tag("ru"), "");
     assert!(h.frame());
     assert_eq!(h.text(Id::of("keep")), Some("Keep the history"));
   }

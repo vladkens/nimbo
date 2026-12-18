@@ -383,7 +383,7 @@ mod tests {
   /// The standard bar: the app menu, File, Edit, View, Window and Help, on the system's actions.
   #[test]
   fn the_standard_bar() {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let (bar, app) = Commands::<Act>::new().bar_on(Os::Mac, "Wavo");
     let cmd = |k: &str| Shortcut::parse(k).unwrap().label();
     let want = [
@@ -417,7 +417,7 @@ mod tests {
   /// left empty goes, and the window and help menus move with it.
   #[test]
   fn the_apps_commands_in_place() {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let (bar, app) = commands().bar_on(Os::Mac, "Wavo");
     let menus = describe(&bar, Os::Mac);
     let settings = Shortcut::parse("cmd+comma").unwrap().label();
@@ -452,7 +452,7 @@ mod tests {
   /// Exit or Quit last in File, and Settings… in File (Windows) or Preferences in Edit (Linux).
   #[test]
   fn the_standard_bar_on_windows_and_linux() {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let edit = "Edit: Undo+Ctrl+Z, Redo+Ctrl+Shift+Z, -, Cut+Ctrl+X, Copy+Ctrl+C, Paste+Ctrl+V, \
                 Select All+Ctrl+A";
     let (windows, _) = Commands::<Act>::new().bar_on(Os::Windows, "Wavo");
@@ -473,7 +473,7 @@ mod tests {
   /// Exit, or in Edit as Preferences; its menus after Edit, View being empty.
   #[test]
   fn the_apps_commands_on_windows_and_linux() {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let (windows, app) = commands().bar_on(Os::Windows, "Wavo");
     let menus = describe(&windows, Os::Windows);
     assert_eq!(

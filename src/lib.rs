@@ -9,7 +9,7 @@
 //! shapes, images and text through a [Frame]; the runtime drives it, fed by the window
 //! (`platform`) or by the headless [Harness], both drawing with nimbo's CPU renderer. The scene,
 //! the renderer and the laid-out tree are the crate's own, so they can change without breaking an
-//! app. Its strings show in the user's language from the app's gettext catalogs ([t!], below).
+//! app. Its strings show in the user's language from the app's `locales.toml` ([t!], below).
 //! The examples (`examples/`) open a window, or with `--shot <file.png>` render it in the harness
 //! instead (in the dark appearance unless `--appearance light`, in English unless `--locale
 //! <tag>`).
@@ -123,40 +123,61 @@
 //!
 //! # Strings in the user's language
 //!
-//! An app marks its strings with [t!] and [tn!]; they are looked up in gettext catalogs the app
-//! ships, keyed by the English text itself, as SwiftUI's `Text("…")` and gettext key them.
+//! An app marks its strings with [t!] and [tn!]; they are looked up in the translations the app
+//! ships, keyed by the English text itself, as SwiftUI's `Text("…")` keys them.
 //!
 //! - `t!("Keep the history")` is a [Localized], `const` and `Copy`, translated where it shows: a
 //!   text ([Ui::text]), a [Content], `format!("{KEEP}")`, a label as `&t!("Cancel")` (a `&str`). A
 //!   string not marked never is (SwiftUI's `Text(verbatim:)`): names, paths, what the user typed.
 //! - `t!("{chosen} is not on disk", chosen, size = f.size)` is a `String` translated now, its
 //!   `{name}`s filled (`{{` and `}}` for braces), in the order the translation puts them.
-//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the catalog's `Plural-Forms`
+//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the language's plural formula
 //!   picks for `count` (English's without one: 1, else the other), `{n}` the count; more `{name}`s
 //!   follow as in `t!`.
 //!
-//! The catalogs, one `.po` file per language, come with the window's [Config]
-//! ([Config::localizations]), or before any window, for a tray
-//! menu, from [Main::set_localizations]; only the one in use is read. The
-//! language is the system's ([Locale::System]) or the app's choice ([Main::set_locale]),
-//! found as the tag (`pt-BR`), then its language (`pt`); a language alone also finds its first
-//! longer tag (`pt` finds `pt-BR`, as Apple's bundles); with no catalog, the English text.
-//! nimbo's own strings (OK and Cancel, the text menu, an icon button's name) come in its own
-//! catalogs (`locales/`, `make i18n`), in the language the app's give.
-//! `pseudo` is a pseudo language (`--locale pseudo` in an example): every marked string accented
-//! and a third longer, so unmarked and cut strings show. GNU gettext (0.24 or later, for Rust)
-//! keeps the catalogs; a comment `// Translators: …` before a string goes to its translator:
+//! The translations are one file, `locales.toml`, every language side by side. `[plural]` comes
+//! first, each language's plural formula in C (gettext's `Plural-Forms` after `plural=`), its keys
+//! the file's languages; then a table per English string (`tn!`'s singular) holds a string per
+//! language, or for `tn!` an array of as many forms as the formula picks from. A language missing
+//! from a table shows that string in English:
 //!
-//! ```sh
-//! xgettext --language=Rust --keyword='t!:1' --keyword='tn!:1,2' --add-comments=Translators \
-//!   --from-code=UTF-8 -o locales/messages.pot src/*.rs
-//! msginit -l ru_RU.UTF-8 -i locales/messages.pot -o locales/ru.po  # a new language
-//! msgmerge --update locales/ru.po locales/messages.pot              # the code changed
-//! msgfmt -c --statistics -o /dev/null locales/ru.po                 # forms, {placeholders}
+//! ```toml
+//! [plural]
+//! de = "n != 1"
+//! ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+//!
+//! # Translators: the comment right before the string in the code.
+//! ["Keep the history"]
+//! de = "Verlauf behalten"
+//! ru = "Хранить историю"
+//!
+//! ["{n} file"]
+//! de = ["{n} Datei", "{n} Dateien"]
+//! ru = ["{n} файл", "{n} файла", "{n} файлов"]
 //! ```
 //!
-//! An English string changed becomes fuzzy in the catalogs and shows in English until a
-//! translator confirms it; one removed becomes obsolete (`#~`).
+//! The file comes with the window's [Config] (`.localizations(include_str!("../locales.toml"))`,
+//! [Config::localizations]), or before any window, for a tray menu, from
+//! [Main::set_localizations]; only the language in use is read. The language is the system's
+//! ([Locale::System]) or the app's choice ([Main::set_locale]), found as the tag (`pt-BR`), then
+//! its language (`pt`); a language alone also finds its first longer tag (`pt` finds `pt-BR`, as
+//! Apple's bundles); with none, the English text. nimbo's own strings (OK and Cancel, the text
+//! menu, an icon button's name) come in its own `locales.toml` (`make i18n`), in the language the
+//! app's gives. `pseudo` is a pseudo language (`--locale pseudo` in an example): every marked
+//! string accented and a third longer, so unmarked and cut strings show.
+//!
+//! nimbo's [`scripts/i18n.py`](https://github.com/vladkens/nimbo/blob/main/scripts/i18n.py), copied
+//! into the app, keeps the file (Python through [uv](https://docs.astral.sh/uv/)): it adds a table
+//! for each new string and removes those the code no longer has, sorted, each with the comment
+//! `// Translators: …` right before its string in the code; then it checks every language of
+//! every string, the count of each plural's forms and the `{placeholders}`:
+//!
+//! ```sh
+//! uv run scripts/i18n.py locales.toml src          # the code's strings in, then checked
+//! uv run scripts/i18n.py --check locales.toml src  # checked only, for CI
+//! ```
+//!
+//! An English string changed is a new one, shown in English until it is translated.
 
 pub mod activity;
 mod alert;

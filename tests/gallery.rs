@@ -1761,7 +1761,7 @@ fn the_time_block_writes_times_and_relative_dates() {
     assert!(h.find(Role::StaticText, s).is_some(), "no {s:?} in\n{}", h.a11y());
   }
 
-  h.set_locale(Locale::Tag("ru"), &[("ru", RU)]);
+  h.set_locale(Locale::Tag("ru"), LOCALES);
   h.redraw();
   h.frame();
   for s in ["5 минут назад", "через 2 часа", "вчера", "3 дня назад", "в следующем году"]

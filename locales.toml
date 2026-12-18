@@ -1,0 +1,1196 @@
+# nimbo's own strings, by their English text, in each language as macOS names them; MIT
+# License, as nimbo. `make i18n` keeps this file (scripts/i18n.py).
+
+[plural]
+de = "n != 1"
+es = "n != 1"
+fr = "n > 1"
+it = "n != 1"
+ja = "0"
+ko = "0"
+pl = "n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+pt-BR = "n > 1"
+ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+tr = "n != 1"
+uk = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+zh-Hans = "0"
+
+["About {name}"]
+de = "Über {name}"
+es = "Acerca de {name}"
+fr = "À propos de {name}"
+it = "Informazioni su {name}"
+ja = "{name}について"
+ko = "{name}에 관하여"
+pl = "{name} – informacje"
+pt-BR = "Sobre {name}"
+ru = "О программе {name}"
+tr = "{name} Hakkında"
+uk = "Про {name}"
+zh-Hans = "关于{name}"
+
+["Accessibility"]
+de = "Bedienungshilfen"
+es = "Accesibilidad"
+fr = "Accessibilité"
+it = "Accessibilità"
+ja = "アクセシビリティ"
+ko = "손쉬운 사용"
+pl = "Dostępność"
+pt-BR = "Acessibilidade"
+ru = "Универсальный доступ"
+tr = "Erişilebilirlik"
+uk = "Доступність"
+zh-Hans = "辅助功能"
+
+["Appearance"]
+de = "Erscheinungsbild"
+es = "Apariencia"
+fr = "Apparence"
+it = "Aspetto"
+ja = "外観"
+ko = "모양"
+pl = "Wygląd"
+pt-BR = "Aparência"
+ru = "Оформление"
+tr = "Görünüm"
+uk = "Вигляд"
+zh-Hans = "外观"
+
+["Back"]
+de = "Zurück"
+es = "Atrás"
+fr = "Précédent"
+it = "Indietro"
+ja = "戻る"
+ko = "뒤로"
+pl = "Wstecz"
+pt-BR = "Voltar"
+ru = "Назад"
+tr = "Geri"
+uk = "Назад"
+zh-Hans = "返回"
+
+["Bring All to Front"]
+de = "Alle nach vorne bringen"
+es = "Traer todo al frente"
+fr = "Tout ramener au premier plan"
+it = "Porta tutto in primo piano"
+ja = "すべてを手前に移動"
+ko = "모두 앞으로 가져오기"
+pl = "Przenieś wszystko na wierzch"
+pt-BR = "Trazer Todas para a Frente"
+ru = "Все окна — на передний план"
+tr = "Tümünü Öne Getir"
+uk = "Усі на передній план"
+zh-Hans = "前置全部窗口"
+
+["Cancel"]
+de = "Abbrechen"
+es = "Cancelar"
+fr = "Annuler"
+it = "Annulla"
+ja = "キャンセル"
+ko = "취소"
+pl = "Anuluj"
+pt-BR = "Cancelar"
+ru = "Отменить"
+tr = "Vazgeç"
+uk = "Скасувати"
+zh-Hans = "取消"
+
+["Clear"]
+de = "Leeren"
+es = "Borrar"
+fr = "Effacer"
+it = "Cancella"
+ja = "消去"
+ko = "지우기"
+pl = "Wyczyść"
+pt-BR = "Limpar"
+ru = "Очистить"
+tr = "Temizle"
+uk = "Очистити"
+zh-Hans = "清除"
+
+["Close"]
+de = "Schließen"
+es = "Cerrar"
+fr = "Fermer"
+it = "Chiudi"
+ja = "閉じる"
+ko = "닫기"
+pl = "Zamknij"
+pt-BR = "Fechar"
+ru = "Закрыть"
+tr = "Kapat"
+uk = "Закрити"
+zh-Hans = "关闭"
+
+["Close Window"]
+de = "Fenster schließen"
+es = "Cerrar ventana"
+fr = "Fermer la fenêtre"
+it = "Chiudi finestra"
+ja = "ウインドウを閉じる"
+ko = "윈도우 닫기"
+pl = "Zamknij okno"
+pt-BR = "Fechar Janela"
+ru = "Закрыть окно"
+tr = "Pencereyi Kapat"
+uk = "Закрити вікно"
+zh-Hans = "关闭窗口"
+
+["Copy"]
+de = "Kopieren"
+es = "Copiar"
+fr = "Copier"
+it = "Copia"
+ja = "コピー"
+ko = "복사하기"
+pl = "Kopiuj"
+pt-BR = "Copiar"
+ru = "Скопировать"
+tr = "Kopyala"
+uk = "Скопіювати"
+zh-Hans = "拷贝"
+
+["Cut"]
+de = "Ausschneiden"
+es = "Cortar"
+fr = "Couper"
+it = "Taglia"
+ja = "カット"
+ko = "오려두기"
+pl = "Wytnij"
+pt-BR = "Recortar"
+ru = "Вырезать"
+tr = "Kes"
+uk = "Вирізати"
+zh-Hans = "剪切"
+
+["Delete"]
+de = "Löschen"
+es = "Eliminar"
+fr = "Supprimer"
+it = "Elimina"
+ja = "削除"
+ko = "삭제"
+pl = "Usuń"
+pt-BR = "Apagar"
+ru = "Удалить"
+tr = "Sil"
+uk = "Видалити"
+zh-Hans = "删除"
+
+["Dictate"]
+de = "Diktieren"
+es = "Dictar"
+fr = "Dicter"
+it = "Detta"
+ja = "音声入力"
+ko = "받아쓰기"
+pl = "Dyktuj"
+pt-BR = "Ditar"
+ru = "Диктовать"
+tr = "Dikte Et"
+uk = "Диктувати"
+zh-Hans = "听写"
+
+["Document"]
+de = "Dokument"
+es = "Documento"
+fr = "Document"
+it = "Documento"
+ja = "書類"
+ko = "문서"
+pl = "Dokument"
+pt-BR = "Documento"
+ru = "Документ"
+tr = "Belge"
+uk = "Документ"
+zh-Hans = "文稿"
+
+["Done"]
+de = "Fertig"
+es = "OK"
+fr = "Terminé"
+it = "Fine"
+ja = "完了"
+ko = "완료"
+pl = "Gotowe"
+pt-BR = "OK"
+ru = "Готово"
+tr = "Bitti"
+uk = "Готово"
+zh-Hans = "完成"
+
+["Download"]
+de = "Herunterladen"
+es = "Descargar"
+fr = "Télécharger"
+it = "Scarica"
+ja = "ダウンロード"
+ko = "다운로드"
+pl = "Pobierz"
+pt-BR = "Baixar"
+ru = "Загрузить"
+tr = "İndir"
+uk = "Завантажити"
+zh-Hans = "下载"
+
+["Edit"]
+de = "Bearbeiten"
+es = "Edición"
+fr = "Édition"
+it = "Composizione"
+ja = "編集"
+ko = "편집"
+pl = "Edycja"
+pt-BR = "Editar"
+ru = "Правка"
+tr = "Düzen"
+uk = "Редагування"
+zh-Hans = "编辑"
+
+["Emoji & Symbols"]
+de = "Emoji & Symbole"
+es = "Emojis y símbolos"
+fr = "Emoji et symboles"
+it = "Emoji e simboli"
+ja = "絵文字と記号"
+ko = "이모티콘 및 기호"
+pl = "Emoji i symbole"
+pt-BR = "Emojis e Símbolos"
+ru = "Эмодзи и символы"
+tr = "Emoji ve Semboller"
+uk = "Емодзі та символи"
+zh-Hans = "表情与符号"
+
+["Enter Full Screen"]
+de = "Vollbildmodus aktivieren"
+es = "Usar pantalla completa"
+fr = "Passer en mode plein écran"
+it = "Attiva modalità a tutto schermo"
+ja = "フルスクリーンにする"
+ko = "전체 화면 시작"
+pl = "Włącz pełny ekran"
+pt-BR = "Usar Tela Cheia"
+ru = "Перейти в полноэкранный режим"
+tr = "Tam Ekrana Geç"
+uk = "Увімкнути повноекранний режим"
+zh-Hans = "进入全屏幕"
+
+# Translators: File's last item on Windows, which ends the app.
+["Exit"]
+de = "Beenden"
+es = "Salir"
+fr = "Quitter"
+it = "Esci"
+ja = "終了"
+ko = "끝내기"
+pl = "Zakończ"
+pt-BR = "Sair"
+ru = "Выход"
+tr = "Çıkış"
+uk = "Вихід"
+zh-Hans = "退出"
+
+# Translators: the menu bar's menus.
+["File"]
+de = "Ablage"
+es = "Archivo"
+fr = "Fichier"
+it = "File"
+ja = "ファイル"
+ko = "파일"
+pl = "Plik"
+pt-BR = "Arquivo"
+ru = "Файл"
+tr = "Dosya"
+uk = "Файл"
+zh-Hans = "文件"
+
+["Folder"]
+de = "Ordner"
+es = "Carpeta"
+fr = "Dossier"
+it = "Cartella"
+ja = "フォルダ"
+ko = "폴더"
+pl = "Folder"
+pt-BR = "Pasta"
+ru = "Папка"
+tr = "Klasör"
+uk = "Папка"
+zh-Hans = "文件夹"
+
+["Forward"]
+de = "Vorwärts"
+es = "Adelante"
+fr = "Suivant"
+it = "Avanti"
+ja = "進む"
+ko = "앞으로"
+pl = "Dalej"
+pt-BR = "Avançar"
+ru = "Вперёд"
+tr = "İleri"
+uk = "Вперед"
+zh-Hans = "前进"
+
+["Help"]
+de = "Hilfe"
+es = "Ayuda"
+fr = "Aide"
+it = "Aiuto"
+ja = "ヘルプ"
+ko = "도움말"
+pl = "Pomoc"
+pt-BR = "Ajuda"
+ru = "Справка"
+tr = "Yardım"
+uk = "Довідка"
+zh-Hans = "帮助"
+
+["Hide Others"]
+de = "Andere ausblenden"
+es = "Ocultar otros"
+fr = "Masquer les autres"
+it = "Nascondi altre"
+ja = "ほかを非表示"
+ko = "기타 가리기"
+pl = "Ukryj pozostałe"
+pt-BR = "Ocultar Outros"
+ru = "Скрыть остальные"
+tr = "Diğerlerini Gizle"
+uk = "Сховати інші"
+zh-Hans = "隐藏其他"
+
+["Hide {name}"]
+de = "{name} ausblenden"
+es = "Ocultar {name}"
+fr = "Masquer {name}"
+it = "Nascondi {name}"
+ja = "{name}を非表示"
+ko = "{name} 가리기"
+pl = "Ukryj {name}"
+pt-BR = "Ocultar {name}"
+ru = "Скрыть {name}"
+tr = "{name} Uygulamasını Gizle"
+uk = "Сховати {name}"
+zh-Hans = "隐藏{name}"
+
+["History"]
+de = "Verlauf"
+es = "Historial"
+fr = "Historique"
+it = "Cronologia"
+ja = "履歴"
+ko = "기록"
+pl = "Historia"
+pt-BR = "Histórico"
+ru = "История"
+tr = "Geçmiş"
+uk = "Історія"
+zh-Hans = "历史记录"
+
+["Ignore Spelling"]
+de = "Schreibweise ignorieren"
+es = "Ignorar palabra"
+fr = "Ignorer l’orthographe"
+it = "Ignora parola"
+ja = "スペルを無視"
+ko = "맞춤법 무시"
+pl = "Ignoruj pisownię"
+pt-BR = "Ignorar Ortografia"
+ru = "Игнорировать правописание"
+tr = "Yazımı Yok Say"
+uk = "Ігнорувати правопис"
+zh-Hans = "忽略拼写"
+
+["in {n} day"]
+de = ["in {n} Tag", "in {n} Tagen"]
+es = ["dentro de {n} día", "dentro de {n} días"]
+fr = ["dans {n} jour", "dans {n} jours"]
+it = ["tra {n} giorno", "tra {n} giorni"]
+ja = ["{n} 日後"]
+ko = ["{n}일 후"]
+pl = ["za {n} dzień", "za {n} dni", "za {n} dni"]
+pt-BR = ["em {n} dia", "em {n} dias"]
+ru = ["через {n} день", "через {n} дня", "через {n} дней"]
+tr = ["{n} gün sonra", "{n} gün sonra"]
+uk = ["через {n} день", "через {n} дні", "через {n} днів"]
+zh-Hans = ["{n}天后"]
+
+["in {n} hour"]
+de = ["in {n} Stunde", "in {n} Stunden"]
+es = ["dentro de {n} hora", "dentro de {n} horas"]
+fr = ["dans {n} heure", "dans {n} heures"]
+it = ["tra {n} ora", "tra {n} ore"]
+ja = ["{n} 時間後"]
+ko = ["{n}시간 후"]
+pl = ["za {n} godzinę", "za {n} godziny", "za {n} godzin"]
+pt-BR = ["em {n} hora", "em {n} horas"]
+ru = ["через {n} час", "через {n} часа", "через {n} часов"]
+tr = ["{n} saat sonra", "{n} saat sonra"]
+uk = ["через {n} годину", "через {n} години", "через {n} годин"]
+zh-Hans = ["{n}小时后"]
+
+["in {n} minute"]
+de = ["in {n} Minute", "in {n} Minuten"]
+es = ["dentro de {n} minuto", "dentro de {n} minutos"]
+fr = ["dans {n} minute", "dans {n} minutes"]
+it = ["tra {n} minuto", "tra {n} minuti"]
+ja = ["{n} 分後"]
+ko = ["{n}분 후"]
+pl = ["za {n} minutę", "za {n} minuty", "za {n} minut"]
+pt-BR = ["em {n} minuto", "em {n} minutos"]
+ru = ["через {n} минуту", "через {n} минуты", "через {n} минут"]
+tr = ["{n} dakika sonra", "{n} dakika sonra"]
+uk = ["через {n} хвилину", "через {n} хвилини", "через {n} хвилин"]
+zh-Hans = ["{n}分钟后"]
+
+["in {n} month"]
+de = ["in {n} Monat", "in {n} Monaten"]
+es = ["dentro de {n} mes", "dentro de {n} meses"]
+fr = ["dans {n} mois", "dans {n} mois"]
+it = ["tra {n} mese", "tra {n} mesi"]
+ja = ["{n} か月後"]
+ko = ["{n}개월 후"]
+pl = ["za {n} miesiąc", "za {n} miesiące", "za {n} miesięcy"]
+pt-BR = ["em {n} mês", "em {n} meses"]
+ru = ["через {n} месяц", "через {n} месяца", "через {n} месяцев"]
+tr = ["{n} ay sonra", "{n} ay sonra"]
+uk = ["через {n} місяць", "через {n} місяці", "через {n} місяців"]
+zh-Hans = ["{n}个月后"]
+
+["in {n} second"]
+de = ["in {n} Sekunde", "in {n} Sekunden"]
+es = ["dentro de {n} segundo", "dentro de {n} segundos"]
+fr = ["dans {n} seconde", "dans {n} secondes"]
+it = ["tra {n} secondo", "tra {n} secondi"]
+ja = ["{n} 秒後"]
+ko = ["{n}초 후"]
+pl = ["za {n} sekundę", "za {n} sekundy", "za {n} sekund"]
+pt-BR = ["em {n} segundo", "em {n} segundos"]
+ru = ["через {n} секунду", "через {n} секунды", "через {n} секунд"]
+tr = ["{n} saniye sonra", "{n} saniye sonra"]
+uk = ["через {n} секунду", "через {n} секунди", "через {n} секунд"]
+zh-Hans = ["{n}秒钟后"]
+
+["in {n} week"]
+de = ["in {n} Woche", "in {n} Wochen"]
+es = ["dentro de {n} semana", "dentro de {n} semanas"]
+fr = ["dans {n} semaine", "dans {n} semaines"]
+it = ["tra {n} settimana", "tra {n} settimane"]
+ja = ["{n} 週間後"]
+ko = ["{n}주 후"]
+pl = ["za {n} tydzień", "za {n} tygodnie", "za {n} tygodni"]
+pt-BR = ["em {n} semana", "em {n} semanas"]
+ru = ["через {n} неделю", "через {n} недели", "через {n} недель"]
+tr = ["{n} hafta sonra", "{n} hafta sonra"]
+uk = ["через {n} тиждень", "через {n} тижні", "через {n} тижнів"]
+zh-Hans = ["{n}周后"]
+
+["in {n} year"]
+de = ["in {n} Jahr", "in {n} Jahren"]
+es = ["dentro de {n} año", "dentro de {n} años"]
+fr = ["dans {n} an", "dans {n} ans"]
+it = ["tra {n} anno", "tra {n} anni"]
+ja = ["{n} 年後"]
+ko = ["{n}년 후"]
+pl = ["za {n} rok", "za {n} lata", "za {n} lat"]
+pt-BR = ["em {n} ano", "em {n} anos"]
+ru = ["через {n} год", "через {n} года", "через {n} лет"]
+tr = ["{n} yıl sonra", "{n} yıl sonra"]
+uk = ["через {n} рік", "через {n} роки", "через {n} років"]
+zh-Hans = ["{n}年后"]
+
+["Info"]
+de = "Info"
+es = "Información"
+fr = "Infos"
+it = "Info"
+ja = "情報"
+ko = "정보"
+pl = "Informacje"
+pt-BR = "Informações"
+ru = "Информация"
+tr = "Bilgi"
+uk = "Інфо"
+zh-Hans = "信息"
+
+["last month"]
+de = "letzten Monat"
+es = "el mes pasado"
+fr = "le mois dernier"
+it = "mese scorso"
+ja = "先月"
+ko = "지난달"
+pl = "w zeszłym miesiącu"
+pt-BR = "mês passado"
+ru = "в прошлом месяце"
+tr = "geçen ay"
+uk = "минулого місяця"
+zh-Hans = "上个月"
+
+["last week"]
+de = "letzte Woche"
+es = "la semana pasada"
+fr = "la semaine dernière"
+it = "settimana scorsa"
+ja = "先週"
+ko = "지난주"
+pl = "w zeszłym tygodniu"
+pt-BR = "semana passada"
+ru = "на прошлой неделе"
+tr = "geçen hafta"
+uk = "минулого тижня"
+zh-Hans = "上周"
+
+["last year"]
+de = "letztes Jahr"
+es = "el año pasado"
+fr = "l’année dernière"
+it = "anno scorso"
+ja = "昨年"
+ko = "작년"
+pl = "w zeszłym roku"
+pt-BR = "ano passado"
+ru = "в прошлом году"
+tr = "geçen yıl"
+uk = "минулого року"
+zh-Hans = "去年"
+
+["Learn Spelling"]
+de = "Schreibweise lernen"
+es = "Aprender palabra"
+fr = "Mémoriser l’orthographe"
+it = "Aggiungi parola"
+ja = "スペルを追加"
+ko = "맞춤법 학습"
+pl = "Zapamiętaj pisownię"
+pt-BR = "Aprender Ortografia"
+ru = "Запомнить правописание"
+tr = "Yazımı Öğren"
+uk = "Запамʼятати правопис"
+zh-Hans = "学习拼写"
+
+["Minimize"]
+de = "Im Dock ablegen"
+es = "Minimizar"
+fr = "Placer dans le Dock"
+it = "Contrai"
+ja = "しまう"
+ko = "최소화"
+pl = "Minimalizuj"
+pt-BR = "Minimizar"
+ru = "Свернуть"
+tr = "Küçült"
+uk = "Згорнути"
+zh-Hans = "最小化"
+
+["More"]
+de = "Mehr"
+es = "Más"
+fr = "Plus"
+it = "Altro"
+ja = "その他"
+ko = "더 보기"
+pl = "Więcej"
+pt-BR = "Mais"
+ru = "Ещё"
+tr = "Diğer"
+uk = "Ще"
+zh-Hans = "更多"
+
+["next month"]
+de = "nächsten Monat"
+es = "el próximo mes"
+fr = "le mois prochain"
+it = "mese prossimo"
+ja = "来月"
+ko = "다음 달"
+pl = "w przyszłym miesiącu"
+pt-BR = "próximo mês"
+ru = "в следующем месяце"
+tr = "gelecek ay"
+uk = "наступного місяця"
+zh-Hans = "下个月"
+
+["next week"]
+de = "nächste Woche"
+es = "la próxima semana"
+fr = "la semaine prochaine"
+it = "settimana prossima"
+ja = "来週"
+ko = "다음 주"
+pl = "w przyszłym tygodniu"
+pt-BR = "próxima semana"
+ru = "на следующей неделе"
+tr = "gelecek hafta"
+uk = "наступного тижня"
+zh-Hans = "下周"
+
+["next year"]
+de = "nächstes Jahr"
+es = "el próximo año"
+fr = "l’année prochaine"
+it = "anno prossimo"
+ja = "来年"
+ko = "내년"
+pl = "w przyszłym roku"
+pt-BR = "próximo ano"
+ru = "в следующем году"
+tr = "gelecek yıl"
+uk = "наступного року"
+zh-Hans = "明年"
+
+["No Guesses Found"]
+de = "Keine Vorschläge gefunden"
+es = "No se han encontrado sugerencias"
+fr = "Aucune proposition trouvée"
+it = "Nessun suggerimento trovato"
+ja = "候補が見つかりません"
+ko = "발견된 유사어 없음"
+pl = "Nie udało się odgadnąć"
+pt-BR = "Nenhuma Sugestão Encontrada"
+ru = "Предположения не найдены"
+tr = "Tahmin Bulunamadı"
+uk = "Не знайдено варіантів"
+zh-Hans = "未找到猜测的内容"
+
+# Translators: a moment said from now, as macOS's RelativeDateTimeFormatter says it.
+["now"]
+de = "jetzt"
+es = "ahora"
+fr = "maintenant"
+it = "ora"
+ja = "今"
+ko = "지금"
+pl = "teraz"
+pt-BR = "agora"
+ru = "сейчас"
+tr = "şimdi"
+uk = "зараз"
+zh-Hans = "现在"
+
+["OK"]
+de = "OK"
+es = "Aceptar"
+fr = "OK"
+it = "OK"
+ja = "OK"
+ko = "확인"
+pl = "OK"
+pt-BR = "OK"
+ru = "ОК"
+tr = "Tamam"
+uk = "OK"
+zh-Hans = "好"
+
+["Open"]
+de = "Öffnen"
+es = "Abrir"
+fr = "Ouvrir"
+it = "Apri"
+ja = "開く"
+ko = "열기"
+pl = "Otwórz"
+pt-BR = "Abrir"
+ru = "Открыть"
+tr = "Aç"
+uk = "Відкрити"
+zh-Hans = "打开"
+
+["Options"]
+de = "Optionen"
+es = "Opciones"
+fr = "Options"
+it = "Opzioni"
+ja = "オプション"
+ko = "옵션"
+pl = "Opcje"
+pt-BR = "Opções"
+ru = "Параметры"
+tr = "Seçenekler"
+uk = "Опції"
+zh-Hans = "选项"
+
+["Paste"]
+de = "Einsetzen"
+es = "Pegar"
+fr = "Coller"
+it = "Incolla"
+ja = "ペースト"
+ko = "붙여넣기"
+pl = "Wklej"
+pt-BR = "Colar"
+ru = "Вставить"
+tr = "Yapıştır"
+uk = "Вставити"
+zh-Hans = "粘贴"
+
+["Play"]
+de = "Wiedergeben"
+es = "Reproducir"
+fr = "Lire"
+it = "Riproduci"
+ja = "再生"
+ko = "재생"
+pl = "Odtwórz"
+pt-BR = "Reproduzir"
+ru = "Воспроизвести"
+tr = "Oynat"
+uk = "Відтворити"
+zh-Hans = "播放"
+
+["Preferences"]
+de = "Einstellungen"
+es = "Preferencias"
+fr = "Préférences"
+it = "Preferenze"
+ja = "設定"
+ko = "환경설정"
+pl = "Preferencje"
+pt-BR = "Preferências"
+ru = "Параметры"
+tr = "Tercihler"
+uk = "Налаштування"
+zh-Hans = "首选项"
+
+["Press {shortcut} again to quit"]
+de = "Zum Beenden {shortcut} erneut drücken"
+es = "Pulsa {shortcut} otra vez para salir"
+fr = "Appuyez à nouveau sur {shortcut} pour quitter"
+it = "Premi di nuovo {shortcut} per uscire"
+ja = "終了するにはもう一度{shortcut}を押してください"
+ko = "종료하려면 {shortcut} 키를 다시 누르세요"
+pl = "Naciśnij ponownie {shortcut}, aby zakończyć"
+pt-BR = "Pressione {shortcut} novamente para sair"
+ru = "Нажмите {shortcut} ещё раз, чтобы выйти"
+tr = "Çıkmak için {shortcut} tuşuna yeniden basın"
+uk = "Натисніть {shortcut} ще раз, щоб вийти"
+zh-Hans = "再按一次 {shortcut} 退出"
+
+# Translators: File's last item on Linux, which ends the app, as GNOME apps name it.
+["Quit"]
+de = "Beenden"
+es = "Salir"
+fr = "Quitter"
+it = "Esci"
+ja = "終了"
+ko = "끝내기"
+pl = "Zakończ"
+pt-BR = "Sair"
+ru = "Выйти"
+tr = "Çık"
+uk = "Вийти"
+zh-Hans = "退出"
+
+["Quit {name}"]
+de = "{name} beenden"
+es = "Salir de {name}"
+fr = "Quitter {name}"
+it = "Esci da {name}"
+ja = "{name}を終了"
+ko = "{name} 종료"
+pl = "Zakończ {name}"
+pt-BR = "Encerrar {name}"
+ru = "Завершить {name}"
+tr = "{name} Uygulamasından Çık"
+uk = "Завершити {name}"
+zh-Hans = "退出 {name}"
+
+["Redo"]
+de = "Wiederholen"
+es = "Rehacer"
+fr = "Rétablir"
+it = "Ripristina"
+ja = "やり直す"
+ko = "실행 복귀"
+pl = "Przywróć"
+pt-BR = "Refazer"
+ru = "Повторить"
+tr = "Yinele"
+uk = "Повторити"
+zh-Hans = "重做"
+
+["Reset"]
+de = "Zurücksetzen"
+es = "Restablecer"
+fr = "Réinitialiser"
+it = "Ripristina"
+ja = "リセット"
+ko = "재설정"
+pl = "Resetuj"
+pt-BR = "Redefinir"
+ru = "Сбросить"
+tr = "Sıfırla"
+uk = "Скинути"
+zh-Hans = "重置"
+
+["Search"]
+de = "Suchen"
+es = "Buscar"
+fr = "Rechercher"
+it = "Cerca"
+ja = "検索"
+ko = "검색"
+pl = "Szukaj"
+pt-BR = "Buscar"
+ru = "Поиск"
+tr = "Ara"
+uk = "Пошук"
+zh-Hans = "搜索"
+
+["Select"]
+de = "Auswählen"
+es = "Seleccionar"
+fr = "Sélectionner"
+it = "Seleziona"
+ja = "選択"
+ko = "선택"
+pl = "Wybierz"
+pt-BR = "Selecionar"
+ru = "Выбрать"
+tr = "Seç"
+uk = "Вибрати"
+zh-Hans = "选择"
+
+["Select All"]
+de = "Alles auswählen"
+es = "Seleccionar todo"
+fr = "Tout sélectionner"
+it = "Seleziona tutto"
+ja = "すべてを選択"
+ko = "전체 선택"
+pl = "Zaznacz wszystko"
+pt-BR = "Selecionar Tudo"
+ru = "Выбрать все"
+tr = "Tümünü Seç"
+uk = "Вибрати все"
+zh-Hans = "全选"
+
+["Services"]
+de = "Dienste"
+es = "Servicios"
+fr = "Services"
+it = "Servizi"
+ja = "サービス"
+ko = "서비스"
+pl = "Usługi"
+pt-BR = "Serviços"
+ru = "Службы"
+tr = "Servisler"
+uk = "Послуги"
+zh-Hans = "服务"
+
+["Settings"]
+de = "Einstellungen"
+es = "Ajustes"
+fr = "Réglages"
+it = "Impostazioni"
+ja = "設定"
+ko = "설정"
+pl = "Ustawienia"
+pt-BR = "Ajustes"
+ru = "Настройки"
+tr = "Ayarlar"
+uk = "Параметри"
+zh-Hans = "设置"
+
+["Settings…"]
+de = "Einstellungen …"
+es = "Ajustes…"
+fr = "Réglages…"
+it = "Impostazioni…"
+ja = "設定…"
+ko = "설정…"
+pl = "Ustawienia…"
+pt-BR = "Ajustes…"
+ru = "Настройки…"
+tr = "Ayarlar…"
+uk = "Параметри…"
+zh-Hans = "设置…"
+
+["Show All"]
+de = "Alle einblenden"
+es = "Mostrar todo"
+fr = "Tout afficher"
+it = "Mostra tutte"
+ja = "すべてを表示"
+ko = "모두 보기"
+pl = "Pokaż wszystkie"
+pt-BR = "Mostrar Tudo"
+ru = "Показать все"
+tr = "Tümünü Göster"
+uk = "Показати всі"
+zh-Hans = "全部显示"
+
+["Sidebar"]
+de = "Seitenleiste"
+es = "Barra lateral"
+fr = "Barre latérale"
+it = "Barra laterale"
+ja = "サイドバー"
+ko = "사이드바"
+pl = "Pasek boczny"
+pt-BR = "Barra Lateral"
+ru = "Боковая панель"
+tr = "Kenar Çubuğu"
+uk = "Бічна панель"
+zh-Hans = "边栏"
+
+["Stop"]
+de = "Stoppen"
+es = "Detener"
+fr = "Arrêter"
+it = "Interrompi"
+ja = "停止"
+ko = "정지"
+pl = "Zatrzymaj"
+pt-BR = "Parar"
+ru = "Остановить"
+tr = "Durdur"
+uk = "Зупинити"
+zh-Hans = "停止"
+
+["toggle switch"]
+de = "Umschalter"
+es = "interruptor"
+fr = "bouton bascule"
+it = "interruttore"
+ja = "トグルスイッチ"
+ko = "토글 스위치"
+pl = "przełącznik"
+pt-BR = "botão de alternância"
+ru = "переключатель"
+tr = "açma/kapama anahtarı"
+uk = "перемикач"
+zh-Hans = "切换开关"
+
+["tomorrow"]
+de = "morgen"
+es = "mañana"
+fr = "demain"
+it = "domani"
+ja = "明日"
+ko = "내일"
+pl = "jutro"
+pt-BR = "amanhã"
+ru = "завтра"
+tr = "yarın"
+uk = "завтра"
+zh-Hans = "明天"
+
+["Undo"]
+de = "Widerrufen"
+es = "Deshacer"
+fr = "Annuler"
+it = "Annulla"
+ja = "取り消す"
+ko = "실행 취소"
+pl = "Cofnij"
+pt-BR = "Desfazer"
+ru = "Отменить"
+tr = "Geri Al"
+uk = "Відмінити"
+zh-Hans = "撤销"
+
+["View"]
+de = "Darstellung"
+es = "Visualización"
+fr = "Présentation"
+it = "Vista"
+ja = "表示"
+ko = "보기"
+pl = "Widok"
+pt-BR = "Visualizar"
+ru = "Вид"
+tr = "Görüntü"
+uk = "Перегляд"
+zh-Hans = "显示"
+
+["Warning"]
+de = "Warnung"
+es = "Advertencia"
+fr = "Avertissement"
+it = "Avviso"
+ja = "警告"
+ko = "경고"
+pl = "Ostrzeżenie"
+pt-BR = "Aviso"
+ru = "Предупреждение"
+tr = "Uyarı"
+uk = "Попередження"
+zh-Hans = "警告"
+
+["Window"]
+de = "Fenster"
+es = "Ventana"
+fr = "Fenêtre"
+it = "Finestra"
+ja = "ウインドウ"
+ko = "윈도우"
+pl = "Okno"
+pt-BR = "Janela"
+ru = "Окно"
+tr = "Pencere"
+uk = "Вікно"
+zh-Hans = "窗口"
+
+["yesterday"]
+de = "gestern"
+es = "ayer"
+fr = "hier"
+it = "ieri"
+ja = "昨日"
+ko = "어제"
+pl = "wczoraj"
+pt-BR = "ontem"
+ru = "вчера"
+tr = "dün"
+uk = "учора"
+zh-Hans = "昨天"
+
+["Zoom"]
+de = "Zoomen"
+es = "Zoom"
+fr = "Réduire/agrandir"
+it = "Ridimensiona"
+ja = "拡大／縮小"
+ko = "확대/축소"
+pl = "Powiększ"
+pt-BR = "Zoom"
+ru = "Изменить масштаб"
+tr = "Büyüt/Küçült"
+uk = "Масштабувати"
+zh-Hans = "缩放"
+
+["{name} is asking a question before it quits"]
+de = "{name} stellt vor dem Beenden eine Frage"
+es = "{name} está haciendo una pregunta antes de cerrarse"
+fr = "{name} pose une question avant de quitter"
+it = "{name} sta facendo una domanda prima di chiudersi"
+ja = "{name}は終了する前に確認を求めています"
+ko = "{name} 앱이 종료하기 전에 확인을 요청하고 있습니다"
+pl = "{name} zadaje pytanie przed zakończeniem"
+pt-BR = "{name} está fazendo uma pergunta antes de encerrar"
+ru = "{name} задаёт вопрос перед выходом"
+tr = "{name} kapanmadan önce bir soru soruyor"
+uk = "{name} ставить запитання перед виходом"
+zh-Hans = "{name} 在退出前需要你回答一个问题"
+
+["{n} day ago"]
+de = ["vor {n} Tag", "vor {n} Tagen"]
+es = ["hace {n} día", "hace {n} días"]
+fr = ["il y a {n} jour", "il y a {n} jours"]
+it = ["{n} giorno fa", "{n} giorni fa"]
+ja = ["{n} 日前"]
+ko = ["{n}일 전"]
+pl = ["{n} dzień temu", "{n} dni temu", "{n} dni temu"]
+pt-BR = ["há {n} dia", "há {n} dias"]
+ru = ["{n} день назад", "{n} дня назад", "{n} дней назад"]
+tr = ["{n} gün önce", "{n} gün önce"]
+uk = ["{n} день тому", "{n} дні тому", "{n} днів тому"]
+zh-Hans = ["{n}天前"]
+
+["{n} hour ago"]
+de = ["vor {n} Stunde", "vor {n} Stunden"]
+es = ["hace {n} hora", "hace {n} horas"]
+fr = ["il y a {n} heure", "il y a {n} heures"]
+it = ["{n} ora fa", "{n} ore fa"]
+ja = ["{n} 時間前"]
+ko = ["{n}시간 전"]
+pl = ["{n} godzinę temu", "{n} godziny temu", "{n} godzin temu"]
+pt-BR = ["há {n} hora", "há {n} horas"]
+ru = ["{n} час назад", "{n} часа назад", "{n} часов назад"]
+tr = ["{n} saat önce", "{n} saat önce"]
+uk = ["{n} годину тому", "{n} години тому", "{n} годин тому"]
+zh-Hans = ["{n}小时前"]
+
+["{n} minute ago"]
+de = ["vor {n} Minute", "vor {n} Minuten"]
+es = ["hace {n} minuto", "hace {n} minutos"]
+fr = ["il y a {n} minute", "il y a {n} minutes"]
+it = ["{n} minuto fa", "{n} minuti fa"]
+ja = ["{n} 分前"]
+ko = ["{n}분 전"]
+pl = ["{n} minutę temu", "{n} minuty temu", "{n} minut temu"]
+pt-BR = ["há {n} minuto", "há {n} minutos"]
+ru = ["{n} минуту назад", "{n} минуты назад", "{n} минут назад"]
+tr = ["{n} dakika önce", "{n} dakika önce"]
+uk = ["{n} хвилину тому", "{n} хвилини тому", "{n} хвилин тому"]
+zh-Hans = ["{n}分钟前"]
+
+["{n} month ago"]
+de = ["vor {n} Monat", "vor {n} Monaten"]
+es = ["hace {n} mes", "hace {n} meses"]
+fr = ["il y a {n} mois", "il y a {n} mois"]
+it = ["{n} mese fa", "{n} mesi fa"]
+ja = ["{n} か月前"]
+ko = ["{n}개월 전"]
+pl = ["{n} miesiąc temu", "{n} miesiące temu", "{n} miesięcy temu"]
+pt-BR = ["há {n} mês", "há {n} meses"]
+ru = ["{n} месяц назад", "{n} месяца назад", "{n} месяцев назад"]
+tr = ["{n} ay önce", "{n} ay önce"]
+uk = ["{n} місяць тому", "{n} місяці тому", "{n} місяців тому"]
+zh-Hans = ["{n}个月前"]
+
+["{n} new notification"]
+de = ["{n} neue Benachrichtigung", "{n} neue Benachrichtigungen"]
+es = ["{n} notificación nueva", "{n} notificaciones nuevas"]
+fr = ["{n} nouvelle notification", "{n} nouvelles notifications"]
+it = ["{n} nuova notifica", "{n} nuove notifiche"]
+ja = ["{n} 件の新しい通知"]
+ko = ["새 알림 {n}개"]
+pl = ["{n} nowe powiadomienie", "{n} nowe powiadomienia", "{n} nowych powiadomień"]
+pt-BR = ["{n} nova notificação", "{n} novas notificações"]
+ru = ["{n} новое уведомление", "{n} новых уведомления", "{n} новых уведомлений"]
+tr = ["{n} yeni bildirim", "{n} yeni bildirim"]
+uk = ["{n} нове сповіщення", "{n} нові сповіщення", "{n} нових сповіщень"]
+zh-Hans = ["{n} 条新通知"]
+
+["{n} second ago"]
+de = ["vor {n} Sekunde", "vor {n} Sekunden"]
+es = ["hace {n} segundo", "hace {n} segundos"]
+fr = ["il y a {n} seconde", "il y a {n} secondes"]
+it = ["{n} secondo fa", "{n} secondi fa"]
+ja = ["{n} 秒前"]
+ko = ["{n}초 전"]
+pl = ["{n} sekundę temu", "{n} sekundy temu", "{n} sekund temu"]
+pt-BR = ["há {n} segundo", "há {n} segundos"]
+ru = ["{n} секунду назад", "{n} секунды назад", "{n} секунд назад"]
+tr = ["{n} saniye önce", "{n} saniye önce"]
+uk = ["{n} секунду тому", "{n} секунди тому", "{n} секунд тому"]
+zh-Hans = ["{n}秒钟前"]
+
+["{n} week ago"]
+de = ["vor {n} Woche", "vor {n} Wochen"]
+es = ["hace {n} semana", "hace {n} semanas"]
+fr = ["il y a {n} semaine", "il y a {n} semaines"]
+it = ["{n} settimana fa", "{n} settimane fa"]
+ja = ["{n} 週間前"]
+ko = ["{n}주 전"]
+pl = ["{n} tydzień temu", "{n} tygodnie temu", "{n} tygodni temu"]
+pt-BR = ["há {n} semana", "há {n} semanas"]
+ru = ["{n} неделю назад", "{n} недели назад", "{n} недель назад"]
+tr = ["{n} hafta önce", "{n} hafta önce"]
+uk = ["{n} тиждень тому", "{n} тижні тому", "{n} тижнів тому"]
+zh-Hans = ["{n}周前"]
+
+["{n} year ago"]
+de = ["vor {n} Jahr", "vor {n} Jahren"]
+es = ["hace {n} año", "hace {n} años"]
+fr = ["il y a {n} an", "il y a {n} ans"]
+it = ["{n} anno fa", "{n} anni fa"]
+ja = ["{n} 年前"]
+ko = ["{n}년 전"]
+pl = ["{n} rok temu", "{n} lata temu", "{n} lat temu"]
+pt-BR = ["há {n} ano", "há {n} anos"]
+ru = ["{n} год назад", "{n} года назад", "{n} лет назад"]
+tr = ["{n} yıl önce", "{n} yıl önce"]
+uk = ["{n} рік тому", "{n} роки тому", "{n} років тому"]
+zh-Hans = ["{n}年前"]

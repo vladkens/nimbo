@@ -3299,8 +3299,9 @@ use nimbo::open::{OPEN_ARG, Opened};
 use nimbo::system::{Change, Display};
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
-  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Main, Modifiers, Phase, Png, Point, Proxy, Rect,
-  Selection, Style, Tag, TextStyle, Ui, UnitPoint, UserAttentionType, WindowId, grow, px,
+  Font, Harness, HelpStyle, Hotkey, Id, Key, List, Localizations, Main, Modifiers, Phase, Png,
+  Point, Proxy, Rect, Selection, Style, Tag, TextStyle, Ui, UnitPoint, UserAttentionType, WindowId,
+  grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -3463,22 +3464,19 @@ pub struct Gallery {
   pub system: Watched,
 }
 
-/// The localized text block's Russian (`--locale ru`).
-pub const RU: &str = r#"
-msgid ""
-msgstr "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+/// The translations: the localized text block's Russian (`--locale ru`).
+pub const LOCALES: Localizations = r#"
+[plural]
+ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
 
-msgid "Keep the history"
-msgstr "Хранить историю"
+["Keep the history"]
+ru = "Хранить историю"
 
-msgid "{name} is not on disk"
-msgstr "{name} нет на диске"
+["{name} is not on disk"]
+ru = "{name} нет на диске"
 
-msgid "{n} file"
-msgid_plural "{n} files"
-msgstr[0] "{n} файл"
-msgstr[1] "{n} файла"
-msgstr[2] "{n} файлов"
+["{n} file"]
+ru = ["{n} файл", "{n} файла", "{n} файлов"]
 "#;
 
 /// The date pickers' first date, and the time block's day in its picture.
@@ -3802,7 +3800,7 @@ fn main() {
 
   let app = Gallery::on(page.unwrap_or(0), only);
   let (w, h) = if only { (WIDTH, 300.0) } else { WINDOW };
-  let cfg = Config::new("Gallery", w, h).localizations(&[("ru", RU)]);
+  let cfg = Config::new("Gallery", w, h).localizations(LOCALES);
   // Where it was, else at the top: not for one block alone, opened for its picture.
   let cfg =
     if only { cfg } else { cfg.frame_autosave_name("gallery").default_position(UnitPoint::TOP) };

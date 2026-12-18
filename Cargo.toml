@@ -9,7 +9,7 @@ license = "MIT"
 repository = "https://github.com/vladkens/nimbo"
 documentation = "https://docs.rs/nimbo"
 readme = "readme.md"
-include = ["/src/**/*.rs", "/locales", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/readme.md"]
+include = ["/src/**/*.rs", "/locales.toml", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/readme.md"]
 keywords = ["gui", "ui", "desktop", "widgets", "toolkit"]
 categories = ["gui"]
 

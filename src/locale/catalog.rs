@@ -1,0 +1,416 @@
+// Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
+
+//! One language's strings read from a `locales.toml`, where every language is side by side: the
+//! `[plural]` table's formula per language, then a `["…"]` table per English key with a string
+//! per language, or an array of its plural forms. Only the TOML `scripts/i18n.py` writes is read:
+//! comments, those tables, bare keys, basic strings and arrays of them.
+
+use std::collections::HashMap;
+use std::fmt::{self, Display};
+
+use super::plural::plural_form;
+
+/// The translations of one language: the forms of each string by its English key (one form, or
+/// one per plural form), and the formula that picks a form for a count.
+#[derive(Debug, Default)]
+pub(crate) struct Catalog {
+  msgs: HashMap<String, Vec<String>>,
+  plural: Option<String>,
+}
+
+/// Why a `locales.toml` doesn't read, and on which line.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Error {
+  line: usize,
+  what: &'static str,
+}
+
+impl Display for Error {
+  fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    write!(f, "line {}: {}", self.line, self.what)
+  }
+}
+
+/// The table the lines are in.
+#[derive(Clone, Copy)]
+enum Table {
+  None,
+  Plural,
+  Key,
+}
+
+impl Catalog {
+  /// `file`'s languages in `[plural]`'s order, and the strings of `lang` in it (none for `None`).
+  /// Every line is read, the other languages' strings left out as they are.
+  pub fn read<'a>(file: &'a str, lang: Option<&str>) -> Result<(Vec<&'a str>, Self), Error> {
+    let mut r = Reader { s: file, at: 0, line: 1 };
+    let (mut langs, mut cat) = (Vec::new(), Self::default());
+    let (mut table, mut key) = (Table::None, String::new());
+    r.space()?;
+    while r.peek().is_some() {
+      if r.eat(b'[') {
+        r.blank();
+        key.clear();
+        table = match r.peek() {
+          Some(b'"') => {
+            r.string(Some(&mut key))?;
+            Table::Key
+          }
+          _ if r.word() == "plural" => Table::Plural,
+          _ => return r.err("a table is [plural] or a [\"quoted key\"]"),
+        };
+
+        r.blank();
+        if !r.eat(b']') {
+          return r.err("a table's name ends with ]");
+        }
+      } else {
+        let tag = r.word();
+        if tag.is_empty() {
+          return r.err("a line is a [table], a language = its value, or a # comment");
+        }
+
+        r.blank();
+        if !r.eat(b'=') {
+          return r.err("a language's value comes after =");
+        }
+
+        r.blank();
+        let keep = match table {
+          Table::None => return r.err("a value before any table"),
+          Table::Plural | Table::Key => lang == Some(tag),
+        };
+
+        let mut forms = Vec::new();
+        let array = r.value(keep.then_some(&mut forms))?;
+        match table {
+          Table::Plural if array => return r.err("a plural formula is a string"),
+          Table::Plural => {
+            langs.push(tag);
+            if keep {
+              cat.plural = forms.pop();
+            }
+          }
+          _ if keep => _ = cat.msgs.insert(key.clone(), forms),
+          _ => {}
+        }
+      }
+
+      r.end()?;
+      r.space()?;
+    }
+
+    Ok((langs, cat))
+  }
+
+  /// The strings translated.
+  #[cfg(test)]
+  pub fn len(&self) -> usize {
+    self.msgs.len()
+  }
+
+  /// The translation of `key`; `None` when there is none.
+  pub fn get(&self, key: &str) -> Option<&str> {
+    self.msgs.get(key)?.first().map(String::as_str)
+  }
+
+  /// The form of plural string `key` for `n`, by the language's formula (English's, `n != 1`,
+  /// without one); `None` when there is no translation or the formula picks no form it has.
+  pub fn plural(&self, key: &str, n: u64) -> Option<&str> {
+    let forms = self.msgs.get(key)?;
+    let i = match &self.plural {
+      Some(f) => plural_form(f, n)?,
+      None => (n != 1) as usize,
+    };
+
+    forms.get(i).map(String::as_str)
+  }
+}
+
+/// The text read so far: `at` a byte of it, on `line`.
+struct Reader<'a> {
+  s: &'a str,
+  at: usize,
+  line: usize,
+}
+
+impl<'a> Reader<'a> {
+  fn err<T>(&self, what: &'static str) -> Result<T, Error> {
+    Err(Error { line: self.line, what })
+  }
+
+  fn peek(&self) -> Option<u8> {
+    self.s.as_bytes().get(self.at).copied()
+  }
+
+  /// Takes `c` if it is next.
+  fn eat(&mut self, c: u8) -> bool {
+    let next = self.peek() == Some(c);
+    self.at += next as usize;
+    next
+  }
+
+  /// Spaces and tabs.
+  fn blank(&mut self) {
+    while matches!(self.peek(), Some(b' ' | b'\t')) {
+      self.at += 1;
+    }
+  }
+
+  /// The end of a line: blanks, a comment, then a line break or the end of the file.
+  fn end(&mut self) -> Result<(), Error> {
+    self.blank();
+    if self.peek() == Some(b'#') {
+      self.at = self.s[self.at..].find('\n').map_or(self.s.len(), |i| self.at + i);
+    } else {
+      self.eat(b'\r');
+    }
+
+    match self.peek() {
+      None => Ok(()),
+      Some(b'\n') => {
+        (self.at, self.line) = (self.at + 1, self.line + 1);
+        Ok(())
+      }
+      _ => self.err("more on the line after its value"),
+    }
+  }
+
+  /// Blank lines and comments, as between the lines and inside an array.
+  fn space(&mut self) -> Result<(), Error> {
+    loop {
+      self.blank();
+      match self.peek() {
+        Some(b'#' | b'\r' | b'\n') => self.end()?,
+        _ => return Ok(()),
+      }
+    }
+  }
+
+  /// A bare key: a language's tag (`pt-BR`), or `plural`.
+  fn word(&mut self) -> &'a str {
+    let start = self.at;
+    while matches!(self.peek(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-')) {
+      self.at += 1;
+    }
+
+    &self.s[start..self.at]
+  }
+
+  /// A string, or an array of them over any lines, into `forms` when given; whether it was an
+  /// array.
+  fn value(&mut self, mut forms: Option<&mut Vec<String>>) -> Result<bool, Error> {
+    let array = self.eat(b'[');
+    loop {
+      if array {
+        self.space()?;
+        if self.eat(b']') {
+          return Ok(true);
+        }
+      }
+
+      let mut s = String::new();
+      self.string(forms.is_some().then_some(&mut s))?;
+      if let Some(forms) = forms.as_deref_mut() {
+        forms.push(s);
+      }
+
+      if !array {
+        return Ok(false);
+      }
+
+      self.space()?;
+      if !self.eat(b',') {
+        return if self.eat(b']') {
+          Ok(true)
+        } else {
+          self.err("an array's strings go apart by ,")
+        };
+      }
+    }
+  }
+
+  /// A basic string, its escapes undone into `out` when given.
+  fn string(&mut self, mut out: Option<&mut String>) -> Result<(), Error> {
+    if !self.eat(b'"') {
+      return self.err("a value is a \"string\" or an [array] of them");
+    }
+
+    loop {
+      let rest = &self.s[self.at..];
+      let plain = rest.find(|c| matches!(c, '"' | '\\' | '\0'..='\x08' | '\n'..='\x1f' | '\x7f'));
+      let plain = plain.unwrap_or(rest.len());
+      if let Some(out) = out.as_deref_mut() {
+        out.push_str(&rest[..plain]);
+      }
+
+      self.at += plain;
+      let c = match self.peek() {
+        Some(b'"') => {
+          self.at += 1;
+          return Ok(());
+        }
+        Some(b'\\') => self.escape()?,
+        _ => return self.err("a string ends on its line, with no control characters in it"),
+      };
+
+      if let Some(out) = out.as_deref_mut() {
+        out.push(c);
+      }
+    }
+  }
+
+  /// The character of the escape at `\`: TOML's `\b \t \n \f \r \" \\ \uXXXX \UXXXXXXXX`.
+  fn escape(&mut self) -> Result<char, Error> {
+    let e = self.s.as_bytes().get(self.at + 1).copied();
+    self.at += 2;
+    let digits = match e {
+      Some(b'u') => 4,
+      Some(b'U') => 8,
+      Some(b'b') => return Ok('\u{8}'),
+      Some(b't') => return Ok('\t'),
+      Some(b'n') => return Ok('\n'),
+      Some(b'f') => return Ok('\u{c}'),
+      Some(b'r') => return Ok('\r'),
+      Some(b'"') => return Ok('"'),
+      Some(b'\\') => return Ok('\\'),
+      _ => return self.err("an escape TOML has not"),
+    };
+
+    let hex =
+      self.s.get(self.at..self.at + digits).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let c = hex.and_then(|h| char::from_u32(u32::from_str_radix(h, 16).ok()?));
+    self.at += digits;
+    c.map_or_else(|| self.err("a \\u escape of no character"), Ok)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::locale::OWN;
+
+  const RU: &str =
+    "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2";
+
+  const FILE: &str = r#"# A header.
+
+[plural]
+de = "n != 1"   # German
+ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+pt-BR = "n > 1"
+
+# Translators: a comment.
+["Keep the history"]
+de = "Verlauf behalten"
+ru = "Хранить историю"
+
+["Two \"lines\""]
+ru	=	"Две\n\"строки\" \\ \t\u00e9\U0001F600 \b\f\r"
+
+["{n} file"]
+de = ["{n} Datei", "{n} Dateien"]
+ru = [
+  "{n} файл",  # one
+  "{n} файла",
+
+  "{n} файлов",
+]
+
+["Only in German"]
+de = "Nur auf Deutsch"
+
+["Empty"]
+"#;
+
+  #[test]
+  fn reads_a_language() {
+    let (langs, ru) = Catalog::read(FILE, Some("ru")).unwrap();
+    assert_eq!(langs, ["de", "ru", "pt-BR"]);
+    assert_eq!(ru.plural.as_deref(), Some(RU));
+    assert_eq!(ru.get("Keep the history"), Some("Хранить историю"));
+    assert_eq!(ru.get("Two \"lines\""), Some("Две\n\"строки\" \\ \té😀 \u{8}\u{c}\r"));
+    let forms = [1, 3, 5, 21].map(|n| ru.plural("{n} file", n));
+    assert_eq!(forms, ["{n} файл", "{n} файла", "{n} файлов", "{n} файл"].map(Some));
+    assert_eq!(ru.get("{n} file"), Some("{n} файл"));
+    assert_eq!(ru.len(), 3);
+    for english in ["Only in German", "Empty", "Missing"] {
+      assert_eq!(ru.get(english), None, "{english}");
+    }
+
+    let (_, de) = Catalog::read(FILE, Some("de")).unwrap();
+    let forms = [0, 1, 2].map(|n| de.plural("{n} file", n));
+    assert_eq!(forms, ["{n} Dateien", "{n} Datei", "{n} Dateien"].map(Some));
+    assert_eq!(de.get("Only in German"), Some("Nur auf Deutsch"));
+    let (_, none) = Catalog::read(FILE, None).unwrap();
+    assert_eq!((none.len(), none.plural), (0, None));
+  }
+
+  /// A file with Windows's line breaks reads the same.
+  #[test]
+  fn reads_crlf() {
+    let crlf = FILE.replace('\n', "\r\n");
+    let (langs, ru) = Catalog::read(&crlf, Some("ru")).unwrap();
+    assert_eq!(langs.len(), 3);
+    assert_eq!(ru.plural("{n} file", 5), Some("{n} файлов"));
+  }
+
+  /// Without a formula, English's rule.
+  #[test]
+  fn plurals_without_a_formula() {
+    let (_, cat) = Catalog::read("[\"a\"]\nxx = [\"x\", \"y\"]\n", Some("xx")).unwrap();
+    assert_eq!([0, 1, 2].map(|n| cat.plural("a", n)), [Some("y"), Some("x"), Some("y")]);
+    assert_eq!(cat.plural("b", 2), None);
+  }
+
+  /// What isn't the TOML the script writes stops the reading at its line.
+  #[test]
+  fn errors_name_the_line() {
+    let cases = [
+      ("de = \"x\"", 1, "a value before any table"),
+      ("[plural]\n\n[other]", 3, "a table is [plural] or a [\"quoted key\"]"),
+      ("[\"a\"\n", 1, "a table's name ends with ]"),
+      ("[plural]\nde = 'n != 1'", 2, "a value is a \"string\" or an [array] of them"),
+      ("[plural]\nde = [\"n\"]", 2, "a plural formula is a string"),
+      ("[\"a\"]\nde = \"x\" \"y\"", 2, "more on the line after its value"),
+      ("[\"a\"]\nde = \"x\ny\"", 2, "a string ends on its line, with no control characters in it"),
+      ("[\"a\"]\nde = \"\\x41\"", 2, "an escape TOML has not"),
+      ("[\"a\"]\nde = \"\\uD800\"", 2, "a \\u escape of no character"),
+      ("[\"a\"]\nde = \"\\u+041\"", 2, "a \\u escape of no character"),
+      ("[\"a\"]\nde = [\n  \"x\"\n  \"y\"\n]", 4, "an array's strings go apart by ,"),
+      ("[\"a\"]\nde = [\"x\",", 2, "a value is a \"string\" or an [array] of them"),
+      ("[\"a\"]\n\"de\" = \"x\"", 2, "a line is a [table], a language = its value, or a # comment"),
+      ("[\"a\"]\nde: \"x\"", 2, "a language's value comes after ="),
+      ("[\"a\"]\nde = \"x\"\r\r\n", 2, "more on the line after its value"),
+    ];
+    for (file, line, what) in cases {
+      assert_eq!(Catalog::read(file, Some("de")).map(|_| ()), Err(Error { line, what }), "{file}");
+    }
+
+    let e = Error { line: 3, what: "a table's name ends with ]" };
+    assert_eq!(e.to_string(), "line 3: a table's name ends with ]");
+  }
+
+  /// nimbo's own file has every string in every language, a plural in as many forms as the
+  /// language's formula picks from.
+  #[test]
+  fn own_strings_are_in_every_language() {
+    let (langs, _) = Catalog::read(OWN, None).expect("nimbo's locales.toml reads");
+    let tables = OWN.matches("\n[\"").count();
+    let cats = langs.iter().map(|&l| (l, Catalog::read(OWN, Some(l)).expect("reads").1));
+    let cats: Vec<(&str, Catalog)> = cats.collect();
+    let plural = |key: &str| cats.iter().any(|c| c.1.msgs.get(key).is_some_and(|f| f.len() > 1));
+    assert_eq!(langs.len(), 12);
+
+    for (lang, cat) in &cats {
+      assert_eq!(cat.len(), tables, "{lang}: every string");
+      let formula = cat.plural.as_deref().expect("a formula");
+      let forms = (0..=1000).filter_map(|n| plural_form(formula, n)).max().expect("reads") + 1;
+      for (key, got) in &cat.msgs {
+        let want = if plural(key) { forms } else { 1 };
+        assert_eq!(got.len(), want, "{lang}: {key}");
+        assert!(got.iter().all(|s| !s.is_empty()), "{lang}: {key}");
+      }
+    }
+  }
+}

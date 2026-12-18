@@ -1,6 +1,8 @@
 .PHONY: prepare check test build update clean
 
 LINT := uv run scripts/lint.py
+# nimbo's own strings, in locales.toml.
+I18N := uv run scripts/i18n.py locales.toml src
 
 prepare:
 	cargo +nightly fmt
@@ -10,6 +12,7 @@ prepare:
 check: check-targets
 	cargo +nightly fmt --check
 	uv run --no-project python -m doctest scripts/pace.py scripts/macos-min.py
+	$(I18N) --check
 	$(LINT) size --check
 	uv run scripts/macos-min.py
 	cargo clippy --all-targets -- -D warnings
@@ -46,11 +49,5 @@ size: # code, docs and tests per module; ARGS="--files", "--map" (each file and 
 api-shots: # docs/api.md and its pictures (into the assets branch's worktree), from the gallery's table
 	uv run scripts/api-shots.py
 
-# GNU gettext 0.24 or later (`brew install gettext`), the first to read Rust; the locale module's
-# own strings are its tests'.
-i18n: # nimbo's own strings: locales/nimbo.pot from the code, merged into each language's .po
-	xgettext --language=Rust --keyword='t!:1' --keyword='tn!:1,2' --add-comments=Translators --no-location \
-	  --from-code=UTF-8 --package-name=nimbo -o locales/nimbo.pot \
-	  $$(find src -name '*.rs' -not -path 'src/locale/*' | sort)
-	for po in locales/*.po; do msgmerge -q --update --backup=none --no-location $$po locales/nimbo.pot; done
-	for po in locales/*.po; do msgfmt -c --statistics -o /dev/null $$po || exit 1; done
+i18n: # locales.toml from the code: new strings in, gone ones out, sorted, then checked
+	$(I18N)

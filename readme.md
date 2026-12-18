@@ -36,7 +36,7 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - ♿ Screen readers: VoiceOver on macOS, UI Automation (Narrator, NVDA) on Windows
 - 🛎️ Tray and HUD apps: a tray menu, global hotkeys, launch at login, a paste into other apps
 - 📂 Files, drag and drop, images on the clipboard, the keychain, alerts, a badge on the icon
-- 🌐 Translations from gettext `.po` catalogs with `t!` and `tn!`, plural forms included
+- 🌐 Translations with `t!` and `tn!` from one TOML file, every language side by side, plurals included
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel
 - 📦 **14 crates on macOS, 2 on Windows, none on Linux**: GTK is loaded at run time
 - 📏 **51k lines of code**, 25k of them platform code (macOS 7k, Windows 8k, Linux 10k), and 31k
