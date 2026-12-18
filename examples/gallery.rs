@@ -147,7 +147,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Disclosure group", "DisclosureGroup(\"Remotes\", isExpanded: $open) { … }", "DisclosureGroup::new(\"Remotes\").expanded(&mut self.remotes).show(ui, |ui| { … })"),
   b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
-  b("Containers", "Icon menu", "Menu { Button(…) } label: { Image(systemName: \"gearshape\") }.menuIndicator(.visible)", "ui.menu(Icon::GEAR, |ui| {\n  ui.menu_item(\"Copy\");\n})"),
+  b("Containers", "Icon menu", "Menu { Button(…) } label: { Image(systemName: \"gearshape\") }", "ui.menu(Icon::GEAR, |ui| {\n  ui.menu_item(\"Copy\");\n})"),
   b("Containers", "Custom menu style", "struct Flat: MenuStyle { func makeBody(configuration: Configuration) -> some View { Menu(configuration) } } (SwiftUI's styles the button; the menu is the system's)", "impl MenuStyle for Flat { fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) { … } }\nui.menu_style(&Flat).menu(\"Actions\", |ui| { … })"),
   b("Containers", "Lazy column", "ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }", "ui.lazy_col(Style::new(), 1000, |i| i, row)"),
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),

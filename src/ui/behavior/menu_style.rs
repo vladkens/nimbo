@@ -1,10 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Menus over their behaviour, drawn by the environment's [MenuStyle], as SwiftUI's `Menu` and
-//! `.menuStyle`: a button that opens a menu of items ([Ui::menu], [Ui::menu_item]), and the
-//! context menu of any element from a [Menu] ([Ui::context_menu]), the platform's own in a window
-//! and drawn in the harness. The style builds a menu's box and each item from a
-//! [MenuItemConfiguration]; [PlainMenuStyle] unless the shell put its own (the theme's).
+//! `.menuStyle`: a button with a chevron after its label that opens a menu of items ([Ui::menu],
+//! [Ui::menu_item]), and the context menu of any element from a [Menu] ([Ui::context_menu]), the
+//! platform's own in a window and drawn in the harness. The style builds a menu's box and each
+//! item from a [MenuItemConfiguration]; [PlainMenuStyle] unless the shell put its own (the
+//! theme's).
 //!
 //! ```ignore
 //! ui.id("view").menu("View", |ui| {
@@ -234,11 +235,9 @@ impl Ui<'_> {
 }
 
 impl Ui<'_> {
-  /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: the
-  /// button in the environment's [crate::ButtonStyle], [Ui::menu_popup] in the environment's
-  /// [MenuStyle]. An [Icon] label shows a chevron after it, as SwiftUI's
-  /// `.menuIndicator(.visible)`, so a lone icon reads as a menu; a text label shows none. The
-  /// button's response, and what `items` returned while the menu is open.
+  /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: in
+  /// the environment's [crate::ButtonStyle], a chevron after its label as macOS's pull-down, the
+  /// menu in its [MenuStyle]. Its response, and what `items` returned while the menu is open.
   pub fn menu<'s, R>(
     &mut self,
     label: impl Into<Content<'s>>,
@@ -249,17 +248,12 @@ impl Ui<'_> {
     self.group(|ui| {
       let id = ui.take_id();
       let off = !ui.environment_value::<Enabled>().0;
-      let r = match label {
-        Content::Icon(i) => {
-          let r = Button::new(move |ui: &mut Ui, s| indicated(ui, i, s)).show(ui.with_id(id));
-          if let Some((a, n)) = ui.a11y_of(id).zip(i.name()) {
-            a.name_or(n);
-          }
-
-          r
-        }
-        label => Button::new(label).show(ui.with_id(id)),
-      };
+      // An icon alone names it, as it names a button.
+      let name = if let Content::Icon(i) = label { i.name() } else { None };
+      let r = Button::new(move |ui: &mut Ui, s| indicated(ui, label, s)).show(ui.with_id(id));
+      if let Some((a, n)) = ui.a11y_of(id).zip(name) {
+        a.name_or(n);
+      }
 
       // Disabled while open, it closes.
       let toggle = r.clicked || off && ui.menu_open(id);
@@ -283,16 +277,17 @@ impl Ui<'_> {
   }
 }
 
-/// Icon `i` then a chevron pointing down in `s`, a pull-down's label with its menu indicator: the
-/// chevron's ink 7.5 by 4.5 at 13 points ends a room 17 wide, the button AppKit's 61.
-fn indicated(ui: &mut Ui, i: Icon, s: TextStyle) {
-  build_label(ui, None, Content::Icon(i), s);
+/// `label` then a chevron pointing down in `s`, macOS 27's at 13 points: ink 7.5 by 4.5 stroked
+/// 1.4, half a point under the middle, at the end of a room 19 wide (SwiftUI's `Menu("Actions")`
+/// is 24 wider than its `Button`); AppKit's ends 10.5 from the button's end, this one 12.
+fn indicated(ui: &mut Ui, label: Content, s: TextStyle) {
+  build_label(ui, None, label, s);
   let (k, c) = (s.font.size / 13.0, s.color);
-  let size = Style::new().w(px((17.0 * k).round())).h(px((6.0 * k).round()));
+  let size = Style::new().w(px((19.0 * k).round())).h(px((6.0 * k).round()));
   ui.canvas(size, move |f, r| {
-    let (cx, cy) = (r.x + r.w - 3.75 * k, r.y + r.h / 2.0);
+    let (cx, cy) = (r.x + r.w - 3.7 * k, r.y + r.h / 2.0 + 0.5 * k);
     let p = |x: f32, y: f32| Point::new(cx + x * k, cy + y * k);
-    f.polyline(&[p(-3.0, -1.5), p(0.0, 1.5), p(3.0, -1.5)], 1.5, c);
+    f.polyline(&[p(-3.0, -1.5), p(0.0, 1.5), p(3.0, -1.5)], 1.4 * k, c);
   });
 }
 
@@ -413,6 +408,7 @@ mod tests {
 
   use super::*;
   use crate::app::{App, Event, MouseButton, Phase};
+  use crate::harness::Image;
   use crate::scene::{Color, Rect, Size};
   use crate::ui::{ControlSize, Cursor, Style, Tag, TextStyle, px};
   use crate::{Harness, Modifiers, NamedKey};
@@ -520,53 +516,74 @@ mod tests {
     assert!(m.x >= 0.0 && m.x + m.w <= 200.0, "{m:?}");
   }
 
-  /// A menu named by a text beside one named by a gear, whose item counts its runs.
+  /// Menus named by a text, by a gear and by what a closure builds; the gear's item counts its
+  /// runs.
   #[derive(Default)]
-  struct Gear(usize);
+  struct Labels {
+    runs: usize,
+  }
 
-  impl App for Gear {
+  impl App for Labels {
     fn view(&mut self, ui: &mut Ui) {
       ui.row(Style::new().gap(20.0).pad(10.0), |ui| {
         ui.id("text").menu("Actions", |ui| _ = ui.menu_item("Copy"));
         ui.id("gear").menu(Icon::GEAR, |ui| {
           if ui.id("copy").menu_item("Copy").clicked {
-            self.0 += 1;
+            self.runs += 1;
           }
         });
+        let sort = |ui: &mut Ui, s: TextStyle| ui.text("Sort", s);
+        ui.id("built").menu(sort, |ui| _ = ui.menu_item("Name"));
       });
     }
   }
 
-  /// An icon's menu is a bordered button as high as a text's, 61 wide as AppKit's: the icon,
-  /// then a chevron pointing down 12 from its end, nothing between; named by the icon, it opens
-  /// on a click. A text's shows no chevron.
+  /// The ink around `x` points into `r`, from 6 over its middle to 6 under: far from its fill.
+  fn band(img: &Image, r: Rect, x: f32) -> bool {
+    let at = |x: f32, dy: f32| img.pixel(r.x + x, r.y + r.h / 2.0 + dy)[0];
+    (-12..12).any(|dy| at(x, dy as f32 / 2.0).abs_diff(at(4.0, 0.0)) > 60)
+  }
+
+  /// Whether `r` ends in the indicator: a chevron pointing down, its middle 15.7 from the end
+  /// (the style's 12, then half its ink), and nothing after it.
+  fn chevron_ends(img: &Image, r: Rect) -> bool {
+    let ink = |x: f32, dy: f32| {
+      let at = |x: f32, dy: f32| img.pixel(r.x + x, r.y + r.h / 2.0 + dy)[0];
+      at(x, dy).abs_diff(at(4.0, 0.0)) > 60
+    };
+    let cx = r.w - 15.7;
+    let down = ink(cx, 2.0) && !ink(cx, -1.5) && ink(cx - 3.0, -1.0) && ink(cx + 3.0, -1.0);
+    down && !band(img, r, r.w - 11.0)
+  }
+
+  /// Each menu's label, a text, an icon or a closure's, then the chevron of macOS's pull-down;
+  /// named by its label. The gear's: the icon, nothing, then the chevron, 63 wide; it opens on a
+  /// click.
   #[test]
-  fn an_icons_menu_shows_a_chevron_after_it() {
-    let mut h = Harness::new(Gear::default(), Size::new(300.0, 200.0), 2.0);
+  fn every_menu_label_shows_the_indicator() {
+    let mut h = Harness::new(Labels::default(), Size::new(400.0, 200.0), 2.0);
     h.frame();
-    let (text, gear) = (Id::of("text"), Id::of("gear"));
-    let (t, g) = (h.rect(text).unwrap(), h.rect(gear).unwrap());
-    assert_eq!((g.h, g.w), (t.h, 61.0));
-    let a = h.a11y();
-    assert!(a.lines().any(|l| l.trim().starts_with("button \"Settings\"")), "{a}");
-
-    // Ink: far from the button's fill.
+    let ids = ["text", "gear", "built"].map(Id::of);
+    let names = |h: &Harness<Labels>| {
+      ["Actions", "Settings", "Sort"].map(|n| h.find(Role::Button, n).map(|e| e.id))
+    };
+    let shown = ids.map(|id| h.rect(id).unwrap());
     let img = h.render();
-    let at = |r: Rect, x: f32, dy: f32| img.pixel(r.x + x, r.y + r.h / 2.0 + dy)[0];
-    let ink = |r: Rect, x: f32, dy: f32| at(r, x, dy).abs_diff(at(r, 4.0, 0.0)) > 60;
-    let (cx, band) = (g.w - 15.75, |r: Rect, x: f32| (-6..6).any(|dy| ink(r, x, dy as f32)));
-    assert!(ink(g, cx, 1.5) && !ink(g, cx, -1.5), "the chevron points down");
-    assert!(ink(g, cx - 3.0, -1.5) && ink(g, cx + 3.0, -1.5), "its arms");
-    assert!((15..27).any(|x| band(g, x as f32)), "the icon");
-    assert!(!(28..40).any(|x| band(g, x as f32)) && !band(g, g.w - 11.0), "nothing else");
-    assert!(!(1..12).any(|x| band(t, t.w - x as f32)), "a text's has no chevron");
+    assert!(shown.iter().all(|&r| chevron_ends(&img, r)), "{shown:?}");
+    assert_eq!(names(&h), ids.map(Some), "{}", h.a11y());
 
-    h.click_id(gear);
+    // The gear's: its icon, the gap and the room, then the chevron.
+    let g = shown[1];
+    assert_eq!((g.h, g.w), (shown[0].h, 63.0));
+    assert!((15..27).any(|x| band(&img, g, x as f32)), "the icon");
+    assert!(!(28..42).any(|x| band(&img, g, x as f32)), "nothing between");
+
+    h.click_id(Id::of("gear"));
     h.frame();
     h.frame();
     h.click_id(Id::of("copy"));
     h.frame();
-    assert_eq!(h.app().0, 1);
+    assert_eq!(h.app().runs, 1);
   }
 
   /// An element whose context menu has a disabled submenu, its items "a" and "b".
