@@ -98,6 +98,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Custom slider style", "struct Meter: ProgressViewStyle { … } (SwiftUI has no slider style)", "impl SliderStyle for Meter {\n  fn make_body(&self, ui: &mut Ui, c: SliderConfiguration) { … }\n}"),
   b("Controls", "Picker", "Picker(\"Size\", selection: $size) { …; Divider(); … }", "Picker::new(&mut self.size).options(&SIZES).show(ui)"),
   b("Controls", "Segmented picker", "Picker(…) { … }.pickerStyle(.segmented)", "ui.picker_style(&SegmentedPickerStyle).picker(&mut self.view, &views)"),
+  b("Controls", "Radio group", "Picker(…) { … }.pickerStyle(.radioGroup); .horizontalRadioGroupLayout()", "ui.picker_style(&RadioGroupPickerStyle).picker(&mut self.size, &SIZES)\nui.picker_style(&RadioGroupPickerStyle).horizontal_radio_group_layout().picker(…)"),
   b("Controls", "Picker style", "VStack { Picker(…) { … } }.pickerStyle(.inline); Picker(…) { … }", "ui.picker_style(&InlinePickerStyle).row(row, |ui| { … })"),
   b("Controls", "Custom picker style", "struct Chips: PickerStyle (SwiftUI's is closed: its styles are the system's)", "impl PickerStyle for Chips {\n  fn make_body(&self, ui: &mut Ui, mut c: PickerConfiguration) { … }\n}"),
   b("Controls", "Text field", "TextField(\"Name\", text: $name)", "ui.text_field(&mut self.name, \"Name\")"),
@@ -703,9 +704,10 @@ mod pages {
       ButtonConfiguration, ButtonRole, ButtonStyle, ButtonToggleStyle, CheckboxToggleStyle, Date,
       DatePicker, FieldDatePickerStyle, FieldStyle, Icon, InlinePickerStyle, Picker,
       PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
-      Quad, Rect, SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag,
-      TextField, TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration,
-      ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
+      Quad, RadioGroupPickerStyle, Rect, SegmentedPickerStyle, Slider, SliderConfiguration,
+      SliderStyle, Style, Tag, TextField, TextFieldConfiguration, TextFieldStyle, TextStyle,
+      ToggleConfiguration, ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow,
+      keychain, mix, px, t,
     };
 
     use super::{Gallery, SIZES, Shown};
@@ -881,6 +883,16 @@ mod pages {
               Tag::new(2, "Columns").count(3),
             ];
             ui.picker_style(&SegmentedPickerStyle).picker(&mut self.view, &views);
+          }),
+
+          // A column of radio buttons, and a row of them.
+          "Radio group" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.col(Style::new().gap(12.0), |ui| {
+              let radio = ui.picker_style(&RadioGroupPickerStyle).a11y_label("Size");
+              radio.picker(&mut self.size, &SIZES);
+              let row = ui.picker_style(&RadioGroupPickerStyle).horizontal_radio_group_layout();
+              row.a11y_label("Size").picker(&mut self.size, &SIZES);
+            });
           }),
 
           // Pickers inline by their row, the one after it in the window's style.

@@ -82,8 +82,9 @@ pub(crate) use textlayout::TextLayout;
 pub use theme::{ControlBorder, Sizes, SwitchSize, Theme, Tone};
 pub use widgets::{
   BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle,
-  CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RoundedBorderTextFieldStyle,
-  SegmentedPickerStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, TooltipHelpStyle,
+  CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RadioGroupPickerStyle,
+  RoundedBorderTextFieldStyle, SegmentedPickerStyle, StepperFieldDatePickerStyle,
+  SwitchToggleStyle, TooltipHelpStyle,
 };
 
 use self::input::{Deliver, Input, ScrollState};

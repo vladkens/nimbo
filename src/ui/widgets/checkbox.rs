@@ -41,7 +41,7 @@ impl ToggleStyle for CheckboxToggleStyle {
 /// A check box's fill and border (width, colour), `hot` under the pointer: the accent when on,
 /// a little lighter under the pointer; off, the track with no border where controls are flat,
 /// else the ground with a line.
-fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color)) {
+pub(super) fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color)) {
   match (on, t.flat()) {
     (true, _) => (mix(t.accent, [1.0; 4], 0.12 * hot), (0.0, [0.0; 4])),
     (false, true) => (mix(t.track, t.track_hover, hot), (0.0, [0.0; 4])),

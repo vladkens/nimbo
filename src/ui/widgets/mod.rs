@@ -2,10 +2,10 @@
 
 //! Widgets drawn from the theme ([Ui::theme]): label, link, button styles (an [Icon] too), ⓘ and
 //! "?" buttons, text field, search field and selectable text, check box, switch, slider style,
-//! segmented picker style, date picker styles, progress bar and spinner, badge, tooltip, the hotkey
-//! recorder, and images from pixels; each at the control size ([Ui::control_size]). Each control is
-//! its behaviour (`*_behavior`, as [super::behavior] lists) plus drawing from the theme: an app
-//! that wants its own look draws over the same behaviour.
+//! segmented and radio group picker styles, date picker styles, progress bar and spinner, badge,
+//! tooltip, the hotkey recorder, and images from pixels; each at the control size
+//! ([Ui::control_size]). Each control is its behaviour (`*_behavior`, as [super::behavior] lists)
+//! plus drawing from the theme: an app that wants its own look draws over the same behaviour.
 //!
 //! ```ignore
 //! if ui.button("Refresh").clicked { self.refresh() }
@@ -44,6 +44,7 @@ pub(crate) mod hotkey_recorder;
 mod label;
 mod link;
 mod progress;
+mod radio;
 mod segmented;
 mod slider;
 mod toggle;
@@ -54,6 +55,7 @@ pub(crate) use button::{ButtonLook, Face, MarkShift, Variant, draw, look};
 pub use checkbox::CheckboxToggleStyle;
 pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};
 pub use field::RoundedBorderTextFieldStyle;
+pub use radio::RadioGroupPickerStyle;
 pub use segmented::SegmentedPickerStyle;
 pub(crate) use segmented::{segmented_frame, segments};
 pub use slider::LinearSliderStyle;

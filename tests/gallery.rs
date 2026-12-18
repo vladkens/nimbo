@@ -472,6 +472,53 @@ fn segments_step_down_and_up() {
   assert_eq!(key(&mut h, NamedKey::ArrowLeft), 0);
 }
 
+/// In each appearance a radio group picks by a click and by the arrows once focused, reads as
+/// radio buttons in a group, draws the selected circle in the accent round a white dot, ringed
+/// while focused, and goes grey disabled; the row's buttons share a line.
+#[test]
+fn a_radio_group_picks_by_click_and_arrows() {
+  for (look, t) in LOOKS {
+    let mut h = on("Radio group", look);
+    let groups: Vec<Id> = h.find_all(Role::RadioGroup).iter().map(|g| g.id).collect();
+    let item = |g: Id, i: usize| h.rect(g.key(("item", i))).unwrap();
+    // The enabled column and row, then the disabled ones.
+    let (col, row, off) = (groups[0], groups[1], groups[2]);
+    assert!(item(col, 1).y > item(col, 0).y && item(row, 1).y == item(row, 0).y);
+    assert!(item(row, 1).x > item(row, 0).x + item(row, 0).w);
+
+    h.click_id(col.key(("item", 0usize)));
+    assert_eq!(h.app().size, gallery::Size::Small, "{look:?}");
+    h.frame();
+    reads(&h.a11y(), &["radio group \"Size\" active \"Small\"", "radio button \"Large\" off"]);
+    let circle = |h: &mut H, g: Id, i: usize, dx: f32| {
+      let r = h.rect(g.key(("item", i))).unwrap();
+      h.render().pixel(r.x + 8.0 + dx, r.y + r.h / 2.0)
+    };
+    assert_eq!(circle(&mut h, row, 0, -5.0), px(t.accent()), "{look:?}: the row follows");
+    assert_eq!(circle(&mut h, col, 0, 0.0), px(t.on_accent()), "{look:?}: the dot");
+    assert_ne!(circle(&mut h, col, 1, -5.0), px(t.accent()), "{look:?}");
+
+    // Focused, Down and Right pick the next, Up the one before; the ring round the selected.
+    let ground = circle(&mut h, col, 0, -9.5);
+    h.set_focus(Some(col));
+    h.key(NamedKey::ArrowDown, Modifiers::empty());
+    h.key(NamedKey::ArrowRight, Modifiers::empty());
+    assert_eq!(h.app().size, gallery::Size::Large, "{look:?}");
+    h.key(NamedKey::ArrowUp, Modifiers::empty());
+    assert_eq!(h.app().size, gallery::Size::Medium, "{look:?}");
+    h.frame();
+    assert_ne!(circle(&mut h, col, 1, -9.5), ground, "{look:?}: the ring");
+    assert_eq!(circle(&mut h, col, 0, -9.5), ground, "{look:?}: none round the others");
+
+    // Disabled, no accent: a grey circle, the dot in the dimmed label colour.
+    let grey = |c: [u8; 4]| c[..3].iter().max().unwrap() - c[..3].iter().min().unwrap() < 12;
+    let (edge, dot) = (circle(&mut h, off, 1, -5.0), circle(&mut h, off, 1, 0.0));
+    assert!(grey(edge) && grey(dot) && edge != dot, "{look:?}: {edge:?} {dot:?}");
+    h.click_id(off.key(("item", 2usize)));
+    assert_eq!(h.app().size, gallery::Size::Medium, "{look:?}");
+  }
+}
+
 /// The stepped slider's page ("Slider steps") at 2x in `look`: the enabled slider's id and rect.
 fn steps(look: Appearance) -> (H, Id, Rect) {
   let size = Size::new(WIDTH + 200.0, 600.0);
