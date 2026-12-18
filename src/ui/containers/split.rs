@@ -15,23 +15,21 @@
 //! panes' minimum and maximum sizes. The behaviour is [Ui::split_behavior].
 
 use super::toolbar::Sidebar;
-use crate::scene::mix;
 use crate::ui::{
   Axis, EnvironmentValue, Float, Response, SplitConfiguration, SplitStyle, Style, Ui, UnitPoint,
   grow, pct, px,
 };
 
 /// The theme's divider, as AppKit's `NSSplitView.DividerStyle.thin`: a hairline in the theme's
-/// line colour that takes the accent while dragged or under the pointer, fading in and out, its
-/// grip 7 points wide; dimmed when disabled. The default.
+/// line colour, the same under the pointer and while dragged (only the resize pointer says it
+/// moves), its grip 7 points wide; dimmed when disabled. The default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ThinSplitStyle;
 
 impl SplitStyle for ThinSplitStyle {
   fn make_body(&self, ui: &mut Ui<'_>, c: SplitConfiguration) {
     let t = ui.theme();
-    let hot = ui.hot(c.id(), c.is_enabled() && (c.is_held() || c.is_hovered()));
-    let line = ui.dim(mix(t.line, t.accent, hot), !c.is_enabled());
+    let line = ui.dim(t.line, !c.is_enabled());
     let grip = match c.axis() {
       Axis::Horizontal => Style::new().w(px(7.0)).h(grow()),
       Axis::Vertical => Style::new().h(px(7.0)).w(grow()),
@@ -249,7 +247,7 @@ mod tests {
   }
 
   /// The style reaches the splits built in the container it was put on; the theme's hairline
-  /// elsewhere, its grip 7 wide, the pointer across the split.
+  /// elsewhere, the same under the pointer, its grip 7 wide, the pointer across the split.
   #[test]
   fn a_containers_style_reaches_its_splits_only() {
     for styled in [true, false] {
@@ -260,6 +258,11 @@ mod tests {
       let ours = [REST, line].map(|c| c.map(|v| (v * 255.0).round() as u8));
       assert!(theirs[..3] == ours[usize::from(!styled)][..3], "{styled}: {theirs:?}");
 
+      // The theme's stays a hairline under the pointer, as AppKit's thin divider.
+      h.move_to(100.0, 50.0);
+      h.frame();
+      let over = h.render().pixel(100.0, 50.0);
+      assert!(styled || (h.cursor(), over) == (Cursor::ResizeX, theirs), "{over:?}");
       let b = h.rect(Id::of("b").key("handle")).unwrap();
       assert_eq!(b.h, 7.0);
       h.move_to(100.0, b.y + 3.0);
