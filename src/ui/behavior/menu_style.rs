@@ -2,10 +2,10 @@
 
 //! Menus over their behaviour, drawn by the environment's [MenuStyle], as SwiftUI's `Menu` and
 //! `.menuStyle`: a button with a chevron after its label that opens a menu of items ([Ui::menu],
-//! [Ui::menu_item]), and the context menu of any element from a [Menu] ([Ui::context_menu]), the
-//! platform's own in a window and drawn in the harness. The style builds a menu's box and each
-//! item from a [MenuItemConfiguration]; [PlainMenuStyle] unless the shell put its own (the
-//! theme's).
+//! [Ui::menu_item], [Ui::menu_indicator]), and the context menu of any element from a [Menu]
+//! ([Ui::context_menu]), the platform's own in a window and drawn in the harness. The style
+//! builds a menu's box and each item from a [MenuItemConfiguration]; [PlainMenuStyle] unless the
+//! shell put its own (the theme's).
 //!
 //! ```ignore
 //! ui.id("view").menu("View", |ui| {
@@ -42,7 +42,7 @@ use crate::scene::{Point, alpha};
 use crate::ui::behavior::MenuPlacement;
 use crate::ui::{
   Align, Behavior, Button, Cursor, Enabled, EnvironmentValue, Id, InnerResponse, NativeMenu,
-  Response, Role, State, Style, TextStyle, Ui, grow, px,
+  Response, Role, State, Style, TextStyle, Ui, Visibility, grow, px,
 };
 
 /// How a drawn menu looks: its box ([MenuStyle::panel]) and its items ([MenuStyle::make_item]),
@@ -214,11 +214,29 @@ impl EnvironmentValue for &'static dyn MenuStyle {
   }
 }
 
+/// Whether a menu's button shows its indicator ([Ui::menu_indicator]).
+#[derive(Clone, Copy)]
+struct MenuIndicator(Visibility);
+
+/// [Visibility::Automatic] outside a [Ui::menu_indicator].
+impl EnvironmentValue for MenuIndicator {
+  fn default_value(_: &Ui) -> Self {
+    Self(Visibility::Automatic)
+  }
+}
+
 impl Ui<'_> {
   /// Draws the menus of the next control, or of every control built in the next container, in
   /// `style`, as SwiftUI's `.menuStyle`: `ui.menu_style(&Slate).menu("More", |ui| …)`.
   pub fn menu_style(&mut self, style: &'static dyn MenuStyle) -> &mut Self {
     self.environment(style)
+  }
+
+  /// Shows or hides the chevron after the label of the next menu, or of every menu in the next
+  /// container, as SwiftUI's `.menuIndicator`: [Visibility::Automatic] shows it, as macOS does,
+  /// in a toolbar too; [Visibility::Hidden] leaves the plain button (an overflow `⋯`).
+  pub fn menu_indicator(&mut self, visibility: Visibility) -> &mut Self {
+    self.environment(MenuIndicator(visibility))
   }
 
   /// Item `c` in the environment's [MenuStyle]: its root under its id, the pointing hand on it
@@ -236,8 +254,8 @@ impl Ui<'_> {
 
 impl Ui<'_> {
   /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: in
-  /// the environment's [crate::ButtonStyle], a chevron after its label as macOS's pull-down, the
-  /// menu in its [MenuStyle]. Its response, and what `items` returned while the menu is open.
+  /// the environment's [crate::ButtonStyle], a chevron after its label ([Ui::menu_indicator]),
+  /// the menu in its [MenuStyle]. Its response, and what `items` returned while the menu is open.
   pub fn menu<'s, R>(
     &mut self,
     label: impl Into<Content<'s>>,
@@ -248,12 +266,19 @@ impl Ui<'_> {
     self.group(|ui| {
       let id = ui.take_id();
       let off = !ui.environment_value::<Enabled>().0;
-      // An icon alone names it, as it names a button.
-      let name = if let Content::Icon(i) = label { i.name() } else { None };
-      let r = Button::new(move |ui: &mut Ui, s| indicated(ui, label, s)).show(ui.with_id(id));
-      if let Some((a, n)) = ui.a11y_of(id).zip(name) {
-        a.name_or(n);
-      }
+      let r = match ui.environment_value::<MenuIndicator>().0 {
+        Visibility::Hidden => Button::new(label).show(ui.with_id(id)),
+        Visibility::Automatic | Visibility::Visible => {
+          // An icon alone names it, as it names a button.
+          let name = if let Content::Icon(i) = label { i.name() } else { None };
+          let r = Button::new(move |ui: &mut Ui, s| indicated(ui, label, s)).show(ui.with_id(id));
+          if let Some((a, n)) = ui.a11y_of(id).zip(name) {
+            a.name_or(n);
+          }
+
+          r
+        }
+      };
 
       // Disabled while open, it closes.
       let toggle = r.clicked || off && ui.menu_open(id);
@@ -516,16 +541,18 @@ mod tests {
     assert!(m.x >= 0.0 && m.x + m.w <= 200.0, "{m:?}");
   }
 
-  /// Menus named by a text, by a gear and by what a closure builds; the gear's item counts its
-  /// runs.
+  /// Menus named by a text, by a gear and by what a closure builds, their indicators hidden
+  /// while `hidden`; the gear's item counts its runs.
   #[derive(Default)]
   struct Labels {
+    hidden: bool,
     runs: usize,
   }
 
   impl App for Labels {
     fn view(&mut self, ui: &mut Ui) {
-      ui.row(Style::new().gap(20.0).pad(10.0), |ui| {
+      let shown = if self.hidden { Visibility::Hidden } else { Visibility::Automatic };
+      ui.menu_indicator(shown).row(Style::new().gap(20.0).pad(10.0), |ui| {
         ui.id("text").menu("Actions", |ui| _ = ui.menu_item("Copy"));
         ui.id("gear").menu(Icon::GEAR, |ui| {
           if ui.id("copy").menu_item("Copy").clicked {
@@ -535,6 +562,8 @@ mod tests {
         let sort = |ui: &mut Ui, s: TextStyle| ui.text("Sort", s);
         ui.id("built").menu(sort, |ui| _ = ui.menu_item("Name"));
       });
+      // Outside the container: its own.
+      ui.id("after").menu("After", |ui| _ = ui.menu_item("Copy"));
     }
   }
 
@@ -556,11 +585,11 @@ mod tests {
     down && !band(img, r, r.w - 11.0)
   }
 
-  /// Each menu's label, a text, an icon or a closure's, then the chevron of macOS's pull-down;
-  /// named by its label. The gear's: the icon, nothing, then the chevron, 63 wide; it opens on a
-  /// click.
+  /// Each menu's label, a text, an icon or a closure's, then the chevron of macOS's pull-down,
+  /// 24 points wider than the plain button the hidden indicator leaves; named by its label
+  /// either way. The gear's: the icon, nothing, then the chevron, 63 wide; it opens on a click.
   #[test]
-  fn every_menu_label_shows_the_indicator() {
+  fn every_menu_label_shows_the_indicator_unless_hidden() {
     let mut h = Harness::new(Labels::default(), Size::new(400.0, 200.0), 2.0);
     h.frame();
     let ids = ["text", "gear", "built"].map(Id::of);
@@ -570,6 +599,7 @@ mod tests {
     let shown = ids.map(|id| h.rect(id).unwrap());
     let img = h.render();
     assert!(shown.iter().all(|&r| chevron_ends(&img, r)), "{shown:?}");
+    assert!(chevron_ends(&img, h.rect(Id::of("after")).unwrap()), "outside the container too");
     assert_eq!(names(&h), ids.map(Some), "{}", h.a11y());
 
     // The gear's: its icon, the gap and the room, then the chevron.
@@ -577,6 +607,20 @@ mod tests {
     assert_eq!((g.h, g.w), (shown[0].h, 63.0));
     assert!((15..27).any(|x| band(&img, g, x as f32)), "the icon");
     assert!(!(28..42).any(|x| band(&img, g, x as f32)), "nothing between");
+
+    h.app_mut().hidden = true;
+    h.frame();
+    let hidden = ids.map(|id| h.rect(id).unwrap());
+    let img = h.render();
+    for i in [0, 2] {
+      let r = hidden[i];
+      assert!(!(1..12).any(|x| band(&img, r, r.w - x as f32)), "no chevron: {r:?}");
+      assert_eq!(shown[i].w - r.w, 24.0);
+    }
+
+    assert_eq!(hidden[1].w, hidden[1].h, "an icon alone, a square button");
+    assert_eq!(names(&h), ids.map(Some), "{}", h.a11y());
+    assert!(chevron_ends(&img, h.rect(Id::of("after")).unwrap()), "hidden in the container only");
 
     h.click_id(Id::of("gear"));
     h.frame();

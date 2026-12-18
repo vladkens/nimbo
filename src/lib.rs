@@ -251,7 +251,7 @@ pub use ui::{
   StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag, TextAlignment,
   TextField, TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme,
   ThinSplitStyle, ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement, TooltipHelpStyle,
-  Transition, TruncationMode, TypeSelect, Ui, UnitPoint, grow, pct, px, rigid,
+  Transition, TruncationMode, TypeSelect, Ui, UnitPoint, Visibility, grow, pct, px, rigid,
 };
 pub use window::{Config, TitleBar, WindowControl, WindowLevel, WindowState, WindowToolbarStyle};
 

@@ -680,6 +680,17 @@ pub enum ControlSize {
   Large,
 }
 
+/// Whether a part of a control shows, as SwiftUI's `Visibility`: a menu's indicator
+/// ([super::Ui::menu_indicator]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Visibility {
+  /// As the control and its place have it on macOS.
+  #[default]
+  Automatic,
+  Visible,
+  Hidden,
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

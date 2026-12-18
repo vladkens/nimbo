@@ -148,6 +148,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
   b("Containers", "Icon menu", "Menu { Button(…) } label: { Image(systemName: \"gearshape\") }", "ui.menu(Icon::GEAR, |ui| {\n  ui.menu_item(\"Copy\");\n})"),
+  b("Containers", "Menu indicator", "HStack { Menu(\"Actions\") { … }; Menu { … } label: { Image(systemName: \"ellipsis.circle\") } }.menuIndicator(.hidden)", "ui.menu_indicator(Visibility::Hidden).row(Style::new().gap(10.0), |ui| {\n  ui.menu(\"Actions\", …); ui.menu(Icon::MORE, …);\n})"),
   b("Containers", "Custom menu style", "struct Flat: MenuStyle { func makeBody(configuration: Configuration) -> some View { Menu(configuration) } } (SwiftUI's styles the button; the menu is the system's)", "impl MenuStyle for Flat { fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) { … } }\nui.menu_style(&Flat).menu(\"Actions\", |ui| { … })"),
   b("Containers", "Lazy column", "ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }", "ui.lazy_col(Style::new(), 1000, |i| i, row)"),
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),
@@ -363,14 +364,14 @@ mod pages {
 
   mod containers {
     //! The container blocks, built live: tabs, splits and a split style of the gallery's, pages
-    //! pushed on a navigation stack, toolbars, disclosure groups, a menu, a lazy column, scrolling
-    //! of the app's own and stack queries.
+    //! pushed on a navigation stack, toolbars, disclosure groups, menus with and without their
+    //! indicator, a lazy column, scrolling of the app's own and stack queries.
 
     use nimbo::{
       Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
       Float, FormRow, FormStyle, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar,
       ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs, TextStyle,
-      ToolbarItemPlacement, Ui, UnitPoint, Weight, WindowToolbarStyle, alpha, grow, px,
+      ToolbarItemPlacement, Ui, UnitPoint, Visibility, Weight, WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -610,6 +611,14 @@ mod pages {
             ui.menu(Icon::GEAR, |ui| {
               ui.menu_item("Copy");
               ui.menu_item("Paste");
+            });
+          }),
+
+          // The plain buttons, as an overflow menu among icon buttons has it.
+          "Menu indicator" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.menu_indicator(Visibility::Hidden).row(Style::new().gap(10.0), |ui| {
+              ui.menu("Actions", |ui| _ = ui.menu_item("Copy"));
+              ui.menu(Icon::MORE, |ui| _ = ui.menu_item("Copy"));
             });
           }),
           "Custom menu style" => Self::variants(ui, Shown::Alone, |ui| {

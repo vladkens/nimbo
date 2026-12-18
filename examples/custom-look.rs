@@ -32,8 +32,8 @@ use nimbo::{
   Icon, Id, LinePattern, List, ListConfiguration, ListLayout, ListStyle, MenuItemConfiguration,
   MenuStyle, Modifiers, Phase, PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob,
   Selection, Shadow, Shortcut, Split, SplitConfiguration, SplitStyle, Style, Tag,
-  TextFieldConfiguration, TextFieldStyle, TextStyle, Transition, Ui, UnitPoint, Weight, alpha,
-  grow, mix, px, rgb, t,
+  TextFieldConfiguration, TextFieldStyle, TextStyle, Transition, Ui, UnitPoint, Visibility, Weight,
+  alpha, grow, mix, px, rgb, t,
 };
 
 // MARK: The look
@@ -1497,7 +1497,9 @@ impl Rill {
       let commit = self.selected().map(|c| &self.repo().commits[c]);
       let (hash, subject) = commit.map(|c| (c.hash.clone(), c.subject.clone())).unzip();
       let mut copied = None;
-      ui.disabled(commit.is_none()).a11y_label("More").id(MORE_BUTTON).menu("⋯", |ui| {
+      // An overflow among icon buttons: no chevron.
+      let ui = ui.disabled(commit.is_none()).menu_indicator(Visibility::Hidden);
+      ui.a11y_label("More").id(MORE_BUTTON).menu("⋯", |ui| {
         if ui.id(COPY_HASH).menu_item("Copy Hash").clicked {
           copied = hash.map(|h| ("hash", h));
         }

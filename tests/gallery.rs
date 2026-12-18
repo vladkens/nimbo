@@ -1688,6 +1688,18 @@ fn the_drawn_context_menu_shows_its_icons() {
   assert!(light.into_iter().any(|p| p.iter().take(3).all(|&c| c > 220)), "a white icon");
 }
 
+/// The menu blocks' buttons have room for the indicator after their labels, as macOS's pull-down
+/// buttons; the menu indicator block's are the plain ones, a text's 24 narrower, an icon's a
+/// square; each named by its label.
+#[test]
+fn the_menu_indicator_block_leaves_the_plain_buttons() {
+  let button = |block: &str, name: &str| node(&gallery(page(block), true), Role::Button, name).1;
+  let (menu, plain) = (button("Menu", "Actions"), button("Menu indicator", "Actions"));
+  assert_eq!((menu.w - plain.w, menu.h), (24.0, plain.h));
+  let (gear, more) = (button("Icon menu", "Settings"), button("Menu indicator", "More"));
+  assert_eq!((gear.w, more.w), (63.0, more.h));
+}
+
 /// The window the gallery's tray icon opens fills its size with the theme's ground, its switch
 /// switches, and the block's card on the page shows the same, as the app keeps it.
 #[test]
