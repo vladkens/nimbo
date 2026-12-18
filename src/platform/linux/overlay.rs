@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Overlays on Linux ([crate::Config::overlay]): a window with an RGBA visual that GTK paints
-//! with the frame's alpha, an empty input shape (the mouse goes through it), no focus, kept above
-//! and on every workspace, out of the taskbar and pager.
+//! with the frame's alpha, an empty input shape (the mouse goes through it) unless it allows hit
+//! testing, no focus, kept above and on every workspace, out of the taskbar and pager.
 //!
 //! On X11 it is a popup (override-redirect: no window manager frame, focus or stacking), moved
 //! to its anchor in the work area of the monitor with the pointer at each show. Wayland lets no
@@ -103,9 +103,9 @@ pub fn kind() -> c_int {
   if wayland() && xwayland().is_none() { super::WINDOW_TOPLEVEL } else { POPUP }
 }
 
-/// Sets overlay `window` up before it shows, at `zoom` ([super::settings::zoom]): see the module
-/// docs.
-pub fn setup(window: P, anchor: Anchor, zoom: f32) {
+/// Sets overlay `window` up before it shows, at `zoom` ([super::settings::zoom]), taking the
+/// pointer if `hits`: see the module docs.
+pub fn setup(window: P, anchor: Anchor, zoom: f32, hits: bool) {
   let g = gdk();
   // SAFETY: GTK's calls on a window of ours not shown yet.
   unsafe {
@@ -119,9 +119,12 @@ pub fn setup(window: P, anchor: Anchor, zoom: f32) {
     }
 
     (g.gtk_widget_set_app_paintable)(window, TRUE);
-    let none = (g.cairo_region_create)();
-    (g.gtk_widget_input_shape_combine_region)(window, none);
-    (g.cairo_region_destroy)(none);
+    if !hits {
+      let none = (g.cairo_region_create)();
+      (g.gtk_widget_input_shape_combine_region)(window, none);
+      (g.cairo_region_destroy)(none);
+    }
+
     (g.gtk_window_set_decorated)(window, FALSE);
     (g.gtk_window_set_accept_focus)(window, FALSE);
     (g.gtk_window_set_focus_on_map)(window, FALSE);

@@ -759,10 +759,10 @@ impl Main {
     imp::quit();
   }
 
-  /// Whether an overlay ([crate::Config::overlay]) takes the keyboard focus while it shows, so
-  /// keys typed meanwhile go to it, not to the app before. Only on Linux under Wayland with
-  /// neither the layer shell nor XWayland (see the overlay's docs there): an app may show it
-  /// less, or not at all.
+  /// Whether an overlay ([crate::Config::overlay]) takes the keyboard focus as it shows or is
+  /// clicked ([crate::Config::allows_hit_testing]), so keys typed meanwhile go to it, not to the
+  /// app before. Only on Linux under Wayland with neither the layer shell nor XWayland (see the
+  /// overlay's docs there): an app may show it less, or not at all.
   pub fn overlay_takes_focus(&self) -> bool {
     imp::overlay_takes_focus()
   }

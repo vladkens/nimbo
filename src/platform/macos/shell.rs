@@ -285,7 +285,8 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   SHELL.take();
 }
 
-/// An overlay is a non-activating panel: showing it never takes the keys from the key window.
+/// An overlay is a non-activating panel: showing it, or a click on it, never takes the keys from
+/// the key window.
 pub fn overlay_takes_focus() -> bool {
   false
 }
@@ -553,7 +554,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   let size = NSSize::new(cfg.size.w as f64, cfg.size.h as f64);
   let frame = NSRect::new(NSPoint::new(0.0, 0.0), size);
   let window = match (cfg.overlay, cfg.tray) {
-    (Some(_), _) => overlay::panel(mtm, frame),
+    (Some(_), _) => overlay::panel(mtm, frame, cfg.hit_testing),
     (None, Some(icon)) => panel::panel(mtm, frame, icon),
     (None, None) => {
       let mut style =

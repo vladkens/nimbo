@@ -833,8 +833,18 @@ impl View {
       NSCursor::setHiddenUntilMouseMoves(true);
     }
 
+    // Another app active: only an overlay's shows ([super::overlay] lets it), as AppKit's windows
+    // show none, and again at each event, as that app may have set its own; a key tray window's
+    // as the app's.
+    let app = NSApplication::sharedApplication(MainThreadMarker::from(self));
+    let active = app.isActive() || self.window().is_some_and(|w| w.isKeyWindow());
+    if !active && self.ivars().overlay.get().is_none() {
+      return;
+    }
+
     let want = st.rt.mouse.map(|_| st.rt.cursor());
-    if let Some(c) = cursor_change(self.ivars().cursor.replace(want), want) {
+    let shown = self.ivars().cursor.replace(want).filter(|_| active);
+    if let Some(c) = cursor_change(shown, want) {
       ns_cursor(c).set();
     }
   }

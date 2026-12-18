@@ -25,7 +25,9 @@
 //!     as the window's own asks are, below; busy up the stack, tried again a moment later) and
 //!     `state(id) -> Option<WindowState>` (the runtime's `window_state`; `None` while busy);
 //!   - an overlay (`cfg.overlay`, [crate::Config::overlay]): no frame, transparent (the renderer's
-//!     `transparent`, the buffer's alpha composited), click-through, never key or active, above
+//!     `transparent`, the buffer's alpha composited), click-through unless `cfg.hit_testing`
+//!     ([crate::Config::allows_hit_testing]: its input then as a window's, a click activating
+//!     nothing, its cursor shown while another app is active), never key or active, above
 //!     full-screen apps on every Space or workspace, not in the Dock, taskbar or window cycling;
 //!     `front` places it at its [crate::Anchor] in the work area of the screen with the pointer
 //!     (where the OS lets an app place itself) and shows it without activating anything; a size the

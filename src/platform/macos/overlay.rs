@@ -1,9 +1,12 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Overlays on macOS ([crate::Config::overlay]): a borderless non-activating `NSPanel` at the
-//! status bar level that ignores the mouse, never becomes key or main, joins every Space and
-//! shows over full-screen apps, placed on the screen with the pointer and ordered in front
-//! without activating the app.
+//! status bar level that ignores the mouse unless it allows hit testing (clicks then act without
+//! activating the app, as the view takes the first mouse), never becomes key or main (a
+//! borderless window can't), joins every Space and shows over full-screen apps, placed on the
+//! screen with the pointer and ordered in front without activating the app.
+
+use std::sync::Once;
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -11,14 +14,16 @@ use objc2_app_kit::{
   NSBackingStoreType, NSColor, NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSWindow,
   NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
+use objc2_core_foundation::{CFBoolean, CFString};
 use objc2_foundation::{NSMouseInRect, NSPoint, NSRect};
 
+use super::link::{RTLD_LAZY, RTLD_LOCAL, dlopen, sym};
 use crate::scene::Size;
 use crate::shell::Anchor;
 
 /// The panel of an overlay with `frame` as its content rect, transparent where the view's layer
-/// is.
-pub fn panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSWindow> {
+/// is, taking the pointer if `hits`.
+pub fn panel(mtm: MainThreadMarker, frame: NSRect, hits: bool) -> Retained<NSWindow> {
   let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
   let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
     NSPanel::alloc(mtm),
@@ -28,7 +33,11 @@ pub fn panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSWindow> {
     false,
   );
   panel.setLevel(NSStatusWindowLevel);
-  panel.setIgnoresMouseEvents(true);
+  panel.setIgnoresMouseEvents(!hits);
+  if hits {
+    cursor_in_background();
+  }
+
   panel.setOpaque(false);
   panel.setBackgroundColor(Some(&NSColor::clearColor()));
   // The app draws its own shadow, inside the panel.
@@ -73,4 +82,32 @@ pub fn place(window: &NSWindow, anchor: Anchor, pointer: bool) {
   // AppKit's y goes up from the bottom of the screen.
   let top = area.origin.y + area.size.height - at.y as f64;
   window.setFrameOrigin(NSPoint::new(area.origin.x + at.x as f64, top - size.height));
+}
+
+/// Lets the app set the cursor while another app is active, as an overlay that takes the pointer
+/// needs for its pointing hand: the WindowServer connection's private `SetsCursorInBackground`
+/// property, its calls looked up at run time; nothing where they are gone.
+fn cursor_in_background() {
+  type Main = unsafe extern "C" fn() -> i32;
+  type Set = unsafe extern "C" fn(i32, i32, &CFString, &CFBoolean) -> i32;
+  static ONCE: Once = Once::new();
+  ONCE.call_once(|| {
+    let path = c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    // SAFETY: a NUL-terminated path; the handle stays open for the process; each function has the
+    // type the SkyLight framework's callers give it.
+    unsafe {
+      let lib = dlopen(path.as_ptr(), RTLD_LAZY | RTLD_LOCAL);
+      if lib.is_null() {
+        return;
+      }
+
+      let main = sym::<Main>(lib, c"CGSMainConnectionID");
+      let Some((main, set)) = main.zip(sym::<Set>(lib, c"CGSSetConnectionProperty")) else {
+        return;
+      };
+
+      let id = main();
+      set(id, id, &CFString::from_static_str("SetsCursorInBackground"), CFBoolean::new(true));
+    }
+  });
 }

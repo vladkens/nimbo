@@ -163,6 +163,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Menu bar extra", "MenuBarExtra(\"Gallery\", systemImage: \"square.grid.2x2\") { … }.menuBarExtraStyle(.window)", "tray.on_click(|main, _, icon| _ = main.open(&Config::new(\"Gallery\", 260.0, 136.0).tray_window(icon), Extra));"),
+  b("Presentation", "Overlay card", "NSPanel(contentRect: …, styleMask: [.borderless, .nonactivatingPanel], …), its level .statusBar, ignoresMouseEvents false (AppKit; SwiftUI's .allowsHitTesting is a view's)", "let cfg = Config::new(\"Card\", 372.0, 130.0).overlay(Anchor::Top(8.0));\nmain.open(&cfg.allows_hit_testing(true), Card)"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
@@ -1982,7 +1983,8 @@ mod pages {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
     //! a request for the user's attention, the count on the app's icon, the gallery's window
     //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips, a
-    //! help style of the gallery's own, and the window the gallery's tray icon opens under it.
+    //! help style of the gallery's own, the window the gallery's tray icon opens under it, and a
+    //! card over every app that takes clicks.
 
     use std::cell::Cell;
     use std::time::Duration;
@@ -1990,11 +1992,11 @@ mod pages {
     use nimbo::open::Opened;
     use nimbo::tray::{Tray, TrayIcon};
     use nimbo::{
-      Alert, AlertAnswer, Answer, App, Bitmap, ButtonRole, CheckboxToggleStyle, ColorScheme,
-      CommandGroupPlacement, Commands, Config, ContentMode, Dialog, FileDialog, Font,
-      HelpConfiguration, HelpStyle, Icon, Item, Main, Menu, Point, SegmentedPickerStyle, Shortcut,
-      Style, Tag, TextStyle, Transfer, TruncationMode, Ui, UserAttentionType, Weight, WindowId,
-      grow, px,
+      Alert, AlertAnswer, Align, Anchor, Answer, App, Bitmap, BorderedProminentButtonStyle,
+      ButtonRole, CheckboxToggleStyle, ColorScheme, CommandGroupPlacement, Commands, Config,
+      ContentMode, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu,
+      Point, SegmentedPickerStyle, Shadow, Shortcut, Style, Tag, TextStyle, Transfer,
+      TruncationMode, Ui, UserAttentionType, Weight, WindowId, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -2076,10 +2078,22 @@ mod pages {
     /// A grid of four squares, the gallery's tray icon.
     const GRID: &str = "M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z";
 
+    /// The overlay card's size ([Card]) and the margin around it for its shadow.
+    const CARD: (f32, f32) = (340.0, 98.0);
+    const CARD_MARGIN: f32 = 16.0;
+    /// The overlay the card shows in, at the top of the screen with the pointer, taking clicks.
+    pub const CARD_CONFIG: Config =
+      Config::new("Card", CARD.0 + 2.0 * CARD_MARGIN, CARD.1 + 2.0 * CARD_MARGIN)
+        .overlay(Anchor::Top(8.0))
+        .allows_hit_testing(true);
+
     thread_local! {
       /// The tray window's switch and slider: the app's, as the window comes and goes.
       static SETTINGS: Cell<(bool, f32)> = const { Cell::new((true, 60.0)) };
       static TRAY: Cell<Option<Tray<Quit>>> = const { Cell::new(None) };
+      /// The overlay card's clicks, and its window while open.
+      static CLICKS: Cell<u32> = const { Cell::new(0) };
+      static CARD_WINDOW: Cell<Option<WindowId>> = const { Cell::new(None) };
     }
 
     /// The tray menu's one item.
@@ -2109,6 +2123,57 @@ mod pages {
         ui.text("Right-click the icon for its menu", t.muted());
       });
       SETTINGS.set((focus, level));
+    }
+
+    /// A card over every app that takes clicks ([Config::allows_hit_testing]), as a
+    /// notification's: its buttons act and show their hover while the app the person types in
+    /// keeps the keys.
+    pub struct Card;
+
+    impl App for Card {
+      fn view(&mut self, ui: &mut Ui) {
+        let t = ui.theme();
+        let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
+        let s = s.shadow(Shadow::new(2.0, 12.0, t.shadow()));
+        ui.col(Style::new().grow().pad(CARD_MARGIN), |ui| {
+          ui.col(s, |ui| {
+            if card(ui) {
+              ui.window().close();
+            }
+          })
+        });
+      }
+    }
+
+    /// The overlay card's content, also the block's picture: a title, the clicks so far and two
+    /// buttons; whether Close was clicked.
+    fn card(ui: &mut Ui) -> bool {
+      let t = ui.theme();
+      let mut close = false;
+      let s = Style::new().w(px(CARD.0)).h(px(CARD.1)).pad(14.0).gap(12.0);
+      ui.col(s, |ui| {
+        let n = CLICKS.get();
+        ui.col(Style::new().gap(2.0), |ui| {
+          ui.text("Over every app", t.label().font(t.font().weight(Weight::Semibold)));
+          ui.text(format_args!("Clicks: {n}; the keys stay where you type"), t.muted());
+        });
+        ui.row(Style::new().w(grow()).gap(8.0).align(Align::End, Align::Center), |ui| {
+          close = ui.button("Close").clicked;
+          if ui.button_style(&BorderedProminentButtonStyle).button("Click").clicked {
+            CLICKS.set(n + 1);
+          }
+        });
+      });
+      close
+    }
+
+    /// Shows the overlay card, opened the first time and again after it closed.
+    fn show_card(main: &mut Main) {
+      if let Some(w) = CARD_WINDOW.get().and_then(|id| main.window::<Card>(id)) {
+        return w.front();
+      }
+
+      CARD_WINDOW.set(Some(main.open(&CARD_CONFIG, Card).id()));
     }
 
     /// The gallery's icon in the menu bar or the tray, with a window under it on a click and
@@ -2541,6 +2606,29 @@ mod pages {
             let card = Style::new().radius(10.0).bg(t.bg()).border(1.0, t.line());
             ui.col(card, extra);
           }),
+          // The card Show opens over every app ([Card]), drawn on the page too, where Close closes
+          // the one open.
+          "Overlay card" => Self::variants(ui, Shown::Alone, |ui| {
+            // Show runs `main.open(&cfg.allows_hit_testing(true), Card)` on the main thread, `cfg`
+            // an overlay at the top: `Config::new("Card", …).overlay(Anchor::Top(8.0))`.
+            let t = ui.theme();
+            ui.col(Style::new().gap(12.0), |ui| {
+              if ui.button("Show over every app").clicked {
+                self.on_main(show_card);
+              }
+
+              let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
+              let mut close = false;
+              ui.col(s, |ui| close = card(ui));
+              if close {
+                self.on_main(|main| {
+                  if let Some(w) = CARD_WINDOW.get().and_then(|id| main.window::<Card>(id)) {
+                    w.close();
+                  }
+                });
+              }
+            });
+          }),
           "Tooltip" => Self::variants(ui, Shown::Plain, |ui| {
             ui.help("Saves it").button("Save");
           }),
@@ -2748,7 +2836,7 @@ mod pages {
   use nimbo::{Align, ControlSize, Style, Ui, grow, px};
 
   pub use self::modifiers::{LOG, WATCHED, Watched};
-  pub use self::presentation::{Close, EXTRA, Extra, Track, tray};
+  pub use self::presentation::{CARD_CONFIG, Card, Close, EXTRA, Extra, Track, tray};
   use super::{ALERT, Block, DIALOG, Gallery, SIZES};
 
   /// The variants a block shows: itself alone (layout and text, which nothing disables); as it is
@@ -3026,7 +3114,7 @@ use nimbo::{
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
 pub use self::canvas::{PACE_SIZE, PAD, Pace, Pad};
-pub use self::pages::{Close, EXTRA, Extra, LOG, Track, WATCHED, Watched, tray};
+pub use self::pages::{CARD_CONFIG, Card, Close, EXTRA, Extra, LOG, Track, WATCHED, Watched, tray};
 
 /// The Canvas page's index, after the table's blocks: out of the table and `docs/api.md`.
 pub const CANVAS: usize = BLOCKS.len();
