@@ -287,7 +287,7 @@ impl Tree {
     self.a11y.clear();
     self.index.clear();
 
-    let root = Style::new().size(Dim::Px(size.w), Dim::Px(size.h));
+    let root = Style::new().w(Dim::Px(size.w)).h(Dim::Px(size.h));
     self.nodes.push(Node::new(Id::ROOT, Kind::Box, root, Flow::Column, None, 0, 1));
   }
 
@@ -1063,9 +1063,9 @@ pub(crate) mod tests {
 
   #[test]
   fn grid_cells_spans_and_rows() {
-    let key = Style::new().size(grow(), grow()).min_h(20.0);
+    let key = Style::new().w(grow()).h(grow()).min_h(20.0);
     let t = run(400.0, 300.0, 1.0, |ui| {
-      let s = Style::new().size(px(330.0), px(150.0)).gap(10.0).center();
+      let s = Style::new().w(px(330.0)).h(px(150.0)).gap(10.0).center();
       ui.id("grid").grid(4, s, |ui| {
         for k in 0..4 {
           el(ui, &format!("k{k}"), key);
@@ -1075,7 +1075,7 @@ pub(crate) mod tests {
         el(ui, "k5", key);
 
         // Fixed: centred in its cell.
-        el(ui, "small", Style::new().size(px(20.0), px(10.0)));
+        el(ui, "small", Style::new().w(px(20.0)).h(px(10.0)));
 
         // No room left on the row: the next one.
         ui.id("next").span(3).el(key.min_h(0.0));
@@ -1083,9 +1083,9 @@ pub(crate) mod tests {
 
       // A fit grid: columns as wide as the widest cell, rows as high as their highest.
       ui.id("fit").grid(2, Style::new().gap(4.0), |ui| {
-        el(ui, "a", Style::new().size(px(30.0), px(10.0)));
-        el(ui, "b", Style::new().size(px(10.0), px(15.0)));
-        ui.id("c").span(2).el(Style::new().size(px(80.0), px(5.0)));
+        el(ui, "a", Style::new().w(px(30.0)).h(px(10.0)));
+        el(ui, "b", Style::new().w(px(10.0)).h(px(15.0)));
+        ui.id("c").span(2).el(Style::new().w(px(80.0)).h(px(5.0)));
       });
     });
 
@@ -1110,8 +1110,8 @@ pub(crate) mod tests {
   fn fit_wraps_children_padding_and_gap() {
     let t = run(400.0, 300.0, 1.0, |ui| {
       ui.id("row").row(Style::new().pad(10.0).gap(5.0), |ui| {
-        el(ui, "a", Style::new().size(px(20.0), px(10.0)));
-        el(ui, "b", Style::new().size(px(30.0), px(40.0)));
+        el(ui, "a", Style::new().w(px(20.0)).h(px(10.0)));
+        el(ui, "b", Style::new().w(px(30.0)).h(px(40.0)));
       });
     });
     assert_eq!(rect(&t, "row"), (0.0, 0.0, 75.0, 60.0));
@@ -1123,10 +1123,10 @@ pub(crate) mod tests {
   #[test]
   fn grow_shares_by_weight() {
     let t = run(400.0, 300.0, 1.0, |ui| {
-      ui.row(Style::new().size(px(300.0), px(50.0)), |ui| {
+      ui.row(Style::new().w(px(300.0)).h(px(50.0)), |ui| {
         el(ui, "a", Style::new().w(grow()));
-        el(ui, "b", Style::new().size(Dim::Grow(2.0), grow()));
-        el(ui, "c", Style::new().size(px(60.0), px(10.0)));
+        el(ui, "b", Style::new().w(Dim::Grow(2.0)).h(grow()));
+        el(ui, "c", Style::new().w(px(60.0)).h(px(10.0)));
       });
     });
     assert_eq!(rect(&t, "a"), (0.0, 0.0, 80.0, 0.0));
@@ -1138,9 +1138,9 @@ pub(crate) mod tests {
   fn percent_of_inner_size_less_gaps() {
     let t = run(400.0, 300.0, 1.0, |ui| {
       ui.row(Style::new().w(px(240.0)).pad_xy(10.0, 0.0).gap(10.0), |ui| {
-        el(ui, "a", Style::new().size(pct(50.0), pct(100.0)));
+        el(ui, "a", Style::new().w(pct(50.0)).h(pct(100.0)));
         el(ui, "b", Style::new().w(pct(25.0)));
-        el(ui, "c", Style::new().size(px(10.0), px(20.0)));
+        el(ui, "c", Style::new().w(px(10.0)).h(px(20.0)));
       });
     });
     // 240 - 20 padding - 20 gaps = 200; across, 100% of the row's fit height.
@@ -1188,8 +1188,8 @@ pub(crate) mod tests {
   #[test]
   fn alignment() {
     let t = run(400.0, 300.0, 1.0, |ui| {
-      let boxed = Style::new().size(px(200.0), px(100.0));
-      let child = Style::new().size(px(50.0), px(20.0));
+      let boxed = Style::new().w(px(200.0)).h(px(100.0));
+      let child = Style::new().w(px(50.0)).h(px(20.0));
       ui.row(boxed.center(), |ui| el(ui, "a", child));
       ui.row(boxed.align(Align::End, Align::End).pad(10.0), |ui| el(ui, "b", child));
       ui.col(boxed.align(Align::End, Align::Center).gap(10.0), |ui| {
@@ -1207,17 +1207,17 @@ pub(crate) mod tests {
   #[test]
   fn nested_rows_and_columns() {
     let t = run(400.0, 300.0, 1.0, |ui| {
-      ui.id("app").col(Style::new().size(grow(), grow()), |ui| {
-        ui.id("bar").row(Style::new().size(grow(), px(40.0)).pad(5.0), |ui| {
-          el(ui, "l", Style::new().size(px(30.0), grow()));
+      ui.id("app").col(Style::new().w(grow()).h(grow()), |ui| {
+        ui.id("bar").row(Style::new().w(grow()).h(px(40.0)).pad(5.0), |ui| {
+          el(ui, "l", Style::new().w(px(30.0)).h(grow()));
           ui.spacer();
-          el(ui, "r", Style::new().size(px(30.0), grow()));
+          el(ui, "r", Style::new().w(px(30.0)).h(grow()));
         });
-        ui.id("body").row(Style::new().size(grow(), grow()), |ui| {
-          el(ui, "side", Style::new().size(px(100.0), grow()));
-          ui.id("main").col(Style::new().size(grow(), grow()).pad(10.0).gap(10.0), |ui| {
-            el(ui, "m1", Style::new().size(grow(), px(50.0)));
-            el(ui, "m2", Style::new().size(grow(), grow()));
+        ui.id("body").row(Style::new().w(grow()).h(grow()), |ui| {
+          el(ui, "side", Style::new().w(px(100.0)).h(grow()));
+          ui.id("main").col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0), |ui| {
+            el(ui, "m1", Style::new().w(grow()).h(px(50.0)));
+            el(ui, "m2", Style::new().w(grow()).h(grow()));
           });
         });
       });
@@ -1729,7 +1729,7 @@ pub(crate) mod tests {
   fn images_fit_their_natural_size() {
     let t = run(400.0, 300.0, 1.0, |ui| {
       ui.id("a").image(ImageId(0), Style::new());
-      ui.id("b").image(ImageId(0), Style::new().size(px(64.0), px(64.0)));
+      ui.id("b").image(ImageId(0), Style::new().w(px(64.0)).h(px(64.0)));
     });
     assert_eq!(rect(&t, "a"), (0.0, 0.0, 32.0, 16.0));
     assert_eq!(rect(&t, "b"), (0.0, 16.0, 64.0, 64.0));
@@ -1739,8 +1739,8 @@ pub(crate) mod tests {
   fn overlays() {
     let t = run(400.0, 300.0, 1.0, |ui| {
       ui.row(Style::new().pad(10.0).gap(10.0), |ui| {
-        el(ui, "x", Style::new().size(px(10.0), px(10.0)));
-        ui.id("p").row(Style::new().size(px(100.0), px(20.0)), |ui| {
+        el(ui, "x", Style::new().w(px(10.0)).h(px(10.0)));
+        ui.id("p").row(Style::new().w(px(100.0)).h(px(20.0)), |ui| {
           // Under the parent, centred, 4 points below; not part of its fit size.
           let tip =
             Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::TOP).offset(0.0, 4.0).z(1);
@@ -1748,11 +1748,11 @@ pub(crate) mod tests {
             ui.text("tip", T);
 
             // An overlay of its own paints over it, though its z is lower.
-            ui.id("inner").float(Float::parent()).el(Style::new().size(px(4.0), px(4.0)));
+            ui.id("inner").float(Float::parent()).el(Style::new().w(px(4.0)).h(px(4.0)));
           });
 
           // Covers the parent.
-          ui.id("cover").float(Float::parent()).el(Style::new().size(grow(), grow()));
+          ui.id("cover").float(Float::parent()).el(Style::new().w(grow()).h(grow()));
         });
 
         // At the window's bottom-right corner, sized by percent of the window.
@@ -1760,7 +1760,7 @@ pub(crate) mod tests {
           .attach(UnitPoint::BOTTOM_TRAILING)
           .anchor(UnitPoint::BOTTOM_TRAILING)
           .z(-1);
-        ui.id("win").float(corner).el(Style::new().size(pct(10.0), px(500.0)).max_h(30.0));
+        ui.id("win").float(corner).el(Style::new().w(pct(10.0)).h(px(500.0)).max_h(30.0));
       });
     });
     assert_eq!(rect(&t, "p"), (30.0, 10.0, 100.0, 20.0));
@@ -1807,7 +1807,7 @@ pub(crate) mod tests {
   fn last_frame_rects() {
     let size = Size::new(100.0, 100.0);
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
-    ui.id("a").el(Style::new().size(px(10.0), px(10.0)));
+    ui.id("a").el(Style::new().w(px(10.0)).h(px(10.0)));
     ui.layout(&mut Fake, 1.0);
     let st = ui.finish();
     let ui = Ui::new(st, size, None, Duration::ZERO);
@@ -1820,7 +1820,7 @@ pub(crate) mod tests {
     let t = run(400.0, 300.0, 2.0, |ui| {
       ui.row(Style::new().w(px(100.0)), |ui| {
         for name in ["a", "b", "c"] {
-          el(ui, name, Style::new().size(grow(), px(1.0)));
+          el(ui, name, Style::new().w(grow()).h(px(1.0)));
         }
       });
     });
@@ -1835,9 +1835,9 @@ pub(crate) mod tests {
   fn a_float_beside_its_parent() {
     let t = run(200.0, 100.0, 1.0, |ui| {
       ui.col(Style::new().pad(50.0), |ui| {
-        ui.id("p").row(Style::new().size(px(40.0), px(20.0)), |ui| {
+        ui.id("p").row(Style::new().w(px(40.0)).h(px(20.0)), |ui| {
           let beside = Float::parent().attach(UnitPoint::LEADING).anchor(UnitPoint::TRAILING);
-          ui.id("f").float(beside).el(Style::new().size(px(10.0), px(10.0)));
+          ui.id("f").float(beside).el(Style::new().w(px(10.0)).h(px(10.0)));
         });
       });
     });

@@ -192,7 +192,7 @@ impl DisclosureGroupStyle for PlainDisclosureGroupStyle {
     let turn = if c.is_expanded() { FRAC_PI_2 } else { 0.0 };
     // Rigid, as every control: the text beside it wraps, the label never does.
     ui.row(Style::new().w(Dim::Rigid).gap(5.0).align(Align::Start, Align::Center), |ui| {
-      ui.canvas(Style::new().size(px(d), px(d)), move |f, r| {
+      ui.canvas(Style::new().w(px(d)).h(px(d)), move |f, r| {
         let (cx, cy, (sin, cos)) = (r.x + r.w / 2.0, r.y + r.h / 2.0, turn.sin_cos());
         let at = |x: f32, y: f32| Point::new(cx + x * cos - y * sin, cy + x * sin + y * cos);
         let k = r.w / 10.0;
@@ -254,7 +254,7 @@ mod tests {
         _ => SHUT,
       };
 
-      ui.canvas(Style::new().size(px(40.0), px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
+      ui.canvas(Style::new().w(px(40.0)).h(px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
       c.content(ui);
       c.content(ui);
     }
@@ -279,7 +279,7 @@ mod tests {
       let built = &mut self.built;
       let r = group.show(ui.id("g"), |ui| {
         *built += 1;
-        ui.id("main").el(Style::new().size(px(60.0), px(20.0)));
+        ui.id("main").el(Style::new().w(px(60.0)).h(px(20.0)));
       });
       self.toggles += r.response.changed as usize;
     }
@@ -339,7 +339,7 @@ mod tests {
   impl App for Themed {
     fn view(&mut self, ui: &mut Ui) {
       DisclosureGroup::new("Remotes").expanded(&mut self.0).show(ui.id("g"), |ui| {
-        ui.id("main").el(Style::new().size(px(60.0), px(20.0)));
+        ui.id("main").el(Style::new().w(px(60.0)).h(px(20.0)));
       });
     }
   }

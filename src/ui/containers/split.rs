@@ -31,11 +31,11 @@ impl SplitStyle for ThinSplitStyle {
     let t = ui.theme();
     let line = ui.dim(t.line, !c.is_enabled());
     let grip = match c.axis() {
-      Axis::Horizontal => Style::new().size(px(7.0), grow()),
-      Axis::Vertical => Style::new().size(grow(), px(7.0)),
+      Axis::Horizontal => Style::new().w(px(7.0)).h(grow()),
+      Axis::Vertical => Style::new().h(px(7.0)).w(grow()),
     };
 
-    ui.row(Style::new().size(grow(), grow()).bg(line), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(line), |ui| {
       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
       c.grip(ui).float(at).el(grip);
     });
@@ -124,13 +124,13 @@ impl<'s> Split<'s> {
     let (first, second, place) = match ax {
       0 => (
         Style::new().w(p).min_w(min[0]).h(grow()),
-        Style::new().size(grow(), grow()).min_w(min[1]),
-        Style::new().size(px(1.0), grow()),
+        Style::new().w(grow()).h(grow()).min_w(min[1]),
+        Style::new().w(px(1.0)).h(grow()),
       ),
       _ => (
         Style::new().h(p).min_h(min[0]).w(grow()),
-        Style::new().size(grow(), grow()).min_h(min[1]),
-        Style::new().size(grow(), px(1.0)),
+        Style::new().w(grow()).h(grow()).min_h(min[1]),
+        Style::new().h(px(1.0)).w(grow()),
       ),
     };
 
@@ -151,7 +151,7 @@ impl<'s> Split<'s> {
       ui.row(place, |ui| style.make_body(ui, config));
       column(ui, 1, second);
     };
-    let (ui, fill) = (ui.with_id(id), Style::new().size(grow(), grow()).clip());
+    let (ui, fill) = (ui.with_id(id), Style::new().w(grow()).h(grow()).clip());
     let mut resp = if ax == 0 { ui.row(fill, panes) } else { ui.col(fill, panes) }.response;
     resp.changed = b.handle.changed;
     resp
@@ -185,9 +185,9 @@ mod tests {
       };
 
       // Wider than its place: the panes keep theirs.
-      ui.row(Style::new().size(px(5.0), grow()).bg(fill), |ui| {
+      ui.row(Style::new().w(px(5.0)).h(grow()).bg(fill), |ui| {
         let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
-        c.grip(ui).float(at).el(Style::new().size(px(21.0), grow()));
+        c.grip(ui).float(at).el(Style::new().w(px(21.0)).h(grow()));
       });
     }
   }
@@ -198,8 +198,8 @@ mod tests {
 
   impl App for Styled {
     fn view(&mut self, ui: &mut Ui) {
-      let white = |ui: &mut Ui, _| _ = ui.el(Style::new().size(grow(), grow()).bg([1.0; 4]));
-      let s = Style::new().size(grow(), px(100.0));
+      let white = |ui: &mut Ui, _| _ = ui.el(Style::new().w(grow()).h(grow()).bg([1.0; 4]));
+      let s = Style::new().w(grow()).h(px(100.0));
       let ui = ui.disabled(self.2);
       let ui = if self.1 { ui.split_style(&Bar) } else { ui };
       ui.col(s, |ui| Split::new(Axis::Horizontal).ratio(&mut self.0).show(ui.id("a"), white));
@@ -276,7 +276,7 @@ mod tests {
   impl App for Narrow {
     fn view(&mut self, ui: &mut Ui) {
       Split::new(Axis::Horizontal).min(100.0, 100.0).show(ui.id("split"), |ui, _| {
-        ui.el(Style::new().size(grow(), grow()));
+        ui.el(Style::new().w(grow()).h(grow()));
       });
     }
   }
@@ -301,7 +301,7 @@ mod tests {
       Split::new(Axis::Horizontal).ratio(&mut self.0).min(200.0, 100.0).show(
         ui.id("split"),
         |ui, _| {
-          ui.el(Style::new().size(grow(), grow()));
+          ui.el(Style::new().w(grow()).h(grow()));
         },
       );
     }
@@ -342,7 +342,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let split =
         Split::navigation().ratio(&mut self.0).min(100.0, 150.0).max(200.0, f32::INFINITY);
-      split.show(ui.id("split"), |ui, _| _ = ui.el(Style::new().size(grow(), grow())));
+      split.show(ui.id("split"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -380,11 +380,11 @@ mod tests {
 
   impl App for Boxed {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().size(px(self.0), px(200.0)), |ui| {
+      ui.col(Style::new().w(px(self.0)).h(px(200.0)), |ui| {
         Split::new(Axis::Horizontal).initial(0.1).min(200.0, 100.0).show(
           ui.id("split"),
           |ui, _| {
-            ui.el(Style::new().size(grow(), grow()));
+            ui.el(Style::new().w(grow()).h(grow()));
           },
         );
       });

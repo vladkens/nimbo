@@ -12,7 +12,7 @@
 //!   fn make_body(&self, ui: &mut Ui, mut c: ToggleConfiguration) {
 //!     let fill = if c.is_on() { ON } else { OFF };
 //!     ui.row(Style::new().gap(6.0).center(), |ui| {
-//!       ui.el(Style::new().size(px(10.0), px(10.0)).radius(5.0).bg(fill));
+//!       ui.el(Style::new().w(px(10.0)).h(px(10.0)).radius(5.0).bg(fill));
 //!       c.label(ui, TEXT);
 //!     });
 //!   }
@@ -108,7 +108,7 @@ impl ToggleStyle for PlainToggleStyle {
   fn make_body(&self, ui: &mut Ui<'_>, mut c: ToggleConfiguration<'_>) {
     let s = plain_label(ui, c.is_enabled(), c.is_pressed());
     let d = (s.font.size * 0.9).round();
-    let mark = Style::new().size(px(d), px(d)).radius(2.0).border(1.0, s.color);
+    let mark = Style::new().w(px(d)).h(px(d)).radius(2.0).border(1.0, s.color);
     let mark = if c.is_on() { mark.bg(s.color) } else { mark };
     // Rigid, as every control: the text beside it wraps, the label never does.
     ui.row(Style::new().w(Dim::Rigid).gap(5.0).center(), |ui| {
@@ -181,7 +181,7 @@ mod tests {
         _ => OFF,
       };
 
-      ui.canvas(Style::new().size(px(40.0), px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
+      ui.canvas(Style::new().w(px(40.0)).h(px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
     }
   }
 

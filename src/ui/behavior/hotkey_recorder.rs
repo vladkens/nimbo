@@ -134,7 +134,7 @@ mod tests {
   impl App for Chords {
     fn view(&mut self, ui: &mut Ui) {
       let b = ui.hotkey_recorder_behavior(Id::of("rec"), &mut self.0, false, false);
-      ui.control(&b).el(Style::new().size(px(160.0), px(22.0)));
+      ui.control(&b).el(Style::new().w(px(160.0)).h(px(22.0)));
     }
   }
 

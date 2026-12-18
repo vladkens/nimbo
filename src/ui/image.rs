@@ -45,7 +45,7 @@ impl Ui<'_> {
   /// An image, stretched to the box `style` gives it; a fit size is its pixel size over the
   /// backing scale. From an [ImageId], a [Png] the app ships (`Png::new(include_bytes!
   /// ("logo.png")).side(128)` for a logo 64 points wide) or a photo the OS decoded at the size it
-  /// shows (`ui.image(&self.photo, Style::new().size(px(300.0), px(200.0)))` of a
+  /// shows (`ui.image(&self.photo, Style::new().w(px(300.0)).h(px(200.0)))` of a
   /// `Bitmap::decode(&file, 600)?`).
   pub fn image<'b>(&mut self, image: impl Into<ImageSource<'b>>, style: Style) -> Response {
     let id = match image.into() {
@@ -136,7 +136,7 @@ mod tests {
 
   /// The pixels at the left, middle and right of the square's middle row, and at its top.
   fn shown(mode: Option<ContentMode>) -> [[u8; 4]; 4] {
-    let square = Style::new().size(px(20.0), px(20.0));
+    let square = Style::new().w(px(20.0)).h(px(20.0));
     let mut h = Harness::new(Wide(mode, square), Size::new(20.0, 20.0), 1.0);
     let img = h.render();
     [img.pixel(1.0, 10.0), img.pixel(10.0, 10.0), img.pixel(19.0, 10.0), img.pixel(10.0, 2.0)]
@@ -170,7 +170,7 @@ mod tests {
     assert_eq!(laid_out(fit, Style::new().h(px(10.0))), (40.0, 10.0));
     assert_eq!(laid_out(Some(ContentMode::Fill), Style::new().w(px(20.0))), (20.0, 5.0));
     assert_eq!(laid_out(fit, Style::new()), (8.0, 2.0));
-    assert_eq!(laid_out(fit, Style::new().size(px(20.0), px(20.0))), (20.0, 20.0));
+    assert_eq!(laid_out(fit, Style::new().w(px(20.0)).h(px(20.0))), (20.0, 20.0));
     assert_eq!(laid_out(None, Style::new().w(px(40.0))), (40.0, 2.0));
   }
 

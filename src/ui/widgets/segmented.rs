@@ -94,7 +94,7 @@ pub(crate) fn segments(
 
     if flat && i + 1 < n {
       let shown = !on && sel != Some(i + 1);
-      let line = Style::new().size(px(1.0), px(14.0)).bg(if shown { divider } else { [0.0; 4] });
+      let line = Style::new().w(px(1.0)).h(px(14.0)).bg(if shown { divider } else { [0.0; 4] });
       ui.col(Style::new().h(grow()).align(Align::Start, Align::Center), |ui| ui.el(line));
     }
   }

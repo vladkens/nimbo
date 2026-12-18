@@ -148,8 +148,8 @@ mod tests {
     }
 
     let mut shown = 0;
-    ui.col(Style::new().size(px(200.0), px(100.0)), |ui| {
-      let r = ui.list(id, n, 10.0, |ui, _| _ = ui.el(Style::new().size(px(5.0), px(4.0))));
+    ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
+      let r = ui.list(id, n, 10.0, |ui, _| _ = ui.el(Style::new().w(px(5.0)).h(px(4.0))));
       shown = r.shown.len();
     });
     ui.layout(&mut Fake, 1.0);
@@ -173,11 +173,11 @@ mod tests {
         ui.reveal_row(Id::of("list"), 500, None);
       }
 
-      ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
         let list = List::new(1000, 20.0)
           .multi()
           .selection(&mut self.sel)
-          .style(Style::new().size(grow(), grow()));
+          .style(Style::new().w(grow()).h(grow()));
         list.show(ui.disabled(self.off).id("list"), |ui, _| ui.label("row"));
       });
       if ui.id("b").button("B").clicked {
@@ -250,7 +250,7 @@ mod tests {
   impl crate::App for Days {
     fn view(&mut self, ui: &mut Ui) {
       let head = |ui: &mut Ui, _: usize| ui.label("head");
-      ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
         let list = List::new(30, 20.0).sections(&[0, 10, 20], 30.0, &head);
         let r = list.multi().selection(&mut self.sel).show(ui.id("list"), |ui, _| ui.label("row"));
         self.deletes += r.delete as usize;
@@ -306,9 +306,9 @@ mod tests {
 
   impl crate::App for Modes {
     fn view(&mut self, ui: &mut Ui) {
-      ui.row(Style::new().size(px(300.0), px(100.0)), |ui| {
+      ui.row(Style::new().w(px(300.0)).h(px(100.0)), |ui| {
         for name in ["held", "own"] {
-          let list = List::new(5, 20.0).style(Style::new().size(px(100.0), px(100.0)));
+          let list = List::new(5, 20.0).style(Style::new().w(px(100.0)).h(px(100.0)));
           let list = if self.0 { list.multi() } else { list };
           let list = if name == "held" { list.selection(&mut self.1) } else { list };
           list.show(ui.id(name), |ui, _| ui.label("row"));
@@ -346,7 +346,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let head = |ui: &mut Ui, _: usize| ui.label("head");
       let starts: Vec<usize> = (0..30).step_by(3).collect();
-      ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
         let list = List::new(30, 20.0).sections(&starts, 30.0, &head).selection(&mut self.sel);
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
@@ -430,9 +430,9 @@ mod tests {
     struct Margined(Selection);
     impl crate::App for Margined {
       fn view(&mut self, ui: &mut Ui) {
-        ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
           let list =
-            List::new(30, 20.0).selection(&mut self.0).style(Style::new().size(grow(), grow()));
+            List::new(30, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
           let m = ContentMarginPlacement::ScrollContent;
           list.show(ui.content_margins([28.0, 0.0, 12.0, 0.0], m).id("list"), |ui, _| {
             ui.label("row");
@@ -466,9 +466,9 @@ mod tests {
     impl crate::App for Low {
       fn view(&mut self, ui: &mut Ui) {
         let head = |ui: &mut Ui, _: usize| ui.label("head");
-        ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
           let list = List::new(4, 20.0).sections(&[0, 2], 20.0, &head).selection(&mut self.0);
-          let list = list.style(Style::new().size(grow(), grow()));
+          let list = list.style(Style::new().w(grow()).h(grow()));
           list.show(ui.default_scroll_anchor(UnitPoint::BOTTOM).id("list"), |ui, _| {
             ui.label("row");
           });
@@ -636,7 +636,7 @@ mod tests {
       let list = List::new(10, 20.0)
         .multi()
         .selection(&mut self.sel)
-        .style(Style::new().size(grow(), grow()));
+        .style(Style::new().w(grow()).h(grow()));
       let mut clicks = 0;
       let r = list.show(ui.id("list"), |ui, row| {
         ui.id(("t", row.index)).label("Tip");
@@ -717,7 +717,7 @@ mod tests {
       let list = List::new(6, 20.0).multi().clicked_row().selection(&mut self.sel);
       let mut outlined = Vec::new();
       let ui2 = ui.list_style(&InsetListStyle).id("list");
-      let r = list.style(Style::new().size(grow(), grow())).show(ui2, |ui, row| {
+      let r = list.style(Style::new().w(grow()).h(grow())).show(ui2, |ui, row| {
         if row.clicked {
           outlined.push(row.index);
         }
@@ -822,12 +822,12 @@ mod tests {
         clicks.set(clicks.get() + ui.id(("b", g)).button("B").clicked as usize);
         ui.disabled(true).id(("off", g)).button("Off");
       };
-      ui.col(Style::new().size(px(200.0), px(if self.tall { 300.0 } else { 100.0 })), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(if self.tall { 300.0 } else { 100.0 })), |ui| {
         let list = List::new(6, 20.0).sections(&[0, 3], 30.0, &head).multi();
-        let list = list.selection(&mut self.sel).style(Style::new().size(grow(), grow()));
+        let list = list.selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
-      ui.id("after").el(Style::new().size(px(200.0), px(50.0)));
+      ui.id("after").el(Style::new().w(px(200.0)).h(px(50.0)));
       self.clicks += clicks.get();
     }
   }
@@ -892,8 +892,8 @@ mod tests {
 
   impl crate::App for Inside {
     fn view(&mut self, ui: &mut Ui) {
-      let r = ui.id("outer").col(Style::new().size(px(200.0), px(200.0)), |ui| {
-        let list = List::new(2, 20.0).style(Style::new().size(grow(), grow()));
+      let r = ui.id("outer").col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
+        let list = List::new(2, 20.0).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
       ui.context_menu(r.response.id, || {
@@ -921,12 +921,12 @@ mod tests {
 
   impl crate::App for Bare {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().size(px(200.0), px(100.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
         let list =
-          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().size(grow(), grow()));
+          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         let list = list.row_style(Style::new().w(grow()).pad(8.0));
         let ui = if self.bare { ui.list_style(&PlainListStyle) } else { ui };
-        let inner = Style::new().size(px(10.0), px(4.0));
+        let inner = Style::new().w(px(10.0)).h(px(4.0));
         list.show(ui.id("list"), |ui, row| _ = ui.id(("in", row.index)).el(inner));
       });
     }
@@ -971,12 +971,12 @@ mod tests {
     struct Two(Selection);
     impl crate::App for Two {
       fn view(&mut self, ui: &mut Ui) {
-        ui.col(Style::new().size(px(200.0), px(100.0)).bg([1.0; 4]), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
           let list = List::new(3, 20.0)
             .multi()
             .selection(&mut self.0)
-            .style(Style::new().size(grow(), grow()));
-          let inner = Style::new().size(px(10.0), px(4.0));
+            .style(Style::new().w(grow()).h(grow()));
+          let inner = Style::new().w(px(10.0)).h(px(4.0));
           list.show(ui.id("list"), |ui, row| _ = ui.id(("in", row.index)).el(inner));
         });
       }
@@ -1007,10 +1007,10 @@ mod tests {
     struct Tall(Selection);
     impl crate::App for Tall {
       fn view(&mut self, ui: &mut Ui) {
-        ui.col(Style::new().size(px(200.0), px(100.0)).bg([1.0; 4]), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
           let list =
-            List::new(3, 20.0).selection(&mut self.0).style(Style::new().size(grow(), grow()));
-          let tall = Style::new().size(px(10.0), px(30.0));
+            List::new(3, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
+          let tall = Style::new().w(px(10.0)).h(px(30.0));
           list.show(ui.id("list"), |ui, row| _ = ui.id(("in", row.index)).el(tall));
         });
       }
@@ -1032,10 +1032,10 @@ mod tests {
     struct Clipped;
     impl crate::App for Clipped {
       fn view(&mut self, ui: &mut Ui) {
-        ui.col(Style::new().size(px(200.0), px(100.0)).bg([1.0; 4]), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
           let row = Style::new().pad(10.0).clip_content();
-          let list = List::new(2, 40.0).row_style(row).style(Style::new().size(grow(), grow()));
-          let tall = Style::new().size(px(50.0), px(40.0)).bg([0.0, 0.0, 0.0, 1.0]);
+          let list = List::new(2, 40.0).row_style(row).style(Style::new().w(grow()).h(grow()));
+          let tall = Style::new().w(px(50.0)).h(px(40.0)).bg([0.0, 0.0, 0.0, 1.0]);
           list.show(ui.id("list"), |ui, _| _ = ui.el(tall));
         });
       }
@@ -1055,10 +1055,10 @@ mod tests {
     struct Faded(Selection, bool, f32);
     impl crate::App for Faded {
       fn view(&mut self, ui: &mut Ui) {
-        ui.col(Style::new().size(px(200.0), px(100.0)).bg([1.0; 4]), |ui| {
-          ui.col(Style::new().size(grow(), grow()).opacity(self.2), |ui| {
+        ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
+          ui.col(Style::new().w(grow()).h(grow()).opacity(self.2), |ui| {
             let list =
-              List::new(3, 20.0).selection(&mut self.0).style(Style::new().size(grow(), grow()));
+              List::new(3, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
             list.show(ui.disabled(self.1).id("list"), |ui, _| ui.label("row"));
           });
         });
@@ -1088,9 +1088,9 @@ mod tests {
   impl crate::App for Above {
     fn view(&mut self, ui: &mut Ui) {
       self.shown = self.sel.cursor().copied();
-      ui.col(Style::new().size(px(200.0), px(100.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
         let list =
-          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().size(grow(), grow()));
+          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
     }
@@ -1123,9 +1123,9 @@ mod tests {
         ui.reveal_row(Id::of("list"), i, anchor);
       }
 
-      ui.col(Style::new().size(px(200.0), px(200.0)), |ui| {
+      ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
         let list =
-          List::new(100, 20.0).selection(&mut self.1).style(Style::new().size(grow(), grow()));
+          List::new(100, 20.0).selection(&mut self.1).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
     }

@@ -1155,7 +1155,7 @@ mod tests {
     impl App for Meter {
       fn view(&mut self, ui: &mut Ui) {
         self.0.push(ui.last_frame().count);
-        ui.el(Style::new().size(px(10.0), px(10.0)));
+        ui.el(Style::new().w(px(10.0)).h(px(10.0)));
       }
     }
     let clock = Clock::Virtual(Duration::ZERO);
@@ -1184,7 +1184,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       self.seen.push(ui.rect(crate::Id::of("pop")).is_some());
       if self.open {
-        let s = Style::new().size(px(10.0), px(10.0));
+        let s = Style::new().w(px(10.0)).h(px(10.0));
         ui.id("pop").float(Float::window()).el(s);
       }
     }
@@ -1249,7 +1249,7 @@ mod tests {
 
       let t = ui.theme();
       self.seen.push((t.scheme, t.accent));
-      ui.el(Style::new().size(grow(), grow()).bg(t.bg));
+      ui.el(Style::new().w(grow()).h(grow()).bg(t.bg));
     }
   }
 
@@ -1427,7 +1427,7 @@ mod tests {
     impl App for Tall {
       fn view(&mut self, ui: &mut Ui) {
         ui.set_window_size(100.0, self.0);
-        ui.el(Style::new().size(grow(), grow()));
+        ui.el(Style::new().w(grow()).h(grow()));
       }
     }
     let mut h = crate::Harness::new(Tall(100.0), Size::new(100.0, 100.0), 1.0);
@@ -1475,11 +1475,11 @@ mod tests {
     impl App for Page {
       fn view(&mut self, ui: &mut Ui) {
         ui.fit_window_height(200.0, 50.0, 500.0);
-        ui.col(Style::new().size(grow(), grow()), |ui| {
-          ui.el(Style::new().size(grow(), px(40.0)));
-          ui.id("list").scroll_area(Style::new().size(grow(), grow()), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
+          ui.el(Style::new().w(grow()).h(px(40.0)));
+          ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for _ in 0..self.rows {
-              ui.el(Style::new().size(grow(), px(30.0)));
+              ui.el(Style::new().w(grow()).h(px(30.0)));
             }
           });
         });
@@ -1511,7 +1511,7 @@ mod tests {
     impl App for Logo {
       fn view(&mut self, ui: &mut Ui) {
         for _ in 0..self.0 {
-          ui.rgba_image(2, 2, &RED, Style::new().size(px(20.0), px(20.0)));
+          ui.rgba_image(2, 2, &RED, Style::new().w(px(20.0)).h(px(20.0)));
         }
       }
     }
@@ -1543,7 +1543,7 @@ mod tests {
     impl App for Photos {
       fn view(&mut self, ui: &mut Ui) {
         for b in &self.0 {
-          ui.image(b, Style::new().size(px(32.0), px(24.0)));
+          ui.image(b, Style::new().w(px(32.0)).h(px(24.0)));
         }
       }
     }
@@ -1601,7 +1601,7 @@ mod tests {
         self.line = line;
       }
 
-      let sq = Style::new().size(px(40.0), px(40.0));
+      let sq = Style::new().w(px(40.0)).h(px(40.0));
       ui.id("count").text(self.count, TextStyle::new(crate::Font::ui(13.0), [1.0; 4]));
       if ui.id("plus").el(sq).clicked {
         self.count += 1;
@@ -1715,7 +1715,7 @@ mod tests {
         let b = Id::of("dodge");
         let top = if ui.hovered(b) { 100.0 } else { 0.0 };
         ui.el(Style::new().h(px(top)));
-        ui.with_id(b).el(Style::new().size(px(40.0), px(40.0)));
+        ui.with_id(b).el(Style::new().w(px(40.0)).h(px(40.0)));
       }
     }
 
@@ -1788,7 +1788,7 @@ mod tests {
           }
         }
 
-        let sq = Style::new().size(px(20.0), px(20.0)).focusable();
+        let sq = Style::new().w(px(20.0)).h(px(20.0)).focusable();
         ui.keymap(ITEM_KEYS).with_id(item).el(sq);
       });
       if let Some(c) = ui.command(panel) {
@@ -1924,7 +1924,7 @@ mod tests {
 
   impl App for Search {
     fn view(&mut self, ui: &mut Ui) {
-      ui.id("field").el(Style::new().size(px(20.0), px(20.0)).focusable());
+      ui.id("field").el(Style::new().w(px(20.0)).h(px(20.0)).focusable());
     }
 
     fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
@@ -1970,7 +1970,7 @@ mod tests {
       }
 
       ui.with_id(panel).col(Style::new(), |ui| {
-        ui.id("item").el(Style::new().size(px(20.0), px(20.0)).focusable());
+        ui.id("item").el(Style::new().w(px(20.0)).h(px(20.0)).focusable());
       });
       if let Some(c) = ui.command(panel) {
         self.0.push(format!("{c:?}"));

@@ -79,7 +79,7 @@ fn stepper(ui: &mut Ui, c: &DatePickerConfiguration) {
 
   // Each half's arrow, its ground the button's pressed one while held.
   let ink = alpha(t.text(), a * 0.85);
-  let half = Style::new().size(px(W), px(h / 2.0));
+  let half = Style::new().w(px(W)).h(px(h / 2.0));
   let arrow = move |up: bool, held: bool| {
     let fill = if held { alpha(b.pressed, b.pressed[3] * a) } else { [0.0; 4] };
     move |f: &mut Frame, r: Rect| {

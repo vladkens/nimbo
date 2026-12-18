@@ -274,7 +274,7 @@ impl Ui<'_> {
     f: impl FnOnce(&mut Self) -> R,
   ) -> InnerResponse<R> {
     let scrim = self.theme().scrim();
-    let cover = Style::new().size(pct(100.0), pct(100.0)).tab_focusable_quiet();
+    let cover = Style::new().w(pct(100.0)).h(pct(100.0)).tab_focusable_quiet();
     let cover = cover.bg(alpha(scrim, scrim[3] * shown));
     self.a11y(id.key("card"), Role::Dialog).state(State::Modal, true);
     let at = Float::window()

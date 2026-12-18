@@ -35,7 +35,7 @@ mod app {
   impl App for Spelling {
     fn view(&mut self, ui: &mut Ui) {
       let t = ui.theme();
-      ui.col(Style::new().size(grow(), grow()).pad(20.0).gap(10.0).bg(t.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(20.0).gap(10.0).bg(t.bg()), |ui| {
         let notes = TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical);
         notes.show(ui.frame(px(440.0), px(120.0)).id(NOTES));
         ui.id(TITLE).text_field(&mut self.title, "Title");

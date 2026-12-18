@@ -51,7 +51,7 @@ mod app {
       let t = ui.theme();
       let row = Style::new().w(grow()).gap(12.0).align(Align::Start, Align::Center);
       let label = Style::new().w(px(72.0));
-      ui.col(Style::new().size(grow(), grow()).pad(20.0).gap(12.0).bg(t.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(20.0).gap(12.0).bg(t.bg()), |ui| {
         let single: [(&'static str, &str, &'static str); 3] =
           [(NAME, "Name", ""), (EMAIL, "E-mail", "name@example.com"), (PASSWORD, "Password", "")];
         for (id, title, hint) in single {

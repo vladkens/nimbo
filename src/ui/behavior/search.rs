@@ -111,7 +111,7 @@ mod tests {
 
       let ground = if self.red { [1.0, 0.0, 0.0, 1.0] } else { [1.0; 4] };
       let left = if self.narrow { 40.0 } else { 0.0 };
-      ui.row(Style::new().size(grow(), grow()).pads([0.0, 0.0, 0.0, left]).bg(ground), |ui| {
+      ui.row(Style::new().w(grow()).h(grow()).pads([0.0, 0.0, 0.0, left]).bg(ground), |ui| {
         ui.col(column, |ui| {
           let r = ui.disabled(self.off).id("s").search_field(&mut self.text, prompt);
           self.changes += r.changed as u32;

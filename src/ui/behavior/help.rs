@@ -188,7 +188,7 @@ mod tests {
 
   impl HelpStyle for Ink {
     fn make_body(&self, ui: &mut Ui<'_>, c: HelpConfiguration<'_>) {
-      let s = Style::new().size(px(30.0), px(10.0));
+      let s = Style::new().w(px(30.0)).h(px(10.0));
       ui.el(s.bg([1.0, 0.0, 0.0, 1.0]).opacity(c.opacity()));
     }
   }

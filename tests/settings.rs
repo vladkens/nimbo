@@ -330,7 +330,7 @@ mod app {
 
       ui.col(head, |ui| {
         let accent = t.accent();
-        ui.canvas(Style::new().size(px(64.0), px(64.0)), move |f, r| app_icon(f, r, accent));
+        ui.canvas(Style::new().w(px(64.0)).h(px(64.0)), move |f, r| app_icon(f, r, accent));
         ui.el(Style::new().h(px(10.0)));
         ui.text("Example", t.label().font(t.bold().size(20.0)));
         ui.el(Style::new().h(px(2.0)));
@@ -420,15 +420,11 @@ mod app {
       // The window as high as the page, in the OS's font.
       ui.fit_window_height(WIDTH, 300.0, 720.0);
       let fs = FormStyle::plates(&ui.theme());
-      ui.col(Style::new().size(grow(), grow()).bg(fs.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
         ui.id(TABS).toolbar_tabs(&fs, &mut self.page, &PAGES);
-        ui.id(("page", self.page as u8)).form_scroll(
-          &fs,
-          Style::new().size(grow(), grow()),
-          |ui| {
-            ui.col(Style::new().w(grow()), |ui| self.page(ui, &fs));
-          },
-        );
+        ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
+          ui.col(Style::new().w(grow()), |ui| self.page(ui, &fs));
+        });
       });
       self.confirm(ui);
     }

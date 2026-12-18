@@ -28,7 +28,7 @@ impl Ui<'_> {
   pub fn icon(&mut self, icon: Icon, size: f32, color: Color) -> Response {
     let off = !self.environment_value::<Enabled>().0;
     let color = self.dim(color, off);
-    let s = Style::new().size(px(size), px(size));
+    let s = Style::new().w(px(size)).h(px(size));
     self.canvas(s, move |f, r| icon.default_stroke(2.0).draw(f, r, color))
   }
 }

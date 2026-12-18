@@ -9,7 +9,7 @@
 //! default the color scheme's ([Ui::color_scheme]).
 //!
 //! ```ignore
-//! ui.fade_edges(t.bg(), 24.0).scroll_area(Style::new().size(grow(), grow()), |ui| {
+//! ui.fade_edges(t.bg(), 24.0).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
 //!   for f in &self.files { ui.label(f) }
 //! });
 //! ```
@@ -399,7 +399,7 @@ impl Ui<'_> {
       // The fades over the content, under the scrollbars, out of the pointer's way: the paint
       // pass draws them by the offset the layout settled on.
       if let Some(EdgeFade(color, len)) = mask.filter(|_| style.scroll.at(1)) {
-        let s = Style::new().size(pct(100.0), pct(100.0));
+        let s = Style::new().w(pct(100.0)).h(pct(100.0));
         ui.float(Float::parent().clip()).push(Kind::Fade { color, len }, s, Flow::Row);
       }
 
@@ -417,9 +417,8 @@ impl Ui<'_> {
               .attach(UnitPoint::BOTTOM_LEADING)
               .anchor(UnitPoint::BOTTOM_LEADING)
               .offset(ScrollBar::INSET + m[3], -m[2]);
-            let s = Style::new()
-              .size(px(g.track), px(ScrollBar::BREADTH))
-              .align(Align::Start, Align::End);
+            let s =
+              Style::new().w(px(g.track)).h(px(ScrollBar::BREADTH)).align(Align::Start, Align::End);
             (at, s, [0.0, 0.0, 2.0, 0.0])
           }
           _ => {
@@ -427,16 +426,15 @@ impl Ui<'_> {
               .attach(UnitPoint::TOP_TRAILING)
               .anchor(UnitPoint::TOP_TRAILING)
               .offset(-m[1], ScrollBar::INSET + m[0]);
-            let s = Style::new()
-              .size(px(ScrollBar::BREADTH), px(g.track))
-              .align(Align::End, Align::Start);
+            let s =
+              Style::new().w(px(ScrollBar::BREADTH)).h(px(g.track)).align(Align::End, Align::Start);
             (at, s, [0.0, 2.0, 0.0, 0.0])
           }
         };
 
         let (gap, bar) = match ax {
-          0 => (Style::new().w(px(g.pos)), Style::new().size(px(g.thumb), px(thick))),
-          _ => (Style::new().h(px(g.pos)), Style::new().size(px(thick), px(g.thumb))),
+          0 => (Style::new().w(px(g.pos)), Style::new().w(px(g.thumb)).h(px(thick))),
+          _ => (Style::new().h(px(g.pos)), Style::new().w(px(thick)).h(px(g.thumb))),
         };
         // Fading out they draw but take no clicks.
         if shown {
@@ -477,9 +475,9 @@ mod tests {
 
   impl App for Tall {
     fn view(&mut self, ui: &mut Ui) {
-      let s = Style::new().size(px(200.0), px(200.0));
+      let s = Style::new().w(px(200.0)).h(px(200.0));
       ui.id("area").fade_edges(rgb(0xff0000), 20.0).scroll_area(s, |ui| {
-        ui.el(Style::new().size(px(200.0), px(self.0)).bg(rgb(0x0000ff)));
+        ui.el(Style::new().w(px(200.0)).h(px(self.0)).bg(rgb(0x0000ff)));
       });
     }
   }
@@ -493,11 +491,11 @@ mod tests {
       fn view(&mut self, ui: &mut Ui) {
         let id = Id::of("area");
         let b = ui.scroll_behavior(id, Axes::VERTICAL);
-        let s = Style::new().size(px(200.0), px(200.0)).scroll(Axes::VERTICAL);
+        let s = Style::new().w(px(200.0)).h(px(200.0)).scroll(Axes::VERTICAL);
         ui.with_id(id).col(s, |ui| {
           ui.el(Style::new().h(px(1000.0)));
           if let Some(g) = b.bar(Axis::Vertical) {
-            let bar = Style::new().size(px(6.0), px(g.thumb));
+            let bar = Style::new().w(px(6.0)).h(px(g.thumb));
             ui.with_id(b.thumb(Axis::Vertical)).float(Float::parent()).el(bar);
           }
         });
@@ -515,7 +513,7 @@ mod tests {
     struct Long;
     impl App for Long {
       fn view(&mut self, ui: &mut Ui) {
-        ui.id("area").scroll_area(Style::new().size(px(200.0), px(300.0)), |ui| {
+        ui.id("area").scroll_area(Style::new().w(px(200.0)).h(px(300.0)), |ui| {
           ui.el(Style::new().h(px(2.0)));
           ui.el(Style::new().h(px(52_998_000.0)));
           ui.el(Style::new().h(px(2_000.0)));
@@ -543,7 +541,7 @@ mod tests {
     struct Long;
     impl App for Long {
       fn view(&mut self, ui: &mut Ui) {
-        ui.id("area").scroll_area(Style::new().size(px(200.0), px(300.0)), |ui| {
+        ui.id("area").scroll_area(Style::new().w(px(200.0)).h(px(300.0)), |ui| {
           ui.el(Style::new().h(px(2.0)));
           ui.el(Style::new().h(px(52_998_000.0)));
           ui.el(Style::new().h(px(2_000.0)));
@@ -644,7 +642,7 @@ mod tests {
       fn view(&mut self, ui: &mut Ui) {
         let red = ScrollerKnob { color: rgb(0xff0000), ..ScrollerKnob::DARK };
         ui.set_environment(Some(red));
-        ui.id("area").scroll_area(Style::new().size(px(200.0), px(200.0)), |ui| {
+        ui.id("area").scroll_area(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
           ui.el(Style::new().h(px(1000.0)));
         });
       }
@@ -665,9 +663,9 @@ mod tests {
     struct Sheet(ContentMarginPlacement);
     impl App for Sheet {
       fn view(&mut self, ui: &mut Ui) {
-        let s = Style::new().size(px(200.0), px(200.0)).scroll(Axes::ALL);
+        let s = Style::new().w(px(200.0)).h(px(200.0)).scroll(Axes::ALL);
         ui.id("area").content_margins([20.0, 0.0, 0.0, 30.0], self.0).scroll_area(s, |ui| {
-          ui.id("cells").el(Style::new().size(px(1000.0), px(1000.0)));
+          ui.id("cells").el(Style::new().w(px(1000.0)).h(px(1000.0)));
         });
       }
     }
@@ -699,7 +697,7 @@ mod tests {
 
   impl App for Chat {
     fn view(&mut self, ui: &mut Ui) {
-      let s = Style::new().size(px(200.0), px(200.0));
+      let s = Style::new().w(px(200.0)).h(px(200.0));
       ui.id("area").default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(s, |ui| {
         (0..self.0).for_each(|i| _ = ui.key(i).el(Style::new().h(px(30.0))));
       });
@@ -787,7 +785,7 @@ mod tests {
         ui.scroll_to(Id::of("area"), Point::new(0.0, y));
       }
 
-      let s = Style::new().size(px(200.0), px(200.0));
+      let s = Style::new().w(px(200.0)).h(px(200.0));
       ui.id("area").default_scroll_anchor(self.anchor).scroll_area(s, |ui| {
         (0..self.n).for_each(|i| _ = ui.key(i).el(Style::new().h(px(30.0))));
       });

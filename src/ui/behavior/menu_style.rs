@@ -22,7 +22,7 @@
 //!
 //!   fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) {
 //!     let bg = if c.is_highlighted() { ACCENT } else { [0.0; 4] };
-//!     let s = Style::new().size(grow(), px(22.0)).pad_xy(8.0, 0.0).bg(bg);
+//!     let s = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).bg(bg);
 //!     ui.row(s, |ui| ui.text(c.label(), TEXT));
 //!   }
 //! }
@@ -66,7 +66,7 @@ pub trait MenuStyle: 'static {
     let line = alpha(plain_text(ui, 1.0).color, 0.12);
     let pads = if checks { [4.0, 8.0, 4.0, 26.0] } else { [4.0, 8.0, 4.0, 8.0] };
     ui.row(Style::new().w(grow()).pads(pads), |ui| {
-      ui.el(Style::new().size(grow(), px(1.0)).bg(line));
+      ui.el(Style::new().w(grow()).h(px(1.0)).bg(line));
     });
   }
 
@@ -74,7 +74,7 @@ pub trait MenuStyle: 'static {
   /// default in the colour scheme's secondary ink.
   fn make_header(&self, ui: &mut Ui<'_>, title: &str, checks: bool) {
     let s =
-      Style::new().size(grow(), px(22.0)).pads([0.0, 8.0, 0.0, if checks { 26.0 } else { 8.0 }]);
+      Style::new().w(grow()).h(px(22.0)).pads([0.0, 8.0, 0.0, if checks { 26.0 } else { 8.0 }]);
     let text = plain_text(ui, 0.5).line_limit(1);
     ui.row(s.align(Align::Start, Align::Center), |ui| ui.text(title, text));
   }
@@ -183,7 +183,7 @@ impl MenuStyle for PlainMenuStyle {
   fn make_item(&self, ui: &mut Ui<'_>, c: MenuItemConfiguration<'_>) {
     let text = plain_text(ui, if c.is_enabled() { 0.85 } else { 0.25 }).line_limit(1);
     let bg = if c.is_highlighted() { alpha(text.color, 0.1) } else { [0.0; 4] };
-    let s = Style::new().size(grow(), px(22.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
+    let s = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
     let (checked, icon) = (if c.is_checked() { "✓" } else { "" }, c.icon());
     ui.row(s.align(Align::Start, Align::Center), |ui| {
       if c.has_check_column() {
@@ -191,7 +191,7 @@ impl MenuStyle for PlainMenuStyle {
       }
 
       if c.has_icon_column() {
-        ui.canvas(Style::new().size(px(14.0), px(14.0)), move |f, r| {
+        ui.canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| {
           if let Some(icon) = icon {
             icon.default_stroke(1.6).draw(f, r, text.color);
           }
@@ -308,7 +308,7 @@ impl Ui<'_> {
 fn indicated(ui: &mut Ui, label: Content, s: TextStyle) {
   build_label(ui, None, label, s);
   let (k, c) = (s.font.size / 13.0, s.color);
-  let size = Style::new().size(px((19.0 * k).round()), px((6.0 * k).round()));
+  let size = Style::new().w(px((19.0 * k).round())).h(px((6.0 * k).round()));
   ui.canvas(size, move |f, r| {
     let (cx, cy) = (r.x + r.w - 3.7 * k, r.y + r.h / 2.0 + 0.5 * k);
     let p = |x: f32, y: f32| Point::new(cx + x * k, cy + y * k);
@@ -453,8 +453,8 @@ mod tests {
 
   impl App for Menus {
     fn view(&mut self, ui: &mut Ui) {
-      ui.id("area").scroll_area(Style::new().size(grow(), grow()), |ui| {
-        ui.el(Style::new().size(px(10.0), px(150.0)));
+      ui.id("area").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
+        ui.el(Style::new().w(px(10.0)).h(px(150.0)));
         ui.disabled(self.off).id("menu").menu("Menu", |ui| {
           for (i, name) in ["one", "two", "three"].into_iter().enumerate() {
             if ui.disabled(i == 1).id(name).menu_item(name).clicked {
@@ -462,7 +462,7 @@ mod tests {
             }
           }
         });
-        ui.el(Style::new().size(px(10.0), px(2000.0)));
+        ui.el(Style::new().w(px(10.0)).h(px(2000.0)));
       });
     }
   }
@@ -638,7 +638,7 @@ mod tests {
 
   impl App for Sub {
     fn view(&mut self, ui: &mut Ui) {
-      let el = ui.id("el").el(Style::new().size(px(100.0), px(40.0)));
+      let el = ui.id("el").el(Style::new().w(px(100.0)).h(px(40.0)));
       let items = vec![Item::button("a", "A"), Item::button("b", "B")];
       let sub = Item::submenu("Sub", Menu::new(items)).enabled(false);
       if let Some(item) = ui.context_menu(el.id, || Menu::new(vec![Item::button("x", "X"), sub])) {
@@ -669,7 +669,7 @@ mod tests {
 
   impl App for Boxed {
     fn view(&mut self, ui: &mut Ui) {
-      let r = ui.id("box").row(Style::new().size(px(200.0), px(60.0)).pad(10.0), |ui| {
+      let r = ui.id("box").row(Style::new().w(px(200.0)).h(px(60.0)).pad(10.0), |ui| {
         if ui.id("b").button("B").clicked {
           self.clicks += 1;
         }
@@ -718,7 +718,7 @@ mod tests {
         return;
       }
 
-      let el = ui.id("el").el(Style::new().size(px(100.0), px(40.0)));
+      let el = ui.id("el").el(Style::new().w(px(100.0)).h(px(40.0)));
       ui.context_menu(el.id, || Menu::new(vec![Item::button("x", "X")]));
     }
   }
@@ -749,7 +749,7 @@ mod tests {
   impl App for Tipped {
     fn view(&mut self, ui: &mut Ui) {
       let b = ui.id("b").button(|ui: &mut Ui, _: TextStyle| {
-        let row = ui.help("Tip").row(Style::new().size(px(80.0), px(20.0)), |_| {});
+        let row = ui.help("Tip").row(Style::new().w(px(80.0)).h(px(20.0)), |_| {});
         ui.context_menu(row.response.id, || Menu::new(vec![Item::button("in", "In")]));
         self.0 = Some(row.response.id);
       });
@@ -816,11 +816,11 @@ mod tests {
         _ => REST,
       };
 
-      ui.el(Style::new().size(px(100.0), px(20.0)).bg(bg));
+      ui.el(Style::new().w(px(100.0)).h(px(20.0)).bg(bg));
     }
 
     fn make_divider(&self, ui: &mut Ui, _: bool) {
-      ui.el(Style::new().size(grow(), px(6.0)).bg(LINE));
+      ui.el(Style::new().w(grow()).h(px(6.0)).bg(LINE));
     }
   }
 
@@ -844,7 +844,7 @@ mod tests {
         });
         let tags = [Tag::new(0, "Red"), Tag::new(1, "Blue")];
         ui.id("p").picker(&mut self.pick, &tags);
-        ui.id("ctx").el(Style::new().size(px(40.0), px(20.0)));
+        ui.id("ctx").el(Style::new().w(px(40.0)).h(px(20.0)));
         let menu = || {
           Menu::new(vec![Item::button("cut", "Cut"), Item::Divider, Item::button("copy", "Copy")])
         };

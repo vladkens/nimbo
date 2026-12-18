@@ -842,7 +842,7 @@ mod tests {
 
   #[test]
   fn autofocus_takes_focus_when_an_element_first_shows() {
-    let field = Style::new().size(px(50.0), px(20.0)).focusable();
+    let field = Style::new().w(px(50.0)).h(px(20.0)).focusable();
     let (a, b) = (Id::of("a"), Id::of("b"));
     let st = frame(UiState::default(), |ui| _ = ui.id("a").autofocus().el(field));
     assert_eq!(st.focus(), Some(a));
@@ -890,7 +890,7 @@ mod tests {
   fn losing_the_window_focus_ends_a_press() {
     let b = Id::of("b");
     let mut st =
-      frame(UiState::default(), |ui| _ = ui.id("b").el(Style::new().size(px(50.0), px(20.0))));
+      frame(UiState::default(), |ui| _ = ui.id("b").el(Style::new().w(px(50.0)).h(px(20.0))));
     ev(&mut st, down(10.0, 10.0));
     assert!(st.held(b));
     assert!(ev(&mut st, Event::Focus(false)));
@@ -905,7 +905,7 @@ mod tests {
   /// hovered child's interactive ancestors.
   #[test]
   fn no_hit_testing_leaves_a_container_out_of_hover() {
-    let box_ = |w: f32, h: f32| Style::new().size(px(w), px(h));
+    let box_ = |w: f32, h: f32| Style::new().w(px(w)).h(px(h));
     let st = frame(UiState::default(), |ui| {
       ui.id("panel").row(box_(100.0, 50.0), |ui| {
         ui.id("box").allows_hit_testing(false).row(box_(60.0, 50.0).hit(), |ui| {
@@ -918,7 +918,7 @@ mod tests {
 
   #[test]
   fn hit_respects_order_clips_and_opt_in() {
-    let box_ = |w: f32, h: f32| Style::new().size(px(w), px(h));
+    let box_ = |w: f32, h: f32| Style::new().w(px(w)).h(px(h));
     let st = frame(UiState::default(), |ui| {
       ui.id("panel").row(box_(100.0, 50.0).clip(), |ui| {
         ui.id("a").el(box_(60.0, 50.0));
@@ -943,10 +943,10 @@ mod tests {
   fn nothing_hits_outside_the_window() {
     // A button and an overlay running past the 200-wide window's right edge.
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("b").el(Style::new().size(px(300.0), px(20.0)));
+      ui.id("b").el(Style::new().w(px(300.0)).h(px(20.0)));
       ui.id("pop")
         .float(Float::window().offset(190.0, 50.0))
-        .el(Style::new().size(px(50.0), px(20.0)));
+        .el(Style::new().w(px(50.0)).h(px(20.0)));
     });
     assert_eq!(st.last.rect(Id::of("b")).unwrap().w, 300.0);
     assert_eq!(
@@ -963,8 +963,8 @@ mod tests {
   #[test]
   fn press_click_and_focus() {
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("row").row(Style::new().size(px(100.0), px(40.0)).focusable(), |ui| {
-        ui.id("btn").el(Style::new().size(px(20.0), px(20.0)));
+      ui.id("row").row(Style::new().w(px(100.0)).h(px(40.0)).focusable(), |ui| {
+        ui.id("btn").el(Style::new().w(px(20.0)).h(px(20.0)));
       });
     });
     let (row, btn) = (Id::of("row"), Id::of("btn"));
@@ -994,7 +994,7 @@ mod tests {
   #[test]
   fn a_second_button_keeps_the_first_press() {
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("btn").el(Style::new().size(px(20.0), px(20.0)));
+      ui.id("btn").el(Style::new().w(px(20.0)).h(px(20.0)));
     });
     let (pos, mods) = (Point::new(5.0, 5.0), Modifiers::empty());
     ev(&mut st, down(5.0, 5.0));
@@ -1008,8 +1008,8 @@ mod tests {
   #[test]
   fn tab_focusable_keeps_focus_on_click() {
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("field").el(Style::new().size(px(50.0), px(20.0)).focusable());
-      ui.id("btn").el(Style::new().size(px(50.0), px(20.0)).tab_focusable());
+      ui.id("field").el(Style::new().w(px(50.0)).h(px(20.0)).focusable());
+      ui.id("btn").el(Style::new().w(px(50.0)).h(px(20.0)).tab_focusable());
     });
     let (field, btn) = (Id::of("field"), Id::of("btn"));
     ev(&mut st, down(5.0, 5.0));
@@ -1025,7 +1025,7 @@ mod tests {
   /// a plain element; each the next element's only.
   #[test]
   fn focusable_overrides_the_style() {
-    let sq = Style::new().size(px(20.0), px(20.0));
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
     let mut st = frame(UiState::default(), |ui| {
       ui.id("asks").focusable(false).el(sq.focusable());
       ui.id("plain").focusable(true).el(sq);
@@ -1047,7 +1047,7 @@ mod tests {
   /// A plain element made not focusable while it has the focus gives it up.
   #[test]
   fn focusable_false_takes_the_focus_away() {
-    let sq = Style::new().size(px(20.0), px(20.0)).focusable();
+    let sq = Style::new().w(px(20.0)).h(px(20.0)).focusable();
     let mut st = frame(UiState::default(), |ui| _ = ui.id("a").el(sq));
     st.set_focus(Some(Id::of("a")));
     let st = frame(st, |ui| _ = ui.id("a").el(sq));
@@ -1061,7 +1061,7 @@ mod tests {
   /// one take the pointer to show it.
   #[test]
   fn pointer_style_overrides_the_style() {
-    let sq = Style::new().size(px(20.0), px(20.0));
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
     let mut st = frame(UiState::default(), |ui| {
       ui.row(Style::new().cursor(Cursor::Text), |ui| {
         ui.pointer_style(Cursor::Pointer).el(sq);
@@ -1082,7 +1082,7 @@ mod tests {
   /// sets a shape shows that, as CSS's `cursor: none` does.
   #[test]
   fn a_hidden_pointer_is_inherited_and_overridden() {
-    let sq = Style::new().size(px(20.0), px(20.0));
+    let sq = Style::new().w(px(20.0)).h(px(20.0));
     let mut st = frame(UiState::default(), |ui| {
       ui.pointer_style(Cursor::Hidden).row(Style::new(), |ui| {
         ui.id("plain").el(sq);
@@ -1101,11 +1101,11 @@ mod tests {
   #[test]
   fn clipped_overlay_takes_the_pointer_only_inside_the_clips() {
     let st = frame(UiState::default(), |ui| {
-      ui.row(Style::new().size(px(50.0), px(50.0)).clip(), |ui| {
-        ui.el(Style::new().size(px(100.0), px(100.0)));
+      ui.row(Style::new().w(px(50.0)).h(px(50.0)).clip(), |ui| {
+        ui.el(Style::new().w(px(100.0)).h(px(100.0)));
         let at = Float::parent().offset(30.0, 0.0);
-        ui.id("clipped").float(at.clip()).el(Style::new().size(px(40.0), px(10.0)));
-        ui.id("free").float(at.offset(30.0, 20.0)).el(Style::new().size(px(40.0), px(10.0)));
+        ui.id("clipped").float(at.clip()).el(Style::new().w(px(40.0)).h(px(10.0)));
+        ui.id("free").float(at.offset(30.0, 20.0)).el(Style::new().w(px(40.0)).h(px(10.0)));
       });
     });
     assert_eq!(at(&st, 40.0, 5.0), [Id::of("clipped")]);
@@ -1118,14 +1118,14 @@ mod tests {
   /// scrolling 4 rows of 25 (100 content) at its top.
   fn nested(st: UiState) -> UiState {
     frame(st, |ui| {
-      ui.id("outer").col(Style::new().size(px(100.0), px(100.0)).scroll(Axes::VERTICAL), |ui| {
-        ui.id("inner").col(Style::new().size(px(100.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
+      ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.id("inner").col(Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
           for _ in 0..4 {
-            ui.el(Style::new().size(px(100.0), px(25.0)));
+            ui.el(Style::new().w(px(100.0)).h(px(25.0)));
           }
         });
         for _ in 0..8 {
-          ui.el(Style::new().size(px(100.0), px(30.0)));
+          ui.el(Style::new().w(px(100.0)).h(px(30.0)));
         }
       });
     })
@@ -1206,9 +1206,9 @@ mod tests {
   fn a_grid_scrolls() {
     let grid = |st| {
       frame(st, |ui| {
-        ui.id("g").grid(2, Style::new().size(px(100.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.id("g").grid(2, Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
           for k in 0..6 {
-            ui.id(("c", k)).el(Style::new().size(px(50.0), px(20.0)));
+            ui.id(("c", k)).el(Style::new().w(px(50.0)).h(px(20.0)));
           }
         });
       })
@@ -1226,8 +1226,8 @@ mod tests {
   fn a_grid_scrolls_sideways() {
     let grid = |st| {
       frame(st, |ui| {
-        ui.id("g").grid(1, Style::new().size(px(100.0), px(50.0)).scroll(Axes::HORIZONTAL), |ui| {
-          ui.id("wide").el(Style::new().size(px(300.0), px(20.0)));
+        ui.id("g").grid(1, Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::HORIZONTAL), |ui| {
+          ui.id("wide").el(Style::new().w(px(300.0)).h(px(20.0)));
         });
       })
     };
@@ -1251,9 +1251,9 @@ mod tests {
     let list = |n: usize| {
       move |st| {
         frame(st, |ui| {
-          ui.id("list").col(Style::new().size(px(50.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
+          ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
             for _ in 0..n {
-              ui.el(Style::new().size(px(50.0), px(30.0)));
+              ui.el(Style::new().w(px(50.0)).h(px(30.0)));
             }
           });
         })
@@ -1275,20 +1275,17 @@ mod tests {
     let rows = |n: usize| {
       move |st| {
         frame(st, |ui| {
-          ui.id("outer").col(
-            Style::new().size(px(100.0), px(100.0)).scroll(Axes::VERTICAL),
-            |ui| {
-              ui.id("inner").col(
-                Style::new().size(px(100.0), px(50.0)).scroll(Axes::VERTICAL),
-                |ui| {
-                  for _ in 0..n {
-                    ui.el(Style::new().size(px(100.0), px(25.0)));
-                  }
-                },
-              );
-              ui.el(Style::new().size(px(100.0), px(300.0)));
-            },
-          );
+          ui.id("outer").col(Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+            ui.id("inner").col(
+              Style::new().w(px(100.0)).h(px(50.0)).scroll(Axes::VERTICAL),
+              |ui| {
+                for _ in 0..n {
+                  ui.el(Style::new().w(px(100.0)).h(px(25.0)));
+                }
+              },
+            );
+            ui.el(Style::new().w(px(100.0)).h(px(300.0)));
+          });
         })
       }
     };
@@ -1321,8 +1318,8 @@ mod tests {
     assert!((last - 36.0).abs() < 1e-3 && st.input.moving.is_empty(), "{last}");
     // A horizontal strip scrolls sideways under a wheel.
     let mut st = frame(UiState::default(), |ui| {
-      ui.id("strip").row(Style::new().size(px(100.0), px(20.0)).scroll(Axes::HORIZONTAL), |ui| {
-        ui.el(Style::new().size(px(300.0), px(20.0)));
+      ui.id("strip").row(Style::new().w(px(100.0)).h(px(20.0)).scroll(Axes::HORIZONTAL), |ui| {
+        ui.el(Style::new().w(px(300.0)).h(px(20.0)));
       });
     });
     ev(&mut st, wheel(10.0, 10.0, 0.0, -50.0, false, Phase::None));
@@ -1340,8 +1337,8 @@ mod tests {
 
         if show {
           ui.id("tab").col(Style::new(), |ui| {
-            ui.id("list").col(Style::new().size(px(50.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
-              ui.el(Style::new().size(px(50.0), px(500.0)));
+            ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
+              ui.el(Style::new().w(px(50.0)).h(px(500.0)));
             });
           });
         }
@@ -1378,9 +1375,9 @@ mod tests {
   #[test]
   fn tab_focus_reveals_the_focused_element() {
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().size(px(50.0), px(100.0)).scroll(Axes::VERTICAL), |ui| {
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
         for i in 0..10 {
-          ui.id(("item", i)).el(Style::new().size(px(50.0), px(30.0)).focusable());
+          ui.id(("item", i)).el(Style::new().w(px(50.0)).h(px(30.0)).focusable());
         }
       });
     };
@@ -1404,12 +1401,12 @@ mod tests {
   fn tab_focus_in_a_window_overlay_leaves_the_scroll_under_it() {
     // A popup on the window, built in a 50-high list, scrolling two items in one's height.
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().size(px(50.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
-        ui.el(Style::new().size(px(50.0), px(1000.0)));
-        let pop = Style::new().size(px(50.0), px(20.0)).scroll(Axes::VERTICAL);
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
+        let pop = Style::new().w(px(50.0)).h(px(20.0)).scroll(Axes::VERTICAL);
         ui.id("pop").float(Float::window().offset(100.0, 70.0)).col(pop, |ui| {
           for i in 0..2 {
-            ui.id(("item", i)).el(Style::new().size(px(50.0), px(20.0)).focusable());
+            ui.id(("item", i)).el(Style::new().w(px(50.0)).h(px(20.0)).focusable());
           }
         });
       });
@@ -1428,15 +1425,15 @@ mod tests {
     // A popup below a 100-high scrolling panel, in a 50-high scroll: the panel's offset can't
     // move it, the outer one shows it.
     let view = |ui: &mut Ui| {
-      ui.id("outer").col(Style::new().size(px(50.0), px(50.0)).scroll(Axes::VERTICAL), |ui| {
-        ui.id("panel").col(Style::new().size(px(50.0), px(100.0)).scroll(Axes::VERTICAL), |ui| {
-          ui.el(Style::new().size(px(50.0), px(1000.0)));
-          let pop = Style::new().size(px(50.0), px(20.0));
+      ui.id("outer").col(Style::new().w(px(50.0)).h(px(50.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.id("panel").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+          ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
+          let pop = Style::new().w(px(50.0)).h(px(20.0));
           ui.id("pop").float(Float::parent().attach(UnitPoint::BOTTOM_LEADING)).col(pop, |ui| {
-            ui.id("item").el(Style::new().size(px(50.0), px(20.0)).focusable());
+            ui.id("item").el(Style::new().w(px(50.0)).h(px(20.0)).focusable());
           });
         });
-        ui.el(Style::new().size(px(50.0), px(100.0)));
+        ui.el(Style::new().w(px(50.0)).h(px(100.0)));
       });
     };
 
@@ -1450,8 +1447,8 @@ mod tests {
   #[test]
   fn reveal_scrolls_the_least() {
     let list = |ui: &mut Ui| {
-      ui.id("list").col(Style::new().size(px(50.0), px(100.0)).scroll(Axes::VERTICAL), |ui| {
-        ui.el(Style::new().size(px(50.0), px(1000.0)));
+      ui.id("list").col(Style::new().w(px(50.0)).h(px(100.0)).scroll(Axes::VERTICAL), |ui| {
+        ui.el(Style::new().w(px(50.0)).h(px(1000.0)));
       });
     };
     let id = Id::of("list");
@@ -1470,8 +1467,8 @@ mod tests {
   #[test]
   fn reveal_puts_the_anchor_on_the_viewports() {
     let area = |ui: &mut Ui| {
-      let s = Style::new().size(px(100.0), px(100.0)).scroll(Axes::ALL);
-      ui.id("area").col(s, |ui| _ = ui.el(Style::new().size(px(1000.0), px(1000.0))));
+      let s = Style::new().w(px(100.0)).h(px(100.0)).scroll(Axes::ALL);
+      ui.id("area").col(s, |ui| _ = ui.el(Style::new().w(px(1000.0)).h(px(1000.0))));
     };
     let id = Id::of("area");
     let mut st = frame(UiState::default(), area);

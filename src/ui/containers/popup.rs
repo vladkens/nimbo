@@ -84,7 +84,7 @@ fn bordered(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   let frame = frame.pads(pads).gap((18.0 * k).round());
   ui.row(frame.w(rigid()).align(Align::Start, Align::Center), |ui| {
     label(ui, c, s.text.color(ink));
-    let cap = Style::new().size(px(7.5 * k), px(10.5 * k));
+    let cap = Style::new().w(px(7.5 * k)).h(px(10.5 * k));
     ui.canvas(cap, move |f, r| chevrons(f, r, k, ink));
   });
 }
@@ -115,7 +115,7 @@ fn borderless(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   ui.row(frame.w(rigid()), |ui| {
     label(ui, c, text);
     let d = h - 4.0;
-    let cap = Style::new().size(px(d), px(d)).radius(d / 2.0).bg(cap);
+    let cap = Style::new().w(px(d)).h(px(d)).radius(d / 2.0).bg(cap);
     ui.canvas(cap, move |f, r| chevrons(f, r, 1.0, ink));
   });
 }
@@ -274,7 +274,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
       let options = [Tag::new(0, "Warnings"), Tag::new(1, "Errors and their long reasons")];
-      ui.col(Style::new().size(grow(), grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
         ui.id("plain").picker(&mut 0, &options);
         ui.frame(px(200.0), None).id("fixed").picker(&mut 0, &options);
         ui.min_frame(200.0, None).id("least").picker(&mut 0, &options);
@@ -323,7 +323,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let options = [Tag::new(0, "Warnings"), Tag::new(1, "Errors")];
-      ui.col(Style::new().size(grow(), grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
         ui.id("alone").picker(&mut 0, &options);
         ui.control_size(ControlSize::Small).id("small").picker(&mut 0, &options);
         ui.form_row(&fs, FormRow::new("Logging"), |ui| ui.id("row").picker(&mut 0, &options));

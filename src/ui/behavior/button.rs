@@ -91,7 +91,7 @@ pub(super) fn build_label(ui: &mut Ui, first: Option<Icon>, label: Content, styl
   let icon = |ui: &mut Ui, i: Icon| {
     let (size, color) = ((style.font.size + 2.0).round(), style.color);
     let i = i.default_stroke(1.6);
-    ui.canvas(Style::new().size(px(size), px(size)), move |f, r| i.draw(f, r, color))
+    ui.canvas(Style::new().w(px(size)).h(px(size)), move |f, r| i.draw(f, r, color))
   };
   if let Some(i) = first {
     icon(ui, i);
@@ -242,7 +242,7 @@ mod tests {
         _ => UP,
       };
 
-      ui.canvas(Style::new().size(px(40.0), px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
+      ui.canvas(Style::new().w(px(40.0)).h(px(40.0)), move |f, r| f.quad(Quad::new(r, fill)));
     }
   }
 

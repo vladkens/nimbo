@@ -381,7 +381,7 @@ mod pages {
       pub(super) fn containers(&mut self, ui: &mut Ui, name: &str) {
         match name {
           "Tabs" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().size(px(300.0), px(90.0)), |ui| {
+            ui.col(Style::new().w(px(300.0)).h(px(90.0)), |ui| {
               Tabs::new(&mut self.tab, &["General", "Advanced"]).show(ui, |ui, i| {
                 ui.label(["The general page", "The advanced page"][i]);
               });
@@ -391,7 +391,7 @@ mod pages {
           // Two panes in a frame, each with its share, the line between them to drag.
           "Split" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let frame = Style::new().size(px(300.0), px(72.0)).radius(8.0).pad(1.0).clip();
+            let frame = Style::new().w(px(300.0)).h(px(72.0)).radius(8.0).pad(1.0).clip();
             let side = self.side;
             ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
               Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| {
@@ -411,7 +411,7 @@ mod pages {
 
           "Navigation split" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let frame = Style::new().size(px(300.0), px(72.0)).radius(8.0).pad(1.0).clip();
+            let frame = Style::new().w(px(300.0)).h(px(72.0)).radius(8.0).pad(1.0).clip();
             ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
               let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);
               split.max(180.0, f32::INFINITY).show(ui, |ui, pane| {
@@ -433,7 +433,7 @@ mod pages {
           "Navigation stack" => Self::variants(ui, Shown::Alone, |ui| {
             const DOCUMENTS: [&str; 2] = ["Report", "Budget"];
             let (t, fs) = (ui.theme(), FormStyle::plates(&ui.theme()));
-            let frame = Style::new().size(px(360.0), px(136.0)).pad(10.0).radius(12.0);
+            let frame = Style::new().w(px(360.0)).h(px(136.0)).pad(10.0).radius(12.0);
 
             ui.col(frame.border(1.0, t.line()).bg(fs.bg()), |ui| {
               let stack = ui.id("navigation");
@@ -478,22 +478,22 @@ mod pages {
                 let on = c.is_enabled() && (c.is_held() || c.is_hovered());
                 let ink = if on { t.accent() } else { t.line() };
                 let ink = if c.is_enabled() { ink } else { alpha(ink, 0.4) };
-                ui.row(Style::new().size(grow(), grow()).bg(ink), |ui| {
+                ui.row(Style::new().w(grow()).h(grow()).bg(ink), |ui| {
                   let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
-                  let grip = Style::new().size(px(11.0), grow()).center();
+                  let grip = Style::new().w(px(11.0)).h(grow()).center();
                   c.grip(ui).float(at).col(grip, |ui| {
-                    ui.el(Style::new().size(px(5.0), px(24.0)).radius(2.5).bg(ink));
+                    ui.el(Style::new().w(px(5.0)).h(px(24.0)).radius(2.5).bg(ink));
                   });
                 });
               }
             }
 
             let t = ui.theme();
-            let frame = Style::new().size(px(300.0), px(72.0)).radius(8.0).pad(1.0).clip();
+            let frame = Style::new().w(px(300.0)).h(px(72.0)).radius(8.0).pad(1.0).clip();
             ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
               let split = Split::new(Axis::Horizontal).ratio(&mut self.side);
               split.show(ui.split_style(&Groove), |ui, pane| {
-                ui.col(Style::new().size(grow(), grow()).pad(10.0), |ui| {
+                ui.col(Style::new().w(grow()).h(grow()).pad(10.0), |ui| {
                   ui.label(["Sidebar", "Content"][pane])
                 });
               });
@@ -505,7 +505,7 @@ mod pages {
           // action.
           "Toolbar" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let bar = Style::new().size(px(360.0), px(52.0)).radius(8.0).pad(1.0).clip().bg(t.bg());
+            let bar = Style::new().w(px(360.0)).h(px(52.0)).radius(8.0).pad(1.0).clip().bg(t.bg());
             ui.row(bar.border(1.0, t.line()), |ui| {
               Split::navigation().ratio(&mut self.bar_side).show(ui, |ui, pane| {
                 // Rounded as the frame, whose clip is square.
@@ -536,7 +536,7 @@ mod pages {
           // A band of the app's own: at a window's top it would ask for a toolbar's title bar.
           "Unified toolbar" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let band = Style::new().size(px(360.0), px(52.0)).radius(8.0).pad_xy(12.0, 0.0);
+            let band = Style::new().w(px(360.0)).h(px(52.0)).radius(8.0).pad_xy(12.0, 0.0);
             let band = band.gap(8.0).align(Align::Start, Align::Center).bg(t.panel());
             ui.window_toolbar_style(WindowToolbarStyle::Unified);
             ui.row(band, |ui| {
@@ -582,7 +582,7 @@ mod pages {
                 let t = ui.theme();
                 let ink = if c.is_enabled() { t.secondary() } else { t.tertiary() };
                 let small = TextStyle::new(t.small().weight(Weight::Semibold), ink);
-                let head = Style::new().size(grow(), px(22.0)).gap(8.0);
+                let head = Style::new().w(grow()).h(px(22.0)).gap(8.0);
                 ui.row(head.align(Align::Start, Align::Center), |ui| {
                   c.label(ui, small);
                   ui.spacer();
@@ -640,7 +640,7 @@ mod pages {
                   false => ([0.0; 4], [0.0; 4]),
                 };
 
-                let s = Style::new().size(grow(), px(22.0)).pads([0.0, 12.0, 0.0, 9.0]);
+                let s = Style::new().w(grow()).h(px(22.0)).pads([0.0, 12.0, 0.0, 9.0]);
                 let s = s.borders([0.0, 0.0, 0.0, 3.0], bar).bg(bg);
                 let s = s.align(Align::Start, Align::Center);
                 ui.row(s.opacity(if c.is_enabled() { 1.0 } else { 0.4 }), |ui| {
@@ -662,9 +662,9 @@ mod pages {
           // A thousand rows, built only for the four in view: 24 points each inside a border of 1.
           "Lazy column" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let area = Style::new().size(px(200.0), px(98.0)).radius(8.0).border(1.0, t.line());
+            let area = Style::new().w(px(200.0)).h(px(98.0)).radius(8.0).border(1.0, t.line());
             let row = |ui: &mut Ui, i: usize| {
-              let s = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0);
+              let s = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
               ui.row(s.align(Align::Start, Align::Center), |ui| {
                 ui.text(format_args!("Row {} of 1000", i + 1), t.label())
               });
@@ -679,10 +679,10 @@ mod pages {
             let b = ui.scroll_behavior(id, Axes::VERTICAL);
 
             // Four of twenty lines in view, 24 points each inside a border of 1.
-            let area = Style::new().size(px(200.0), px(98.0)).radius(8.0).border(1.0, t.line());
+            let area = Style::new().w(px(200.0)).h(px(98.0)).radius(8.0).border(1.0, t.line());
             ui.with_id(id).col(area.bg(t.panel()).scroll(Axes::VERTICAL), |ui| {
               for i in 1..=20 {
-                let line = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0);
+                let line = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
                 ui.row(line.align(Align::Start, Align::Center), |ui| {
                   ui.text(format_args!("Line {i}"), t.label())
                 });
@@ -692,7 +692,7 @@ mod pages {
               let at =
                 Float::parent().attach(UnitPoint::TOP_TRAILING).anchor(UnitPoint::TOP_TRAILING);
               let at = at.offset(-ScrollBar::INSET, ScrollBar::INSET + bar.pos);
-              let thumb = Style::new().size(px(4.0), px(bar.thumb)).radius(2.0).bg(t.accent());
+              let thumb = Style::new().w(px(4.0)).h(px(bar.thumb)).radius(2.0).bg(t.accent());
               ui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb);
             });
           }),
@@ -702,10 +702,10 @@ mod pages {
             let t = ui.theme();
             let red = ScrollerKnob::DARK.color(alpha(t.danger(), 0.6));
             let old = ui.set_environment(Some(red));
-            let area = Style::new().size(px(200.0), px(98.0)).radius(8.0).border(1.0, t.line());
+            let area = Style::new().w(px(200.0)).h(px(98.0)).radius(8.0).border(1.0, t.line());
             ui.scroll_area(area.bg(t.panel()), |ui| {
               for i in 1..=20 {
-                let line = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0);
+                let line = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
                 ui.row(line.align(Align::Start, Align::Center), |ui| {
                   ui.text(format_args!("Line {i}"), t.label())
                 });
@@ -827,7 +827,8 @@ mod pages {
                 let t = ui.theme();
                 let k = if c.is_enabled() { 1.0 } else { 0.4 };
                 let dot = Style::new()
-                  .size(px(12.0), px(12.0))
+                  .w(px(12.0))
+                  .h(px(12.0))
                   .radius(6.0)
                   .border(1.5, alpha(t.accent(), k));
                 let dot = if c.is_on() { dot.bg(alpha(t.accent(), k)) } else { dot };
@@ -877,7 +878,7 @@ mod pages {
                 let notch = alpha(t.bg(), 0.8);
                 let notches: Vec<f32> =
                   c.steps().map(|(_, p)| p).filter(|p| *p > 0.0 && *p < 1.0).collect();
-                c.root(ui).canvas(Style::new().size(grow(), px(8.0)), move |f, r| {
+                c.root(ui).canvas(Style::new().w(grow()).h(px(8.0)), move |f, r| {
                   f.rect(r, track, 4.0);
                   f.rect(Rect::new(r.x, r.y, r.w * k, r.h), fill, 4.0);
                   for p in &notches {
@@ -1080,7 +1081,7 @@ mod pages {
                   (false, false) => t.line(),
                 };
 
-                let s = Style::new().size(grow(), px(24.0)).pad_xy(2.0, 0.0);
+                let s = Style::new().w(grow()).h(px(24.0)).pad_xy(2.0, 0.0);
                 let s = s.borders([0.0, 0.0, 1.0, 0.0], line).align(Align::Start, Align::Center);
                 let s = s.focusable_quiet().scroll(c.axis().into());
                 let s = if c.is_enabled() { s } else { s.opacity(t.disabled()) };
@@ -1148,7 +1149,7 @@ mod pages {
             };
 
             let ring = if b.focused { t.focus() } else { [0.0; 4] };
-            let s = Style::new().size(px(28.0), px(28.0));
+            let s = Style::new().w(px(28.0)).h(px(28.0));
 
             ui.control(&b).canvas(s, move |f, r| {
               f.quad(Quad::new(r, fill).radius(14.0).border(2.0, ring));
@@ -1392,7 +1393,7 @@ mod pages {
                 let row = Style::new().gap(8.0).align(Align::Start, y).pad(8.0).radius(8.0);
                 ui.row(row.border(1.0, t.line()).bg(t.panel()), |ui| {
                   for h in [16.0, 40.0, 28.0] {
-                    ui.el(Style::new().size(px(24.0), px(h)).radius(5.0).bg(t.accent()));
+                    ui.el(Style::new().w(px(24.0)).h(px(h)).radius(5.0).bg(t.accent()));
                   }
                 });
                 ui.text(format_args!("{y:?}"), t.muted());
@@ -1408,7 +1409,7 @@ mod pages {
                 let col = Style::new().gap(6.0).align(x, Align::Start).pad(8.0).radius(8.0);
                 ui.col(col.border(1.0, t.line()).bg(t.panel()), |ui| {
                   for w in [40.0, 88.0, 64.0] {
-                    ui.el(Style::new().size(px(w), px(14.0)).radius(4.0).bg(t.accent()));
+                    ui.el(Style::new().w(px(w)).h(px(14.0)).radius(4.0).bg(t.accent()));
                   }
                 });
                 ui.text(format_args!("{x:?}"), t.muted());
@@ -1419,7 +1420,7 @@ mod pages {
           // A keypad: keys fill their cells, 6 apart both ways; the 0 spans two columns.
           "Grid" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let key = Style::new().size(grow(), px(32.0)).center().radius(6.0).bg(t.raised());
+            let key = Style::new().w(grow()).h(px(32.0)).center().radius(6.0).bg(t.raised());
             ui.grid(3, Style::new().w(px(132.0)).gap(6.0), |ui| {
               for k in ["7", "8", "9", "4", "5", "6", "1", "2", "3"] {
                 ui.row(key, |ui| ui.text(k, t.label()));
@@ -1433,7 +1434,7 @@ mod pages {
           // One spacer pushes the button to the bar's end; one at each side centre the text.
           "Spacer" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let bar = Style::new().size(px(300.0), px(40.0)).pad_xy(12.0, 0.0).gap(8.0);
+            let bar = Style::new().w(px(300.0)).h(px(40.0)).pad_xy(12.0, 0.0).gap(8.0);
             let bar = bar.align(Align::Start, Align::Center).radius(8.0).border(1.0, t.line());
             let bar = bar.bg(t.panel());
             ui.col(Style::new().gap(8.0), |ui| {
@@ -1475,10 +1476,10 @@ mod pages {
           // Four of twenty lines in view, 24 points each inside a border of 1.
           "Scroll view" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let area = Style::new().size(px(200.0), px(98.0)).radius(8.0).border(1.0, t.line());
+            let area = Style::new().w(px(200.0)).h(px(98.0)).radius(8.0).border(1.0, t.line());
             ui.scroll_area(area.bg(t.panel()).scroll(Axes::VERTICAL), |ui| {
               for i in 1..=20 {
-                let line = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0);
+                let line = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
                 ui.row(line.align(Align::Start, Align::Center), |ui| {
                   ui.text(format_args!("Line {i}"), t.label())
                 });
@@ -1489,7 +1490,7 @@ mod pages {
           // A chat: it opens at the newest message, and stays there as messages come.
           "Scroll anchor" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let area = Style::new().size(px(260.0), px(134.0)).pad(8.0).gap(6.0).radius(8.0);
+            let area = Style::new().w(px(260.0)).h(px(134.0)).pad(8.0).gap(6.0).radius(8.0);
             let area = area.border(1.0, t.line()).bg(t.panel());
             ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(area, |ui| {
               for i in 1..=12 {
@@ -1527,9 +1528,9 @@ mod pages {
                 }
               });
 
-              let area = Style::new().size(px(200.0), px(122.0)).radius(8.0).border(1.0, t.line());
+              let area = Style::new().w(px(200.0)).h(px(122.0)).radius(8.0).border(1.0, t.line());
               let row = |ui: &mut Ui, i: usize| {
-                let s = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0);
+                let s = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0);
                 let s = if i == 41 { s.radius(5.0).bg(alpha(t.accent(), 0.18)) } else { s };
                 ui.row(s.align(Align::Start, Align::Center), |ui| {
                   ui.text(format_args!("Row {}", i + 1), t.label())
@@ -1543,7 +1544,7 @@ mod pages {
 
           "Content margins" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let area = Style::new().size(px(260.0), px(110.0)).pad_xy(8.0, 0.0);
+            let area = Style::new().w(px(260.0)).h(px(110.0)).pad_xy(8.0, 0.0);
             let area = area.border(1.0, t.line()).bg(t.panel());
             let ui = ui.content_margins([28.0, 0.0, 8.0, 0.0], ContentMarginPlacement::Automatic);
             ui.scroll_area(area, |ui| {
@@ -1551,7 +1552,7 @@ mod pages {
                 ui.text(format_args!("Line {i}"), t.label());
               }
 
-              let head = Style::new().size(pct(100.0), px(28.0)).pad_xy(8.0, 0.0);
+              let head = Style::new().w(pct(100.0)).h(px(28.0)).pad_xy(8.0, 0.0);
               let head =
                 head.align(Align::Start, Align::Center).border(1.0, t.line()).bg(t.raised());
               ui.float(Float::parent()).row(head, |ui| ui.text("Header", t.section()));
@@ -1560,10 +1561,10 @@ mod pages {
 
           "Overlay" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let card = Style::new().size(px(80.0), px(48.0)).radius(6.0).bg(t.raised());
+            let card = Style::new().w(px(80.0)).h(px(48.0)).radius(6.0).bg(t.raised());
             ui.row(card, |ui| {
               let at = UnitPoint::TOP_TRAILING;
-              let dot = Style::new().size(px(12.0), px(12.0)).radius(6.0).bg(t.accent());
+              let dot = Style::new().w(px(12.0)).h(px(12.0)).radius(6.0).bg(t.accent());
               ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot);
             });
           }),
@@ -1591,7 +1592,7 @@ mod pages {
           "List" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
             let list = List::new(40, 22.0).multi().selection(&mut self.rows);
-            let list = list.style(Style::new().size(px(220.0), px(88.0)));
+            let list = list.style(Style::new().w(px(220.0)).h(px(88.0)));
             list.show(ui, |ui, row| ui.text(format_args!("Row {}", row.index + 1), t.label()));
           }),
 
@@ -1599,7 +1600,7 @@ mod pages {
           // window's inset style beside it.
           "List style" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let frame = Style::new().size(px(160.0), px(88.0));
+            let frame = Style::new().w(px(160.0)).h(px(88.0));
             let text = |row: Row| match row.selected {
               true => TextStyle::new(t.font(), t.accent()),
               false => t.label(),
@@ -1639,7 +1640,7 @@ mod pages {
 
             let t = ui.theme();
             // Padded in the list's box, where its keys scroll the rows to: four whole rows.
-            let list = List::new(40, 24.0).style(Style::new().size(px(220.0), px(104.0)).pad(4.0));
+            let list = List::new(40, 24.0).style(Style::new().w(px(220.0)).h(px(104.0)).pad(4.0));
             let list = list.selection(&mut self.styled_rows[1]);
             let ui = ui.list_style(&Stripes);
             list.show(ui, |ui, row| ui.text(format_args!("Row {}", row.index + 1), t.label()));
@@ -1653,12 +1654,12 @@ mod pages {
             let sel = b.selection();
 
             // The box's focus and the rows built in view, their ids the list's.
-            let style = Style::new().size(px(220.0), px(96.0)).pad(4.0).radius(8.0).bg(t.panel());
+            let style = Style::new().w(px(220.0)).h(px(96.0)).pad(4.0).radius(8.0).bg(t.panel());
             let style = b.style(style);
             ui.with_id(id).scroll_area(style, |ui| {
               ui.list_rows(&b, |ui, i, k| {
                 let on = sel.contains(&k);
-                let row = Style::new().size(grow(), px(22.0)).pad_xy(8.0, 0.0).radius(5.0);
+                let row = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).radius(5.0);
                 let fill = if on { t.accent() } else { [0.0; 4] };
                 let row = row.align(Align::Start, Align::Center).bg(fill);
                 let text = TextStyle::new(t.font(), if on { t.on_accent() } else { t.text() });
@@ -1674,7 +1675,7 @@ mod pages {
             let t = ui.theme();
             let key = |i: usize| CREW[i].0;
             let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);
-            let list = list.style(Style::new().size(px(160.0), px(88.0)));
+            let list = list.style(Style::new().w(px(160.0)).h(px(88.0)));
             if list.show(ui, |ui, row| ui.text(CREW[row.index].1, t.label())).changed {
               let picked = self.crew.selected().and_then(|&id| CREW.iter().find(|c| c.0 == id));
               self.crew_name = picked.map_or(String::new(), |c| c.1.into());
@@ -1687,7 +1688,7 @@ mod pages {
             let t = ui.theme();
             let head = |ui: &mut Ui, g: usize| ui.text(["Today", "Yesterday"][g], t.section());
             let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head).selection(&mut self.rows);
-            let list = list.style(Style::new().size(px(320.0), px(290.0)));
+            let list = list.style(Style::new().w(px(320.0)).h(px(290.0)));
             let ui = ui.list_style(&InsetGroupedListStyle);
             list
               .show(ui, |ui, row| ui.text(format_args!("Dictation {}", row.index + 1), t.label()));
@@ -1858,7 +1859,7 @@ mod pages {
             let t = ui.theme();
             let tile = |ui: &mut Ui| {
               let tint = ui.environment_value::<Tint>().0;
-              ui.el(Style::new().size(px(28.0), px(28.0)).radius(6.0).bg(tint));
+              ui.el(Style::new().w(px(28.0)).h(px(28.0)).radius(6.0).bg(tint));
             };
             tile(ui);
             let row = Style::new().gap(10.0).align(Align::Start, Align::Center);
@@ -1954,7 +1955,7 @@ mod pages {
             ui.request_frame();
             let now = ui.now().as_secs_f32();
             let (ink, axis) = (t.accent(), t.line());
-            ui.canvas(Style::new().size(px(160.0), px(28.0)), move |f, r| {
+            ui.canvas(Style::new().w(px(160.0)).h(px(28.0)), move |f, r| {
               let mid = r.y + r.h / 2.0;
               f.line(Point::new(r.x, mid), Point::new(r.x + r.w, mid), 1.0, axis);
               let at = |i: usize| {
@@ -2006,7 +2007,7 @@ mod pages {
           // The accent while the window is key, a grey while it isn't, as the switch beside it.
           "Controls theme" => Self::variants(ui, Shown::Alone, |ui| {
             let c = ui.controls_theme();
-            ui.el(Style::new().size(px(28.0), px(28.0)).radius(6.0).bg(c.accent()));
+            ui.el(Style::new().w(px(28.0)).h(px(28.0)).radius(6.0).bg(c.accent()));
             ui.toggle(&mut self.on, ());
           }),
 
@@ -2076,7 +2077,7 @@ mod pages {
             ui.draggable("Hello from nimbo").row(chip, |ui| ui.text("“Hello”", t.label()));
             if let Some(photo) = &self.photo {
               let image = Transfer::new().png(SUNSET_PNG);
-              ui.draggable(image).image(photo, Style::new().size(px(84.0), px(56.0)));
+              ui.draggable(image).image(photo, Style::new().w(px(84.0)).h(px(56.0)));
             }
           }),
           _ => unreachable!("{name} is not a modifier block"),
@@ -2223,7 +2224,7 @@ mod pages {
     impl App for Extra {
       fn view(&mut self, ui: &mut Ui) {
         let t = ui.theme();
-        ui.col(Style::new().size(grow(), grow()).bg(t.bg()), extra);
+        ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), extra);
       }
     }
 
@@ -2231,7 +2232,7 @@ mod pages {
     fn extra(ui: &mut Ui) {
       let t = ui.theme();
       let (mut focus, mut level) = SETTINGS.get();
-      let s = Style::new().size(px(EXTRA.0), px(EXTRA.1)).pad(14.0).gap(12.0);
+      let s = Style::new().w(px(EXTRA.0)).h(px(EXTRA.1)).pad(14.0).gap(12.0);
       ui.col(s, |ui| {
         ui.text("Gallery", t.label().font(t.font().weight(Weight::Semibold)));
         ui.toggle(&mut focus, "Focus");
@@ -2251,7 +2252,7 @@ mod pages {
         let t = ui.theme();
         let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
         let s = s.shadow(Shadow::new(2.0, 12.0, t.shadow()));
-        ui.col(Style::new().size(grow(), grow()).pad(CARD_MARGIN), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()).pad(CARD_MARGIN), |ui| {
           ui.col(s, |ui| {
             if card(ui) {
               ui.window().close();
@@ -2265,7 +2266,7 @@ mod pages {
     /// buttons; whether Close was clicked.
     fn card(ui: &mut Ui) -> bool {
       let t = ui.theme();
-      let s = Style::new().size(px(CARD.0), px(CARD.1)).pad(14.0).gap(12.0);
+      let s = Style::new().w(px(CARD.0)).h(px(CARD.1)).pad(14.0).gap(12.0);
       let card = ui.col(s, |ui| {
         let n = CLICKS.get();
         ui.col(Style::new().gap(2.0), |ui| {
@@ -2741,7 +2742,7 @@ mod pages {
                 }
               });
               ui.row(line(10.0), |ui| {
-                let well = Style::new().size(px(120.0), px(80.0)).bg(t.panel()).radius(6.0);
+                let well = Style::new().w(px(120.0)).h(px(80.0)).bg(t.panel()).radius(6.0);
                 match &self.pasted {
                   Some(image) => _ = ui.aspect_ratio(ContentMode::Fit).image(image, well),
                   None => _ = ui.row(well, |_| {}),
@@ -2971,7 +2972,7 @@ mod pages {
           // character, the I-beam over all of the box.
           "Selection area" => Self::variants(ui, Shown::Plain, |ui| {
             let t = ui.theme();
-            let area = Style::new().size(px(300.0), px(80.0)).pad(12.0).radius(6.0);
+            let area = Style::new().w(px(300.0)).h(px(80.0)).pad(12.0).radius(6.0);
             ui.selection_area(area.border(1.0, t.line()), |ui| {
               _ = ui.selectable_text("Drag from anywhere in the box.", t.body());
             });
@@ -3002,8 +3003,8 @@ mod pages {
             let t = ui.theme();
             // Stretched to its box, then in its aspect: filling a square, fitting it.
             if let Some(photo) = &self.photo {
-              ui.image(photo, Style::new().size(px(120.0), px(80.0)));
-              let square = Style::new().size(px(80.0), px(80.0)).bg(t.panel());
+              ui.image(photo, Style::new().w(px(120.0)).h(px(80.0)));
+              let square = Style::new().w(px(80.0)).h(px(80.0)).bg(t.panel());
               ui.aspect_ratio(ContentMode::Fill).image(photo, square);
               ui.aspect_ratio(ContentMode::Fit).image(photo, square);
             }
@@ -3168,12 +3169,12 @@ pub mod canvas {
           t.muted(),
         );
         ui.text("SHAPES", t.section());
-        ui.canvas(Style::new().size(px(480.0), px(96.0)), move |f, r| {
+        ui.canvas(Style::new().w(px(480.0)).h(px(96.0)), move |f, r| {
           shapes(f, r, [ink, card, edge, ground])
         });
 
         ui.text("TEXT", t.section());
-        ui.canvas(Style::new().size(px(480.0), px(208.0)), move |f, r| {
+        ui.canvas(Style::new().w(px(480.0)).h(px(208.0)), move |f, r| {
           let mut y = r.y;
           for (s, font) in LINES {
             y += f.metrics(font).ascent + 8.0;
@@ -3186,7 +3187,7 @@ pub mod canvas {
         let pad = &self.pad;
         let (at, presses, drag) = (pad.at, pad.presses.clone(), pad.drag.clone());
         let accent = t.accent();
-        ui.id(PAD).canvas(Style::new().size(px(480.0), px(120.0)), move |f, r| {
+        ui.id(PAD).canvas(Style::new().w(px(480.0)).h(px(120.0)), move |f, r| {
           f.quad(Quad::new(r, card).radius(8.0).border(1.0, edge));
           f.push_clip(r);
           for (i, p) in presses.iter().enumerate() {
@@ -3596,7 +3597,7 @@ impl Gallery {
   /// The page of the block shown: its name, SwiftUI's and nimbo's lines, then the block live.
   fn page(&mut self, ui: &mut Ui) {
     if self.page == CANVAS {
-      ui.id(PAGE).scroll_area(Style::new().size(grow(), grow()), |ui| self.canvas(ui));
+      ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| self.canvas(ui));
       return;
     }
 
@@ -3606,7 +3607,7 @@ impl Gallery {
     let call = code::colour(block.call, dark);
     let boxed = Style::new().w(grow()).pad(10.0).gap(4.0).radius(8.0).bg(t.raised());
 
-    ui.id(PAGE).scroll_area(Style::new().size(grow(), grow()), |ui| {
+    ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
       ui.col(Style::new().w(grow()).pad(20.0).gap(14.0), |ui| {
         ui.text(block.name, TextStyle::new(t.bold().size(20.0), t.text()));
         ui.col(boxed, |ui| {
@@ -3644,7 +3645,7 @@ impl Gallery {
       |ui: &mut Ui, g: usize| ui.text(GROUPS.get(g).copied().unwrap_or("Drawing"), t.section());
     let list = List::new(CANVAS + 1, 24.0).sections(&starts, 26.0, &head);
     let list =
-      list.selection(&mut self.sel).style(Style::new().size(px(200.0), grow()).bg(t.panel()));
+      list.selection(&mut self.sel).style(Style::new().w(px(200.0)).h(grow()).bg(t.panel()));
     list.show(ui.id(SIDEBAR), |ui, row| {
       ui.text(BLOCKS.get(row.index).map_or("Canvas", |b| b.name), t.label())
     });
@@ -3692,9 +3693,9 @@ impl App for Gallery {
       self.sel.select(self.page);
     }
 
-    ui.row(Style::new().size(grow(), grow()).bg(t.bg()), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       self.sidebar(ui);
-      ui.col(Style::new().size(grow(), grow()), |ui| self.page(ui));
+      ui.col(Style::new().w(grow()).h(grow()), |ui| self.page(ui));
     });
   }
 }

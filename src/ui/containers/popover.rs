@@ -75,7 +75,7 @@ impl Ui<'_> {
 
     // Under it, the whole window takes the click that closes it.
     let away = card.key("away");
-    let cover = Style::new().size(pct(100.0), pct(100.0));
+    let cover = Style::new().w(pct(100.0)).h(pct(100.0));
     self.with_id(away).float(Float::window().z(POPOVER_Z)).el(cover);
     close |= self.clicked(away);
     if close {
@@ -124,7 +124,7 @@ impl Ui<'_> {
       let (bg, line) = (t.menu, t.menu_line);
       let at =
         Float::window().offset(ax - edge, ay - if flip { 0.0 } else { edge }).z(POPOVER_Z + 2);
-      let box_ = Style::new().size(px(2.0 * (ARROW + edge)), px(ARROW + edge));
+      let box_ = Style::new().w(px(2.0 * (ARROW + edge))).h(px(ARROW + edge));
       self.with_id(card.key("arrow")).float(at).canvas(box_, move |f, r| {
         if edge > 0.0 {
           icon.draw(f, r, line);

@@ -231,7 +231,7 @@ impl Ui<'_> {
     // Its nodes are named: the elements after it keep their places among their siblings, so
     // their ids, open or not.
     let (away, place) = (id.key("away"), *self.st.stack.last().unwrap());
-    let cover = Style::new().size(pct(100.0), pct(100.0));
+    let cover = Style::new().w(pct(100.0)).h(pct(100.0));
     self.with_id(away).float(Float::window().z(MENU_Z)).el(cover);
     let (x, y, ay, room) = self.menu_place(id, style, over, &mut st);
     if over && placed {
@@ -557,7 +557,7 @@ mod tests {
   impl App for Low {
     fn view(&mut self, ui: &mut Ui) {
       let (id, t) = (Id::of("open"), ui.theme());
-      ui.el(Style::new().size(px(10.0), px(200.0)));
+      ui.el(Style::new().w(px(10.0)).h(px(200.0)));
       let toggle = ui.with_id(id).button("Open").clicked;
       ui.menu_popup(id, toggle, self.0, t.popup(), |ui| {
         for i in 0..30 {

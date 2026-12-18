@@ -73,7 +73,7 @@ impl Ui<'_> {
     }
 
     self.state::<Stack>(id).pages = pages;
-    self.with_id(top).col(Style::new().size(grow(), grow()), content)
+    self.with_id(top).col(Style::new().w(grow()).h(grow()), content)
   }
 
   /// The bar a pushed page starts with ([Ui::navigation_stack]), as a navigation stack's toolbar
@@ -118,10 +118,10 @@ mod tests {
   impl App for Documents {
     fn view(&mut self, ui: &mut Ui) {
       let path = &mut self.path;
-      let tall = Style::new().size(px(10.0), px(1000.0));
+      let tall = Style::new().w(px(10.0)).h(px(1000.0));
       ui.id("nav").navigation_stack(&path.clone(), |ui| match path.last().copied() {
         None => {
-          _ = ui.id("list").scroll_area(Style::new().size(grow(), grow()), |ui| {
+          _ = ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for d in 0..2 {
               if ui.id(("row", d)).button("Open").clicked {
                 path.push(d);
@@ -136,7 +136,7 @@ mod tests {
             path.pop();
           }
 
-          ui.scroll_area(Style::new().size(grow(), grow()), |ui| _ = ui.el(tall));
+          ui.scroll_area(Style::new().w(grow()).h(grow()), |ui| _ = ui.el(tall));
         }
       });
     }

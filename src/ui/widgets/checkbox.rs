@@ -25,7 +25,7 @@ impl ToggleStyle for CheckboxToggleStyle {
     let row = Style::new().w(rigid()).gap((d * 0.4).round()).align(Align::Start, Align::Center);
     let row = ui.dim_style(row.radius(3.0), off);
     ui.row(row, |ui| {
-      let b = Style::new().size(px(d), px(d)).bg(fill).radius(d / 4.0).border(edge.0, edge.1);
+      let b = Style::new().w(px(d)).h(px(d)).bg(fill).radius(d / 4.0).border(edge.0, edge.1);
       match on {
         true => _ = ui.canvas(b, move |f, r| check(f, r, d / 8.0, mark)),
         false => _ = ui.el(b),

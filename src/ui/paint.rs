@@ -578,13 +578,13 @@ mod tests {
     let label = TextStyle::new(Font::ui(13.0), [1.0; 4]);
     let mut drawn = None;
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
-    let panel = Style::new().size(px(100.0), px(50.0)).bg([0.2, 0.2, 0.2, 1.0]);
+    let panel = Style::new().w(px(100.0)).h(px(50.0)).bg([0.2, 0.2, 0.2, 1.0]);
     ui.id("panel").col(panel.shadow(Shadow::new(2.0, 4.0, [0.0, 0.0, 0.0, 0.5])).clip(), |ui| {
       ui.text("hi", label);
       ui.float(Float::parent().attach(UnitPoint::TOP_TRAILING)).col(panel.opacity(0.5), |ui| {
         ui.text("tip", label);
       });
-      ui.canvas(Style::new().size(px(10.0), px(10.0)), |_, r| drawn = Some(r));
+      ui.canvas(Style::new().w(px(10.0)).h(px(10.0)), |_, r| drawn = Some(r));
     });
     // Outside the window: not painted.
     ui.float(Float::window().offset(500.0, 0.0)).text("away", label);
@@ -666,7 +666,7 @@ mod tests {
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
     // 12 above the window, 10 high, its shadow 4 lower with no blur: 2 rows of it show.
     let shadow = Shadow::new(4.0, 0.0, [0.0, 0.0, 0.0, 1.0]);
-    let s = Style::new().size(px(20.0), px(10.0)).bg([1.0; 4]).shadow(shadow);
+    let s = Style::new().w(px(20.0)).h(px(10.0)).bg([1.0; 4]).shadow(shadow);
     ui.float(Float::window().offset(0.0, -12.0)).el(s);
     ui.float(Float::window().offset(0.0, -40.0)).el(s);
     let mut sys = Sys { text: &mut text, images: &images, scale };
@@ -696,7 +696,7 @@ mod tests {
     let mut ui = Ui::new(UiState::default(), size, None, Duration::ZERO);
     let black = [0.0, 0.0, 0.0, 1.0];
     let shadow = Shadow::new(4.0, 0.0, black);
-    ui.id("box").el(Style::new().size(px(20.0), px(10.0)).bg([1.0; 4]).shadow(shadow));
+    ui.id("box").el(Style::new().w(px(20.0)).h(px(10.0)).bg([1.0; 4]).shadow(shadow));
 
     let mut sys = Sys { text: &mut text, images: &images, scale };
     ui.layout(&mut sys, scale);
@@ -892,9 +892,9 @@ mod tests {
       f.rect(r, [0.0, 0.0, 1.0, 1.0], 0.0);
       f.text(r.x + 12.0, r.y + 24.0, "chart", Font::ui(13.0), [1.0; 4]);
     };
-    ui.id("chart").canvas_row(Style::new().size(px(120.0), px(80.0)).pad(10.0), paint, |ui| {
-      ui.id("plot").el(Style::new().size(grow(), grow()).bg([1.0; 4]));
-      ui.id("axis").el(Style::new().size(px(30.0), grow()));
+    ui.id("chart").canvas_row(Style::new().w(px(120.0)).h(px(80.0)).pad(10.0), paint, |ui| {
+      ui.id("plot").el(Style::new().w(grow()).h(grow()).bg([1.0; 4]));
+      ui.id("axis").el(Style::new().w(px(30.0)).h(grow()));
     });
 
     let mut sys = Sys { text: &mut text, images: &images, scale };
@@ -937,7 +937,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_focus_ring(self.0);
       ui.col(Style::new().pad(10.0), |ui| {
-        ui.id("box").el(Style::new().size(px(20.0), px(10.0)).focusable());
+        ui.id("box").el(Style::new().w(px(20.0)).h(px(10.0)).focusable());
       });
     }
   }

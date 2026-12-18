@@ -293,7 +293,7 @@ impl Ui<'_> {
     let a = fs.accessory;
     let style = fs.text.color(alpha(a, a[3] * f.opacity));
     let side = |v: f32| (v * style.font.size / 13.0).round();
-    let cover = Style::new().size(grow(), grow()).clip();
+    let cover = Style::new().w(grow()).h(grow()).clip();
     let cover = match axis {
       Axis::Vertical => cover.pads([top, right, bottom, left]).align(Align::Start, Align::Start),
       Axis::Horizontal => cover.pads([0.0, right, 0.0, left]).align(Align::Start, Align::Center),
@@ -306,7 +306,7 @@ impl Ui<'_> {
         ui.with_id(ids[0]).allows_hit_testing(false).row(row, |ui| {
           // System Settings' magnifier, its ink 13 wide.
           if s.search {
-            let s = Style::new().size(px(side(GLASS)), px(side(GLASS)));
+            let s = Style::new().w(px(side(GLASS))).h(px(side(GLASS)));
             ui.canvas(s, move |f, r| Icon::SEARCH.draw(f, r, style.color));
           }
 
@@ -325,7 +325,7 @@ impl Ui<'_> {
             let hot = ui.animate(x.key("hot"), ui.hovered(x) as u8 as f32, HOT);
             // The prompt's colour, the accessories' under the pointer.
             let mark = mix(fs.placeholder, fs.accessory, hot);
-            let s = Style::new().size(px(side(MARK)), px(side(MARK))).cursor(Cursor::Pointer);
+            let s = Style::new().w(px(side(MARK))).h(px(side(MARK))).cursor(Cursor::Pointer);
             ui.with_id(x).canvas(s, move |f, r| Icon::CLEAR.draw(f, r, mark));
           }
         });
@@ -425,7 +425,7 @@ mod tests {
         _ => REST,
       };
 
-      let s = Style::new().size(px(120.0), px(30.0)).pad_xy(6.0, 4.0).bg(fill);
+      let s = Style::new().w(px(120.0)).h(px(30.0)).pad_xy(6.0, 4.0).bg(fill);
       let s = s.align(Align::Start, Align::Center).scroll(c.axis().into());
       let text = FieldStyle::new(TextStyle::new(Font::ui(13.0), [1.0; 4]));
       ui.row(s, |ui| c.text(ui, &text));
