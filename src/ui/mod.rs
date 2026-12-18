@@ -74,8 +74,8 @@ pub use menus::NativeMenu;
 pub use store::{Ease, Transition};
 pub use style::{
   Align, Axes, Axis, Clip, ControlSize, CoordinateSpace, Cursor, Dim, Float, Focus, FocusRing,
-  LinePattern, Shadow, Style, TextLines, TextStyle, TruncationMode, UnitPoint, grow, pct, px,
-  rigid,
+  LinePattern, Shadow, Style, TextAlignment, TextLines, TextStyle, TruncationMode, UnitPoint, grow,
+  pct, px, rigid,
 };
 pub use textlayout::TextInput;
 pub(crate) use textlayout::TextLayout;

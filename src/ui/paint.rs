@@ -159,11 +159,11 @@ fn node(
       let boxed = |y: f32| lines.0 + ((y - r.y) / line_h).clamp(0.0, n) as u32;
       let (top, end) = (boxed(clip.y), boxed(clip.y + clip.h + line_h - 0.001));
       for k in (top..end).filter(|_| !runs.is_empty()) {
-        let top = r.y + (k - lines.0) as f32 * line_h;
-        styled.walk(&t.lines[k as usize], f, |f, p| {
+        let (top, l) = (r.y + (k - lines.0) as f32 * line_h, &t.lines[k as usize]);
+        styled.walk(l, f, |f, p| {
           for (x0, x1, _, ground) in styled.runs(p) {
             if let Some(g) = ground {
-              f.rect(Rect::new(r.x + x0, top, x1 - x0, line_h), fade(g, alpha), 0.0);
+              f.rect(Rect::new(r.x + l.x + x0, top, x1 - x0, line_h), fade(g, alpha), 0.0);
             }
           }
         });
@@ -175,12 +175,12 @@ fn node(
 
       for k in first..last {
         let l = &t.lines[k as usize];
-        let y = r.y + (k - lines.0) as f32 * line_h + baseline;
+        let (x, y) = (r.x + l.x, r.y + (k - lines.0) as f32 * line_h + baseline);
         if !runs.is_empty() {
           styled.walk(l, f, |f, p| {
-            f.glyphs(r.x + p.x, y, p.line, |at| fade(styled.color(p, at), alpha));
+            f.glyphs(x + p.x, y, p.line, |at| fade(styled.color(p, at), alpha));
             for (x0, x1, st, _) in styled.runs(p) {
-              rule(r.x + x0, y, x1 - x0, st, fade(st.color, alpha), f);
+              rule(x + x0, y, x1 - x0, st, fade(st.color, alpha), f);
             }
           });
           continue;
@@ -196,10 +196,10 @@ fn node(
 
         let mut w = 0.0;
         for s in parts.into_iter().filter(|s| !s.is_empty()) {
-          w += f.text(r.x + w, y, s, style.font, color);
+          w += f.text(x + w, y, s, style.font, color);
         }
 
-        rule(r.x, y, w, style, color, f);
+        rule(x, y, w, style, color, f);
       }
 
       if let Some(e) = edit {
@@ -385,7 +385,7 @@ fn reach(t: &Tree, lines: (u32, u32)) -> Ink {
   let mut r = Ink::default();
   for l in &t.lines[lines.0 as usize..lines.1 as usize] {
     let i = l.ink;
-    (r.left, r.right) = (r.left.max(i.left), r.right.max(l.width + i.right));
+    (r.left, r.right) = (r.left.max(i.left - l.x), r.right.max(l.x + l.width + i.right));
     (r.up, r.down) = (r.up.max(i.up), r.down.max(i.down));
   }
 

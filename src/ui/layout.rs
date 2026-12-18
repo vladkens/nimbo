@@ -102,6 +102,9 @@ pub(crate) struct Line {
   pub stop: u32,
   /// What of it is cut to fit, drawn as "…" ([super::TextLines::Limit]).
   pub elide: Elide,
+  /// Where it starts from the element's left edge, as its alignment puts it
+  /// ([super::TextStyle::alignment]); its caret stops' x count from there too.
+  pub x: f32,
 }
 
 /// Where a line cut to fit shows "…": not cut; after or before its text; or between offsets
@@ -1543,6 +1546,22 @@ pub(crate) mod tests {
       t.lines[a as usize..b as usize].iter().map(|l| t.str(l.start, l.end)).collect();
     // 10 characters a line: the long word on a line of its own, its end then "op q".
     assert_eq!(lines, ["ab", "cdefghijkl", "mn op q"]);
+  }
+
+  /// A wrapped text's lines lie across its box as its alignment says: in the middle of what is
+  /// left of the box, or at its end.
+  #[test]
+  fn lines_lie_where_the_alignment_puts_them() {
+    let xs = |align: crate::TextAlignment| {
+      let t = run(400.0, 300.0, 1.0, |ui| {
+        ui.col(Style::new().w(px(60.0)), |ui| ui.id("t").text("ab cdefghij", T.alignment(align)));
+      });
+      let Kind::Text { lines: (a, b), .. } = t.get(Id::of("t")).unwrap().kind else { panic!() };
+      t.lines[a as usize..b as usize].iter().map(|l| (l.x, l.width)).collect::<Vec<_>>()
+    };
+    assert_eq!(xs(crate::TextAlignment::Leading), [(0.0, 12.0), (0.0, 48.0)]);
+    assert_eq!(xs(crate::TextAlignment::Center), [(24.0, 12.0), (6.0, 48.0)]);
+    assert_eq!(xs(crate::TextAlignment::Trailing), [(48.0, 12.0), (12.0, 48.0)]);
   }
 
   #[test]

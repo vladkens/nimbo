@@ -330,6 +330,39 @@ mod tests {
     assert_eq!(h.selection(b), Some((11, 0)));
   }
 
+  /// Centred selectable text, two lines in a box wider than either.
+  struct Centred;
+
+  impl App for Centred {
+    fn view(&mut self, ui: &mut Ui) {
+      let body = ui.theme().body().alignment(crate::TextAlignment::Center);
+      ui.col(Style::new().w(px(120.0)), |ui| {
+        ui.id("t").selectable_text("Hi\nlonger line", body);
+      });
+    }
+  }
+
+  /// A centred line is hit where it is drawn: a click in the box's middle is in the middle of
+  /// "Hi", one at the box's left edge its start, at its right edge its end.
+  #[test]
+  fn centred_text_is_hit_where_its_lines_lie() {
+    let mut h = Harness::new(Centred, Size::new(300.0, 200.0), 1.0);
+    h.frame();
+    let t = Id::of("t");
+    let r = h.rect(t).unwrap();
+    h.click(r.x + r.w / 2.0, r.y + 4.0);
+    h.frame();
+    assert_eq!(h.selection(t), Some((1, 1)));
+
+    h.click(r.x + 1.0, r.y + 4.0);
+    h.frame();
+    assert_eq!(h.selection(t), Some((0, 0)));
+
+    h.click(r.x + r.w - 1.0, r.y + 4.0);
+    h.frame();
+    assert_eq!(h.selection(t), Some((2, 2)));
+  }
+
   #[test]
   fn disabled_selectable_text_is_plain_and_keeps_the_flag_to_itself() {
     let mut h = Harness::new(Off::default(), Size::new(300.0, 200.0), 1.0);
