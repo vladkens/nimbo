@@ -2010,8 +2010,7 @@ fn start(main: &mut Main, instance: Option<Instance>) {
   STATE.with(|s| s.borrow_mut().messenger = Some(Rc::new(RefCell::new(m))));
   // The catalogs before any window: the menus are built in the user's language.
   main.set_localizations(&[("ru", RU)]);
-  let tray =
-    Tray::new(TrayIcon::Path { size: 18.0, d: BUBBLE_ICON.into(), even_odd: false }, "Messenger");
+  let tray = Tray::new(TrayIcon::path(18.0, BUBBLE_ICON), "Messenger");
   tray.on_item(|main, _, a| match a {
     TrayAction::Open => show(main),
     TrayAction::Settings => settings(main),

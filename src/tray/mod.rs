@@ -8,6 +8,7 @@
 //! | | macOS | Windows | Linux |
 //! |---|---|---|---|
 //! | icon | NSStatusItem, a template NSImage | `Shell_NotifyIconW`, tinted for the taskbar | StatusNotifierItem over D-Bus (GIO), an SVG the panel colours |
+//! | [TrayPath::rgb] | in its colour, the NSImage no template: its other paths in `labelColor` | in its colour, the rest tinted | in its colour on Plasma, the rest in the panel's; GTK and GNOME Shell fill every path of the symbolic icon with theirs |
 //! | title | the NSStatusItem's | none | `XAyatanaLabel`, where the panel shows it |
 //! | menu | NSMenu | `TrackPopupMenu` | `com.canonical.dbusmenu` |
 //! | opens on | a click | a left or right click | as the panel shows menus (KDE: a click) |
@@ -35,48 +36,66 @@ use crate::{Error, Main, Menu, svg};
 
 /// The icon, a template: only its alpha counts, and the OS's colour fills it (macOS tints it
 /// for the menu bar and the highlight; Windows fills it white on a dark taskbar, black on a light
-/// one; a Linux panel with its text colour).
+/// one; a Linux panel with its text colour); but a [TrayPath] in a colour of its own keeps it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TrayIcon {
   /// Straight (not premultiplied) RGBA, rows top-down, `scale` pixels per point (2 for an image
   /// drawn for Retina): 36 × 36 at 2 fills the menu bar's 18 pt.
   Rgba { w: u32, h: u32, scale: f32, px: Vec<u8> },
-  /// SVG path data in a `size` × `size` view box, filled (non-zero, or even-odd), drawn at the
-  /// size the OS shows it, so crisp at every scale: SVG's whole path syntax, arcs and curves
-  /// flattened into pieces of about 2 pixels.
-  Path { size: f32, d: String, even_odd: bool },
+  /// SVG path data in a `size` × `size` view box, drawn at the size the OS shows it, so crisp at
+  /// every scale: SVG's whole path syntax, arcs and curves flattened into pieces of about 2
+  /// pixels. Each path fills over the ones before it.
+  Path { size: f32, paths: Vec<TrayPath> },
+}
+
+/// A path of a [TrayIcon::Path]: SVG path data, filled non-zero or `even_odd`, in the OS's colour
+/// as a template or in its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrayPath {
+  pub d: String,
+  pub even_odd: bool,
+  /// Its own colour (sRGB) in the menu bar, the taskbar and Plasma's panel, and in the highlight
+  /// (a recording's red dot; GTK and GNOME Shell fill a symbolic icon's every path), or `None`
+  /// for the OS's. On macOS an icon with one is no template: its other paths fill with the menu
+  /// bar's tint of a template, `labelColor`, but don't dim with an inactive menu bar.
+  pub rgb: Option<[u8; 3]>,
 }
 
 impl TrayIcon {
-  /// Path data `d` in a `size` box, filled non-zero.
+  /// Path data `d` in a `size` box, filled non-zero, a template.
   pub fn path(size: f32, d: &str) -> Self {
-    Self::Path { size, d: d.into(), even_odd: false }
+    Self::Path { size, paths: vec![TrayPath { d: d.into(), even_odd: false, rgb: None }] }
   }
 
-  /// An icon file, drawn as [TrayIcon::Path]: a square `viewBox` from `0 0` and `<path>`s filled
-  /// by one rule (`fill-rule="evenodd"` on each or on a group around them, or none) that don't
-  /// overlap; groups, titles and comments are passed over. Any other element, a `transform` or
-  /// `style`, an unfilled path or data that doesn't parse is an [Error::Invalid].
+  /// An icon file, drawn as [TrayIcon::Path]: a square `viewBox` from `0 0` and `<path>`s that
+  /// don't overlap, each in the OS's colour (no `fill`, or black or `currentColor`) or its own
+  /// (`fill="#rrggbb"` or `#rgb`), those of one colour filled by one rule (`fill-rule="evenodd"`
+  /// on each or on a group around them, or none) and joined into one [TrayPath]; groups, titles
+  /// and comments are passed over. Any other element or fill, a `transform` or `style`, an
+  /// unfilled path or data that doesn't parse is an [Error::Invalid].
   pub fn from_svg(svg: &str) -> Result<Self, Error> {
-    let (size, d, even_odd) = svg::document(svg)?;
-    Ok(Self::Path { size, d, even_odd })
+    let (size, paths) = svg::document(svg)?;
+    let paths = paths.into_iter().map(|(d, even_odd, rgb)| TrayPath { d, even_odd, rgb });
+    Ok(Self::Path { size, paths: paths.collect() })
   }
 
-  /// The icon as `side` × `side` straight RGBA filled with `tint`: an RGBA image scaled by
-  /// averaging, path data rasterized with 16 samples a pixel.
+  /// The icon as `side` × `side` straight RGBA filled with `tint`, its paths in a colour of their
+  /// own with that: an RGBA image scaled by averaging, path data rasterized with 16 samples a
+  /// pixel ([icon::paint]).
   #[cfg(any(test, not(target_os = "macos")))]
   pub(crate) fn pixels(&self, side: u32, tint: [u8; 3]) -> Vec<u8> {
-    let alpha = match self {
-      TrayIcon::Rgba { w, h, px, .. } => icon::scale_alpha(*w, *h, px, side),
-      TrayIcon::Path { size, d, even_odd } => icon::fill(d, *size, side, *even_odd),
-    };
-
-    alpha.iter().flat_map(|&a| [tint[0], tint[1], tint[2], a]).collect()
+    match self {
+      TrayIcon::Rgba { w, h, px, .. } => {
+        let alpha = icon::scale_alpha(*w, *h, px, side);
+        alpha.iter().flat_map(|&a| [tint[0], tint[1], tint[2], a]).collect()
+      }
+      TrayIcon::Path { size, paths } => icon::paint(paths, *size, side, tint),
+    }
   }
 
   /// The icon as an SVG a Linux panel fills with its text colour ([icon::symbolic]): path data
-  /// as it is, an image as its alpha at `side` pixels.
+  /// as it is, a path in its own colour filled with it, an image as its alpha at `side` pixels.
   #[cfg(any(test, target_os = "linux"))]
   pub(crate) fn svg(&self, side: u32, tint: [u8; 3]) -> String {
     match self {
@@ -85,8 +104,8 @@ impl TrayIcon {
         &icon::runs(&icon::scale_alpha(*w, *h, px, side), side as usize),
         tint,
       ),
-      TrayIcon::Path { size, d, even_odd } => {
-        icon::symbolic(*size, &[(d.clone(), *even_odd, 1.0)], tint)
+      TrayIcon::Path { size, paths } => {
+        icon::symbolic(*size, &paths.iter().map(|p| (p.clone(), 1.0)).collect::<Vec<_>>(), tint)
       }
     }
   }
@@ -388,6 +407,48 @@ mod tests {
     assert!(TrayIcon::from_svg("<svg/>").is_err());
   }
 
+  /// A path in its own colour fills with it whatever the OS's tint, beside the template's, in
+  /// its pixels and its SVG, where no panel recolours it.
+  #[test]
+  fn a_colored_path_keeps_its_colour() {
+    let svg = r##"<svg viewBox="0 0 4 4"><path d="M0 0H2V4H0Z"/><path d="M2 0H4V2H2Z"
+      fill="#ff3b30"/></svg>"##;
+    let icon = TrayIcon::from_svg(svg).unwrap();
+    let TrayIcon::Path { paths, .. } = &icon else { unreachable!() };
+    assert_eq!(paths.iter().map(|p| p.rgb).collect::<Vec<_>>(), [None, Some([255, 59, 48])]);
+    let px = icon.pixels(4, [1, 2, 3]);
+    let at = |x: usize, y: usize| px[(y * 4 + x) * 4..][..4].to_vec();
+    assert_eq!((at(0, 0), at(1, 3)), (vec![1, 2, 3, 255], vec![1, 2, 3, 255]), "the template's");
+    assert_eq!((at(2, 0), at(3, 1)), (vec![255, 59, 48, 255], vec![255, 59, 48, 255]), "its own");
+    assert_eq!(at(3, 3), [1, 2, 3, 0], "clear");
+
+    let svg = icon.svg(4, [255; 3]);
+    let template =
+      r#"<path class="ColorScheme-Text" style="fill:currentColor" fill-rule="nonzero""#;
+    assert!(svg.contains(template), "{svg}");
+    assert!(svg.contains(r##"<path fill="#ff3b30" fill-rule="nonzero""##), "{svg}");
+    assert_eq!(svg.matches("ColorScheme-Text").count(), 2, "the style's and the template's");
+  }
+
+  /// Each path fills over the ones before it, its semi-transparent edges blending as straight
+  /// alpha.
+  #[test]
+  fn paths_blend_at_their_edges() {
+    let icon = TrayIcon::Path {
+      size: 2.0,
+      paths: vec![
+        TrayPath { d: "M0 0H2V2H0Z".into(), even_odd: false, rgb: None },
+        TrayPath { d: "M0 0H0.5V2H0Z".into(), even_odd: false, rgb: Some([255, 255, 255]) },
+      ],
+    };
+    assert_eq!(icon.pixels(2, [0; 3])[..8], [127, 127, 127, 255, 0, 0, 0, 255]);
+    let half = TrayIcon::Path {
+      size: 2.0,
+      paths: vec![TrayPath { d: "M0 0H1V2H0Z".into(), even_odd: false, rgb: Some([200, 0, 0]) }],
+    };
+    assert_eq!(half.pixels(1, [0, 0, 100]), [200, 0, 0, 127]);
+  }
+
   /// A menu set while it is open waits for it to close, the last one set winning, or with the
   /// same items and actions changes it in place where the platform can, their ids kept; one set
   /// once it is closed drops what waited.
@@ -429,7 +490,10 @@ mod tests {
   /// Path data goes in an icon's SVG as it is, an image as runs of its alpha.
   #[test]
   fn icons_as_svgs() {
-    let ring = TrayIcon::Path { size: 18.0, d: "M0 0H9V9Z".into(), even_odd: true };
+    let ring = TrayIcon::Path {
+      size: 18.0,
+      paths: vec![TrayPath { d: "M0 0H9V9Z".into(), even_odd: true, rgb: None }],
+    };
     let svg = ring.svg(44, [0; 3]);
     assert!(
       svg.contains(r#"viewBox="0 0 18 18""#)

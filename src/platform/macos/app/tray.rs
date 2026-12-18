@@ -3,12 +3,13 @@
 //! The tray on macOS: an NSStatusItem with an NSMenu built from [Menu], its delegate asking the
 //! app as it opens (`menuNeedsUpdate:`) and taking the chosen item (`chosen:`, by tag); the icon
 //! a template NSImage, from RGBA through CoreGraphics, or path data filled whenever AppKit draws
-//! it; the title beside it in the menu bar's font, its digits of one width. A menu set while the
-//! menu is open (`menuWillOpen:` to `menuDidClose:`) changes its items in place when they are the
-//! same ([super::menu::update]), or waits for it to close: rebuilding an open NSMenu closes its
-//! open submenus. The menu closes from the main queue after `menuDidClose:`, where AppKit forbids
-//! changing the menu, and after the chosen item's action, which still finds its id: the app's
-//! `on_close` runs and the menu that waited is built.
+//! it, one with a path in its own colour no template, its other paths in `labelColor` resolved
+//! as it is drawn; the title beside it in the menu bar's font, its digits of one width. A menu set
+//! while the menu is open (`menuWillOpen:` to `menuDidClose:`) changes its items in place when they
+//! are the same ([super::menu::update]), or waits for it to close: rebuilding an open NSMenu closes
+//! its open submenus. The menu closes from the main queue after `menuDidClose:`, where AppKit
+//! forbids changing the menu, and after the chosen item's action, which still finds its id: the
+//! app's `on_close` runs and the menu that waited is built.
 //!
 //! Once the app takes clicks ([crate::tray::Tray::on_click]) the item has no menu: its button
 //! acts on a click, a left one going to the app with the button's window's frame, a right one
@@ -44,7 +45,7 @@ use super::menu::{chooses, fill, update};
 use crate::Menu;
 use crate::geom::Rect;
 use crate::svg::flatten;
-use crate::tray::{Set, State, TrayIcon, window};
+use crate::tray::{Set, State, TrayIcon, TrayPath, window};
 
 /// The menu bar's icon box, in points.
 const SIZE: NSSize = NSSize::new(18.0, 18.0);
@@ -390,14 +391,14 @@ impl Tray {
 
 // MARK: Icons
 
-/// The template image of `icon`.
+/// The template image of `icon`, but for one with a path in its own colour ([vector]).
 fn image(icon: &TrayIcon) -> Retained<NSImage> {
-  let image = match icon {
-    TrayIcon::Rgba { w, h, scale, px } => rgba(*w, *h, *scale, px),
-    TrayIcon::Path { size, d, even_odd } => vector(*size, d, *even_odd),
+  let (image, template) = match icon {
+    TrayIcon::Rgba { w, h, scale, px } => (rgba(*w, *h, *scale, px), true),
+    TrayIcon::Path { size, paths } => (vector(*size, paths), paths.iter().all(|p| p.rgb.is_none())),
   };
 
-  image.setTemplate(true);
+  image.setTemplate(template);
   image
 }
 
@@ -440,32 +441,108 @@ fn rgba(w: u32, h: u32, scale: f32, px: &[u8]) -> Retained<NSImage> {
   }
 }
 
-/// An image that fills path data `d` (in a `size` box) whenever it is drawn, flattened finely
-/// enough for a Retina menu bar.
-fn vector(size: f32, d: &str, even_odd: bool) -> Retained<NSImage> {
+/// An image that fills `paths` (in a `size` box) in order whenever it is drawn, flattened finely
+/// enough for a Retina menu bar: black for a template, else each in its own colour or in
+/// `labelColor`, resolved for the appearance it's drawn in (the menu bar's tint of a template).
+fn vector(size: f32, paths: &[TrayPath]) -> Retained<NSImage> {
   let k = SIZE.width / size.max(f32::EPSILON) as f64;
-  let mut polys = Vec::new();
-  _ = flatten(d, (k * 4.0) as f32, &mut polys);
+  let template = paths.iter().all(|p| p.rgb.is_none());
+  let paths: Vec<_> = paths
+    .iter()
+    .map(|path| {
+      let mut polys = Vec::new();
+      _ = flatten(&path.d, (k * 4.0) as f32, &mut polys);
+      (polys, path.even_odd, path.rgb)
+    })
+    .collect();
   let draw = RcBlock::new(move |_rect: NSRect| {
-    NSColor::blackColor().setFill();
-    let path = NSBezierPath::bezierPath();
-    for poly in &polys {
-      let p = |i: usize| NSPoint::new(poly[i].x as f64 * k, poly[i].y as f64 * k);
-      path.moveToPoint(p(0));
-      for i in 1..poly.len() {
-        path.lineToPoint(p(i));
+    for (polys, even_odd, rgb) in &paths {
+      let c = |v: u8| v as f64 / 255.0;
+      match rgb {
+        Some([r, g, b]) => NSColor::colorWithSRGBRed_green_blue_alpha(c(*r), c(*g), c(*b), 1.0),
+        None if template => NSColor::blackColor(),
+        None => NSColor::labelColor(),
+      }
+      .setFill();
+
+      let path = NSBezierPath::bezierPath();
+      for poly in polys {
+        let p = |i: usize| NSPoint::new(poly[i].x as f64 * k, poly[i].y as f64 * k);
+        path.moveToPoint(p(0));
+        for i in 1..poly.len() {
+          path.lineToPoint(p(i));
+        }
+
+        path.closePath();
       }
 
-      path.closePath();
+      if *even_odd {
+        path.setWindingRule(NSWindingRule::EvenOdd);
+      }
+
+      path.fill();
     }
 
-    if even_odd {
-      path.setWindingRule(NSWindingRule::EvenOdd);
-    }
-
-    path.fill();
     Bool::YES
   });
   // Flipped: the path's y grows downward.
   NSImage::imageWithSize_flipped_drawingHandler(SIZE, true, &draw)
+}
+
+#[cfg(test)]
+mod tests {
+  use block2::StackBlock;
+  use objc2_app_kit::{
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSGraphicsContext,
+  };
+
+  use super::*;
+
+  /// `image` drawn at 1× in light or `dark` Aqua, as AppKit draws it in a view of that
+  /// appearance (the menu bar's): premultiplied sRGB RGBA, rows top-down.
+  fn draw(image: &NSImage, dark: bool) -> Vec<[u8; 4]> {
+    let (w, h) = (SIZE.width as usize, SIZE.height as usize);
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    let info = CGImageAlphaInfo::PremultipliedLast.0;
+    // SAFETY: no data: the context allocates and owns its buffer.
+    let ctx = unsafe { CGBitmapContextCreate(null_mut(), w, h, 8, 0, space.as_deref(), info) };
+    let ctx = ctx.expect("a bitmap context");
+    // SAFETY: statics of the AppKit framework.
+    let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+    let look = NSAppearance::appearanceNamed(name).expect("Aqua");
+    let gc = NSGraphicsContext::graphicsContextWithCGContext_flipped(&ctx, false);
+    NSGraphicsContext::setCurrentContext(Some(&gc));
+    let rect = NSRect::new(NSPoint::new(0.0, 0.0), SIZE);
+    look.performAsCurrentDrawingAppearance(&StackBlock::new(|| image.drawInRect(rect)));
+    NSGraphicsContext::setCurrentContext(None);
+
+    let (data, stride) =
+      (CGBitmapContextGetData(Some(&ctx)), CGBitmapContextGetBytesPerRow(Some(&ctx)));
+    // SAFETY: the context's buffer, `stride` × `h` bytes, which nothing draws into now.
+    let px = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), stride * h) };
+    px.chunks(stride).flat_map(|row| row.as_chunks::<4>().0[..w].to_vec()).collect()
+  }
+
+  /// A path in its own colour is drawn in it, the image no template, the others each time in the
+  /// label colour of the appearance drawn in: the menu bar's tint, black or white at 85%.
+  #[test]
+  fn a_colored_path_keeps_its_colour_the_rest_follows_the_bar() {
+    let template = TrayIcon::path(18.0, "M0 0H6V18H0Z");
+    assert!(image(&template).isTemplate());
+    let TrayIcon::Path { size, mut paths } = template else { unreachable!() };
+    let dot = TrayPath { d: "M12 0H18V18H12Z".into(), even_odd: false, rgb: Some([255, 59, 48]) };
+    paths.push(dot);
+    let icon = image(&TrayIcon::Path { size, paths });
+    assert!(!icon.isTemplate());
+
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2);
+    for dark in [false, true, false] {
+      let px = draw(&icon, dark);
+      let at = |x: usize| px[9 * 18 + x];
+      let ink = if dark { 216 } else { 0 };
+      assert!(near(at(3), [ink, ink, ink, 216]), "the template's, dark {dark}: {:?}", at(3));
+      assert_eq!(at(9), [0; 4], "clear");
+      assert!(near(at(15), [255, 59, 48, 255]), "its own, dark {dark}: {:?}", at(15));
+    }
+  }
 }

@@ -4,7 +4,7 @@
 //! ([crate::Icon]) and the tray fills ([crate::tray::TrayIcon]), and the spans a
 //! scanline fills ([spans]). SVG's whole path syntax (`M L H V C S Q T A Z`, absolute and
 //! relative, implicit repeats); curves and arcs in pieces of about 2 pixels. [document] reads an
-//! icon file's `<path>`s into one path.
+//! icon file's `<path>`s into one path per fill colour.
 
 use crate::Error;
 use crate::geom::Point;
@@ -324,20 +324,36 @@ pub(crate) fn spans(
   }
 }
 
-/// An icon file's `<path>` elements joined into one path: its view box's side, the path data and
-/// whether it fills even-odd. What an icon file has, and nothing else: a square `viewBox` from
-/// `0 0`, and paths filled by one rule (`fill-rule="evenodd"`, on each or a group around them,
-/// or none) that don't overlap (joined, they fill as one path); groups, titles and comments are
-/// passed over. Any other element, a `transform` or `style`, an unfilled path (`fill="none"` on
-/// it or a group around it) or data that doesn't parse is an [Error::Invalid].
-pub(crate) fn document(svg: &str) -> Result<(f32, String, bool), Error> {
+/// An icon file's view box side and its paths: data, even-odd, colour ([document]).
+pub(crate) type Paths = (f32, Vec<(String, bool, Option<[u8; 3]>)>);
+
+/// An icon file's `<path>`s, those of one fill colour joined into one path, in the order the
+/// colours first come: its view box's side and each path's data, even-odd rule and colour (`None`
+/// for black or `currentColor`, the template's). What it reads, and refuses as an
+/// [Error::Invalid], is [crate::tray::TrayIcon::from_svg]'s.
+pub(crate) fn document(svg: &str) -> Result<Paths, Error> {
   read(svg).map_err(Error::Invalid)
 }
 
-fn read(svg: &str) -> Result<(f32, String, bool), String> {
-  let (mut size, mut paths, mut rules) = (None, Vec::new(), Vec::new());
-  // Each open element's fill and fill rule, which the elements in it inherit.
-  let mut fills = vec![(true, false)];
+/// A `fill` that fills: `None` for the template's (black, `currentColor`), else its colour.
+fn color(fill: &str) -> Result<Option<[u8; 3]>, String> {
+  let hex = fill.strip_prefix('#').filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+  let digit = |h: &str, i: usize, n: usize| u8::from_str_radix(&h[i * n..i * n + n], 16);
+  let rgb = match hex {
+    Some(h) if h.len() == 6 => [0, 1, 2].map(|i| digit(h, i, 2).unwrap_or_default()),
+    Some(h) if h.len() == 3 => [0, 1, 2].map(|i| digit(h, i, 1).unwrap_or_default() * 17),
+    _ if ["black", "currentColor"].iter().any(|k| k.eq_ignore_ascii_case(fill)) => [0; 3],
+    _ => return Err(format!("a fill not read: {fill}")),
+  };
+
+  Ok(Some(rgb).filter(|&c| c != [0; 3]))
+}
+
+fn read(svg: &str) -> Result<Paths, String> {
+  let (mut size, mut paths) = (None, Vec::<(String, bool, Option<[u8; 3]>)>::new());
+  // Each open element's fill (`None` for none, else its colour ([color])) and fill rule, which
+  // the elements in it inherit.
+  let mut fills = vec![(Some(None), false)];
   let mut rest = svg;
   while let Some(at) = rest.find('<') {
     rest = &rest[at + 1..];
@@ -369,11 +385,14 @@ fn read(svg: &str) -> Result<(f32, String, bool), String> {
       return Err(format!("<{name}> has a {k}"));
     }
 
-    let (filled, even_odd) = *fills.last().unwrap_or(&(true, false));
-    let fill = (
-      get("fill").map_or(filled, |f| f != "none"),
-      get("fill-rule").map_or(even_odd, |r| r == "evenodd"),
-    );
+    let (ink, even_odd) = *fills.last().unwrap_or(&(Some(None), false));
+    let ink = match get("fill") {
+      Some("none") => None,
+      Some(f) => Some(color(f)?),
+      None => ink,
+    };
+
+    let fill = (ink, get("fill-rule").map_or(even_odd, |r| r == "evenodd"));
     if name == "svg" {
       let view = get("viewBox").ok_or("no viewBox")?;
       let v = view.split(|c: char| c.is_whitespace() || c == ',').filter(|n| !n.is_empty());
@@ -393,26 +412,26 @@ fn read(svg: &str) -> Result<(f32, String, bool), String> {
       }
       "path" => {
         let d = get("d").ok_or("a <path> without d")?;
-        if !fill.0 {
-          return Err("a <path> not filled".into());
-        }
-
+        let (Some(rgb), even_odd) = fill else { return Err("a <path> not filled".into()) };
         path(d, 1.0, &mut Vec::new())?;
         // A path's first `m` is from the origin, not from where the path before it ended.
-        paths.push(if d.trim_start().starts_with('m') { format!("M0 0{d}") } else { d.into() });
-        rules.push(fill.1);
+        let d = if d.trim_start().starts_with('m') { format!("M0 0{d}") } else { d.into() };
+        match paths.iter_mut().find(|p| p.2 == rgb) {
+          Some(p) if p.1 != even_odd => return Err("paths filled by different rules".into()),
+          Some(p) => p.0 = format!("{} {d}", p.0),
+          None => paths.push((d, even_odd, rgb)),
+        }
       }
       _ => return Err(format!("<{name}> is not read")),
     }
   }
 
   let size = size.ok_or("no <svg>")?;
-  let even_odd = rules.first().copied().ok_or("no <path>")?;
-  if rules.iter().any(|&r| r != even_odd) {
-    return Err("paths filled by different rules".into());
+  if paths.is_empty() {
+    return Err("no <path>".into());
   }
 
-  Ok((size, paths.join(" "), even_odd))
+  Ok((size, paths))
 }
 
 /// An element's attributes, `(name, value)`.
@@ -453,23 +472,45 @@ mod tests {
     let svg = r#"<?xml version="1.0"?><!-- a > b --><svg xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 18 18"><title>w</title><g><path fill-rule="evenodd" d="M1 1h4v4H1Z"/>
       <path d='M6 6h4v4H6Z' fill-rule='evenodd'></path></g></svg>"#;
-    assert_eq!(document(svg).unwrap(), (18.0, "M1 1h4v4H1Z M6 6h4v4H6Z".into(), true));
+    let joined = ("M1 1h4v4H1Z M6 6h4v4H6Z".into(), true, None);
+    assert_eq!(document(svg).unwrap(), (18.0, vec![joined]));
     let one = |path: &str| format!(r#"<svg viewBox="0,0,24,24">{path}</svg>"#);
-    assert!(!document(&one(r#"<path id="a" d="M1 1h2"/>"#)).unwrap().2);
+    assert!(!document(&one(r#"<path id="a" d="M1 1h2"/>"#)).unwrap().1[0].1);
 
     // Spaces around `=`; fill and rule inherited from a group; a relative first move from the
     // origin.
     let svg = r#"<svg viewBox = '0
       0 24 24' fill="none"><g fill-rule="evenodd" fill="black">
       <path d="M1 1h2v2H1Z"/><path fill-rule="inherit" d = "m5 5h2v2h-2z"/></g></svg>"#;
-    let (_, d, even_odd) = document(svg).unwrap();
-    assert_eq!((d.as_str(), even_odd), ("M1 1h2v2H1Z M0 0m5 5h2v2h-2z", true));
+    let (_, paths) = document(svg).unwrap();
+    let (d, even_odd, _) = &paths[0];
+    assert_eq!((d.as_str(), *even_odd), ("M1 1h2v2H1Z M0 0m5 5h2v2h-2z", true));
     let mut out = Vec::new();
-    flatten(&d, 1.0, &mut out).unwrap();
+    flatten(d, 1.0, &mut out).unwrap();
     assert!(near(out[1][0], 5.0, 5.0), "{:?}", out[1][0]);
+
+    // Each fill colour's paths joined, in the order the colours first come; black and
+    // `currentColor` are the template's, a colour inherited from a group.
+    let svg = one(
+      r##"<path d="M1 1h2" fill="#FF3B30"/><path d="M2 2h2" fill-rule="evenodd"/>
+      <g fill="#f00"><path d="M3 3h2" fill="#ff3b30"/><path d="M4 4h2"/></g>
+      <path d="M5 5h2" fill="currentColor" fill-rule="evenodd"/>
+      <path d="M6 6h2" fill="#000" fill-rule="evenodd"/>"##,
+    );
+    let want = vec![
+      ("M1 1h2 M3 3h2".into(), false, Some([255, 59, 48])),
+      ("M2 2h2 M5 5h2 M6 6h2".into(), true, None),
+      ("M4 4h2".into(), false, Some([255, 0, 0])),
+    ];
+    assert_eq!(document(&svg).unwrap(), (24.0, want));
+    let rules = one(r##"<path d="M1 1h2" fill-rule="evenodd"/><path d="M1 1h2" fill="#f00"/>"##);
+    assert_eq!(document(&rules).unwrap().1.len(), 2, "a rule per colour");
 
     for (bad, why) in [
       (one(""), "no <path>"),
+      (one(r#"<path d="M1 1h2" fill="red"/>"#), "a fill not read: red"),
+      (one(r##"<g fill="#ff3b3"><path d="M1 1h2"/></g>"##), "a fill not read"),
+      (one(r##"<path d="M1 1h2" fill="#ff3b3g"/>"##), "a fill not read"),
       (one(r#"<path d="M1 1h2" fill-rule="evenodd"/><path d="M1 1h2"/>"#), "different rules"),
       (one(r#"<circle r="2"/>"#), "<circle> is not read"),
       (one(r#"<g transform="scale(2)"><path d="M1 1h2"/></g>"#), "transform"),
@@ -480,7 +521,7 @@ mod tests {
       (one(r#"<path style="fill:none" d="M1 1h2"/>"#), "style"),
       (one(r#"<path d=M1/>"#), "quoted"),
       (one(r#"<path d="M1 1Q"/>"#), ""),
-      (one(r#"<path fill="red"/>"#), "without d"),
+      (one(r##"<path fill="#f00"/>"##), "without d"),
       (r#"<svg viewBox="0 0 24 18"><path d="M1 1h2"/></svg>"#.into(), "not square"),
       (r#"<svg viewBox="2 0 24 24"><path d="M1 1h2"/></svg>"#.into(), "not square"),
       (r#"<svg viewBox="0 0 x 24 24"><path d="M1 1h2"/></svg>"#.into(), "not square"),
