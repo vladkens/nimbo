@@ -150,6 +150,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
   b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
+  b("Presentation", "Popover", ".popover(isPresented: $naming) { TextField(\"Name\", text: $name) }", "let r = ui.button(\"Them 2\");\nui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.voice, \"Name\"); })"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
@@ -2332,6 +2333,25 @@ mod pages {
               picked => picked.iter().for_each(|p| ui.text(&*p.to_string_lossy(), path)),
             });
           }),
+
+          "Popover" => Self::variants(ui, Shown::Alone, |ui| {
+            // Room under the button for the popover, open in the picture.
+            ui.col(Style::new().h(px(150.0)), |ui| {
+              let r = ui.button("Them 2");
+              if r.clicked {
+                self.naming = !self.naming;
+              }
+
+              let voice = &mut self.voice;
+              let done = ui.popover(r.id, &mut self.naming, |ui| {
+                ui.text("Who is Them 2?", ui.theme().label());
+                ui.autofocus().text_field(voice, "Name").submitted
+              });
+              // Return names it and closes it.
+              self.naming &= done != Some(true);
+            });
+          }),
+
           "Context menu" => Self::variants(ui, Shown::Alone, |ui| {
             // Room under the button for its menu, open in the picture.
             ui.col(Style::new().h(px(120.0)), |ui| {
@@ -3238,6 +3258,9 @@ pub struct Gallery {
   /// The file importer's last answer.
   pub picked: Vec<PathBuf>,
   pub copied: usize,
+  /// The popover's name for a voice and whether it shows.
+  pub voice: String,
+  pub naming: bool,
   /// The keyboard shortcut block's ⌘K presses.
   pub counted: usize,
   pub on: bool,
@@ -3357,6 +3380,8 @@ impl Default for Gallery {
       renaming: false,
       picked: Vec::new(),
       copied: 0,
+      voice: String::new(),
+      naming: false,
       counted: 0,
       on: true,
       playing: false,

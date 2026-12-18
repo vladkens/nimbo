@@ -1667,3 +1667,27 @@ fn the_time_block_writes_times_and_relative_dates() {
   h.frame();
   assert!(h.wait(Duration::from_millis(1100)) >= 1, "a second on, a frame");
 }
+
+/// The popover opens under its button with the field focused, in both looks, and Return in the
+/// field names the voice and closes it.
+#[test]
+fn the_popover_names_a_voice() {
+  for (look, _) in LOOKS {
+    let mut h = on("Popover", look);
+    let them = find(&h, Role::Button, "Them 2");
+    assert!(h.act(them, Action::Press));
+    h.frame();
+    h.frame();
+    let (b, card) = (h.rect(them).unwrap(), h.rect(them.key("popover")).unwrap());
+    assert!(card.y > b.y + b.h && card.x < b.x + b.w / 2.0 && card.x + card.w > b.x + b.w / 2.0);
+    if let Some(dir) = std::env::var_os("NIMBO_SHOTS") {
+      h.shot(&PathBuf::from(dir).join(format!("popover-{look:?}.png"))).unwrap();
+    }
+
+    h.type_text("Anna");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    assert!(!h.app().naming);
+    assert_eq!(h.app().voice, "Anna");
+  }
+}
