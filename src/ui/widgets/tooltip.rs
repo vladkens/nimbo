@@ -177,6 +177,29 @@ mod tests {
     assert!(tip.x + tip.w <= 300.0 - 4.0 + 0.5, "{tip:?}");
   }
 
+  /// A button halfway down a short window, its tip taller than the room under it or over it.
+  struct Tall;
+
+  impl App for Tall {
+    fn view(&mut self, ui: &mut Ui) {
+      let tip = "The first paragraph.\n\nThe second.\n\nThe third.\n\nThe fourth.\n\nThe fifth.";
+      ui.col(Style::new().pad_xy(10.0, 80.0), |ui| _ = ui.help(tip).id("a").button("A"));
+    }
+  }
+
+  #[test]
+  fn a_tip_taller_than_either_side_stays_in_the_window() {
+    let mut h = Harness::new(Tall, Size::new(300.0, 180.0), 1.0);
+    h.frame();
+    let r = h.rect(Id::of("a")).unwrap();
+    h.move_to(r.x + 4.0, r.y + r.h / 2.0);
+    h.wait(Duration::from_millis(400));
+    let tip = h.rect(Id::of("a").key("tip")).unwrap();
+    let (above, below) = (r.y + r.h / 2.0, 180.0 - r.y - r.h / 2.0);
+    assert!(tip.h > above.max(below), "taller than either side: {tip:?}");
+    assert!(tip.y >= 4.0 - 0.5 && tip.y + tip.h <= 180.0 - 4.0 + 0.5, "{tip:?}");
+  }
+
   /// `help` on elements that take no input of their own: a badge and a form row with no
   /// controls.
   struct Inert;
