@@ -16,6 +16,10 @@ An app that starts something on a press (a held recording) stops it on the relea
 - Wayland's portal binds every shortcut in one session. Any change closes it and binds in a new one, and the old session's `Deactivated` was dropped as not ours: a held place lost its release when another place changed (#90).
 - A held key whose binding changes meanwhile (paused while a recorder records) still ends with its release on the place its press had.
 
+## A setting that replaces the defaults
+
+A system call that takes a list of settings may take it as the whole list, not as changes to its defaults. DirectWrite's `SetTypography` with `tnum` alone, for monospaced digits, replaced the default features of the text it covered: kerning went with them, and `Wave` measured 0.5 pt wider in a font with monospaced digits than without (caught only when the unit test ran on Windows 11). Find out whether a setting adds to the system's defaults or replaces them, and test what the defaults did (kerning, ligatures) with the setting on.
+
 ## Changes applied one by one
 
 Applying a list of changes in order can collide with itself (all #90):

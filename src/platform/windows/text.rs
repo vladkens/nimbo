@@ -8,7 +8,8 @@
 //! the COLR layers TranslateColorGlyphRun gives, each a coverage mask in its colour. Fonts are
 //! shaped at their size in points (DIPs); only glyph bitmaps are made at the pixel size.
 //! Monospaced digits are the font's `tnum` feature, an IDWriteTypography set on the text layout
-//! over all of its text.
+//! over all of its text; a typography replaces DirectWrite's default features, so it lists them
+//! too ([DEFAULT_FEATURES]).
 //!
 //! The COM interfaces are called through their vtables by slot number (the order of
 //! `dwrite.h`, `dwrite_2.h`), with no bindings crate: `windows-sys` has no COM.
@@ -389,13 +390,28 @@ impl Face {
   }
 }
 
-/// A typography of the font's tabular figures (OpenType's `tnum`): its digits all one width.
+/// The features DirectWrite applies with no typography, which a typography replaces with its
+/// own: without them `tnum` alone drops kerning (`Wave` 0.5 pt wider), ligatures and marks.
+const DEFAULT_FEATURES: [&[u8; 4]; 9] =
+  [b"ccmp", b"locl", b"rlig", b"mark", b"mkmk", b"calt", b"clig", b"liga", b"kern"];
+
+/// A typography of the font's tabular figures (OpenType's `tnum`), its digits all one width, over
+/// its [DEFAULT_FEATURES]; a call that fails panics in a debug build.
 fn tabular_figures(dw: &Dwrite) -> Option<Com> {
-  let t =
-    out(|p| unsafe { call!(dw.factory, FACTORY_TYPOGRAPHY, (*mut *mut c_void) -> HRESULT; p) })?;
-  let tnum = FontFeature { tag: u32::from_le_bytes(*b"tnum"), parameter: 1 };
-  let hr = unsafe { call!(t, TYPOGRAPHY_ADD_FEATURE, (FontFeature) -> HRESULT; tnum) };
-  (hr >= 0).then_some(t)
+  let mut p = null_mut();
+  let hr = unsafe { call!(dw.factory, FACTORY_TYPOGRAPHY, (*mut *mut c_void) -> HRESULT; &mut p) };
+  debug_assert!(hr >= 0, "CreateTypography: {hr:#x}");
+  let t = Com::new(p).filter(|_| hr >= 0)?;
+  for tag in DEFAULT_FEATURES.into_iter().chain([b"tnum"]) {
+    let feature = FontFeature { tag: u32::from_le_bytes(*tag), parameter: 1 };
+    let hr = unsafe { call!(t, TYPOGRAPHY_ADD_FEATURE, (FontFeature) -> HRESULT; feature) };
+    debug_assert!(hr >= 0, "AddFontFeature {}: {hr:#x}", String::from_utf8_lossy(tag));
+    if hr < 0 {
+      return None;
+    }
+  }
+
+  Some(t)
 }
 
 /// Whether the font has the OpenType table `tag`.
@@ -661,9 +677,13 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       text.as_ptr(), text.len() as u32, format.ptr(), 1e6, 1e6, p)
   });
   let Some(layout) = layout else { return empty };
-  if let Some(t) = &face.typography {
+  // Over all of the text, none to set over no text.
+  if let Some(t) = face.typography.as_ref().filter(|_| !text.is_empty()) {
     let all = TextRange { start: 0, length: text.len() as u32 };
-    unsafe { call!(layout, LAYOUT_TYPOGRAPHY, (*mut c_void, TextRange) -> HRESULT; t.ptr(), all) };
+    let hr = unsafe {
+      call!(layout, LAYOUT_TYPOGRAPHY, (*mut c_void, TextRange) -> HRESULT; t.ptr(), all)
+    };
+    debug_assert!(hr >= 0, "SetTypography: {hr:#x}");
   }
 
   let mut c = Collector {
