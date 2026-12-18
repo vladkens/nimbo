@@ -751,8 +751,8 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
 
   // The content area at the system DPI, centred on the primary screen; a window on another
   // monitor gets WM_DPICHANGED.
-  // An overlay: no frame, blended by its alpha, the mouse going through unless it takes it,
-  // never activated, out of the taskbar and Alt+Tab, over other windows.
+  // An overlay: no frame, blended by its alpha, the mouse going through (its clear pixels only
+  // when it takes it), never activated, out of the taskbar and Alt+Tab, over other windows.
   let (style, ex) = match (cfg.overlay, cfg.resizable) {
     (Some(_), _) => {
       let ex = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;

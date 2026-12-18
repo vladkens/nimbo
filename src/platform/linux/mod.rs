@@ -57,6 +57,8 @@ pub use self::settings::{appearance, clock, date_pattern, languages, utc_offset}
 use super::points;
 use crate::app::{App, Clock, Event, Runtime};
 use crate::cpu::Renderer;
+use crate::cpu::raster::IRect;
+use crate::platform::drawn::Drawn;
 use crate::scene::{Point, Size};
 use crate::shell::{close_requested, token as activation_token};
 use crate::ui::Cursor;
@@ -259,6 +261,10 @@ struct Win {
   /// after it changed.
   zoom: f32,
   overlay: Option<Anchor>,
+  /// What the frame shown draws on, for an overlay that takes the pointer there, and the input
+  /// shape it gives, also in the window's [Slot].
+  drawn: Option<Drawn>,
+  shape: Shape,
   input: Input,
   cursor: Option<Cursor>,
   cursors: Vec<(Cursor, P)>,
@@ -296,7 +302,12 @@ struct Slot {
   /// Shown once: its frame clock is followed and its input set up.
   shown: bool,
   overlay: Option<Anchor>,
+  shape: Shape,
 }
+
+/// An overlay's input shape in GTK's units, set again at each show: GTK 3 gives a Wayland window
+/// shown again a new surface without it. `None` while it is the whole window.
+type Shape = Rc<Cell<Option<Vec<IRect>>>>;
 
 thread_local! {
   static WINS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
@@ -508,6 +519,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   }));
 
   let surface = Rc::new(Cell::new(null_mut()));
+  // An overlay that doesn't take the pointer lets it all through ([overlay::setup]).
+  let shape = Rc::new(Cell::new((cfg.overlay.is_some() && !cfg.hit_testing).then(Vec::new)));
   let win = Win {
     id,
     rt,
@@ -529,6 +542,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
     edge: [0, 0],
     zoom,
     overlay: cfg.overlay,
+    drawn: (cfg.overlay.is_some() && cfg.hit_testing).then(Drawn::default),
+    shape: shape.clone(),
     input: Input::new(id),
     cursor: None,
     cursors: Vec::new(),
@@ -539,7 +554,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   };
   let win = Rc::new(RefCell::new(win));
   WINS.with_borrow_mut(|ws| {
-    ws.push(Slot { id, window, area, win, surface, shown: false, overlay: cfg.overlay })
+    let overlay = cfg.overlay;
+    ws.push(Slot { id, window, area, win, surface, shown: false, overlay, shape })
   });
   // Its largest size, and its state before it shows.
   as_window(id, || {
@@ -561,9 +577,10 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
 /// command being served ([crate::shell::token]): the compositor lets it to the front.
 fn front(id: u64) {
   let g = gtk();
-  let Some((window, area, first, overlay, size)) = slot(id, |s| {
+  let Some((window, area, first, overlay, shape, size)) = slot(id, |s| {
     let first = !std::mem::replace(&mut s.shown, true);
-    (s.window, s.area, first, s.overlay, s.win.try_borrow().map(|w| (w.rt.size, w.zoom)))
+    let size = s.win.try_borrow().map(|w| (w.rt.size, w.zoom));
+    (s.window, s.area, first, s.overlay, s.shape.clone(), size)
   }) else {
     return;
   };
@@ -598,6 +615,11 @@ fn front(id: u64) {
     match overlay {
       Some(_) => {
         (g.gtk_widget_show_all)(window);
+        if let Some(rects) = shape.take() {
+          overlay::take_pointer(window, &rects);
+          shape.set(Some(rects));
+        }
+
         overlay::raise(window);
       }
       None => (g.gtk_window_present)(window),
@@ -811,8 +833,18 @@ impl Win {
         (g.cairo_surface_flush)(s);
         let stride = (g.cairo_image_surface_get_stride)(s) as usize / 4;
         let data = (g.cairo_image_surface_get_data)(s).cast::<u32>();
-        r.draw(&self.rt.scene, std::slice::from_raw_parts_mut(data, stride * h), stride, &rects);
+        let px = std::slice::from_raw_parts_mut(data, stride * h);
+        r.draw(&self.rt.scene, px, stride, &rects);
         (g.cairo_surface_mark_dirty)(s);
+
+        // An overlay that takes the pointer takes it where this frame draws, from its commit.
+        if let Some(d) = &mut self.drawn
+          && d.update(px, stride, (w, h), dev, &rects)
+        {
+          let shape = d.rects();
+          overlay::take_pointer(self.window, &shape);
+          self.shape.set(Some(shape));
+        }
       }
 
       self.tiles.clear();

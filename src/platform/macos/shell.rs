@@ -606,7 +606,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
   rt.event(Event::Appearance(appearance()));
   rt.set_native_menus(true);
   rt.set_spell_checker(spell::checker);
-  let view = View::new(mtm, frame, rt, cfg.overlay);
+  let view = View::new(mtm, frame, rt, cfg.overlay, cfg.hit_testing);
   window.setContentView(Some(&view));
   if cfg.tray.is_some() {
     panel::round(&view);
