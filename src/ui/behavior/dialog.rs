@@ -6,7 +6,7 @@
 use super::field::FieldState;
 use crate::app::Event;
 use crate::keys::{Command, Key, Os};
-use crate::ui::{Id, Transition, Ui};
+use crate::ui::{Id, State, Transition, Ui};
 use crate::{Modifiers, NamedKey};
 
 /// How fast a dialog fades in: 0 to 1 in 120 ms.
@@ -38,7 +38,9 @@ impl Ui<'_> {
   /// as their dialogs), a click any; choosing closes it
   /// (`open` false) and gives focus back where it was. The field types as any; nothing under the
   /// dialog hears its keys while it is open. The backdrop (`Ui::modal`) takes the pointer and
-  /// does nothing with a click, as a macOS alert. `shown` fades in from 0 as it opens.
+  /// does nothing with a click, as a macOS alert. `shown` fades in from 0 as it opens. A button
+  /// built disabled ([Ui::disabled], as the last frame built it) is out of the Tab order, and
+  /// Return, Space and a click choose nothing while it would be theirs; Escape still cancels.
   pub fn dialog_behavior(
     &mut self,
     id: Id,
@@ -56,8 +58,12 @@ impl Ui<'_> {
     }
 
     let backdrop = id.key("backdrop");
-    // Tab's order: the field, then the buttons.
-    let order: Vec<Id> = field.into_iter().chain(buttons.iter().copied()).collect();
+    // Tab's order: the field, then the buttons not disabled.
+    let off: Vec<bool> =
+      buttons.iter().map(|&b| self.st.last.a11y.has(b, State::Disabled)).collect();
+    let on = |i: usize| (!off[i]).then_some(i);
+    let enabled = buttons.iter().zip(&off).filter(|b| !b.1).map(|b| *b.0);
+    let order: Vec<Id> = field.into_iter().chain(enabled).collect();
     let inside = |f: Option<Id>| f.is_some_and(|f| f == backdrop || order.contains(&f));
     let mut m = std::mem::take(self.state::<Modal>(id));
     let mut b = DialogBehavior { id, ..DialogBehavior::default() };
@@ -102,9 +108,10 @@ impl Ui<'_> {
       && let Some(k) = self.key_down(f)
     {
       match k.key {
-        Key::Named(NamedKey::Tab) => {
-          let from = order.iter().position(|&o| Some(o) == self.focus_id());
-          let from = from.unwrap_or(order.len() - n + default.min(n - 1));
+        Key::Named(NamedKey::Tab) if !order.is_empty() => {
+          let at = |id: Option<Id>| order.iter().position(|&o| Some(o) == id);
+          let from = at(self.focus_id()).or(at(Some(buttons[default.min(n - 1)])));
+          let from = from.unwrap_or(order.len() - 1);
           let step = if k.mods.contains(Modifiers::SHIFT) { order.len() - 1 } else { 1 };
           self.focus(Some(order[(from + step) % order.len()]));
         }
@@ -113,14 +120,14 @@ impl Ui<'_> {
         // The field's: it types, moves and edits; Return comes back as its command.
         _ if typing.is_some() => self.pass(f),
         // macOS's Return is the default's; Windows' and GTK's Enter the focused button's, as Space.
-        Key::Named(NamedKey::Enter) if at.is_none() || mac => b.chosen = Some(default),
+        Key::Named(NamedKey::Enter) if at.is_none() || mac => b.chosen = on(default.min(n - 1)),
         // Alt-Space opens the window menu on Windows.
         Key::Char(' ') if k.mods.contains(Modifiers::ALT) => self.pass(f),
         Key::Char(' ') | Key::Named(NamedKey::Enter)
           if at.is_some() && (k.mods - Modifiers::SHIFT).is_empty() =>
         {
           self.flash(f);
-          b.chosen = at;
+          b.chosen = at.and_then(on);
         }
         // The rest stops here: nothing under the dialog hears it.
         _ => {}
@@ -130,12 +137,13 @@ impl Ui<'_> {
     match typing {
       // Return in the field and its cancel command, unless they end a composition there.
       Some(f) if !composing => {
+        // Return taken, choosing nothing while the default is disabled.
         let answer = |e: &Event| match e {
-          Event::Command(Command::InsertNewline) => Some(default),
-          Event::Command(Command::Cancel) => Some(cancel),
+          Event::Command(Command::InsertNewline) => Some(on(default.min(n - 1))),
+          Event::Command(Command::Cancel) => Some(Some(cancel)),
           _ => None,
         };
-        b.chosen = b.chosen.or(self.st.take(f, answer));
+        b.chosen = b.chosen.or(self.st.take(f, answer).flatten());
       }
       Some(_) => {}
       // So do commands and text for the focused element (a menu's, an input method's).
@@ -146,7 +154,7 @@ impl Ui<'_> {
       }
     }
 
-    if let Some(i) = buttons.iter().position(|&id| self.clicked(id)) {
+    if let Some(i) = buttons.iter().position(|&id| self.clicked(id)).and_then(on) {
       b.chosen = Some(i);
     }
 
@@ -166,8 +174,10 @@ impl Ui<'_> {
       self.grab_modal(f);
     }
 
-    // The backdrop holds the keys; a screen reader is led to the default button.
-    self.a11y_focus(backdrop, buttons[default.min(n - 1)]);
+    // The backdrop holds the keys; a screen reader is led to the default button, else the last
+    // one enabled.
+    let led = on(default.min(n - 1)).or((0..n).rev().find(|&i| !off[i]));
+    self.a11y_focus(backdrop, buttons[led.unwrap_or(default.min(n - 1))]);
 
     b.focus = self.focus_id().and_then(|f| buttons.iter().position(|&b| b == f));
     b.shown = self.animate(shown, 1.0, DIALOG_IN);

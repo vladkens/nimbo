@@ -293,6 +293,11 @@ impl Records {
   pub(crate) fn role(&self, id: Id) -> Option<Role> {
     self.index.get(&id).map(|&i| self.list[i].1.role)
   }
+
+  /// Whether `id` was recorded with state `s`: a button disabled.
+  pub(crate) fn has(&self, id: Id, s: State) -> bool {
+    self.index.get(&id).is_some_and(|&i| self.list[i].1.has(s))
+  }
 }
 
 fn put(text: &mut String, s: &str) -> Span {

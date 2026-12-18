@@ -1,5 +1,7 @@
 # Invalid input
 
+Done: 2026-12-18
+
 Goal: an app marks a text field or a form row invalid with a message, in the theme's look, read by screen readers; a dialog keeps its confirming button disabled while its input is invalid.
 
 ## Decisions
@@ -13,5 +15,9 @@ Goal: an app marks a text field or a form row invalid with a message, in the the
 ## Tasks
 
 - [x] 1. The environment value, the field's look and getters, the a11y model and both adapters, the form row's and the dialog's message, 7GUIs off its own style, gallery blocks, tests.
-- [ ] 2. `Dialog::disabled`, the behaviour skipping disabled buttons, the gallery's dialog block, tests.
-- [ ] 3. Shots light and dark against `docs/settings.png`.
+- [x] 2. `Dialog::disabled`, the behaviour skipping disabled buttons, the gallery's dialog block, tests.
+- [x] 3. Shots light and dark against `docs/settings.png`.
+
+## Result
+
+`ui.invalid(message)` marks a field or a form row: the theme's field takes a red edge on a tinted ground (light and dark), a form row and a dialog show the message under the control after a warning mark in the caption's size, the control and the label staying where they were; VoiceOver reads `AXInvalid` and the error in the help, Narrator `IsDataValidForForm` and `HelpText`. `Dialog::disabled` keeps the action off while the input is invalid. Not run: VoiceOver and Narrator themselves (no VM here), the Windows tests (clippy only).

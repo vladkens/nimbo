@@ -155,7 +155,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
-  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui.invalid(error), &mut self.renaming)"),
+  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … }.disabled(name.isEmpty) }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nlet d = d.button(\"Rename\", ButtonRole::Confirm).disabled(off);\nd.show(ui.invalid(error), &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Popover", ".popover(isPresented: $naming) { TextField(\"Name\", text: $name) }", "let r = ui.button(\"Untitled\");\nui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.new_name, \"Name\"); })"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
@@ -2416,10 +2416,12 @@ mod pages {
               })
             });
 
-            // A slash makes no file name: the field edged in red, the message under it.
+            // A slash makes no file name: the field edged in red, the message under it; Rename
+            // disabled then, or while the name is empty.
             let error = self.rename.contains('/').then_some("A name can't contain a slash.");
+            let off = error.is_some() || self.rename.trim().is_empty();
             let d = Dialog::new("Rename the document").text_field(&mut self.rename, "Name");
-            let d = d.button("Rename", ButtonRole::Confirm);
+            let d = d.button("Rename", ButtonRole::Confirm).disabled(off);
             if d.show(ui.invalid(error).id("rename"), &mut self.renaming) == Some(Answer::Action) {
               self.document = self.rename.trim().to_owned();
             }

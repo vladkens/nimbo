@@ -21,7 +21,9 @@
 //! Tab reached one), Escape cancels, Tab and Shift-Tab move
 //! between the field and the buttons, ringing the one focused (no ring on a button until then),
 //! and focus stays in the dialog; it opens on the field, its text selected. The backdrop takes
-//! the pointer, and a click on it does nothing, as on a macOS alert.
+//! the pointer, and a click on it does nothing, as on a macOS alert. While the field's input is
+//! invalid ([Ui::invalid]), its message shows under it, and the action may be disabled
+//! ([Dialog::disabled]): Return does nothing then, Cancel and Escape still answer.
 //! It fades in, rising 8 points, over 120 ms of the runtime's clock. [Ui::modal] is the
 //! backdrop and the card alone, for a dialog of the app's own over the same behaviour.
 
@@ -63,6 +65,8 @@ pub struct Dialog<'s> {
   cancel: Option<&'s str>,
   /// The action's: [ButtonRole::Confirm] or [ButtonRole::Destructive].
   role: ButtonRole,
+  /// The action disabled ([Dialog::disabled]).
+  off: bool,
   width: f32,
 }
 
@@ -72,7 +76,7 @@ impl<'s> Dialog<'s> {
   pub fn new(title: &'s str) -> Self {
     let (icon, role) = (None, ButtonRole::Confirm);
     let (action, cancel, field) = (None, None, None);
-    Self { title, message: "", icon, field, action, cancel, role, width: 260.0 }
+    Self { title, message: "", icon, field, action, cancel, role, off: false, width: 260.0 }
   }
 
   /// Text under the title, wrapping.
@@ -108,6 +112,19 @@ impl<'s> Dialog<'s> {
       ButtonRole::Cancel => Self { cancel: Some(label), ..self },
       role => Self { action: Some(label), role, ..self },
     }
+  }
+
+  /// Disables the action beside Cancel when `yes`, as SwiftUI's `.disabled` on an alert's
+  /// button: while the field's input is invalid, or empty. Dimmed, it takes no click and no
+  /// focus, and Return chooses nothing while it is the default; Cancel and Escape still answer.
+  /// A lone button stays enabled.
+  ///
+  /// ```ignore
+  /// let d = Dialog::new("Rename").text_field(&mut name, "Name").button("Rename", ButtonRole::Confirm);
+  /// d.disabled(name.trim().is_empty()).show(ui, &mut open);
+  /// ```
+  pub fn disabled(self, yes: bool) -> Self {
+    Self { off: yes, ..self }
   }
 
   /// The card's width, 260 by default, a macOS alert's; at most the window's less 32.
@@ -195,8 +212,9 @@ impl<'s> Dialog<'s> {
       }
 
       let role = |a: Answer| if a == Answer::Cancel { ButtonRole::Cancel } else { self.role };
+      let off = |a: Answer| self.off && a == Answer::Action && shown.len() > 1;
       let button = |ui: &mut Ui, &(id, a, label): &(Id, Answer, &str)| {
-        _ = Button::new(label).role(role(a)).show(ui.with_id(id))
+        _ = Button::new(label).role(role(a)).show(ui.with_id(id).disabled(off(a)))
       };
       let s = Style::new().w(grow());
       let ui = ui.button_style(&DialogButton);
@@ -423,7 +441,8 @@ mod tests {
     assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)));
   }
 
-  /// A dialog naming a folder, marked invalid ([Ui::invalid]) while the name has a slash.
+  /// A dialog naming a folder, marked invalid ([Ui::invalid]) while the name has a slash, its
+  /// action disabled then or while the name is empty.
   struct Folder {
     open: bool,
     name: String,
@@ -433,9 +452,70 @@ mod tests {
   impl App for Folder {
     fn view(&mut self, ui: &mut Ui) {
       let error = self.name.contains('/').then_some("A name can't contain a slash.");
+      let off = error.is_some() || self.name.trim().is_empty();
       let d = Dialog::new("New Folder").text_field(&mut self.name, "Name");
-      let d = d.button("Create", ButtonRole::Confirm);
+      let d = d.button("Create", ButtonRole::Confirm).disabled(off);
       self.answer = d.show(ui.invalid(error).id("d"), &mut self.open).or(self.answer);
+    }
+  }
+
+  /// Its action disabled, Return in the field, a click on it and Space do nothing, Tab passes it
+  /// by; valid again, Return creates. Escape cancels while it is disabled.
+  #[test]
+  fn a_disabled_action_takes_no_return() {
+    let app = Folder { open: true, name: "Untitled".into(), answer: None };
+    let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
+    h.frame();
+    h.frame();
+    let (d, enter) =
+      (Id::of("d"), |h: &mut Harness<Folder>| h.key(NamedKey::Enter, Modifiers::empty()));
+    let (field, cancel, action) = (d.key("field"), d.key("cancel"), d.key("action"));
+    h.type_text("a/b");
+    h.frame();
+    assert!(h.a11y().contains(r#"button "Create" disabled"#), "{}", h.a11y());
+
+    enter(&mut h);
+    h.click_id(action);
+    h.frame();
+    assert_eq!((h.app().open, h.app().answer, h.focus_id()), (true, None, Some(field)));
+
+    // Tab goes from the field to Cancel and back, never to the action.
+    for want in [cancel, field, cancel] {
+      h.key(NamedKey::Tab, Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(want));
+    }
+
+    // Valid again, from the field: Return creates.
+    h.key(NamedKey::Tab, Modifiers::SHIFT);
+    h.key('a', CMD);
+    h.type_text("ab");
+    h.frame();
+    enter(&mut h);
+    h.frame();
+    assert_eq!(
+      (h.app().open, h.app().answer, h.app().name.as_str()),
+      (false, Some(Answer::Action), "ab")
+    );
+  }
+
+  /// Escape and Cancel answer while the action is disabled; an empty name disables it too.
+  #[test]
+  fn a_disabled_action_still_cancels() {
+    for key in [None, Some(NamedKey::Escape)] {
+      let app = Folder { open: true, name: "Untitled".into(), answer: None };
+      let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
+      h.frame();
+      h.frame();
+      h.key(NamedKey::Backspace, Modifiers::empty());
+      h.frame();
+      assert!(h.a11y().contains(r#"button "Create" disabled"#), "{}", h.a11y());
+      match key {
+        Some(k) => _ = h.key(k, Modifiers::empty()),
+        None => _ = h.click_id(Id::of("d").key("cancel")),
+      }
+
+      h.frame();
+      assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)), "{key:?}");
     }
   }
 
