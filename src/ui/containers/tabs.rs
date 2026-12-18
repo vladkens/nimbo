@@ -77,7 +77,7 @@ impl<'s> Tabs<'s> {
     let mut resp = Response::default();
     // The box of tabs and page keyed apart from the tabs, which have the id.
     let boxed = ui.with_id(id.key("box")).allows_hit_testing(false);
-    boxed.canvas_col(Style::new().grow(), paint, |ui| {
+    boxed.canvas_col(Style::new().w(grow()).h(grow()), paint, |ui| {
       ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
         ui.row(back, |ui| {
           resp = ui.control(&b).row(frame, |ui| {
@@ -100,7 +100,7 @@ impl<'s> Tabs<'s> {
       }
 
       if sel < n {
-        let page_box = Style::new().grow().pads([8.0, 12.0, 12.0, 12.0]).clip();
+        let page_box = Style::new().w(grow()).h(grow()).pads([8.0, 12.0, 12.0, 12.0]).clip();
         ui.with_id(key(sel, "page")).allows_hit_testing(false).col(page_box, |ui| page(ui, sel));
       }
     });
@@ -126,7 +126,7 @@ mod tests {
   impl App for Same {
     fn view(&mut self, ui: &mut Ui) {
       Tabs::new(&mut self.tab, &["Same", "Same"]).show(ui.id("tabs"), |ui, i| {
-        ui.id(("page", i)).scroll_area(Style::new().grow(), |ui| {
+        ui.id(("page", i)).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
           ui.el(Style::new().w(px(10.0)).h(px(1000.0)));
         });
       });
@@ -138,7 +138,8 @@ mod tests {
 
   impl App for Plain {
     fn view(&mut self, ui: &mut Ui) {
-      Tabs::new(&mut self.0, &["A", "B"]).show(ui, |ui, _| _ = ui.el(Style::new().grow()));
+      Tabs::new(&mut self.0, &["A", "B"])
+        .show(ui, |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -149,7 +150,8 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let mut sel = 0;
       let tabs = Tabs::new(&mut sel, &["A", "B"]);
-      tabs.show(ui.disabled(self.0).id("tabs"), |ui, _| _ = ui.el(Style::new().grow()));
+      tabs
+        .show(ui.disabled(self.0).id("tabs"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -189,7 +191,8 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       const T: [&str; 10] =
         ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-      Tabs::new(&mut self.0, &T).show(ui.id("tabs"), |ui, _| _ = ui.el(Style::new().grow()));
+      Tabs::new(&mut self.0, &T)
+        .show(ui.id("tabs"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 

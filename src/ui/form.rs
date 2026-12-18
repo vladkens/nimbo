@@ -22,7 +22,7 @@
 //! let fs = FormStyle::plates(&ui.theme());
 //! ui.set_window_size(680.0, self.page.height());
 //! ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &[Tag::new(Page::General, "General").icon(Icon::GEAR), ..]);
-//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().grow(), |ui| ui.col(fs.page(), |ui| {
+//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| ui.col(fs.page(), |ui| {
 //!   ui.form_section(&fs, "Startup", |ui| {
 //!     let label = |ui: &mut Ui, s: TextStyle| {
 //!       ui.text("On launch", s);
@@ -1639,7 +1639,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let after = self.0;
-      ui.col(fs.page.grow().bg(fs.bg), |ui| {
+      ui.col(fs.page.w(grow()).h(grow()).bg(fs.bg), |ui| {
         ui.form_section(&fs, "Section", |ui| {
           ui.id("fold").form_disclosure(&fs, FormRow::new("Other models"), |_| {});
           if after {
@@ -1744,7 +1744,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let tabs = [Tag::new(0, "General").icon(Icon::GEAR), Tag::new(1, "About").icon(Icon::INFO)];
-      ui.col(Style::new().grow().bg(fs.bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg), |ui| {
         ui.disabled(self.0).id("bar").toolbar_tabs(&fs, &mut 0, &tabs);
       });
     }
@@ -1820,7 +1820,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       const INK: Color = [0.0, 0.0, 0.0, 1.0];
       let s = Style::new().w(px(14.0)).h(px(14.0));
-      ui.row(Style::new().grow().bg(WHITE), |ui| {
+      ui.row(Style::new().w(grow()).h(grow()).bg(WHITE), |ui| {
         ui.canvas(s, |f, r| chevron(f, r, 0.0, INK));
         for icon in [Icon::CHEVRON_RIGHT, Icon::CHEVRON_LEFT] {
           ui.canvas(s, move |f, r| icon.stroke(1.5 * 24.0 / 14.0).draw(f, r, INK));

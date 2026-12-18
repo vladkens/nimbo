@@ -429,7 +429,7 @@ mod tests {
 
   impl App for Menus {
     fn view(&mut self, ui: &mut Ui) {
-      ui.id("area").scroll_area(Style::new().grow(), |ui| {
+      ui.id("area").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
         ui.el(Style::new().w(px(10.0)).h(px(150.0)));
         ui.disabled(self.off).id("menu").menu("Menu", |ui| {
           for (i, name) in ["one", "two", "three"].into_iter().enumerate() {

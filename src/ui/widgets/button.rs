@@ -309,7 +309,7 @@ mod tests {
   use crate::text::Font;
   use crate::ui::{
     BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonStyle, ControlSize, Cursor, Icon,
-    Id, PlainButtonStyle, Response, Style, TextStyle, Theme, Ui, px,
+    Id, PlainButtonStyle, Response, Style, TextStyle, Theme, Ui, grow, px,
   };
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -491,7 +491,7 @@ mod tests {
   impl App for Strokes {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().grow().bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
         ui.id("own").icon_button(Icon::GEAR);
         ui.id("app").icon_button(Icon::GEAR.stroke(3.0));
       });
@@ -517,7 +517,7 @@ mod tests {
   impl App for Reset {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().grow().bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
         ui.disabled(self.0).id("r").icon_button(Icon::RESET);
       });
     }

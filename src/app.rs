@@ -1248,7 +1248,7 @@ mod tests {
 
       let t = ui.theme();
       self.seen.push((t.scheme, t.accent));
-      ui.el(Style::new().grow().bg(t.bg));
+      ui.el(Style::new().w(grow()).h(grow()).bg(t.bg));
     }
   }
 
@@ -1426,7 +1426,7 @@ mod tests {
     impl App for Tall {
       fn view(&mut self, ui: &mut Ui) {
         ui.set_window_size(100.0, self.0);
-        ui.el(Style::new().grow());
+        ui.el(Style::new().w(grow()).h(grow()));
       }
     }
     let mut h = crate::Harness::new(Tall(100.0), Size::new(100.0, 100.0), 1.0);
@@ -1474,9 +1474,9 @@ mod tests {
     impl App for Page {
       fn view(&mut self, ui: &mut Ui) {
         ui.fit_window_height(200.0, 50.0, 500.0);
-        ui.col(Style::new().grow(), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
           ui.el(Style::new().w(grow()).h(px(40.0)));
-          ui.id("list").scroll_area(Style::new().grow(), |ui| {
+          ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for _ in 0..self.rows {
               ui.el(Style::new().w(grow()).h(px(30.0)));
             }

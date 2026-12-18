@@ -73,7 +73,7 @@ impl Ui<'_> {
     }
 
     self.state::<Stack>(id).pages = pages;
-    self.with_id(top).col(Style::new().grow(), content)
+    self.with_id(top).col(Style::new().w(grow()).h(grow()), content)
   }
 
   /// The bar a pushed page starts with ([Ui::navigation_stack]), as a navigation stack's toolbar
@@ -106,7 +106,7 @@ mod tests {
   use crate::app::App;
   use crate::scene::Size;
   use crate::ui::input::ScrollState;
-  use crate::ui::{Id, Style, Ui, px};
+  use crate::ui::{Id, Style, Ui, grow, px};
   use crate::{Harness, Modifiers};
 
   /// A list of two documents in a scroll area; a document's page, a scroll area too, under its bar.
@@ -121,7 +121,7 @@ mod tests {
       let tall = Style::new().w(px(10.0)).h(px(1000.0));
       ui.id("nav").navigation_stack(&path.clone(), |ui| match path.last().copied() {
         None => {
-          _ = ui.id("list").scroll_area(Style::new().grow(), |ui| {
+          _ = ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for d in 0..2 {
               if ui.id(("row", d)).button("Open").clicked {
                 path.push(d);
@@ -136,7 +136,7 @@ mod tests {
             path.pop();
           }
 
-          ui.scroll_area(Style::new().grow(), |ui| _ = ui.el(tall));
+          ui.scroll_area(Style::new().w(grow()).h(grow()), |ui| _ = ui.el(tall));
         }
       });
     }

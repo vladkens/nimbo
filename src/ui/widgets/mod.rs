@@ -106,7 +106,7 @@ mod tests {
   use crate::app::{App, Appearance, Event};
   use crate::scene::{Color, Size};
   use crate::ui::{
-    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, px,
+    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, grow, px,
   };
 
   /// The controls that show the accent, on, at full and selected, disabled with the window.
@@ -116,7 +116,7 @@ mod tests {
 
   impl App for Controls {
     fn view(&mut self, ui: &mut Ui) {
-      let ground = Style::new().grow().pad(10.0).gap(10.0).bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg);
       ui.disabled(self.off).col(ground, |ui| {
         let views = [Tag::new(0, "List"), Tag::new(1, "Grid")];
         ui.picker_style(&SegmentedPickerStyle).id("seg").picker(&mut 1, &views);

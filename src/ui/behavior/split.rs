@@ -11,7 +11,7 @@
 //! impl SplitStyle for Rule {
 //!   fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
 //!     let ink = if c.is_held() { ACCENT } else { EDGE };
-//!     ui.row(Style::new().grow().bg(ink), |ui| {
+//!     ui.row(Style::new().w(grow()).h(grow()).bg(ink), |ui| {
 //!       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
 //!       c.grip(ui).float(at).el(Style::new().w(px(9.0)).h(grow()));
 //!     });

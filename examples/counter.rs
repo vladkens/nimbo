@@ -17,8 +17,8 @@ mod example;
 
 use nimbo::a11y::AccessibilityTraits;
 use nimbo::{
-  App, ButtonConfiguration, ButtonStyle, Config, Font, Id, Style, TextStyle, Ui, Weight, mix, px,
-  rigid,
+  App, ButtonConfiguration, ButtonStyle, Config, Font, Id, Style, TextStyle, Ui, Weight, grow, mix,
+  px, rigid,
 };
 
 #[derive(Default)]
@@ -68,7 +68,7 @@ impl App for Counter {
     // Digits of one width: the count keeps its width as it changes.
     let count = Font::ui(64.0).weight(Weight::Semibold).monospaced_digit();
     let count = TextStyle::new(count, t.text()).nowrap();
-    ui.col(Style::new().grow().center().gap(16.0).bg(t.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).center().gap(16.0).bg(t.bg()), |ui| {
       ui.text("COUNTER", t.section());
       // Read as it changes: a reader says the new count at each click.
       let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);

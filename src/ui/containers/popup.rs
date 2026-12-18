@@ -288,7 +288,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let options = [Tag::new(0, "Warnings"), Tag::new(1, "Errors")];
-      ui.col(Style::new().grow().pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
         ui.id("alone").picker(&mut 0, &options);
         ui.control_size(ControlSize::Small).id("small").picker(&mut 0, &options);
         ui.form_row(&fs, FormRow::new("Logging"), |ui| ui.id("row").picker(&mut 0, &options));

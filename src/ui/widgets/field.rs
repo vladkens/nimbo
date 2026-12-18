@@ -13,7 +13,7 @@
 //! TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id("notes"));
 //! ui.id("about").selectable_text(ABOUT, t.body());
 //! // A press anywhere in the page, its padding too, selects from the nearest character.
-//! ui.selection_area(Style::new().grow().pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
+//! ui.selection_area(Style::new().w(grow()).h(grow()).pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
 //! ```
 //!
 //! The app owns the text; the field writes edits back and reports them in its

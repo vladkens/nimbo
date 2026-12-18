@@ -400,7 +400,7 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow().pad(10.0), |ui| {
+                ui.col(ground.w(grow()).h(grow()).pad(10.0), |ui| {
                   ui.label(format_args!("{name} · {:.0}%", share * 100.0))
                 });
               });
@@ -419,7 +419,9 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow().pad(10.0), |ui| ui.label(["Sidebar", "Detail"][pane]));
+                ui.col(ground.w(grow()).h(grow()).pad(10.0), |ui| {
+                  ui.label(["Sidebar", "Detail"][pane])
+                });
               });
             });
           }),
@@ -474,7 +476,7 @@ mod pages {
                 let on = c.is_enabled() && (c.is_held() || c.is_hovered());
                 let ink = if on { t.accent() } else { t.line() };
                 let ink = if c.is_enabled() { ink } else { alpha(ink, 0.4) };
-                ui.row(Style::new().grow().bg(ink), |ui| {
+                ui.row(Style::new().w(grow()).h(grow()).bg(ink), |ui| {
                   let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
                   let grip = Style::new().w(px(11.0)).h(grow()).center();
                   c.grip(ui).float(at).col(grip, |ui| {
@@ -489,7 +491,9 @@ mod pages {
             ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
               let split = Split::new(Axis::Horizontal).ratio(&mut self.side);
               split.show(ui.split_style(&Groove), |ui, pane| {
-                ui.col(Style::new().grow().pad(10.0), |ui| ui.label(["Sidebar", "Content"][pane]));
+                ui.col(Style::new().w(grow()).h(grow()).pad(10.0), |ui| {
+                  ui.label(["Sidebar", "Content"][pane])
+                });
               });
             });
           }),
@@ -508,7 +512,7 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow(), |ui| {
+                ui.col(ground.w(grow()).h(grow()), |ui| {
                   // The sidebar's toggle at its trailing edge; the detail's title in its centre and
                   // its action at its end.
                   ui.toolbar(|ui| match pane {
@@ -2216,7 +2220,7 @@ mod pages {
     impl App for Extra {
       fn view(&mut self, ui: &mut Ui) {
         let t = ui.theme();
-        ui.col(Style::new().grow().bg(t.bg()), extra);
+        ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), extra);
       }
     }
 
@@ -2244,7 +2248,7 @@ mod pages {
         let t = ui.theme();
         let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
         let s = s.shadow(Shadow::new(2.0, 12.0, t.shadow()));
-        ui.col(Style::new().grow().pad(CARD_MARGIN), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()).pad(CARD_MARGIN), |ui| {
           ui.col(s, |ui| {
             if card(ui) {
               ui.window().close();
@@ -3586,7 +3590,7 @@ impl Gallery {
   /// The page of the block shown: its name, SwiftUI's and nimbo's lines, then the block live.
   fn page(&mut self, ui: &mut Ui) {
     if self.page == CANVAS {
-      ui.id(PAGE).scroll_area(Style::new().grow(), |ui| self.canvas(ui));
+      ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| self.canvas(ui));
       return;
     }
 
@@ -3596,7 +3600,7 @@ impl Gallery {
     let call = code::colour(block.call, dark);
     let boxed = Style::new().w(grow()).pad(10.0).gap(4.0).radius(8.0).bg(t.raised());
 
-    ui.id(PAGE).scroll_area(Style::new().grow(), |ui| {
+    ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
       ui.col(Style::new().w(grow()).pad(20.0).gap(14.0), |ui| {
         ui.text(block.name, TextStyle::new(t.bold().size(20.0), t.text()));
         ui.col(boxed, |ui| {
@@ -3682,9 +3686,9 @@ impl App for Gallery {
       self.sel.select(self.page);
     }
 
-    ui.row(Style::new().grow().bg(t.bg()), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       self.sidebar(ui);
-      ui.col(Style::new().grow(), |ui| self.page(ui));
+      ui.col(Style::new().w(grow()).h(grow()), |ui| self.page(ui));
     });
   }
 }

@@ -13,7 +13,7 @@ mod app {
   //! default), a title on one line (off by default), a subject with it turned on, a password, and
   //! a comment over several lines with it turned off.
 
-  use nimbo::{App, Axis, Size, Style, TextField, Ui, px};
+  use nimbo::{App, Axis, Size, Style, TextField, Ui, grow, px};
 
   pub const SIZE: Size = Size::new(480.0, 420.0);
 
@@ -35,7 +35,7 @@ mod app {
   impl App for Spelling {
     fn view(&mut self, ui: &mut Ui) {
       let t = ui.theme();
-      ui.col(Style::new().grow().pad(20.0).gap(10.0).bg(t.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(20.0).gap(10.0).bg(t.bg()), |ui| {
         ui.col(Style::new().w(px(440.0)).h(px(120.0)), |ui| {
           TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id(NOTES));
         });

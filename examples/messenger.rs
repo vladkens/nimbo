@@ -1065,7 +1065,7 @@ impl Messenger {
 
   fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
     let t = ui.theme();
-    ui.col(Style::new().grow().bg(t.panel()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.panel()), |ui| {
       self.toggle(ui);
       ui.el(Style::new().h(px(bar)));
       ui.col(Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]), |ui| {
@@ -1084,7 +1084,7 @@ impl Messenger {
     let chats = &self.chats;
     let list = List::new(chats.len(), ROW_H).selection(&mut self.sel);
 
-    let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+    let frame = Style::new().w(grow()).h(grow()).pads([0.0, INSET, 8.0, INSET]);
     let row = Style::new().w(grow()).pad_xy(10.0, 0.0).gap(10.0).align(Align::Start, Align::Center);
     let ui = ui.list_style(&ChatRows).a11y_label(&t!("Chats")).id(CHATS);
     let r = list.style(frame).row_style(row).show(ui, |ui, row| {
@@ -1158,7 +1158,7 @@ impl Messenger {
     let (chats, key) = (&self.chats, |i: usize| hits[i]);
     let list = List::new(hits.len(), 52.0).key(&key).selection(&mut self.hit);
 
-    let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+    let frame = Style::new().w(grow()).h(grow()).pads([0.0, INSET, 8.0, INSET]);
     let row = Style::new().w(grow()).pad_xy(10.0, 0.0).align(Align::Start, Align::Center);
     let ui = ui.list_style(&ChatRows).a11y_label(&t!("Found")).id(HITS);
     let r = list.style(frame).row_style(row).show(ui, |ui, row| {
@@ -1229,7 +1229,7 @@ impl ButtonStyle for PlateButton {
 fn hairline(ui: &mut Ui, fs: &FormStyle) {
   let [l, r] = fs.inset();
   let line = Style::new().w(grow()).h(px(fs.hairline())).pads([0.0, r, 0.0, l]);
-  ui.row(line, |ui| ui.el(Style::new().grow().bg(fs.divider())));
+  ui.row(line, |ui| ui.el(Style::new().w(grow()).h(grow()).bg(fs.divider())));
 }
 
 impl Messenger {
@@ -1253,9 +1253,9 @@ impl Messenger {
 
     let mut act = None;
     let msgs = &c.msgs;
-    let scroll = Style::new().grow().pad_xy(16.0, 12.0).scroll(Axes::VERTICAL);
+    let scroll = Style::new().w(grow()).h(grow()).pad_xy(16.0, 12.0).scroll(Axes::VERTICAL);
     if msgs.is_empty() {
-      let empty = Style::new().grow().center();
+      let empty = Style::new().w(grow()).h(grow()).center();
       ui.with_id(area).col(empty, |ui| ui.text(t!("No messages here yet"), t.muted()));
       return;
     }
@@ -1435,7 +1435,7 @@ impl Messenger {
     let mut export = false;
 
     ui.id(PANEL).col(card, |ui| {
-      ui.scroll_area(Style::new().grow(), |ui| {
+      ui.scroll_area(Style::new().w(grow()).h(grow()), |ui| {
         ui.col(page.align(Align::Center, Align::Start), |ui| {
           ui.col(Style::new().w(grow()).gap(4.0).align(Align::Center, Align::Start), |ui| {
             avatar(ui, c.name, c.tint, c.is_bot(), 80.0);
@@ -1494,7 +1494,7 @@ impl Messenger {
     let c = &self.chats[self.open];
     let (name, status, lit) = (c.name, c.status(), c.pending > 0 || c.online);
 
-    ui.col(Style::new().grow().pads([bar, 0.0, 0.0, 0.0]), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).pads([bar, 0.0, 0.0, 0.0]), |ui| {
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
           ui.col(Style::new().align(Align::Center, Align::Center), |ui| {
@@ -1518,11 +1518,12 @@ impl Messenger {
 
       let row = Id::of(PANEL).key("row");
       let narrow = ui.rect(row).is_some_and(|r| r.w < PANEL_W + 1.0 + CHAT_MIN);
-      ui.with_id(row).row(Style::new().grow(), |ui| {
-        ui.col(Style::new().grow(), |ui| {
+      ui.with_id(row).row(Style::new().w(grow()).h(grow()), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
           let lit = ui.hot(Id::of(DROP), self.dragging);
           let zone = Style::new()
-            .grow()
+            .w(grow())
+            .h(grow())
             .border(2.0, alpha(t.accent(), lit))
             .bg(alpha(t.accent(), 0.08 * lit));
           ui.id(DROP).col(zone, |ui| self.messages(ui));
@@ -1599,10 +1600,10 @@ impl Messenger {
     let (t, bar) = (ui.theme(), ui.toolbar_height());
     // How far the sidebar is out: it slides in and out in 150 ms.
     let out = ui.animate(Id::of(SPLIT).key("out"), self.sidebar as u8 as f32, SLIDE);
-    ui.col(Style::new().grow().bg(t.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       // Hidden, the sidebar's column is no wider than nothing, its toolbar there all the same.
       if out == 0.0 {
-        return ui.row(Style::new().grow(), |ui| {
+        return ui.row(Style::new().w(grow()).h(grow()), |ui| {
           ui.col(Style::new().w(px(0.0)).h(grow()), |ui| self.toggle(ui));
           self.chat(ui, bar);
         });
@@ -1758,9 +1759,9 @@ impl App for Settings {
     ui.follow_system();
     ui.fit_window_height(560.0, 200.0, 600.0);
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
       ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &pages());
-      ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+      ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
         match self.page {
           Page::General => ui.col(fs.page(), |ui| self.general(ui, &fs)),
           Page::About => ui.col(Style::new().w(grow()), |ui| self.about(ui)),

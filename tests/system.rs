@@ -103,8 +103,8 @@ mod system {
     fn view(&mut self, ui: &mut Ui) {
       let fs = FormStyle::plates(&ui.theme());
       let s = &self.seen;
-      ui.col(Style::new().grow().bg(fs.bg()), |ui| {
-        ui.form_scroll(&fs, Style::new().grow(), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
+        ui.form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
           ui.col(fs.page().pads([20.0, 20.0, 20.0, 20.0]).w(grow()), |ui| {
             ui.form_section(&fs, "Hardware", |ui| {
               ui.form_row(&fs, FormRow::new("Lid"), |ui| {

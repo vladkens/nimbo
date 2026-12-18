@@ -420,9 +420,9 @@ mod app {
       // The window as high as the page, in the OS's font.
       ui.fit_window_height(WIDTH, 300.0, 720.0);
       let fs = FormStyle::plates(&ui.theme());
-      ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
         ui.id(TABS).toolbar_tabs(&fs, &mut self.page, &PAGES);
-        ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+        ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
           ui.col(Style::new().w(grow()), |ui| self.page(ui, &fs));
         });
       });

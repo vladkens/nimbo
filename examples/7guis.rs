@@ -379,14 +379,14 @@ impl Crud {
     let w = column(ui, &["Name", "Surname"]);
     let list_w = 250.0;
     // A text field's box: its ground, edge and corners; the rows a little in from its ends.
-    let boxed = Style::new().grow().pad_xy(0.0, 5.0).radius(t.radius());
+    let boxed = Style::new().w(grow()).h(grow()).pad_xy(0.0, 5.0).radius(t.radius());
     let boxed = boxed.bg(t.field_fill()).border(1.0, t.field_line());
-    ui.col(Style::new().grow().gap(10.0), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
       ui.col(Style::new().w(px(list_w)), |ui| {
         ui.a11y_label("Filter").id("filter").search_field(&mut self.filter, "Filter by name")
       });
 
-      ui.row(Style::new().grow().gap(20.0), |ui| {
+      ui.row(Style::new().w(grow()).h(grow()).gap(20.0), |ui| {
         ui.col(Style::new().w(px(list_w)).h(grow()), |ui| {
           let people = &self.people;
           let r = List::new(shown.len(), 24.0)
@@ -573,7 +573,7 @@ impl Circles {
       ui.focus(Some(Id::of("d")));
     }
 
-    ui.col(Style::new().grow().gap(10.0), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
       ui.row(line(8.0), |ui| {
         if ui.disabled(self.done.is_empty()).id("undo").button("Undo").clicked {
           self.step(true);
@@ -595,7 +595,7 @@ impl Circles {
 
         f.pop_clip();
       };
-      let area = Style::new().grow().radius(6.0).bg(t.bg()).border(1.0, t.line());
+      let area = Style::new().w(grow()).h(grow()).radius(6.0).bg(t.bg()).border(1.0, t.line());
       ui.with_id(canvas).canvas(area, paint);
     });
 
@@ -664,9 +664,9 @@ impl App for Seven {
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     ui.follow_system();
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
       ui.id(TABS).toolbar_tabs(&fs, &mut self.task, &TASKS);
-      let page = Style::new().grow().pad(20.0).gap(12.0);
+      let page = Style::new().w(grow()).h(grow()).pad(20.0).gap(12.0);
       ui.key(self.task as u8).col(page, |ui| match self.task {
         Task::Temperature => self.temperature.view(ui),
         Task::Flight => self.flight.view(ui),
@@ -1029,7 +1029,7 @@ impl Cells {
     }
 
     let mut end = None;
-    ui.col(Style::new().grow().gap(8.0), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).gap(8.0), |ui| {
       end = self.bar(ui);
       let click = self.sheet(ui, &mut end);
 
@@ -1086,7 +1086,7 @@ impl Cells {
     let t = ui.theme();
     let sheet = Id::of(SHEET);
     let off = ui.scroll(sheet).map_or(Point::new(0.0, 0.0), |s| s.offset);
-    let area = Style::new().grow().scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
+    let area = Style::new().w(grow()).h(grow()).scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
     let mut click = None;
 
     // The cells and the scrollers clear of the headers.

@@ -990,9 +990,15 @@ impl<'a> Ui<'a> {
     self.push(Kind::Box, style, Flow::Row).1
   }
 
-  /// Takes the free space along the parent's axis.
+  /// Takes the free space along the parent's axis, as SwiftUI's `Spacer`: the width left in a
+  /// row, the height left in a column, its cell in a grid.
   pub fn spacer(&mut self) -> Response {
-    self.el(Style::new().grow())
+    let s = Style::new();
+    self.el(match self.parent_axis() {
+      Some(Axis::Horizontal) => s.w(grow()),
+      Some(Axis::Vertical) => s.h(grow()),
+      None => s.w(grow()).h(grow()),
+    })
   }
 
   /// The axis the container being built, the next element's parent, lays its children along:

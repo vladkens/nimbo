@@ -79,7 +79,7 @@ mod tests {
   use crate::scene::Size;
   use crate::ui::{
     ButtonToggleStyle, CheckboxToggleStyle, ControlSize, Icon, Id, PlainToggleStyle, Sizes, Style,
-    Theme, ToggleStyle, Ui,
+    Theme, ToggleStyle, Ui, grow,
   };
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -163,7 +163,7 @@ mod tests {
   impl App for Picked {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().grow().bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).bg(ui.theme().bg);
       ui.toggle_style(&ButtonToggleStyle).row(ground, |ui| {
         ui.id("on").toggle(&mut true, "On");
         ui.id("off").toggle(&mut false, "Off");
@@ -216,7 +216,7 @@ mod tests {
   impl App for Icons {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().grow().gap(20.0).bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).gap(20.0).bg(ui.theme().bg);
       ui.disabled(self.0).col(ground, |ui| {
         ui.id("s").toggle(&mut true, Icon::GEAR);
         ui.toggle_style(&CheckboxToggleStyle).id("c").toggle(&mut true, Icon::GEAR);

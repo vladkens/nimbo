@@ -9,7 +9,7 @@
 //! [Ui::scroll_to] and [Ui::reveal_item] are those of the whole.
 //!
 //! ```ignore
-//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().grow(), |ui| {
+//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
 //!   let col = Style::new().w(grow()).gap(6.0);
 //!   ui.id("history").lazy_col(col, self.msgs.len(), |i| self.msgs[i].id, |ui, i| bubble(ui, i));
 //! });

@@ -1207,17 +1207,17 @@ pub(crate) mod tests {
   #[test]
   fn nested_rows_and_columns() {
     let t = run(400.0, 300.0, 1.0, |ui| {
-      ui.id("app").col(Style::new().grow(), |ui| {
+      ui.id("app").col(Style::new().w(grow()).h(grow()), |ui| {
         ui.id("bar").row(Style::new().w(grow()).h(px(40.0)).pad(5.0), |ui| {
           el(ui, "l", Style::new().w(px(30.0)).h(grow()));
           ui.spacer();
           el(ui, "r", Style::new().w(px(30.0)).h(grow()));
         });
-        ui.id("body").row(Style::new().grow(), |ui| {
+        ui.id("body").row(Style::new().w(grow()).h(grow()), |ui| {
           el(ui, "side", Style::new().w(px(100.0)).h(grow()));
-          ui.id("main").col(Style::new().grow().pad(10.0).gap(10.0), |ui| {
+          ui.id("main").col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0), |ui| {
             el(ui, "m1", Style::new().w(grow()).h(px(50.0)));
-            el(ui, "m2", Style::new().grow());
+            el(ui, "m2", Style::new().w(grow()).h(grow()));
           });
         });
       });
@@ -1752,7 +1752,7 @@ pub(crate) mod tests {
           });
 
           // Covers the parent.
-          ui.id("cover").float(Float::parent()).el(Style::new().grow());
+          ui.id("cover").float(Float::parent()).el(Style::new().w(grow()).h(grow()));
         });
 
         // At the window's bottom-right corner, sized by percent of the window.

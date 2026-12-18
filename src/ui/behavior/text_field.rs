@@ -293,7 +293,7 @@ impl Ui<'_> {
     let a = fs.accessory;
     let style = fs.text.color(alpha(a, a[3] * f.opacity));
     let side = |v: f32| (v * style.font.size / 13.0).round();
-    let cover = Style::new().grow().clip();
+    let cover = Style::new().w(grow()).h(grow()).clip();
     let cover = match axis {
       Axis::Vertical => cover.pads([top, right, bottom, left]).align(Align::Start, Align::Start),
       Axis::Horizontal => cover.pads([0.0, right, 0.0, left]).align(Align::Start, Align::Center),
