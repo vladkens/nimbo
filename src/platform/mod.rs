@@ -89,6 +89,13 @@
 //!   - window: `cfg.title`, `cfg.size` in points (content area), `cfg.resizable`, the least content
 //!     size `cfg.min()` (macOS: `contentMinSize`, Windows: `WM_GETMINMAXINFO`, Linux: the drawing
 //!     area's size request);
+//!   - level: a window opens at `cfg.level` ([crate::Config::window_level]) and takes each
+//!     `Control::Level` ([crate::WindowControl::set_level]) as it comes, below; an overlay and a
+//!     tray window keep their own. [crate::WindowLevel::Floating] above every app's normal windows
+//!     (macOS `NSFloatingWindowLevel`; Windows topmost: `WS_EX_TOPMOST`, then `SetWindowPos` with
+//!     `HWND_TOPMOST` or `HWND_NOTOPMOST`; GTK `gtk_window_set_keep_above`), the others normal;
+//!     `shell::floating() -> Result<(), String>` ([crate::WindowLevel::available]) is `Err` with
+//!     why where none floats (Linux on Wayland: GTK 3 sends the compositor nothing of it);
 //!   - title bar: where `cfg.unified` and the OS draws the content under it (macOS: a full-size
 //!     content view under a transparent title bar, its title hidden), `Runtime::set_titlebar`
 //!     before each frame with a [crate::TitleBar] as the OS lays it out then: its height,

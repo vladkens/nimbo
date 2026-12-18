@@ -1,14 +1,15 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A GTK window as the app controls it: the content size it asks for and the desktop's zoom it
-//! follows, its least and largest size, its title, place, minimizing, maximizing and full screen
-//! ([crate::WindowControl]), asked of GTK after each callback ([super::Win::sync]); and its
-//! state told back to the app on `configure-event`, `window-state-event` and the area's
-//! `size-allocate`, which comes after the configure with the new size ([on_told]).
+//! follows, its least and largest size, its title, place, minimizing, maximizing, full screen and
+//! level, kept above or not ([crate::WindowControl]), asked of GTK after each callback
+//! ([super::Win::sync]); and its state told back to the app on `configure-event`,
+//! `window-state-event` and the area's `size-allocate`, which comes after the configure with the
+//! new size ([on_told]).
 //!
 //! The window manager does what GTK asks when it will, its answer coming as those events. On
 //! Wayland an app neither knows nor sets where its window is: no position, no centring or moving,
-//! and no minimized state (xdg-shell has none).
+//! no minimized state (xdg-shell has none), and no level ([crate::WindowLevel::available]).
 
 use std::ffi::{CString, c_int};
 use std::ptr::null_mut;
@@ -23,7 +24,7 @@ use crate::Anchor;
 use crate::app::Event;
 use crate::scene::{Point, Size};
 use crate::shell::close_later;
-use crate::window::{Control, WindowState};
+use crate::window::{Control, WindowLevel, WindowState};
 
 fns!(Gtk {
   fn gtk_window_get_position(w: P, x: *mut c_int, y: *mut c_int);
@@ -34,6 +35,7 @@ fns!(Gtk {
   fn gtk_window_fullscreen(w: P);
   fn gtk_window_unfullscreen(w: P);
   fn gtk_window_set_geometry_hints(w: P, widget: P, geometry: *const Geometry, mask: c_int);
+  fn gtk_window_set_keep_above(w: P, on: c_int);
 });
 
 /// `GdkGeometry`.
@@ -115,9 +117,11 @@ impl Win {
   }
 
   /// Does what the app asked of its window ([crate::Runtime::take_controls]), in order; an
-  /// overlay only takes a title.
+  /// overlay only takes a title, and the level is a window's, not an overlay's or a tray
+  /// window's (those with no menu bar's box), kept above already.
   pub(super) fn apply_controls(&mut self) {
     let (g, ours) = (gtk(), ours());
+    let own = self.column.is_null();
     for c in self.rt.take_controls() {
       let st = self.gdk_state();
       let (zoomed, full) = (st & MAXIMIZED != 0, st & FULLSCREEN != 0);
@@ -148,6 +152,7 @@ impl Win {
             true => (ours.gtk_window_unfullscreen)(self.window),
             false => (ours.gtk_window_fullscreen)(self.window),
           },
+          Control::Level(l) if !own => set_level(self.window, l),
           Control::Close => close_later(self.id),
           _ => {}
         }
@@ -242,6 +247,14 @@ impl Win {
     panel::place(self.id, size, self.zoom);
     self.rt.redraw();
   }
+}
+
+/// Keeps `window` above the others while `level` is floating ([crate::Config::window_level]), or
+/// no longer: GTK's keep-above, before or after it shows.
+pub(super) fn set_level(window: P, level: WindowLevel) {
+  let above = c_int::from(level == WindowLevel::Floating);
+  // SAFETY: GTK's call on a window of ours.
+  unsafe { (ours().gtk_window_set_keep_above)(window, above) };
 }
 
 /// `configure-event` (moved or resized), `window-state-event` (minimized, maximized, full

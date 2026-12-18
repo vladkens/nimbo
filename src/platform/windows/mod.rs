@@ -70,7 +70,7 @@ use crate::cpu::raster::IRect;
 use crate::platform::{Pace, points};
 use crate::scene::{Rect, Size};
 use crate::ui::{Cursor, Id};
-use crate::{Anchor, Config, Modifiers};
+use crate::{Anchor, Config, Modifiers, WindowLevel};
 
 /// Posted by the waker: something changed on another thread.
 const WM_WAKE: u32 = WM_APP + 1;
@@ -749,6 +749,8 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   };
   unsafe { RegisterClassW(&wc) };
 
+  // A floating window is topmost ([Config::window_level]).
+  let top = if cfg.level == WindowLevel::Floating { WS_EX_TOPMOST } else { 0 };
   // The content area at the system DPI, centred on the primary screen; a window on another
   // monitor gets WM_DPICHANGED.
   // An overlay: no frame, blended by its alpha, the mouse going through (its clear pixels only
@@ -759,8 +761,8 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
       (WS_POPUP, if cfg.hit_testing { ex } else { ex | WS_EX_TRANSPARENT })
     }
     _ if cfg.tray.is_some() => panel::STYLE,
-    (None, true) => (WS_OVERLAPPEDWINDOW, 0),
-    (None, false) => (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0),
+    (None, true) => (WS_OVERLAPPEDWINDOW, top),
+    (None, false) => (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, top),
   };
 
   let dpi = unsafe { GetDpiForSystem() };

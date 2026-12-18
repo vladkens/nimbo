@@ -161,6 +161,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
   b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
+  b("Presentation", "Window level", ".windowLevel(.floating) (macOS 15+); window.level = .floating (AppKit's NSWindow)", "Config::new(\"Note\", 240.0, 160.0).window_level(WindowLevel::Floating)\nui.window().set_level(WindowLevel::Floating)"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
@@ -1995,9 +1996,9 @@ mod pages {
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
     //! a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips, a
-    //! help style of the gallery's own, the window the gallery's tray icon opens under it, and a
-    //! card over every app that takes clicks.
+    //! controlled from its page and kept above other apps', what the OS opened the gallery with,
+    //! the clipboard, tooltips, a help style of the gallery's own, the window the gallery's tray
+    //! icon opens under it, and a card over every app that takes clicks.
 
     use std::cell::Cell;
     use std::time::Duration;
@@ -2009,7 +2010,7 @@ mod pages {
       ButtonRole, CheckboxToggleStyle, ColorScheme, CommandGroupPlacement, Commands, Config,
       ContentMode, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu,
       Point, SegmentedPickerStyle, Shadow, Shortcut, Style, Tag, TextStyle, Transfer,
-      TruncationMode, Ui, UserAttentionType, Weight, WindowId, grow, px,
+      TruncationMode, Ui, UserAttentionType, Weight, WindowId, WindowLevel, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -2573,6 +2574,20 @@ mod pages {
               let how: String = how.iter().filter(|h| h.0).map(|h| h.1).collect();
               ui.text(format_args!("{at} · {w} × {h}{how}"), t.muted().nowrap());
             });
+          }),
+          // The gallery's window kept above other apps' while the switch is on; where the OS
+          // keeps none above (Wayland), the switch is off and says why.
+          "Window level" => Self::variants(ui, Shown::Alone, |ui| {
+            // A window opened floating: `Config::new("Note", 240.0, 160.0).window_level(…)`.
+            let t = ui.theme();
+            let floats = WindowLevel::Floating.available();
+            ui.disabled(floats.is_err()).toggle(&mut self.on_top, "Keep on Top");
+
+            let level = if self.on_top { WindowLevel::Floating } else { WindowLevel::Automatic };
+            ui.window().set_level(level);
+            if let Err(e) = floats {
+              ui.text(e.to_string(), t.muted());
+            }
           }),
           // What the OS opened the gallery with, the latest first; its page shows once some comes.
           "Open URL" => Self::variants(ui, Shown::Alone, |ui| {
@@ -3314,6 +3329,8 @@ pub struct Gallery {
   pub pasted_html: Option<String>,
   /// The preferred color scheme block's pick ([Main::set_color_scheme]).
   pub scheme: Option<ColorScheme>,
+  /// The window level block's: the gallery's window kept above other apps'.
+  pub on_top: bool,
   /// The Canvas page's raw input.
   pub pad: Pad,
   /// The system changes block's.
@@ -3430,6 +3447,7 @@ impl Default for Gallery {
       pasted: None,
       pasted_html: None,
       scheme: None,
+      on_top: false,
       pad: Pad::default(),
       system: Watched::default(),
     }

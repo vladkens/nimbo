@@ -62,7 +62,7 @@ use crate::platform::drawn::Drawn;
 use crate::scene::{Point, Size};
 use crate::shell::{close_requested, token as activation_token};
 use crate::ui::Cursor;
-use crate::{Anchor, Config};
+use crate::{Anchor, Config, WindowLevel};
 
 type P = *mut c_void;
 type S = *const c_char;
@@ -457,6 +457,11 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
 
     if let Some(icon) = cfg.tray {
       panel::setup(window, id, icon);
+    }
+
+    // A window's level ([Config::window_level]); an overlay and a tray window keep their own.
+    if cfg.overlay.is_none() && cfg.tray.is_none() && cfg.level == WindowLevel::Floating {
+      control::set_level(window, cfg.level);
     }
 
     let area = (g.gtk_drawing_area_new)();
