@@ -398,8 +398,7 @@ impl Crud {
             [("Name", "name", &mut self.name), ("Surname", "surname", &mut self.surname)]
           {
             labeled(ui, w, title, |ui| {
-              let field = Style::new().w(grow()).max_w(220.0);
-              ui.col(field, |ui| ui.a11y_label(title).id(id).text_field(text, ""))
+              ui.max_frame(220.0, None).a11y_label(title).id(id).text_field(text, "")
             });
           }
 
@@ -407,9 +406,7 @@ impl Crud {
           if let Some(note) = &taken {
             labeled(ui, w, "", |ui| {
               let note_style = t.body().font(t.small()).color(t.secondary());
-              ui.col(Style::new().w(grow()).max_w(220.0), |ui| {
-                ui.id("taken").text(note, note_style)
-              })
+              ui.max_frame(220.0, None).id("taken").text(note, note_style)
             });
           }
         });

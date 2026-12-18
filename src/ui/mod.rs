@@ -92,6 +92,7 @@ pub use widgets::{
 
 use self::input::{Deliver, Input, ScrollState};
 use self::store::{Anim, Store};
+use self::style::Framing;
 use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
@@ -484,14 +485,7 @@ impl UiState {
 struct Mods {
   focus: Option<bool>,
   cursor: Option<Cursor>,
-  frame: [Option<Dim>; 2],
-}
-
-impl Mods {
-  /// `frame` along each axis it sets, the kept one along the others: what is set later wins.
-  fn under(self, frame: [Option<Dim>; 2]) -> [Option<Dim>; 2] {
-    [frame[0].or(self.frame[0]), frame[1].or(self.frame[1])]
-  }
+  frame: Framing,
 }
 
 /// The element tree builder an app's `view` gets each frame it redraws. `'a` lets canvas
@@ -525,8 +519,9 @@ pub struct Ui<'a> {
   /// [Ui::pointer_style]).
   next_focus: Option<bool>,
   next_cursor: Option<Cursor>,
-  /// The next element's width and height, over its style's ([Ui::frame]).
-  next_frame: [Option<Dim>; 2],
+  /// The next element's size and its limits, over its style's ([Ui::frame], [Ui::min_frame],
+  /// [Ui::max_frame]).
+  next_frame: Framing,
   /// A run of the view that only delivers input, between frames: nothing it builds is laid out
   /// or drawn.
   pub(crate) pass: bool,
@@ -577,7 +572,7 @@ impl<'a> Ui<'a> {
       next_no_hit: false,
       next_focus: None,
       next_cursor: None,
-      next_frame: [None; 2],
+      next_frame: Framing::default(),
       pass: false,
       text: None,
       images: Images::default(),
@@ -777,14 +772,14 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// Keeps [Ui::focusable], [Ui::pointer_style] and [Ui::frame] for control `id`'s root, past
-  /// what its style builds around it; what is set after wins. Disabled (`off`): no focus, the
-  /// parent's pointer, whatever its style asks. Whether it takes focus: not when the app said so.
+  /// Keeps the focus, pointer and frame set on control `id` for its root, past what its style
+  /// builds around it; what is set after wins. Disabled (`off`): no focus, the parent's pointer,
+  /// whatever its style asks. Whether it takes focus: not when the app said so.
   fn take_control_modifiers(&mut self, id: Id, off: bool) -> bool {
     let (focus, cursor) = (self.next_focus.take(), self.next_cursor.take());
     let frame = std::mem::take(&mut self.next_frame);
     self.take_kept_modifiers(id);
-    if off || focus.is_some() || cursor.is_some() || frame != [None; 2] {
+    if off || focus.is_some() || cursor.is_some() || frame != Framing::default() {
       let (focus, cursor) =
         if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
       self.st.control_mods.push((id, Mods { focus, cursor, frame }));
@@ -822,8 +817,8 @@ impl<'a> Ui<'a> {
   }
 
   /// The next element's width and height, as SwiftUI's `.frame(width:height:)`, in place of its
-  /// own and their least and most; `None` keeps its own. On a widget, its root ([Ui::control]),
-  /// whatever its style builds around or in it; no box goes around it.
+  /// own and their least and most, which [Ui::min_frame] and [Ui::max_frame] set; `None` keeps
+  /// its own. On a widget, its root ([Ui::control]), whatever its style builds; no box around it.
   ///
   /// ```ignore
   /// ui.frame(px(90.0), None).text_field(&mut self.celsius, "");
@@ -833,7 +828,39 @@ impl<'a> Ui<'a> {
     width: impl Into<Option<Dim>>,
     height: impl Into<Option<Dim>>,
   ) -> &mut Self {
-    self.next_frame = [width.into(), height.into()];
+    self.next_frame.size = [width.into(), height.into()];
+    self
+  }
+
+  /// The next element's least width and height in points, as SwiftUI's
+  /// `.frame(minWidth:minHeight:)`, in place of its own; `None` keeps its own. One that hugs its
+  /// content grows to it, one with less room keeps it. On a widget, its root, as [Ui::frame].
+  ///
+  /// ```ignore
+  /// ui.min_frame(80.0, None).button("OK");
+  /// ```
+  pub fn min_frame(
+    &mut self,
+    width: impl Into<Option<f32>>,
+    height: impl Into<Option<f32>>,
+  ) -> &mut Self {
+    self.next_frame.min = [width.into(), height.into()];
+    self
+  }
+
+  /// The next element's most width and height in points, as SwiftUI's
+  /// `.frame(maxWidth:maxHeight:)`, in place of its own; `None` keeps its own: a field that grows
+  /// stops there, a longer label wraps or ends in "…". On a widget, its root, as [Ui::frame].
+  ///
+  /// ```ignore
+  /// ui.max_frame(220.0, None).text_field(&mut self.name, "");
+  /// ```
+  pub fn max_frame(
+    &mut self,
+    width: impl Into<Option<f32>>,
+    height: impl Into<Option<f32>>,
+  ) -> &mut Self {
+    self.next_frame.max = [width.into(), height.into()];
     self
   }
 
@@ -1153,14 +1180,10 @@ impl<'a> Ui<'a> {
     let mut frame = std::mem::take(&mut self.next_frame);
     if !self.st.control_mods.is_empty() {
       let m = self.take_kept_modifiers(id);
-      (focus, cursor, frame) = (focus.or(m.focus), cursor.or(m.cursor), m.under(frame));
+      (focus, cursor, frame) = (focus.or(m.focus), cursor.or(m.cursor), frame.or(m.frame));
     }
 
-    for (ax, d) in frame.into_iter().enumerate() {
-      if let Some(d) = d {
-        (style.size[ax], style.min[ax], style.max[ax]) = (d, 0.0, f32::INFINITY);
-      }
-    }
+    frame.apply(&mut style);
 
     match focus {
       // Made not focusable while it has the focus, it gives the focus up.

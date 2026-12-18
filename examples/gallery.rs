@@ -177,7 +177,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
-  b("Modifiers", "Frame", "TextField(\"\", text: $celsius).frame(width: 90)", "ui.frame(px(90.0), None).text_field(&mut self.celsius, \"\")"),
+  b("Modifiers", "Frame", "Text(\"Celsius\").frame(minWidth: 64, alignment: .leading); TextField(\"\", text: $celsius).frame(width: 90); TextField(\"Name\", text: $name).frame(maxWidth: 80)", "ui.min_frame(64.0, None).label(\"Celsius\")\nui.frame(px(90.0), None).text_field(&mut self.celsius, \"\")\nui.max_frame(80.0, None).text_field(&mut self.name, \"Name\")"),
   b("Modifiers", "Accessibility label", ".accessibilityLabel(\"Reset\")", "ui.a11y_label(\"Reset\").icon_button(Icon::RESET)"),
   b("Modifiers", "Keyboard shortcut", "Button(\"Count\") { … }.keyboardShortcut(\"k\", modifiers: .command)", "Binding::new(Shortcut::char('k').cmd(), Command::Action(\"count\"))\nui.keymap(KEYS).with_id(id).row(…)\nif ui.command(id) == Some(Command::Action(\"count\")) { … }"),
   b("Modifiers", "Environment", ".environment(\\.tint, .green) { … }; @Environment(\\.tint) var tint", "impl EnvironmentValue for Tint { … }\nui.environment(Tint(t.success())).row(row, |ui| …)\nui.environment_value::<Tint>().0"),
@@ -1814,10 +1814,13 @@ mod pages {
             ui.badge("Beta", Tone::Neutral);
           }),
 
-          // A field and a slider as wide as their frames, the slider under its least (160).
+          // A label at its least width; a field and a slider as wide as their frames, the slider
+          // under its least (160); a field that grows up to its most.
           "Frame" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.min_frame(64.0, None).label("Celsius");
             ui.frame(px(90.0), None).a11y_label("Celsius").text_field(&mut self.celsius, "");
             ui.frame(px(120.0), None).a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
+            ui.max_frame(80.0, None).text_field(&mut self.name, "Name");
           }),
           "Accessibility label" => Self::variants(ui, Shown::Plain, |ui| {
             ui.a11y_label("Reset").icon_button(Icon::RESET);

@@ -1466,15 +1466,11 @@ impl Rill {
       }
 
       ui.spacer();
-      ui.row(Style::new().w(grow()).max_w(420.0), |ui| {
-        let r = ui
-          .id(SEARCH)
-          .a11y_label("Search")
-          .search_field(&mut self.query, "Search commits, authors, hashes");
-        if r.changed {
-          self.search();
-        }
-      });
+      let search = ui.max_frame(420.0, None).id(SEARCH).a11y_label("Search");
+      if search.search_field(&mut self.query, "Search commits, authors, hashes").changed {
+        self.search();
+      }
+
       ui.spacer();
       ui.id(STATUS).text(&self.status, text(11.5, p.muted));
       ui.el(Style::new().w(px(6.0)));

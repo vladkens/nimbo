@@ -167,7 +167,7 @@ impl Ui<'_> {
 
     self.next_focus = focus.or(Some(true));
     self.next_cursor = pointer.or(Some(cursor));
-    self.next_frame = mods.under(self.next_frame);
+    self.next_frame = self.next_frame.or(mods.frame);
     self.with_id(id)
   }
 

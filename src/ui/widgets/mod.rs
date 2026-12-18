@@ -231,4 +231,65 @@ mod tests {
     let (row, inside) = (rect("row"), rect("inside"));
     assert_eq!((row.h, inside.h), (40.0, after.h), "the row's, not its child's");
   }
+
+  const LONG: &str = "A label far longer than its most width";
+
+  /// A button and a field given their least sizes, a field and a label their most, a field
+  /// framed past its most, a disabled button at its least; the same unlimited after them; a row
+  /// given its least height around a button.
+  #[derive(Default)]
+  struct Limited {
+    text: String,
+  }
+
+  impl App for Limited {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(px(300.0)).gap(10.0), |ui| {
+        ui.min_frame(120.0, None).id("button").button("OK");
+        ui.min_frame(None, 40.0).id("tall").text_field(&mut self.text, "");
+        ui.max_frame(150.0, None).id("field").text_field(&mut self.text, "");
+        ui.max_frame(60.0, None).id("label").label(LONG);
+        let both = ui.max_frame(100.0, None).frame(px(150.0), None).id("both");
+        both.text_field(&mut self.text, "");
+        ui.disabled(true).min_frame(120.0, None).id("off").button("OK");
+
+        ui.id("after_button").button("OK");
+        ui.id("after_field").text_field(&mut self.text, "");
+        ui.id("after_label").label(LONG);
+        ui.min_frame(None, 60.0).id("row").row(Style::new(), |ui| {
+          ui.id("inside").button("OK");
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn each_limit_takes_effect() {
+    let mut h = Harness::new(Limited::default(), Size::new(400.0, 600.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (button, plain) = (rect("button"), rect("after_button"));
+    assert!(plain.w < 120.0, "{plain:?}");
+    assert_eq!((button.w, button.h), (120.0, plain.h), "the least width, its own height");
+    assert_eq!(rect("tall").h, 40.0, "the least height");
+
+    assert_eq!(rect("field").w, 150.0, "a growing field up to its most");
+    let (label, plain) = (rect("label"), rect("after_label"));
+    assert!(plain.w > 60.0, "{plain:?}");
+    assert_eq!((label.w, label.h), (60.0, plain.h), "a label cut at its most");
+    assert_eq!(rect("both").w, 100.0, "the most over the frame set after it");
+    assert_eq!(rect("off").w, 120.0, "disabled");
+  }
+
+  #[test]
+  fn limits_are_used_once() {
+    let mut h = Harness::new(Limited::default(), Size::new(400.0, 600.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (button, field) = (rect("after_button"), rect("after_field"));
+    assert!(button.w < 120.0, "{button:?}");
+    assert_eq!((field.w, field.h), (300.0, rect("field").h), "the elements after keep their own");
+    let (row, inside) = (rect("row"), rect("inside"));
+    assert_eq!((row.h, inside.h), (60.0, button.h), "the row's, not its child's");
+  }
 }

@@ -377,6 +377,43 @@ impl Style {
   }
 }
 
+/// The size and the least and most size an app set on an element over its style's, width and
+/// height ([crate::Ui::frame], [crate::Ui::min_frame], [crate::Ui::max_frame]); `None` keeps the
+/// style's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Framing {
+  pub size: [Option<Dim>; 2],
+  pub min: [Option<f32>; 2],
+  pub max: [Option<f32>; 2],
+}
+
+impl Framing {
+  /// These where they are set, `kept`'s where not: what is set later wins.
+  pub fn or(self, kept: Self) -> Self {
+    fn or<T>([a, b]: [Option<T>; 2], [x, y]: [Option<T>; 2]) -> [Option<T>; 2] {
+      [a.or(x), b.or(y)]
+    }
+
+    Self {
+      size: or(self.size, kept.size),
+      min: or(self.min, kept.min),
+      max: or(self.max, kept.max),
+    }
+  }
+
+  /// `s` with them: a size in place of its own and its least and most, the limits over those.
+  pub fn apply(self, s: &mut Style) {
+    for ax in 0..2 {
+      if let Some(d) = self.size[ax] {
+        (s.size[ax], s.min[ax], s.max[ax]) = (d, 0.0, f32::INFINITY);
+      }
+
+      s.min[ax] = self.min[ax].unwrap_or(s.min[ax]);
+      s.max[ax] = self.max[ax].unwrap_or(s.max[ax]);
+    }
+  }
+}
+
 /// Font, colour and wrapping of a text element.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
