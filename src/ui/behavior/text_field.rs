@@ -140,6 +140,12 @@ impl<'a, 's> TextField<'a, 's> {
     Self { text, prompt, kind: FieldKind::SingleLine, leading, trailing }
   }
 
+  /// A search field ([Ui::search_field]) to give what goes after its text, before its ⊗: how
+  /// many it found, as Mail's.
+  pub fn search(text: &'a mut String, prompt: &'s str) -> Self {
+    Self { kind: FieldKind::Search, ..Self::new(text, prompt) }
+  }
+
   /// What goes before the text inside the box, kept clear of it as AppKit's search field keeps
   /// its magnifier: a text (`$`), an [Icon] or a closure's controls; a click beside a control is
   /// the field's.
@@ -366,7 +372,7 @@ impl Ui<'_> {
   /// single-line [TextField] its style draws as a search ([FieldKind::Search]), a magnifier
   /// before its text and, while it has text, a ⊗ after it (`id.key("clear")`) that clears it.
   pub fn search_field(&mut self, text: &mut String, prompt: &str) -> Response {
-    TextField { kind: FieldKind::Search, ..TextField::new(text, prompt) }.show(self)
+    TextField::search(text, prompt).show(self)
   }
 
   /// Draws the next text field, or every text field built in the next container, in `style`, as
@@ -528,7 +534,7 @@ mod tests {
   }
 
   /// A field with a sign before its text and a unit after it, or a search, in the block style;
-  /// `unit`: the unit is a button that counts its clicks.
+  /// `unit`: the unit is a button that counts its clicks, the search counts what it found.
   #[derive(Default)]
   struct Sided {
     text: String,
@@ -542,6 +548,7 @@ mod tests {
       let Self { text, clicks, .. } = self;
       let ui = ui.text_field_style(&Block).id("f");
       match (self.search, self.unit) {
+        (true, true) => _ = TextField::search(text, "Find").trailing("12 found").show(ui),
         (true, _) => _ = ui.search_field(text, "Find"),
         (_, false) => _ = TextField::new(text, "").leading("$").trailing("USD").show(ui),
         (_, true) => {
@@ -631,6 +638,26 @@ mod tests {
     assert!(a.contains("text field \"Find\"") && a.contains("button \"Clear\""), "{a}");
     h.click_id(s.key("clear"));
     assert_eq!((h.app().text.as_str(), h.focus_id()), ("", Some(s)));
+  }
+
+  /// A search's count goes after its text, before the ⊗, inside the box.
+  #[test]
+  fn a_search_counts_before_its_clear_mark() {
+    let mut h = sided(Sided { search: true, unit: true, ..Sided::default() });
+    let s = Id::of("f");
+    h.click_id(s);
+    h.type_text("moon");
+    h.frame();
+    h.frame();
+
+    let (field, count, clear) =
+      (h.rect(s).unwrap(), h.rect(s.key("trailing")).unwrap(), h.rect(s.key("clear")).unwrap());
+    // Past the magnifier, the ⊗ last in it, whatever the font's widths.
+    let mag = h.rect(s.key("leading")).unwrap();
+    assert!(count.x > mag.x + mag.w && clear.x > count.x, "{mag:?} {count:?} {clear:?}");
+    assert!((count.x + count.w - (clear.x + clear.w)).abs() < 0.5, "{count:?} {clear:?}");
+    assert!(clear.x + clear.w <= field.x + field.w, "{clear:?} in {field:?}");
+    assert!(h.a11y().contains("\"12 found\""), "{}", h.a11y());
   }
 
   /// Named by its prompt, its sign and unit read as text beside it.
