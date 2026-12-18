@@ -235,8 +235,9 @@ impl Ui<'_> {
 
 impl Ui<'_> {
   /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: the
-  /// button in the environment's [crate::ButtonStyle] (an [Icon] then a chevron, as SwiftUI's
-  /// `.menuIndicator(.visible)`), [Ui::menu_popup] in the environment's [MenuStyle]. The
+  /// button in the environment's [crate::ButtonStyle], [Ui::menu_popup] in the environment's
+  /// [MenuStyle]. An [Icon] label shows a chevron after it, as SwiftUI's
+  /// `.menuIndicator(.visible)`, so a lone icon reads as a menu; a text label shows none. The
   /// button's response, and what `items` returned while the menu is open.
   pub fn menu<'s, R>(
     &mut self,
