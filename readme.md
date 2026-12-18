@@ -7,6 +7,9 @@
 [<img src="https://badges.ws/crates/v/nimbo" alt="version" />](https://crates.io/crates/nimbo)
 [<img src="https://badges.ws/crates/docs/nimbo" alt="docs" />](https://docs.rs/nimbo)
 [<img src="https://badges.ws/github/license/vladkens/nimbo" alt="license" />](https://github.com/vladkens/nimbo/blob/main/LICENSE)
+[<img src="https://badges.ws/badge/code-50k-blue" alt="lines of code" />](#-features)
+[<img src="https://badges.ws/badge/platform-25k-blue" alt="lines of platform code" />](#-features)
+[<img src="https://badges.ws/badge/tests-30k-blue" alt="lines of tests" />](#-features)
 [<img src="https://badges.ws/badge/follow-@uid127-black" alt="follow @uid127" />](https://x.com/uid127)
 
 </div>
@@ -36,6 +39,8 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - 🌐 Translations from gettext `.po` catalogs with `t!` and `tn!`, plural forms included
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel
 - 📦 **14 crates on macOS, 2 on Windows, none on Linux**: GTK is loaded at run time
+- 📏 **50k lines of code**, 25k of them platform code (macOS 7k, Windows 8k, Linux 10k), and 30k
+  of tests, inline and in `tests/`; not counting blanks, comments and docs (`make size`)
 
 Requires macOS 11, Windows 10 or Linux with GTK 3, on Wayland or X11.
 

@@ -10,6 +10,7 @@ changes, and the layers of the crate on all of it.
   uv run scripts/lint.py modules                                      what each top module uses
   uv run scripts/lint.py layers                                       each file's layer
   uv run scripts/lint.py size [--files | --map | --check] [--vs REF]  lines per module
+  uv run scripts/lint.py size --readme [--check]                      the size in readme.md
   uv run scripts/lint.py hook                                         Stop hook of Claude Code, Codex
 
 Only the changed lines count for the style rules, unless `--all`: the ones that differ from the
@@ -59,6 +60,12 @@ one. `--files` counts per file, `--map` lists each file's code lines and the fir
 `//!` doc, `--vs REF` adds how the code changed since REF. `--check` warns when the branch adds
 more than GROWTH lines of library code (under src/) since its base or REF, net of what it
 removes: a target, not a limit, so it never fails.
+
+`--readme` writes the size into readme.md, where SHOWN says, in thousands of lines so that small
+changes don't move it: the code of src/, of src/platform/ and of each system's folder in it, and
+the tests: the test items in src/ plus the code and test items of tests/. With `--check` it fails
+when the readme shows another size instead; CI runs that on a release PR (`release: v…`), so a
+release ships its own size.
 
 The hook reads the agent's Stop event on stdin and works in repositories whose Makefile runs this
 script. It runs the rules and, on an error or a warning it hasn't shown, asks the agent to go on;
@@ -1308,6 +1315,18 @@ def unseen(top: Path, warns: list[Hit]) -> list[Hit]:
 # MARK: Size
 
 KINDS = ("code", "docs", "comm", "tests")
+SYSTEMS = ("macos", "windows", "linux")
+README = "readme.md"
+# Where readme.md shows the size, each figure as {name}: the header's badges, a line of features.
+SHOWN = (
+    "badge/code-{code}-",
+    "badge/platform-{platform}-",
+    "badge/tests-{tests}-",
+    (
+        "**{code} lines of code**, {platform} of them platform code "
+        "(macOS {macos}, Windows {windows}, Linux {linux}), and {tests}"
+    ),
+)
 
 
 def kinds(sc: Scan) -> dict[str, int]:
@@ -1384,6 +1403,43 @@ def library(scans: "Scans") -> int:
     return sum(kinds(scans[x])["code"] for x in scans.names if place(x) is not None)
 
 
+def figures(scans: "Scans") -> dict[str, int]:
+    """The size readme.md shows: the code lines of src/, of src/platform/ and of each system's
+    folder in it, and the lines of tests: the test items in src/ plus the code and test items of
+    tests/."""
+    n = dict.fromkeys(("code", "platform", *SYSTEMS, "tests"), 0)
+    for x in scans.names:
+        k, parts = kinds(scans[x]), x.split("/")
+        if parts[0] == "tests":
+            n["tests"] += k["code"] + k["tests"]
+
+        if parts[0] != "src":
+            continue
+
+        n["code"] += k["code"]
+        n["tests"] += k["tests"]
+        if parts[1] == "platform":
+            n["platform"] += k["code"]
+            if parts[2] in SYSTEMS:
+                n[parts[2]] += k["code"]
+
+    return n
+
+
+def shown(text: str, size: dict[str, int]) -> str:
+    """readme.md's text with the size in thousands of lines, so that small changes don't move it;
+    exits when the text has no place for a figure."""
+    figs = {k: f"{round(v / 1000)}k" for k, v in size.items()}
+    for x in SHOWN:
+        parts = re.split(r"\{(\w+)\}", x)
+        pat = "".join(r"\d[\d.]*k" if i % 2 else re.escape(p) for i, p in enumerate(parts))
+        text, found = re.subn(pat, x.format(**figs), text)
+        if not found:
+            sys.exit(f"lint: {README} has no `{x}` to show the size in")
+
+    return text
+
+
 # MARK: Commands
 
 
@@ -1436,8 +1492,36 @@ def outline(top: Path) -> int:
     return 0
 
 
+def readme(top: Path, check: bool) -> int:
+    """Writes the size into readme.md or, with check, fails when the readme shows another."""
+    n = figures(Scans(top))
+    text = read(top / README)
+    new = shown(text, n)
+    said = ", ".join(f"{k} {v}" for k, v in n.items()) + " lines"
+    if new == text:
+        print(f"lint: {README} shows {said}")
+        return 0
+
+    if not check:
+        (top / README).write_bytes(new.encode())
+        print(f"lint: {README} shows {said} now")
+        return 0
+
+    line = 1 + next(i for i, (a, b) in enumerate(zip(text.split("\n"), new.split("\n"))) if a != b)
+    msg = f"an old size; `make size ARGS=--readme` writes {said}"
+    print(f"{README}:{line}: error[size]: {msg}")
+    if GITHUB:
+        annotate("error", README, line, "size", msg)
+
+    return 1
+
+
 def size(top: Path, opts) -> int:
-    """Prints the lines per module or file, or checks how much library code the branch adds."""
+    """Prints the lines per module or file, checks how much library code the branch adds, or
+    writes the size into readme.md."""
+    if opts.readme:
+        return readme(top, opts.check)
+
     scans = Scans(top)
     if opts.check:
         since = base(top, opts.vs or opts.base)
@@ -1565,6 +1649,9 @@ def main() -> int:
     cli.add_argument("--map", action="store_true", help="size: each file and what it does")
     cli.add_argument("--vs", metavar="REF", help="size: how the code changed since REF")
     cli.add_argument("--check", action="store_true", help=f"size: warn past {GROWTH} new lines")
+    cli.add_argument(
+        "--readme", action="store_true", help=f"size: write it into {README}; --check: fail if old"
+    )
     opts = cli.parse_args()
     if opts.cmd == "hook":
         return hook()
