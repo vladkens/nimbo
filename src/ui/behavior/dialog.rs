@@ -6,7 +6,7 @@
 use super::field::FieldState;
 use crate::app::Event;
 use crate::keys::{Command, Key, Os};
-use crate::ui::{Id, State, Transition, Ui};
+use crate::ui::{Id, Transition, Ui};
 use crate::{Modifiers, NamedKey};
 
 /// How fast a dialog fades in: 0 to 1 in 120 ms.
@@ -39,14 +39,17 @@ impl Ui<'_> {
   /// (`open` false) and gives focus back where it was. The field types as any; nothing under the
   /// dialog hears its keys while it is open. The backdrop (`Ui::modal`) takes the pointer and
   /// does nothing with a click, as a macOS alert. `shown` fades in from 0 as it opens. A button
-  /// built disabled ([Ui::disabled], as the last frame built it) is out of the Tab order, and
-  /// Return, Space and a click choose nothing while it would be theirs; Escape still cancels.
+  /// `off` (built disabled by [Ui::disabled] in this pass, the same as here, so an input that
+  /// comes before the next frame meets the state the app just gave it) is out of the Tab order,
+  /// and Return, Space and a click choose nothing while it would be theirs; Escape still cancels.
+  #[expect(clippy::too_many_arguments, reason = "the dialog's parts as the app builds them")]
   pub fn dialog_behavior(
     &mut self,
     id: Id,
     open: &mut bool,
     field: Option<Id>,
     buttons: &[Id],
+    off: &[bool],
     default: usize,
     cancel: usize,
   ) -> DialogBehavior {
@@ -59,10 +62,9 @@ impl Ui<'_> {
 
     let backdrop = id.key("backdrop");
     // Tab's order: the field, then the buttons not disabled.
-    let off: Vec<bool> =
-      buttons.iter().map(|&b| self.st.last.a11y.has(b, State::Disabled)).collect();
-    let on = |i: usize| (!off[i]).then_some(i);
-    let enabled = buttons.iter().zip(&off).filter(|b| !b.1).map(|b| *b.0);
+    let is_off = |i: usize| off.get(i).copied().unwrap_or(false);
+    let on = |i: usize| (!is_off(i)).then_some(i);
+    let enabled = buttons.iter().enumerate().filter(|b| !is_off(b.0)).map(|b| *b.1);
     let order: Vec<Id> = field.into_iter().chain(enabled).collect();
     let inside = |f: Option<Id>| f.is_some_and(|f| f == backdrop || order.contains(&f));
     let mut m = std::mem::take(self.state::<Modal>(id));
@@ -176,7 +178,7 @@ impl Ui<'_> {
 
     // The backdrop holds the keys; a screen reader is led to the default button, else the last
     // one enabled.
-    let led = on(default.min(n - 1)).or((0..n).rev().find(|&i| !off[i]));
+    let led = on(default.min(n - 1)).or((0..n).rev().find(|&i| !is_off(i)));
     self.a11y_focus(backdrop, buttons[led.unwrap_or(default.min(n - 1))]);
 
     b.focus = self.focus_id().and_then(|f| buttons.iter().position(|&b| b == f));

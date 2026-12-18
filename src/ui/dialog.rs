@@ -161,7 +161,10 @@ impl<'s> Dialog<'s> {
     let ids: Vec<Id> = shown.iter().map(|b| b.0).collect();
     let default = if destructive { 0 } else { ids.len() - 1 };
     let has_field = self.field.as_ref().map(|_| field);
-    let b = ui.dialog_behavior(id, open, has_field, &ids, default, 0);
+    // The action disabled beside Cancel; a lone button never is.
+    let off = |a: Answer| self.off && a == Answer::Action && shown.len() > 1;
+    let offs: Vec<bool> = shown.iter().map(|b| off(b.1)).collect();
+    let b = ui.dialog_behavior(id, open, has_field, &ids, &offs, default, 0);
     if let Some(i) = b.chosen {
       return Some(shown[i].1);
     }
@@ -212,7 +215,6 @@ impl<'s> Dialog<'s> {
       }
 
       let role = |a: Answer| if a == Answer::Cancel { ButtonRole::Cancel } else { self.role };
-      let off = |a: Answer| self.off && a == Answer::Action && shown.len() > 1;
       let button = |ui: &mut Ui, &(id, a, label): &(Id, Answer, &str)| {
         _ = Button::new(label).role(role(a)).show(ui.with_id(id).disabled(off(a)))
       };
@@ -502,6 +504,24 @@ mod tests {
       (h.app().open, h.app().answer, h.app().name.as_str()),
       (false, Some(Answer::Action), "ab")
     );
+  }
+
+  /// A Return right after the key that made the input invalid, before a frame, chooses nothing;
+  /// right after the one that made it valid again, it creates.
+  #[test]
+  fn return_before_a_frame_meets_the_state_just_given() {
+    let app = Folder { open: true, name: "Untitled".into(), answer: None };
+    let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
+    h.frame();
+    h.type_text("a/b");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    assert_eq!((h.app().open, h.app().answer), (true, None));
+
+    h.key('a', CMD);
+    h.type_text("ab");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Action)));
   }
 
   /// Escape and Cancel answer while the action is disabled; an empty name disables it too.
