@@ -420,13 +420,7 @@ impl<'d> DatePicker<'d> {
     let b = ui.date_picker_behavior(id, self.date, self.range.0..=self.range.1);
     let control = b.control;
     ui.control_body(id, |ui| style.make_body(ui, DatePickerConfiguration { b }));
-    let mut r = ui.st.response(id);
-    r.changed = control.changed;
-    if control.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    ui.control_response(&control)
   }
 }
 

@@ -113,7 +113,7 @@ pub use split::{SplitBehavior, SplitConfiguration, SplitStyle};
 pub use text_field::{PlainTextFieldStyle, TextField, TextFieldConfiguration, TextFieldStyle};
 pub use toggle::{PlainToggleStyle, ToggleConfiguration, ToggleStyle};
 
-use super::{Cursor, Enabled, Id, Role, State, Style, Ui};
+use super::{Cursor, Enabled, Id, Response, Role, State, Style, Ui};
 use crate::keys::{Command, Key, KeyEvent, Move, Os};
 use crate::{Modifiers, NamedKey};
 
@@ -204,6 +204,40 @@ impl Ui<'_> {
     }
 
     off.then_some(Behavior { id, disabled: true, ..Behavior::default() })
+  }
+
+  /// Builds the body of control `id` with `f`, which builds the control's root first: a style
+  /// handed [Ui::control]'s `ui` builds its root with it. Checked in a debug build.
+  pub(crate) fn root_first<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
+    let root = self.st.tree.nodes.len();
+    let r = f(self);
+    let n = self.st.tree.nodes.get(root);
+    debug_assert!(n.is_some_and(|n| n.id == id), "a style builds its control's root first");
+    r
+  }
+
+  /// Builds the body of control `id` with `f` in a [Ui::group], its root anywhere in it: what is
+  /// built around the root never takes its id by its place. Checked in a debug build.
+  pub(crate) fn control_body<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
+    let root = self.st.tree.nodes.len();
+    self.st.roots.push(id);
+    let r = self.group(f);
+    self.st.roots.retain(|&k| k != id);
+    let built = self.st.tree.nodes[root..].iter().any(|n| n.id == id);
+    debug_assert!(built, "a style builds its control's root");
+    r
+  }
+
+  /// Control `b`'s response once built: its click and change this frame; disabled, neither
+  /// hovered, pressed nor focused, as it read no input, though the tree's hit is under it.
+  pub(crate) fn control_response(&self, b: &Behavior) -> Response {
+    let mut r = self.st.response(b.id);
+    (r.clicked, r.changed) = (b.clicked, b.changed);
+    if b.disabled {
+      (r.hovered, r.pressed, r.focused) = (false, false, false);
+    }
+
+    r
   }
 
   /// Pointer state of `id`, without keys.

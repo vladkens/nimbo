@@ -142,21 +142,9 @@ impl Ui<'_> {
     }
 
     let icon_only = matches!(label, Content::Icon(_));
-    let root = self.st.tree.nodes.len();
-    style.make_body(self.control(&b), ToggleConfiguration { b, label, icon_only });
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a toggle style builds the toggle's root first"
-    );
-
-    let mut r = self.st.response(id);
-    (r.clicked, r.changed) = (b.clicked, b.changed);
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    let config = ToggleConfiguration { b, label, icon_only };
+    self.root_first(id, |ui| style.make_body(ui.control(&b), config));
+    self.control_response(&b)
   }
 
   /// Draws the next toggle, or every toggle built in the next container, in `style`, as

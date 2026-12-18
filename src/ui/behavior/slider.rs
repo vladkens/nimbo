@@ -247,24 +247,10 @@ impl<'s> Slider<'s> {
     let range = (*self.range.start(), *self.range.end());
     let b = ui.slider_behavior(id, self.value, self.range, self.step);
     let (value, step, label) = (*self.value, self.step, self.label);
-    let root = ui.st.tree.nodes.len();
     // A style may build around its root; the values put for it reach all it builds.
-    ui.control_body(id, |ui| {
-      style.make_body(ui, SliderConfiguration { b, value, range, step, label })
-    });
-    debug_assert!(
-      ui.st.tree.nodes[root..].iter().any(|n| n.id == id),
-      "a slider style builds the slider's root"
-    );
-
-    let mut r = ui.st.response(id);
-    r.changed = b.changed;
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    let config = SliderConfiguration { b, value, range, step, label };
+    ui.control_body(id, |ui| style.make_body(ui, config));
+    ui.control_response(&b)
   }
 }
 

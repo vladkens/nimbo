@@ -2,7 +2,7 @@
 
 //! The check box ([CheckboxToggleStyle]): a box with a check before the label.
 
-use crate::scene::{Color, Point, Rect, mix};
+use crate::scene::{Color, Frame, Point, Rect, mix};
 use crate::ui::{Align, Style, Theme, ToggleConfiguration, ToggleStyle, Ui, px, rigid};
 
 /// The check box, as SwiftUI's `.checkbox`: off, filled with the track and no border where
@@ -27,7 +27,7 @@ impl ToggleStyle for CheckboxToggleStyle {
     ui.row(row, |ui| {
       let b = Style::new().w(px(d)).h(px(d)).bg(fill).radius(d / 4.0).border(edge.0, edge.1);
       match on {
-        true => _ = ui.canvas(b, move |f, r| f.polyline(&check(r), d / 8.0, mark)),
+        true => _ = ui.canvas(b, move |f, r| check(f, r, d / 8.0, mark)),
         false => _ = ui.el(b),
       }
 
@@ -49,10 +49,10 @@ pub(super) fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color))
   }
 }
 
-/// A check mark in `r`, a 14-unit box.
-fn check(r: Rect) -> [Point; 3] {
+/// A check mark in `r`, a 14-unit box, `width` wide: the check box's, a menu's checked item's.
+pub(crate) fn check(f: &mut Frame, r: Rect, width: f32, c: Color) {
   let p = |x: f32, y: f32| Point::new(r.x + x * r.w / 14.0, r.y + y * r.h / 14.0);
-  [p(3.5, 7.3), p(6.0, 9.8), p(10.6, 4.4)]
+  f.polyline(&[p(3.5, 7.3), p(6.0, 9.8), p(10.6, 4.4)], width, c);
 }
 
 #[cfg(test)]

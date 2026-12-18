@@ -137,12 +137,9 @@ impl Ui<'_> {
     let at = Float::window().anchor(UnitPoint::new(0.0, 0.0)).offset(x, y.max(4.0)).z(TIP_Z);
     let style = self.environment_value::<&dyn HelpStyle>();
     let config = HelpConfiguration { target, text, opacity, anchor: p };
-    let root = self.st.tree.nodes.len();
-    style.make_body(self.with_id(tip).allows_hit_testing(false).float(at), config);
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == tip),
-      "a help style builds the tip's root first"
-    );
+    self.root_first(tip, |ui| {
+      style.make_body(ui.with_id(tip).allows_hit_testing(false).float(at), config)
+    });
   }
 
   /// Draws the window's tooltips ([Ui::help]) in `style`, in place of the shell's (the styled

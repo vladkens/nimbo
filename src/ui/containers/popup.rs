@@ -140,12 +140,6 @@ fn chevrons(f: &mut Frame, r: Rect, k: f32, c: Color) {
   f.polyline(&[p(-3.0, 1.75), p(0.0, 4.5), p(3.0, 1.75)], 1.5, c);
 }
 
-/// A check mark in `r`, a 16-point box.
-pub(super) fn check(f: &mut Frame, r: Rect, c: Color) {
-  let p = |x: f32, y: f32| Point::new(r.x + x * r.w / 14.0, r.y + y * r.h / 14.0);
-  f.polyline(&[p(3.5, 7.3), p(6.0, 9.8), p(10.6, 4.4)], 1.6, c);
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;

@@ -916,15 +916,6 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// Builds the body of the control `id` with `f` in a [Ui::group], its root anywhere in it:
-  /// what is built around the root never takes its id by its place.
-  pub(crate) fn control_body<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
-    self.st.roots.push(id);
-    let r = self.group(f);
-    self.st.roots.retain(|&k| k != id);
-    r
-  }
-
   /// The id the next element gets, taken for a widget to name its element with: the one set
   /// by [Ui::id] or [Ui::key], else its position among its siblings.
   pub fn take_id(&mut self) -> Id {

@@ -314,12 +314,8 @@ impl<'s, T: PartialEq + Copy> Picker<'s, T> {
       picked: &mut picked,
     };
 
-    let root = ui.st.tree.nodes.len();
-    style.make_body(ui, config);
-    debug_assert!(
-      picked.b.is_some() && ui.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a picker style runs an input, then builds the picker's root first"
-    );
+    ui.root_first(id, |ui| style.make_body(ui, config));
+    debug_assert!(picked.b.is_some(), "a picker style runs an input");
 
     let mut r = ui.st.response(id);
     r.clicked = picked.clicked;

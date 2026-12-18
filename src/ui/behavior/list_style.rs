@@ -491,12 +491,7 @@ impl<K: Hash + Eq + Clone + 'static> List<'_, K> {
       content,
       shown: &mut shown,
     };
-    let root = ui.st.tree.nodes.len();
-    style.make_body(ui.with_id(id), config);
-    debug_assert!(
-      ui.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a list style builds the list's root first"
-    );
+    ui.root_first(id, |ui| style.make_body(ui.with_id(id), config));
 
     let (changed, pressed, activated, delete) = (b.changed, b.pressed, b.activated, b.delete);
     let clicked = b.clicked;

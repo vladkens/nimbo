@@ -161,25 +161,11 @@ impl<'s> DisclosureGroup<'s> {
     let mut content = Some(content);
     let mut run = |ui: &mut Ui<'a>| content.take().map_or((), |f| f(ui));
     let config = DisclosureGroupConfiguration { b, label: self.label, content: &mut run };
-    // The header right after the group's column.
-    let at = ui.st.tree.nodes.len() + 1;
+    // The header first in the group's column.
     ui.with_id(id.key("group")).col(Style::new().w(grow()), |ui| {
-      style.make_body(ui.control(&b), config);
+      ui.root_first(id, |ui| style.make_body(ui.control(&b), config));
     });
-
-    debug_assert!(
-      ui.st.tree.nodes.get(at).is_some_and(|n| n.id == id),
-      "a disclosure group style builds the header first"
-    );
-
-    let mut r = ui.st.response(id);
-    (r.clicked, r.changed) = (b.clicked, b.changed);
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    ui.control_response(&b)
   }
 }
 

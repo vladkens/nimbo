@@ -4,9 +4,9 @@
 //! picker's menu ([super::MenuPickerStyle]) and the context menus drawn where the platform shows
 //! none (the harness), over the menus' behaviour ([crate::ui::behavior]).
 
-use super::popup::check;
 use crate::menu::ButtonRole;
 use crate::scene::alpha;
+use crate::ui::widgets::check;
 use crate::ui::{Align, MenuItemConfiguration, MenuStyle, Style, Ui, grow, px};
 
 /// The theme's menu, macOS 26's: [crate::Theme::popup]'s box, the highlighted item in the accent
@@ -62,7 +62,7 @@ impl MenuStyle for DefaultMenuStyle {
       if c.has_check_column() {
         ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
           if checked {
-            check(f, r, ink);
+            check(f, r, 1.6, ink);
           }
         });
       }

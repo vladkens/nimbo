@@ -229,12 +229,7 @@ impl Ui<'_> {
       self.pointer_style(Cursor::Pointer);
     }
 
-    let root = self.st.tree.nodes.len();
-    style.make_item(self.with_id(id), c);
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a menu style builds the item's root first"
-    );
+    self.root_first(id, |ui| style.make_item(ui.with_id(id), c));
   }
 }
 

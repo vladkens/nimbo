@@ -149,21 +149,8 @@ impl<'s> Button<'s> {
 
     let (label, role) = (self.label, self.role);
     let config = ButtonConfiguration { b, label, icon: self.icon, icon_only: icon.is_some(), role };
-    let root = ui.st.tree.nodes.len();
-    style.make_body(ui.control(&b), config);
-    debug_assert!(
-      ui.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a button style builds the button's root first"
-    );
-
-    let mut r = ui.st.response(id);
-    r.clicked = b.clicked;
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    ui.root_first(id, |ui| style.make_body(ui.control(&b), config));
+    ui.control_response(&b)
   }
 }
 
