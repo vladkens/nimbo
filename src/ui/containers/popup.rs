@@ -19,7 +19,7 @@ use crate::ui::{
 /// macOS's pop-up button, as SwiftUI's `.menu`, the shell's default: AppKit's `NSPopUpButton`, a
 /// push button ([crate::BorderedButtonStyle]) with up and down chevrons after the label; in a
 /// form's row ([crate::Ui::form_row]) System Settings' borderless one, a chevron capsule after
-/// the label. As wide as the label, up to [crate::Picker::max_width], or [crate::Picker::width];
+/// the label. As wide as the label, or its frame ([Ui::frame] and its limits) filled by the label;
 /// its menu at least [crate::Sizes::menu_w] in the environment's [MenuStyle], the option checked.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MenuPickerStyle;
@@ -59,23 +59,12 @@ impl PickerStyle for MenuPickerStyle {
   }
 }
 
-/// The frame `f` as wide as `c` says: the label's width (up to the most given), or the one
-/// given; text beside it wraps instead.
-fn sized(f: Style, c: &PickerConfiguration) -> Style {
-  match (c.width(), c.max_width()) {
-    (Some(w), _) => f.w(px(w)),
-    (None, Some(max)) => f.w(rigid()).max_w(max),
-    (None, None) => f.w(rigid()),
-  }
-}
-
-/// The selected option's label in `text`, filling the frame when it has a width of its own.
+/// The selected option's label in `text`, growing over the button: as wide as it is while the
+/// button hugs it ([rigid]: text beside it wraps instead), else all the app's frame leaves it
+/// ([Ui::frame] and its limits), cut with "…" in less.
 fn label(ui: &mut Ui, c: &PickerConfiguration, text: TextStyle) {
   let label = c.selection().map_or("", |i| c.label(i));
-  match c.width() {
-    Some(_) => _ = ui.col(Style::new().w(grow()), |ui| ui.text(label, text)),
-    None => ui.text(label, text),
-  }
+  ui.frame(grow(), None).text(label, text);
 }
 
 /// AppKit's bordered pop-up button over `b`, as measured: a push button's frame, the label 12 in,
@@ -93,7 +82,7 @@ fn bordered(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   let frame = s.frame.bg(bg).border(t.control_border.width(), fade(t.line));
   let pads = [0.0, (10.0 * k).round(), 0.0, t.button_padding(size)];
   let frame = frame.pads(pads).gap((18.0 * k).round());
-  ui.row(sized(frame.align(Align::Start, Align::Center), c), |ui| {
+  ui.row(frame.w(rigid()).align(Align::Start, Align::Center), |ui| {
     label(ui, c, s.text.color(ink));
     let cap = Style::new().w(px(7.5 * k)).h(px(10.5 * k));
     ui.canvas(cap, move |f, r| chevrons(f, r, k, ink));
@@ -123,7 +112,7 @@ fn borderless(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   };
 
   let cap = alpha(t.raised, t.raised[3] * if b.disabled { 0.5 } else { 1.0 - hot });
-  ui.row(sized(frame, c), |ui| {
+  ui.row(frame.w(rigid()), |ui| {
     label(ui, c, text);
     let d = h - 4.0;
     let cap = Style::new().w(px(d)).h(px(d)).radius(d / 2.0).bg(cap);
@@ -142,6 +131,8 @@ fn chevrons(f: &mut Frame, r: Rect, k: f32, c: Color) {
 
 #[cfg(test)]
 mod tests {
+  use std::ops::Range;
+
   use super::*;
   use crate::app::{App, Event};
   use crate::keys::Key;
@@ -175,12 +166,7 @@ mod tests {
       let mut cur = 0;
       ui.id("row").form_row(&fs, FormRow::new("Microphone"), |ui| {
         let pop = Picker::new(&mut cur).option(0, self.value);
-        let pop = match self.max {
-          Some(w) => pop.max_width(w),
-          None => pop,
-        };
-
-        pop.show(ui.id("pick"));
+        pop.show(ui.max_frame(self.max, None).id("pick"));
       });
     }
   }
@@ -278,6 +264,55 @@ mod tests {
     let w = h.rect(Id::of("pick")).unwrap().w;
     assert!(w > Theme::system(h.rt.ui.appearance()).sizes.menu_w, "{w}");
     assert!(h.rect(Id::of("row")).unwrap().h < 60.0, "the label on one line");
+  }
+
+  /// A pop-up as wide as its label, then framed 200 wide, at least 200 wide, and wider than its
+  /// most, on the light theme's ground.
+  struct Framed;
+
+  impl App for Framed {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.set_theme(Theme::PLATES_LIGHT);
+      let options = [Tag::new(0, "Warnings"), Tag::new(1, "Errors and their long reasons")];
+      ui.col(Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg), |ui| {
+        ui.id("plain").picker(&mut 0, &options);
+        ui.frame(px(200.0), None).id("fixed").picker(&mut 0, &options);
+        ui.min_frame(200.0, None).id("least").picker(&mut 0, &options);
+        ui.max_frame(100.0, None).id("most").picker(&mut 1, &options);
+      });
+    }
+  }
+
+  /// Framed, held to a least width or to a most, the label fills the button: it starts 12 in,
+  /// the chevrons end 10 from its end with nothing between; unframed, it hugs the label.
+  #[test]
+  fn a_framed_pop_up_fills_its_frame_with_its_label() {
+    let mut h = Harness::new(Framed, Size::new(400.0, 200.0), 2.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (plain, fixed, least, most) = (rect("plain"), rect("fixed"), rect("least"), rect("most"));
+    assert!(plain.w < 150.0, "it hugs the label: {plain:?}");
+    assert_eq!((fixed.w, least.w, most.w), (200.0, 200.0, 100.0));
+
+    let img = h.render();
+    // Dark ink in column `x` of `r`, over rows `ys`: its label's middle, 8 to 16, or all.
+    let ink = |r: Rect, x: f32, ys: Range<i32>| {
+      ys.into_iter().any(|y| img.pixel(r.x + x, r.y + y as f32)[0] < 150)
+    };
+    for r in [plain, fixed, least, most] {
+      let mid = |x: f32| ink(r, x, 8..16);
+      assert!(!mid(11.0) && (12..16).any(|x| mid(x as f32)), "the label 12 in: {r:?}");
+      assert!(mid(r.w - 10.5) && !mid(r.w - 9.0), "the chevrons 10 from the end: {r:?}");
+    }
+
+    for r in [fixed, least] {
+      let between = (plain.w as i32..170).any(|x| ink(r, x as f32, 8..16));
+      assert!(!between, "nothing between the label and the chevrons: {r:?}");
+    }
+
+    // A long label cut with "…" short of the gap before the chevrons, which start at 82.5.
+    let last = (0..80).rfind(|&x| ink(most, x as f32, 0..most.h as i32));
+    assert!(last.is_some_and(|x| (50..65).contains(&x)), "the label cut: {last:?}");
   }
 
   /// The same pop-up alone, small, and in a form's row, on the light theme's ground.
