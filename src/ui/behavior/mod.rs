@@ -223,6 +223,12 @@ impl Ui<'_> {
     self.st.grab = Some(id);
   }
 
+  /// Keeps Tab and Shift-Tab among the elements inside `id` (not `id` itself) this frame: a
+  /// popover's box, whose cover keeps the pointer off what is under it.
+  pub fn keep_focus_in(&mut self, id: Id) {
+    self.st.focus_in = Some(id);
+  }
+
   /// Grabs the keys for `id` as [Ui::grab_keys] does, and keeps to it what it doesn't use: its
   /// own bindings and the text input get that, nothing above it or under it nor the app (a modal
   /// dialog's focus: its field types, nothing under it hears).

@@ -206,6 +206,9 @@ pub(crate) struct UiState {
   pub(crate) grab: Option<Id>,
   /// The grab keeps what it leaves from the bindings above it and the app ([Ui::grab_modal]).
   pub(crate) modal: bool,
+  /// The element Tab and Shift-Tab keep focus inside ([Ui::keep_focus_in]), as the view built
+  /// last asked.
+  pub(crate) focus_in: Option<Id>,
   /// The element ringed in place of the focused one, as the view built last asked: a field
   /// whose edit menu has the focus.
   pub(crate) ring_on: Option<Id>,
@@ -281,6 +284,7 @@ impl Default for UiState {
       pictures: Vec::new(),
       grab: None,
       modal: false,
+      focus_in: None,
       ring_on: None,
       os: Os::CURRENT,
       posts: Vec::new(),
@@ -371,10 +375,13 @@ impl UiState {
   }
 
   /// Moves focus to the next focusable element of the last frame in tree order, or the previous
-  /// one, wrapping around; from none, to the first or the last. Returns whether there is one.
+  /// one, wrapping around; from none, to the first or the last; only among the elements inside
+  /// the one [Ui::keep_focus_in] names, while it is there. Returns whether there is one.
   pub fn focus_next(&mut self, dir: FocusDirection) -> bool {
     let t = &self.last;
-    let all = || t.nodes.iter().filter(|n| n.style.focus != Focus::None).map(|n| n.id);
+    let inside = self.focus_in.and_then(|id| t.find(id)).map(|i| (i + 1, t.nodes[i as usize].end));
+    let (from, to) = inside.map_or((0, t.nodes.len()), |(a, b)| (a as usize, b as usize));
+    let all = || t.nodes[from..to].iter().filter(|n| n.style.focus != Focus::None).map(|n| n.id);
     let n = all().count();
     if n == 0 {
       return false;
@@ -547,6 +554,7 @@ impl<'a> Ui<'a> {
     st.animating = false;
     st.input.moves = false;
     (st.grab, st.modal, st.ring_on, st.toolbar, st.own_ring) = (None, false, None, false, None);
+    st.focus_in = None;
     st.input.now = now;
     st.scoped.clear();
     let (next_id, next_float, next_keymap) = (None, None, None);

@@ -5,7 +5,7 @@
 //! content the app's (a field to name something, a few controls).
 
 use crate::NamedKey;
-use crate::keys::{Command, Key};
+use crate::keys::{Binding, Command, Key, Shortcut};
 use crate::scene::Rect;
 use crate::ui::{Float, Icon, Id, Role, Style, Ui, UnitPoint, pct, px};
 
@@ -15,6 +15,9 @@ const POPOVER_Z: i32 = 900;
 const EDGE: f32 = 6.0;
 /// The arrow's height and half its width.
 const ARROW: f32 = 9.0;
+/// Escape cancels from anything in the box that doesn't use it itself (a button).
+const KEYS: &[Binding] =
+  &[Binding::new(Shortcut::new(Key::Named(NamedKey::Escape)), Command::Cancel)];
 /// The arrow, pointing up, in a 24 × 24 box.
 const UP: Icon = Icon::filled("M0 24L12 0L24 24Z");
 /// Pointing down.
@@ -29,10 +32,10 @@ struct Open {
 
 impl Ui<'_> {
   /// `content` in the theme's popup box with an arrow at the element `anchor` (built before) while
-  /// `presented`: under it, or above where only that fits, moved sideways into the window. A click
-  /// outside or Escape closes it (`presented` false), as the app may; focus then goes back where
-  /// it was. Its first frame lays it out of sight, to place it. The box is `anchor.key("popover")`;
-  /// `content`'s result while it shows.
+  /// `presented`: under it, or above where only that fits, moved into the window. Tab and
+  /// Shift-Tab stay among its controls. A click outside or Escape closes it (`presented` false),
+  /// as the app may; focus then goes back where it was. Its first frame lays it out of sight, to
+  /// place it. The box is `anchor.key("popover")`; `content`'s result while it shows.
   pub fn popover<R>(
     &mut self,
     anchor: Id,
@@ -81,6 +84,8 @@ impl Ui<'_> {
       return None;
     }
 
+    // Tab stays in the box, as the cover keeps the pointer off what is under it.
+    self.keep_focus_in(card);
     let (t, size) = (self.theme(), self.size());
     let (a, laid) = (self.rect(anchor).unwrap_or_default(), self.rect(card));
     let (w, h) = laid.map_or((0.0, 0.0), |r| (r.w, r.h));
@@ -93,7 +98,10 @@ impl Ui<'_> {
 
     let mid = a.x + a.w / 2.0;
     let x = (mid - w / 2.0).min(size.w - EDGE - w).max(EDGE);
-    let y = if flip { a.y - ARROW - h } else { below };
+    let at = if flip { a.y - ARROW - h } else { below };
+    // Kept in the window where neither side has the room, its arrow gone then.
+    let y = at.min(size.h - EDGE - h).max(least);
+    let arrow = laid.is_some() && y == at;
     let fl = match laid {
       Some(_) => Float::window().offset(x, y).z(POPOVER_Z + 1),
       // Out of sight; placed from the next frame.
@@ -101,14 +109,14 @@ impl Ui<'_> {
     };
 
     let s = t.popup().pad(14.0).gap(10.0).hit().focusable_quiet().max_w(size.w - 2.0 * EDGE);
-    let r = self.with_id(card).float(fl);
+    let r = self.with_id(card).keymap(KEYS).float(fl);
     let mut out = None;
     r.col(s, |ui| out = Some(content(ui)));
     self.a11y(card, Role::Group);
 
     // The arrow over the box's edge, its base hidden in the box: the edge's colour a hairline
     // out, the box's inside.
-    if laid.is_some() {
+    if arrow {
       // At the anchor's middle clear of the box's corners; a box too narrow for that, its middle.
       let (lo, hi) = (x + 12.0 + ARROW, x + w - 12.0 - ARROW);
       let ax = if lo <= hi { mid.clamp(lo, hi) } else { x + w / 2.0 } - ARROW;
@@ -145,7 +153,7 @@ mod tests {
   use crate::app::App;
   use crate::keys::Key;
   use crate::scene::Size;
-  use crate::ui::{Id, Ui};
+  use crate::ui::{Id, Style, Ui, px};
   use crate::{Harness, Modifiers, NamedKey};
 
   #[derive(Default)]
@@ -176,6 +184,8 @@ mod tests {
         if f.submitted {
           *saved = Some(name.clone());
         }
+
+        ui.with_id(Id::of("save")).button("Save");
       });
       self.shown = shown && saved.is_none();
     }
@@ -227,6 +237,52 @@ mod tests {
     assert!(!h.app().shown);
     // A click doesn't focus a button: back to none.
     assert_eq!(h.focus_id(), None, "back where it was");
+  }
+
+  #[test]
+  fn tab_stays_in_it_and_escape_closes_it_from_a_button() {
+    let mut h = harness();
+    h.click_id(Id::of("who"));
+    h.frame();
+    for to in ["save", "name", "save"] {
+      h.key(Key::Named(NamedKey::Tab), Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(Id::of(to)));
+    }
+
+    h.key(Key::Named(NamedKey::Tab), Modifiers::SHIFT);
+    assert_eq!(h.focus_id(), Some(Id::of("name")));
+    h.key(Key::Named(NamedKey::Tab), Modifiers::SHIFT);
+    h.key(Key::Named(NamedKey::Escape), Modifiers::empty());
+    h.frame();
+    assert!(!h.app().shown);
+  }
+
+  /// A popover taller than the room on either side of its anchor.
+  struct Tall;
+
+  impl App for Tall {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.with_id(Id::of("pad")).el(Style::new().h(px(80.0)));
+      let b = ui.with_id(Id::of("more")).button("More");
+      ui.popover(b.id, &mut true, |ui| {
+        for i in 0..5 {
+          ui.text(format!("Line {i}"), ui.theme().label());
+        }
+      });
+    }
+  }
+
+  #[test]
+  fn a_tall_one_stays_in_the_window() {
+    let mut h = Harness::new(Tall, Size::new(320.0, 240.0), 1.0);
+    h.frame();
+    h.frame();
+    let card = Id::of("more").key("popover");
+    let c = h.rect(card).unwrap();
+    let a = h.rect(Id::of("more")).unwrap();
+    assert!(c.h > 240.0 - 6.0 - (a.y + a.h + 9.0) && c.h > a.y - 9.0 - 6.0, "no room: {c:?}");
+    assert!(c.y >= 6.0 && c.y + c.h <= 234.0, "{c:?}");
+    assert!(h.rect(card.key("arrow")).is_none());
   }
 
   #[test]
