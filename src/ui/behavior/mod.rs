@@ -29,8 +29,8 @@
 //! - [Ui::disclosure_behavior]: a button that shows or hides content; the [DisclosureGroup] over
 //!   it, drawn by a [DisclosureGroupStyle] ([Ui::disclosure_group_style]);
 //! - [Ui::slider_behavior]: a drag along the element onto the nearest step if it has one, the
-//!   arrows move a step or a twentieth; the [Slider] over it, drawn by a [SliderStyle]
-//!   ([Ui::slider_style]);
+//!   arrows move a step or a twentieth, Page Up and Page Down a tenth, Home and End to the ends;
+//!   the [Slider] over it, drawn by a [SliderStyle] ([Ui::slider_style]);
 //! - [Ui::pick_behavior] (tabs, segmented control, toolbar tabs): one of `n` items by a click, the
 //!   arrows step;
 //! - [Ui::hotkey_recorder_behavior]: a recorder of a global hotkey ([crate::Hotkey]);
@@ -249,7 +249,7 @@ impl Ui<'_> {
 
   /// A step from the arrows while `id` has focus, as the platform's commands, along x and y on
   /// the screen: `[-1, 0]` for Left, `[1, 0]` Right, `[0, -1]` Up, `[0, 1]` Down; each caller
-  /// says which way is forward (a tab list's Down, a slider's Up). Other commands go on unused.
+  /// says which way is forward (a tab list's Down). Other commands go on unused.
   fn arrows(&mut self, id: Id) -> [i32; 2] {
     match self.command(id) {
       Some(Command::Move(Move::Left, _)) => [-1, 0],

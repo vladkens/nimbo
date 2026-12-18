@@ -30,7 +30,8 @@
 //! value (a check box's box, a slider's fill), which goes grey, as AppKit's controls do on macOS
 //! 27; a look of the app's own follows the same rule. Controls take focus by Tab only, as
 //! AppKit's do; a focused one is ringed ([super::Theme::focus_ring]), Space activates it, and
-//! the arrows step a segmented control or a slider (by its step, else a twentieth).
+//! the arrows step a segmented control or a slider (by its step, else a twentieth; Page Up and
+//! Page Down a tenth, Home and End to its ends).
 
 mod badge;
 mod button;

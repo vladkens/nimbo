@@ -27,8 +27,8 @@ use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
   AlertAnswer, Anchor, Appearance, ButtonRole, ColorScheme, Event, FileDialogKind, Harness, Icon,
-  Id, Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, Transfer, alpha, character_palette,
-  keychain, mix, os, paths,
+  Id, Locale, Modifiers, NamedKey, Os, Point, Rect, Size, Theme, Transfer, alpha,
+  character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
@@ -543,6 +543,44 @@ fn a_stepped_slider_moves_a_step() {
   assert_eq!(h.app().level, 10.0, "down lowers it");
   (0..10).for_each(|_| key(&mut h, NamedKey::ArrowRight));
   assert_eq!(h.app().level, 90.0, "not past the end");
+}
+
+/// Home and End take the slider to its ends, Page Up and Page Down two steps, by each platform's
+/// keys (Ctrl-Home and Ctrl-End too on Windows and Linux), the knob drawn at the end; with no
+/// step it pages by a tenth.
+#[test]
+fn a_slider_pages_and_goes_to_its_ends() {
+  for os in [Os::Mac, Os::Windows, Os::Linux] {
+    let (mut h, id, r) = steps(Appearance::LIGHT);
+    h.set_os(os);
+    h.set_focus(Some(id));
+    let key = |h: &mut H, k: NamedKey, mods: Modifiers| {
+      h.key(k, mods);
+      h.frame();
+      h.app().level
+    };
+    let none = Modifiers::empty();
+    assert_eq!(key(&mut h, NamedKey::PageUp, none), 50.0, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageDown, none), 30.0, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageDown, none), 10.0, "{os:?}: not below the start");
+
+    assert_eq!(key(&mut h, NamedKey::End, none), 90.0, "{os:?}");
+    let knob = px(Theme::PLATES_LIGHT.knob());
+    assert_eq!(h.render().pixel(level_x(r, 90.0), r.y + r.h / 2.0), knob, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageUp, none), 90.0, "{os:?}: not past the end");
+    assert_eq!(key(&mut h, NamedKey::Home, none), 10.0, "{os:?}");
+    if os != Os::Mac {
+      assert_eq!(key(&mut h, NamedKey::End, Modifiers::CONTROL), 90.0, "{os:?}");
+      assert_eq!(key(&mut h, NamedKey::Home, Modifiers::CONTROL), 10.0, "{os:?}");
+    }
+  }
+
+  let mut h = gallery(page("Slider"), false);
+  h.set_focus(Some(find(&h, Role::Slider, "Zoom")));
+  h.key(NamedKey::PageUp, Modifiers::empty());
+  assert_eq!(h.app().zoom, 80.0, "a tenth of 0..200 over 60");
+  h.key(NamedKey::End, Modifiers::empty());
+  assert_eq!(h.app().zoom, 200.0);
 }
 
 /// In each appearance a dot in the tertiary colour under the track at every step but the one
