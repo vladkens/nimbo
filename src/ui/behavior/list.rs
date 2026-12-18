@@ -336,7 +336,9 @@ impl<'a> Ui<'a> {
     }
 
     let mut st = std::mem::take(self.state::<ListState>(id));
-    let focused = self.focus_visible(id);
+    // Under a drawn menu it opened it looks focused still, as under a native one.
+    let lent = self.st.lent.iter().any(|&(e, _)| e == id);
+    let focused = (self.focused(id) || lent) && self.window_focused();
     let (mut out, multi) = (Events::default(), sel.multiple);
     let sc = self.scroll(id);
     let view_h = sc.map_or(self.size().h, |s| s.viewport.h);
