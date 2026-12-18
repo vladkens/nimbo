@@ -1000,7 +1000,7 @@ impl Ui<'_> {
     // The row records itself by the same id: the behaviour's role again.
     self.a11y(id, Role::DisclosureTriangle);
 
-    r.changed = clicked;
+    r.response.changed = clicked;
     InnerResponse { response: r.response, inner: open.then(|| rows(self)) }
   }
 
@@ -1543,14 +1543,14 @@ mod tests {
             ui.id("a").form_row(&fs, FormRow::new("A"), |_| {});
             ui.id("b").form_row(&fs, FormRow::new("B"), |_| {});
           });
-          self.0 += r.changed as usize;
+          self.0 += r.response.changed as usize;
 
           let (off, c) = (FormRow::new("Off"), FormRow::new("Off"));
           let r = ui
             .disabled(true)
             .id("off")
             .form_disclosure(&fs, off, |ui| ui.id("c").form_row(&fs, c, |_| {}));
-          self.0 += r.changed as usize;
+          self.0 += r.response.changed as usize;
         });
       });
     }

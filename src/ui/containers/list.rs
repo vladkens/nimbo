@@ -896,7 +896,9 @@ mod tests {
         let list = List::new(2, 20.0).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
-      ui.context_menu(r.id, || crate::Menu::new(vec![crate::Item::button("outer", "Outer")]));
+      ui.context_menu(r.response.id, || {
+        crate::Menu::new(vec![crate::Item::button("outer", "Outer")])
+      });
     }
   }
 

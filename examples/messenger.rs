@@ -1680,7 +1680,7 @@ impl Settings {
     ui.form_section(fs, t!("Startup").as_str(), |ui| {
       if let Some(login) = &mut self.login {
         let row = FormRow::new(t!("Open at login"));
-        if ui.form_row(fs, row, |ui| ui.id(LOGIN).toggle(login, ())).changed {
+        if ui.form_row(fs, row, |ui| ui.id(LOGIN).toggle(login, ())).inner.changed {
           let on = *login;
           self.post(move |_| _ = autostart::set(&INFO, on).map_err(|e| eprintln!("login: {e}")));
         }

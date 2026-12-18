@@ -612,7 +612,7 @@ mod tests {
           self.clicks += 1;
         }
       });
-      ui.context_menu(r.id, || Menu::new(vec![Item::button("x", "X")]));
+      ui.context_menu(r.response.id, || Menu::new(vec![Item::button("x", "X")]));
     }
   }
 
@@ -688,8 +688,8 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let b = ui.id("b").button(|ui: &mut Ui, _: TextStyle| {
         let row = ui.help("Tip").row(Style::new().w(px(80.0)).h(px(20.0)), |_| {});
-        ui.context_menu(row.id, || Menu::new(vec![Item::button("in", "In")]));
-        self.0 = Some(row.id);
+        ui.context_menu(row.response.id, || Menu::new(vec![Item::button("in", "In")]));
+        self.0 = Some(row.response.id);
       });
       ui.context_menu(b.id, || Menu::new(vec![Item::button("out", "Out")]));
     }

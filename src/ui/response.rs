@@ -3,8 +3,6 @@
 //! What an element's builder returns: its [Response] (the pointer on it, the value a widget
 //! edits), and a container's [InnerResponse], its response with what its closure returned.
 
-use std::ops::{Deref, DerefMut};
-
 use super::Id;
 #[cfg(doc)]
 use super::Ui;
@@ -32,8 +30,9 @@ pub struct Response {
 }
 
 /// A container's [Response] and what its closure returned (`inner`), as [Ui::row] and every
-/// container return them: a field's answer out of the column that sizes it. It reads as its
-/// response (`ui.row(..).clicked`).
+/// container return them: a field's answer out of the column that sizes it. The two are named
+/// apart (`.response.clicked`, `.inner.submitted`), so the container's flags are never read for
+/// its content's.
 ///
 /// ```ignore
 /// let r = ui.col(Style::new().w(px(120.0)).gap(4.0), |ui| {
@@ -46,18 +45,4 @@ pub struct Response {
 pub struct InnerResponse<R> {
   pub response: Response,
   pub inner: R,
-}
-
-impl<R> Deref for InnerResponse<R> {
-  type Target = Response;
-
-  fn deref(&self) -> &Response {
-    &self.response
-  }
-}
-
-impl<R> DerefMut for InnerResponse<R> {
-  fn deref_mut(&mut self) -> &mut Response {
-    &mut self.response
-  }
 }
