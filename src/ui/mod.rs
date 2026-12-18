@@ -30,6 +30,7 @@ pub(crate) mod store;
 mod style;
 pub(crate) mod textlayout;
 pub(crate) mod theme;
+mod timer;
 pub(crate) mod widgets;
 
 use std::any::Any;
@@ -1223,7 +1224,8 @@ impl<'a> Ui<'a> {
     self.st.animating = true;
   }
 
-  /// Asks for a frame `dt` from now (a timer); the app checks [Ui::now] when it comes.
+  /// Asks for a frame `dt` from now (a timer; [Ui::timer] counts periods); the app checks
+  /// [Ui::now] when it comes.
   pub fn request_frame_in(&mut self, dt: Duration) {
     self.st.request_frame_at(self.now + dt);
   }

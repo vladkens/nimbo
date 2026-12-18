@@ -766,8 +766,6 @@ pub struct Messenger {
   pub proxy: Option<Proxy>,
   /// The news Herald posted since the app started.
   pub news: usize,
-  /// When Herald posts next on the window's clock.
-  due: Option<Duration>,
   next: u64,
   bots: Option<Bots>,
   asked: Option<Asked>,
@@ -800,7 +798,6 @@ impl Default for Messenger {
       delay: Duration::from_millis(900),
       proxy: None,
       news: 0,
-      due: None,
       next,
       bots: None,
       asked: None,
@@ -932,16 +929,10 @@ impl Messenger {
       });
     }
 
+    // Once a period, told once however often the view runs.
     let shown = ui.window_focused();
-    if self.proxy.is_none() {
-      let now = ui.now();
-      let due = *self.due.get_or_insert(now + NEWS_EVERY);
-      if now >= due {
-        self.post_news(shown);
-        self.due = Some(now + NEWS_EVERY);
-      }
-
-      ui.request_frame_in(self.due.map_or(NEWS_EVERY, |d| d - now));
+    if self.proxy.is_none() && ui.timer(Id::of("news"), NEWS_EVERY) > 0 {
+      self.post_news(shown);
     }
 
     self.take_answers(shown);

@@ -239,27 +239,25 @@ pub struct Timer {
   /// Seconds counted so far, up to `duration`.
   pub elapsed: f32,
   pub duration: f32,
-  /// The clock when `elapsed` was last counted, and whether it was counting then: a stopped
-  /// timer draws no frames, so the gap until the next pass is no time it ran.
-  last: Duration,
-  running: bool,
 }
 
 impl Default for Timer {
   fn default() -> Self {
-    Self { elapsed: 0.0, duration: 10.0, last: Duration::ZERO, running: true }
+    Self { elapsed: 0.0, duration: 10.0 }
   }
 }
 
+/// The timer's step.
+const TICK: Duration = Duration::from_millis(100);
+
 impl Timer {
   fn view(&mut self, ui: &mut Ui) {
-    // The time since the last pass: a second pass at the same time adds nothing.
-    let now = ui.now();
-    if self.running {
-      self.elapsed = (self.elapsed + (now - self.last).as_secs_f32()).min(self.duration);
+    // A tick each tenth of a second while it runs, told once however often the view runs;
+    // stopped, it draws no frames, and the slider or the reset starts it again.
+    if self.elapsed < self.duration {
+      let ticks = ui.timer(Id::of("ticks"), TICK) as f32;
+      self.elapsed = (self.elapsed + ticks * TICK.as_secs_f32()).min(self.duration);
     }
-
-    self.last = now;
 
     // The gauge and the slider as wide, their ends in line.
     let w = column(ui, &["Elapsed Time", "Duration"]);
@@ -285,12 +283,6 @@ impl Timer {
         }
       });
     });
-
-    // After the slider and the reset: either starts it again.
-    self.running = self.elapsed < self.duration;
-    if self.running {
-      ui.request_frame_in(Duration::from_millis(100));
-    }
   }
 }
 

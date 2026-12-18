@@ -62,7 +62,8 @@ pub trait App {
   /// `clicked`, `changed`, `submitted` or the like, [Ui::clicked], a widget's returned value,
   /// each reported to one pass only; or [App::event] does. Never unconditionally: no counter
   /// bumped per call, no work started or I/O done because it ran. Time comes from [Ui::now], a
-  /// later frame from [Ui::request_frame_in] or [Cx::after].
+  /// later frame from [Ui::request_frame_in] or [Cx::after], a period counted once each from
+  /// [Ui::timer].
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     let _ = ui;
   }

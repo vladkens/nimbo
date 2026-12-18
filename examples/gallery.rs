@@ -184,6 +184,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Pointer visibility", ".pointerVisibility(.hidden); NSCursor.setHiddenUntilMouseMoves(true)", "ui.pointer_style(Cursor::Hidden).row(area, |ui| …)\nui.hide_pointer_until_mouse_moves()"),
   b("Modifiers", "Widget parts", ".environment(\\.isEnabled, true); .help(tip) on a part", "ui.environment(Enabled(true)).button(\"Undo\")\nlet tip = ui.help(\"Always enabled\").take_help();"),
   b("Modifiers", "Frame request", "TimelineView(.animation) { context in … }", "ui.request_frame();\nlet now = ui.now().as_secs_f32();"),
+  b("Modifiers", "Timer", "let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect(); .onReceive(timer) { _ in seconds += 1 }", "if self.counting {\n  self.seconds += ui.timer(Id::of(\"seconds\"), Duration::from_secs(1));\n}"),
   b("Modifiers", "Accessibility pair", ".accessibilityLabeledPair(role: .label, id: \"volume\", in: ns)", "ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label(\"Volume\"))\nui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })"),
   b("Modifiers", "Accessibility announcement", "AccessibilityNotification.Announcement(\"Sent\").post()", "AccessibilityNotification::Announcement(\"Sent\".into()).post(ui)"),
   b("Modifiers", "Updates frequently", ".accessibilityAddTraits(.updatesFrequently)", "ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(level, s)"),
@@ -1921,6 +1922,18 @@ mod pages {
             ui.text(format_args!("{now:.2} s"), t.muted().nowrap());
           }),
 
+          // Seconds counted while the switch is on, a frame a second: each told to one pass of
+          // the view, the time it was off not counted.
+          "Timer" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            if self.counting {
+              self.seconds += ui.timer(Id::of("seconds"), Duration::from_secs(1));
+            }
+
+            ui.toggle(&mut self.counting, "Count");
+            ui.text(format_args!("{} s", self.seconds), t.label().nowrap());
+          }),
+
           // The slider named by the text before it; the badge by its own text.
           "Accessibility pair" => Self::variants(ui, Shown::Plain, |ui| {
             let pair = Id::of("volume");
@@ -2786,9 +2799,9 @@ mod pages {
 
           "Time and relative date" => Self::variants(ui, Shown::Alone, |ui| {
             let (t, f) = (ui.theme(), ui.environment_value::<DateFormat>());
-            // The clock's, a second at a time; its picture's fixed ([super::super::stage]).
+            // The clock's, a frame a second; its picture's fixed ([super::super::stage]).
             let now = self.now.unwrap_or_else(DateTime::now);
-            ui.request_frame_in(Duration::from_secs(1));
+            ui.timer(Id::of("clock"), Duration::from_secs(1));
             let col = Style::new().gap(4.0);
             ui.row(Style::new().gap(32.0).align(Align::Start, Align::Start), |ui| {
               ui.col(col, |ui| {
@@ -3297,6 +3310,9 @@ pub struct Gallery {
   pub start: Date,
   /// The time block's now: the clock's, or a moment fixed for its picture.
   pub now: Option<DateTime>,
+  /// The timer block's switch and the seconds it counted.
+  pub counting: bool,
+  pub seconds: u32,
   /// The text field blocks' others, empty at first.
   pub notes: String,
   /// The spell checking block's texts, misspelled.
@@ -3450,6 +3466,8 @@ impl Default for Gallery {
       message: "Lunch at noon?".into(),
       start: START,
       now: None,
+      counting: true,
+      seconds: 0,
       notes: String::new(),
       draft: "Teh quick brown fox jumpd over the lazy dog. Превет, мир!".into(),
       subject: "Weekly reprot".into(),
@@ -3807,10 +3825,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// keychain's secret saved and read; three messages counted on the app's icon; the identity tiles
 /// clicked and rotated; the Open URL block opened with a note and a link; the focus block's tile
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
-/// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
-/// on its second item; the system changes block with a sleep, a wake, an unlock and the network
-/// back; the context menu block's menu open; the time block at 9:41:05 on its day; the spell
-/// checking block with a checker played from a word list.
+/// in it; the frame request block 1.25 seconds on, the timer's three; the custom menu style's menu
+/// open, the pointer on its second item; the system changes block with a sleep, a wake, an unlock
+/// and the network back; the context menu block's menu open; the time block at 9:41:05 on its day;
+/// the spell checking block with a checker played from a word list.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3937,6 +3955,7 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Frame request") => _ = h.wait(Duration::from_millis(1250)),
+    Some("Timer") => _ = h.wait(Duration::from_millis(3100)),
     Some("Scroll to") => {
       if let Some(top) = h.find(Role::Button, "Top") {
         h.click_id(top.id);
