@@ -29,7 +29,7 @@ mod app {
     /// Each day's title and its dictations, and the row each starts at.
     pub days: Vec<(String, usize)>,
     pub starts: Vec<usize>,
-    pub sel: Selection,
+    pub sel: Selection<u64>,
     pub copied: Option<u64>,
     /// A row to scroll into view: its day and its place in it.
     pub reveal: Option<(usize, usize)>,
@@ -205,14 +205,14 @@ fn rows_and_days_sit_where_a_whole_build_puts_them() {
 fn a_selection_and_the_rows_ids_hold_across_scrolling() {
   let mut h = history();
   h.click_id(row(0, 2));
-  assert!(h.app().sel.contains(entry(0, 2)) && h.app().sel.len() == 1);
+  assert!(h.app().sel.contains(&entry(0, 2)) && h.app().sel.len() == 1);
   let at = rect(&h, row(0, 2)).unwrap();
 
   swipe(&mut h, -5000.0);
   assert!(rect(&h, row(0, 2)).is_none(), "scrolled out, not built");
   swipe(&mut h, 5000.0);
   assert_eq!(rect(&h, row(0, 2)), Some(at), "back where it was, under the same id");
-  assert!(h.app().sel.contains(entry(0, 2)));
+  assert!(h.app().sel.contains(&entry(0, 2)));
 }
 
 /// Asked before the list is laid out, a row is revealed once it is.
@@ -292,6 +292,6 @@ fn rows_read_and_press_as_rows() {
   reads(&h.a11y(), &[&format!("row {:?} desc \"23:59 · 7.0 s\"", name(0, 0)), "button \"Copy\""]);
   let third = h.find(Role::Row, &name(0, 2)).unwrap();
   assert!(h.act(third.id, Action::Press));
-  assert!(h.app().sel.contains(entry(0, 2)));
+  assert!(h.app().sel.contains(&entry(0, 2)));
   reads(&h.a11y(), &[&format!("row {:?} selected desc \"23:57 · 5.8 s\"", name(0, 2))]);
 }

@@ -132,8 +132,8 @@ mod tests {
   use crate::ui::layout::tests::Fake;
   use crate::ui::{Id, List, PlainListStyle, Selection, UiState, UnitPoint, grow, px};
 
-  fn sorted(s: &Selection) -> Vec<u64> {
-    let mut v: Vec<_> = s.keys().collect();
+  fn sorted(s: &Selection) -> Vec<usize> {
+    let mut v: Vec<_> = s.keys().copied().collect();
     v.sort();
     v
   }
@@ -203,7 +203,7 @@ mod tests {
     h.move_to(250.0, 250.0);
     h.release(250.0, 250.0);
     h.click(b.x + 5.0, b.y + 5.0);
-    assert_eq!(h.app().sel.cursor(), Some(497));
+    assert_eq!(h.app().sel.cursor().copied(), Some(497));
 
     // The window losing the keys: the selection turns from the accent to grey.
     let px = |h: &mut Harness<Rows>| h.render().pixel(b.x + 150.0, b.y + 10.0);
@@ -232,7 +232,7 @@ mod tests {
     let c = h.rect(row(498)).unwrap();
     h.click(c.x + 5.0, c.y + 5.0);
     h.frame();
-    assert_eq!((h.app().sel.cursor(), h.focus_id()), (Some(497), None));
+    assert_eq!((h.app().sel.cursor().copied(), h.focus_id()), (Some(497), None));
     assert!(h.click_id(Id::of("b")));
     assert_eq!(h.app().clicks, 1);
   }
@@ -279,7 +279,7 @@ mod tests {
       h.key(K::ArrowDown, Modifiers::empty());
     }
 
-    assert_eq!(h.app().sel.cursor(), Some(10));
+    assert_eq!(h.app().sel.cursor().copied(), Some(10));
     h.frame();
     let (r9, r10) = (h.rect(row(9)).unwrap(), h.rect(row(10)).unwrap());
     assert_eq!(r10.y - (r9.y + r9.h), 30.0);
@@ -368,7 +368,7 @@ mod tests {
     for k in [K::PageDown, K::PageDown, K::PageUp, K::PageUp] {
       h.key(k, none);
       h.frame();
-      at.push(h.app().sel.cursor());
+      at.push(h.app().sel.cursor().copied());
     }
 
     assert_eq!(at, [Some(6), Some(12), Some(6), Some(0)]);
@@ -398,7 +398,7 @@ mod tests {
     h.press(x, y);
     h.release(x, y);
     h.frame();
-    assert_eq!(h.app().sel.cursor(), Some(0));
+    assert_eq!(h.app().sel.cursor().copied(), Some(0));
   }
 
   /// A quick click that went down on a header keeps the selection wherever it was released.
@@ -417,7 +417,7 @@ mod tests {
     h.press(x, list.y + 118.0);
     h.release(x, list.y + 122.0);
     h.frame();
-    assert_eq!(h.app().sel.cursor(), Some(0));
+    assert_eq!(h.app().sel.cursor().copied(), Some(0));
   }
 
   /// Rows under content margins: End shows the last one whole.
@@ -484,7 +484,7 @@ mod tests {
 
     h.click(head.x + 50.0, head.y + head.h / 2.0);
     h.frame();
-    assert_eq!(h.app().0.cursor(), Some(1), "a header keeps it");
+    assert_eq!(h.app().0.cursor().copied(), Some(1), "a header keeps it");
     h.click(head.x + 50.0, 10.0);
     h.frame();
     assert!(h.app().0.is_empty(), "the room above clears it");
@@ -657,7 +657,7 @@ mod tests {
     h.frame();
     h.click_id(Id::of(("t", 1)));
     h.frame();
-    assert_eq!((h.app().sel.cursor(), h.app().clicks), (Some(1), 0));
+    assert_eq!((h.app().sel.cursor().copied(), h.app().clicks), (Some(1), 0));
 
     h.click_id(Id::of(("b", 3)));
     h.frame();
@@ -689,14 +689,14 @@ mod tests {
     h.right_click(x, y);
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Row"));
-    assert_eq!(h.app().sel.cursor(), Some(2));
+    assert_eq!(h.app().sel.cursor().copied(), Some(2));
 
     // One with its own: that menu, the selection as it was.
     let (x, y) = at(&h, 3);
     h.right_click(x, y);
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Own"));
-    assert_eq!(h.app().sel.cursor(), Some(2));
+    assert_eq!(h.app().sel.cursor().copied(), Some(2));
   }
 
   /// Rows whose secondary click targets the row outside the selection ([List::clicked_row]):
@@ -954,7 +954,7 @@ mod tests {
     let img = h.render();
     let (bare, other) =
       (img.pixel(row.x + 150.0, row.y + 10.0), img.pixel(row.x + 150.0, row.y + 30.0));
-    assert_eq!(h.app().sel.cursor(), Some(1));
+    assert_eq!(h.app().sel.cursor().copied(), Some(1));
     assert_ne!(bare, filled);
     assert_eq!(bare, other);
   }
@@ -976,8 +976,8 @@ mod tests {
     }
 
     let mut sel = Selection::default().multiple(true);
-    sel.select(0, 0);
-    sel.toggle(1, 1);
+    sel.select(0);
+    sel.toggle(1);
     let mut h = Harness::new(Two(sel), Size::new(200.0, 100.0), 1.0);
     h.frame();
     let (row, inner) =
@@ -1010,7 +1010,7 @@ mod tests {
     }
 
     let mut sel = Selection::default();
-    sel.select(0, 0);
+    sel.select(0);
     let mut h = Harness::new(Tall(sel), Size::new(200.0, 100.0), 1.0);
     h.frame();
     let row = |k: u64| h.rect(Id::of("list").key(("row", k))).unwrap();
@@ -1061,7 +1061,7 @@ mod tests {
 
     let fill = |off: bool, opacity: f32| {
       let mut sel = Selection::default();
-      sel.select(0, 0);
+      sel.select(0);
       let mut h = Harness::new(Faded(sel, off, opacity), Size::new(200.0, 100.0), 1.0);
       h.frame();
       let row = h.rect(Id::of("list").key(("row", 0u64))).unwrap();
@@ -1077,12 +1077,12 @@ mod tests {
   #[derive(Default)]
   struct Above {
     sel: Selection,
-    shown: Option<u64>,
+    shown: Option<usize>,
   }
 
   impl crate::App for Above {
     fn view(&mut self, ui: &mut Ui) {
-      self.shown = self.sel.cursor();
+      self.shown = self.sel.cursor().copied();
       ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
         let list = List::new(3, 20.0).selection(&mut self.sel).style(Style::new().grow());
         list.show(ui.id("list"), |ui, _| ui.label("row"));
@@ -1106,7 +1106,7 @@ mod tests {
     h.wait(Duration::from_millis(50));
     h.press(x, y);
     h.wait(Duration::from_millis(50));
-    assert_eq!((h.app().sel.cursor(), h.app().shown), (Some(1), Some(1)));
+    assert_eq!((h.app().sel.cursor().copied(), h.app().shown), (Some(1), Some(1)));
   }
 
   /// A list of 100 rows 20 high in a box 200 high, asking for row `.0` at anchor `.1` next.

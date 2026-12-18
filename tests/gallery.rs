@@ -105,7 +105,7 @@ fn the_sidebar_keeps_its_selection_under_a_header_press() {
   h.press(x, row.y - 8.0);
   for _ in 0..6 {
     h.wait(Duration::from_millis(8));
-    assert_eq!(h.render().pixel(5.0, y), filled, "{:?}", h.app().sel.cursor());
+    assert_eq!(h.render().pixel(5.0, y), filled, "{:?}", h.app().sel.selected());
   }
 
   h.release(x, row.y - 8.0);
@@ -940,6 +940,21 @@ fn a_custom_list_ends_on_its_last_row() {
   h.wait(Duration::from_millis(400));
   let (_, last) = node(&h, Role::Row, "Row 40");
   assert!((last.y + last.h - (list.y + list.h - 4.0)).abs() < 0.5, "{last:?} in {list:?}");
+}
+
+/// The list selection block, keyed by the crew's ids: a click selects a row and its name fills
+/// the field, the keys move both on.
+#[test]
+fn a_list_selection_fills_its_field() {
+  let mut h = gallery(page("List selection"), true);
+  let picked = |h: &H| (h.app().crew.selected().copied(), h.app().crew_name.clone());
+  assert_eq!(picked(&h), (Some(3), "Grace".into()));
+  h.click_id(find(&h, Role::Row, "Linus"));
+  assert_eq!(picked(&h), (Some(11), "Linus".into()));
+  h.key(NamedKey::ArrowDown, Modifiers::empty());
+  assert_eq!(picked(&h), (Some(5), "Margaret".into()));
+  h.frame();
+  reads(&h.a11y(), &["row \"Margaret\" selected"]);
 }
 
 // MARK: Code

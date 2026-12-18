@@ -130,6 +130,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
   b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]); ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\")).credits(&CREDITS)\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
+  b("List", "List selection", "List(crew, selection: $picked) { Text($0.name) }.onChange(of: picked) { name = … }", "let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);\nif list.show(ui, |ui, row| …).changed { self.crew_name = …self.crew.selected()… }"),
   b("List", "List sections", "Section(header:) in a List; .listStyle(…)", "let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);\nlist.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })"),
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
   b("List", "Custom list style", "struct Stripes: ListStyle (SwiftUI's has no public makeBody)", "impl ListStyle for Stripes {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) { … }\n}"),
@@ -1544,6 +1545,7 @@ mod pages {
       PlainListStyle, Row, Style, TextStyle, Ui, alpha, grow, px,
     };
 
+    use super::super::CREW;
     use super::{Gallery, Shown};
 
     impl Gallery {
@@ -1610,7 +1612,7 @@ mod pages {
           // Rows of its own over the list's behaviour: the selected one filled with the accent.
           "List behavior" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let (id, key) = (Id::of("own list"), |i: usize| i as u64);
+            let (id, key) = (Id::of("own list"), |i: usize| i);
             let b = ui.list_behavior(id, ListRows::new(40, 22.0), &mut self.own_rows, &key);
             let sel = b.selection();
 
@@ -1619,7 +1621,7 @@ mod pages {
             let style = b.style(style);
             ui.with_id(id).scroll_area(style, |ui| {
               ui.list_rows(&b, |ui, i, k| {
-                let on = sel.contains(k);
+                let on = sel.contains(&k);
                 let row = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).radius(5.0);
                 let fill = if on { t.accent() } else { [0.0; 4] };
                 let row = row.align(Align::Start, Align::Center).bg(fill);
@@ -1628,6 +1630,21 @@ mod pages {
                   .row(row, |ui| ui.text(format_args!("Row {}", i + 1), text));
               });
             });
+          }),
+
+          // Keyed by the app's own ids, a field following the one selected, by a click, the keys
+          // or the app.
+          "List selection" => Self::variants(ui, Shown::Plain, |ui| {
+            let t = ui.theme();
+            let key = |i: usize| CREW[i].0;
+            let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);
+            let list = list.style(Style::new().w(px(160.0)).h(px(88.0)));
+            if list.show(ui, |ui, row| ui.text(CREW[row.index].1, t.label())).changed {
+              let picked = self.crew.selected().and_then(|&id| CREW.iter().find(|c| c.0 == id));
+              self.crew_name = picked.map_or(String::new(), |c| c.1.into());
+            }
+
+            ui.col(Style::new().w(px(160.0)), |ui| ui.text_field(&mut self.crew_name, "Name"));
           }),
 
           "List sections" => Self::variants(ui, Shown::Plain, |ui| {
@@ -3200,6 +3217,7 @@ pub mod canvas {
   }
 }
 
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -3306,6 +3324,9 @@ pub struct Gallery {
   pub own_rows: Selection,
   /// The list style blocks' plain and styled lists', their second row selected at first.
   pub styled_rows: [Selection; 2],
+  /// The list selection block's, by the crew's ids, Grace at first, and its field.
+  pub crew: Selection<u32>,
+  pub crew_name: String,
   /// The menu bar's Track ▸ Play, File ▸ New Track and its settings item, run so many times.
   pub plays: usize,
   pub tracks: usize,
@@ -3394,10 +3415,14 @@ pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
 pub const COPIED_HTML: &str = "<p>A <b>sunset</b> from <i>nimbo</i></p>";
 pub const COPIED_TEXT: &str = "A sunset from nimbo";
 
-/// A selection of the second row.
-fn second() -> Selection {
+/// The list selection block's crew: their ids and names.
+pub const CREW: [(u32, &str); 5] =
+  [(7, "Ada"), (3, "Grace"), (11, "Linus"), (5, "Margaret"), (9, "Rob")];
+
+/// A selection of the row keyed `key`.
+fn only<K: Hash + Eq + Clone>(key: K) -> Selection<K> {
   let mut s = Selection::default();
-  s.select(1, 1);
+  s.select(key);
   s
 }
 
@@ -3440,8 +3465,10 @@ impl Default for Gallery {
       remotes: true,
       bar_side: 0.4,
       rows: Selection::default(),
-      own_rows: second(),
-      styled_rows: [second(), second()],
+      own_rows: only(1),
+      styled_rows: [only(1), only(1)],
+      crew: only(CREW[1].0),
+      crew_name: CREW[1].1.into(),
       plays: 0,
       tracks: 0,
       cancel_attention: false,
@@ -3543,7 +3570,7 @@ impl Gallery {
     list.show(ui.id(SIDEBAR), |ui, row| {
       ui.text(BLOCKS.get(row.index).map_or("Canvas", |b| b.name), t.label())
     });
-    if let Some(i) = self.sel.cursor_index(CANVAS + 1, &|i| i as u64) {
+    if let Some(&i) = self.sel.selected() {
       self.page = i;
     }
   }
@@ -3584,7 +3611,7 @@ impl App for Gallery {
     }
 
     if self.sel.is_empty() {
-      self.sel.select(self.page as u64, self.page);
+      self.sel.select(self.page);
     }
 
     ui.row(Style::new().grow().bg(t.bg()), |ui| {

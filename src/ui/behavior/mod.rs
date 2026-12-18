@@ -49,9 +49,9 @@
 //!   typed choosing an option ([TypeSelect]);
 //! - the [Picker] over one of them, drawn by a [PickerStyle] ([Ui::picker_style]) that chooses its
 //!   input: the pop-up's and its menu, or the segments' ([PickerConfiguration]);
-//! - [Ui::list_behavior] and [Ui::list_rows]: a virtualized list's selection ([Selection]), keys
-//!   and presses, and its rows in view, which the app draws; the [List] over them, drawn by a
-//!   [ListStyle] ([Ui::list_style]);
+//! - [Ui::list_behavior] and [Ui::list_rows]: a virtualized list's selection by the app's own row
+//!   keys ([Selection]), keys and presses, and its rows in view, which the app draws; the [List]
+//!   over them, drawn by a [ListStyle] ([Ui::list_style]);
 //! - [Ui::help]'s tooltip: when it shows and where, drawn by a [HelpStyle] ([Ui::help_style]);
 //! - [Ui::text_field_behavior] and [Ui::selectable_behavior]: text editing on the editing model
 //!   (`Editor`), drawn by [Ui::field_text] ([FieldBehavior] has the details), with the edit menu

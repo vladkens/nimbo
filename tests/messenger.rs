@@ -470,7 +470,8 @@ fn the_search_finds_across_chats_and_opens_the_message() {
   reads(&h.a11y(), &["list \"Found\""]);
   assert!(h.find(Role::List, "Chats").is_none());
 
-  let row = Id::of(HITS).key(("row", 1u64));
+  // A found row keyed by its chat and message.
+  let row = Id::of(HITS).key(("row", (ARCHIVE_AT, 100)));
   h.click_id(row);
   h.frame();
   h.frame();

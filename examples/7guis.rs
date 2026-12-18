@@ -331,7 +331,8 @@ pub struct Crud {
   pub filter: String,
   pub name: String,
   pub surname: String,
-  pub sel: Selection,
+  /// The selected person, by their id.
+  pub sel: Selection<u64>,
 }
 
 impl Default for Crud {
@@ -362,22 +363,9 @@ impl Crud {
 
   /// The selected person's index in `people`, while the filter shows them.
   pub fn selected(&self) -> Option<usize> {
-    let key = self.sel.cursor().filter(|k| self.sel.contains(*k))?;
-    let i = self.people.iter().position(|p| p.id == key)?;
+    let &id = self.sel.selected()?;
+    let i = self.people.iter().position(|p| p.id == id)?;
     self.people[i].matches(&self.filter).then_some(i)
-  }
-
-  /// Selects the person keyed `key` and fills the fields with their names; clears the filter
-  /// first if it hides them.
-  fn select(&mut self, key: u64) {
-    let Some(i) = self.people.iter().position(|p| p.id == key) else { return };
-    if !self.people[i].matches(&self.filter) {
-      self.filter.clear();
-    }
-
-    let row = self.shown().iter().position(|&j| j == i).unwrap_or(0);
-    self.sel.select(key, row);
-    (self.name, self.surname) = (self.people[i].name.clone(), self.people[i].surname.clone());
   }
 
   /// Someone other than `but` with the fields' names.
@@ -423,12 +411,11 @@ impl Crud {
               let p = &people[shown[row.index]];
               ui.text(format_args!("{}, {}", p.surname, p.name), t.label());
             });
-          // By a click or the keys: the names fill the fields to edit.
-          if r.changed
-            && let Some(i) = self.selected()
-          {
-            (self.name, self.surname) =
-              (self.people[i].name.clone(), self.people[i].surname.clone());
+          // By a click, the keys, Create or Delete: the names fill the fields to edit.
+          if r.changed {
+            let p = self.selected().map(|i| &self.people[i]);
+            self.name = p.map_or(String::new(), |p| p.name.clone());
+            self.surname = p.map_or(String::new(), |p| p.surname.clone());
           }
         });
 
@@ -457,8 +444,13 @@ impl Crud {
       ui.row(line(8.0), |ui| {
         if ui.disabled(!create).id("create").button("Create").clicked {
           let (n, s) = (self.name.clone(), self.surname.clone());
-          let key = self.add(&n, &s);
-          self.select(key);
+          let id = self.add(&n, &s);
+          // Selected, and shown past a filter that hides them.
+          if !self.people.last().is_some_and(|p| p.matches(&self.filter)) {
+            self.filter.clear();
+          }
+
+          self.sel.select(id);
         }
 
         if ui.disabled(!update).id("update").button("Update").clicked
@@ -475,13 +467,12 @@ impl Crud {
           // The one after it takes the selection, or the one before at the end.
           let at = shown.iter().position(|&j| j == i).unwrap_or(0);
           let next = shown.get(at + 1).or(at.checked_sub(1).and_then(|a| shown.get(a)));
-          let next = next.map(|&j| self.people[j].id);
-          self.people.remove(i);
-          self.sel.clear();
           match next {
-            Some(key) => self.select(key),
-            None => (self.name, self.surname) = (String::new(), String::new()),
+            Some(&j) => self.sel.select(self.people[j].id),
+            None => self.sel.clear(),
           }
+
+          self.people.remove(i);
         }
       });
     });

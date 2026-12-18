@@ -13,11 +13,14 @@
 //!
 //! ```ignore
 //! ui.list(Id::of("rows"), self.rows.len(), 22.0, |ui, i| ui.label(&self.rows[i]));
+//! // `self.sel: Selection<FileId>`, the files' own ids.
 //! let r = List::new(self.files.len(), 22.0)
 //!   .key(&|i| self.files[i].id)
 //!   .multi()
 //!   .selection(&mut self.sel)
 //!   .show(ui.id("files"), |ui, row| ui.label(&self.files[row.index].name));
+//! // By a click, the keys or the app: the detail follows the one selected.
+//! if r.changed { self.detail = self.sel.selected().map(|id| self.load(id)) }
 //! if let Some(i) = r.activated { self.open(i) }
 //! if r.delete { self.ask_delete() } // the app's confirmation, then `self.sel.retain(..)`
 //!
@@ -43,9 +46,12 @@
 //! clamped to the new content; when the layout shows more than was built (the viewport grew,
 //! the offset was clamped) the view runs again at once, so a frame never shows a gap.
 //!
-//! Selection is by row key ([List::key], the index by default), never by visible element: it
-//! stays right when rows scroll out, are inserted above or the list is re-sorted. It lives in
-//! the app ([List::selection]) or the list's own state. A press selects, on a row's text too,
+//! Selection is by row key, the app's own id for a row ([List::key], the index by default), never
+//! by visible element: it stays right when rows scroll out, are inserted above or the list is
+//! re-sorted. It lives in the app ([List::selection], a [Selection] of its key type, read as
+//! SwiftUI's binding is: [Selection::selected] the one selected) or the list's own state, and
+//! [ListResponse::changed] tells each change, the app's own too, as SwiftUI's
+//! `onChange(of: selection)`. A press selects, on a row's text too,
 //! but one on a control in it (a button) is the control's, as in SwiftUI; with [List::multi],
 //! Cmd-click (Ctrl-click on Windows and Linux) toggles a row and Shift-click selects from the
 //! anchor; a secondary click selects the row alone unless it is selected, for the app's context
@@ -62,16 +68,20 @@
 //! so does [Ui::reveal_row]. Disabled ([Ui::disabled]), it takes no input or focus, and the style
 //! dims it.
 
+use std::hash::Hash;
 use std::ops::Range;
 
-use super::{ListBehavior, ListRows, Selection};
+#[cfg(doc)]
+use super::ListBehavior;
+use super::list::RowAt;
+use super::{ListRows, Selection};
 use crate::ui::{Align, Cursor, EnvironmentValue, Id, Style, Ui, grow, px};
 
 /// What builds a section's header: `head(ui, section)`.
 type Head<'s> = &'s dyn Fn(&mut Ui<'_>, usize);
 
-/// What builds a row's content: the app's `row(ui, row)`.
-type RowContent<'c, 'a> = &'c mut dyn FnMut(&mut Ui<'a>, Row);
+/// What builds a row's content: the app's `row(ui, row)`, which adds the row's key.
+type RowContent<'c, 'a> = &'c mut dyn FnMut(&mut Ui<'a>, Row<()>);
 
 /// How a list looks, as SwiftUI's `ListStyle`: [ListStyle::make_body] builds the list's root, a
 /// scroll area under its id in [ListConfiguration::frame], and each row's box in it
@@ -118,11 +128,15 @@ impl Default for ListLayout {
 }
 
 /// What a [ListStyle] draws: the list's state this frame, its box, and its rows in view, built
-/// with [ListConfiguration::rows].
+/// with [ListConfiguration::rows], whatever the app's keys.
 #[non_exhaustive]
 pub struct ListConfiguration<'c, 'a> {
-  b: ListBehavior<'c>,
+  id: Id,
+  disabled: bool,
+  focused: bool,
   rows: ListRows<'c>,
+  /// Row `i`'s ids and whether it is selected.
+  at: &'c dyn Fn(usize) -> RowAt,
   n: usize,
   height: f32,
   frame: Style,
@@ -136,17 +150,17 @@ pub struct ListConfiguration<'c, 'a> {
 impl<'a> ListConfiguration<'_, 'a> {
   /// The list's id, its root's.
   pub fn id(&self) -> Id {
-    self.b.id
+    self.id
   }
 
   /// Not disabled ([Ui::disabled]): it reads input, and is drawn so.
   pub fn is_enabled(&self) -> bool {
-    !self.b.disabled
+    !self.disabled
   }
 
   /// Focused in the key window: a style fills the selected rows in the accent then.
   pub fn is_focused(&self) -> bool {
-    self.b.focused
+    self.focused
   }
 
   /// The list's box, a scroll area to build first, as its root: the app's ([List::style]) or the
@@ -164,37 +178,37 @@ impl<'a> ListConfiguration<'_, 'a> {
     ui: &mut Ui<'a>,
     mut row: impl FnMut(&mut Ui<'a>, ListRowConfiguration<'_, 'a>),
   ) {
-    let Self { b, rows, n, height, row: rs, header_padding, head, content, shown, .. } = self;
-    let (id, sel, disabled, focused) = (b.id, b.selection(), b.disabled, b.focused);
+    let Self { rows, at, n, height, row: rs, header_padding, head, content, shown, .. } = self;
+    let (id, disabled, focused, at) = (self.id, self.disabled, self.focused, *at);
     let [_, pad_r, _, pad_l] = rs.pad;
     let hs = Style { pad: [0.0, pad_r, *header_padding, pad_l], ..*rs }.bg([0.0; 4]);
     let hs = hs.align(Align::Start, Align::End);
     let mut above = false;
-    **shown = ui.list_rows(b, |ui, i, k| {
+    **shown = ui.rows_of(id, *rows, at, &mut |ui, i, r| {
+      // A header and a disabled row keyed in the list, taking no input of their own.
       let header = rows.header(i);
       if let Some(h) = header {
-        ui.key(("head", k)).row(hs.h(px(h.height)), |ui| head(ui, h.section));
+        ui.next_id = Some((r.head, false));
+        ui.row(hs.h(px(h.height)), |ui| head(ui, h.section));
       }
 
-      let rid = id.key(("row", k));
-      let selected = sel.contains(k);
+      let RowAt { id: rid, selected, clicked, .. } = r;
       let hovered = !disabled && ui.hovered(rid);
-      let clicked = b.is_clicked(k);
-      let r = Row { index: i, key: k, id: rid, selected, hovered, focused, clicked };
+      let r = Row { index: i, key: (), id: rid, selected, hovered, focused, clicked };
       let (first, last) = (i == 0 || header.is_some(), i + 1 == *n || rows.header(i + 1).is_some());
-      let before = !last && sel.contains(b.key(i + 1));
+      let before = !last && at(i + 1).selected;
       let frame = rs.h(px(*height));
       let content = &mut **content;
       let enabled = !disabled;
       let config =
         ListRowConfiguration { r, enabled, first, last, after: above, before, frame, content };
       above = selected;
-
-      // Disabled, the same id (keyed in the list) taking no input.
       match disabled {
-        true => row(ui.key(("row", k)), config),
-        false => row(ui.with_id(rid).pointer_style(Cursor::Pointer), config),
+        true => ui.next_id = Some((rid, false)),
+        false => _ = ui.with_id(rid).pointer_style(Cursor::Pointer),
       }
+
+      row(ui, config);
     });
   }
 }
@@ -203,7 +217,7 @@ impl<'a> ListConfiguration<'_, 'a> {
 /// and its content, built once with [ListRowConfiguration::content].
 #[non_exhaustive]
 pub struct ListRowConfiguration<'r, 'a> {
-  r: Row,
+  r: Row<()>,
   enabled: bool,
   first: bool,
   last: bool,
@@ -279,12 +293,13 @@ impl<'a> ListRowConfiguration<'_, 'a> {
   }
 }
 
-/// A row being built, as its content sees it: where it is and how it shows.
+/// A row being built, as its content sees it: where it is, its key and how it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct Row {
+pub struct Row<K = usize> {
   pub index: usize,
-  pub key: u64,
+  /// The app's key for it ([List::key]), its index by default.
+  pub key: K,
   /// The row's element: `list.key(("row", key))`.
   pub id: Id,
   pub selected: bool,
@@ -296,12 +311,21 @@ pub struct Row {
   pub clicked: bool,
 }
 
+impl Row<()> {
+  /// The row with its key.
+  fn keyed<K>(self, key: K) -> Row<K> {
+    let Row { index, id, selected, hovered, focused, clicked, .. } = self;
+    Row { index, key, id, selected, hovered, focused, clicked }
+  }
+}
+
 /// What a list got this frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ListResponse {
   pub id: Id,
-  /// The selection changed.
+  /// The selection changed since the list's last build, by its input, the app or another list,
+  /// as SwiftUI's `onChange(of: selection)` hears it ([ListBehavior::changed]).
   pub changed: bool,
   /// A row was pressed (and selected as the press asked).
   pub pressed: Option<usize>,
@@ -318,13 +342,13 @@ pub struct ListResponse {
   pub focused: bool,
 }
 
-/// A virtualized list ([Ui::list] for the simple case), drawn by the environment's [ListStyle];
-/// see the module's docs.
-pub struct List<'s> {
+/// A virtualized list ([Ui::list] for the simple case), drawn by the environment's [ListStyle],
+/// its rows keyed by `K` ([List::key]); see the module's docs.
+pub struct List<'s, K = usize> {
   n: usize,
   h: f32,
-  key: Option<&'s dyn Fn(usize) -> u64>,
-  sel: Option<&'s mut Selection>,
+  key: &'s dyn Fn(usize) -> K,
+  sel: Option<&'s mut Selection<K>>,
   multi: bool,
   /// A secondary click outside the selection targets its row and leaves the selection.
   clicked: bool,
@@ -335,13 +359,18 @@ pub struct List<'s> {
   row: Option<Style>,
 }
 
-impl<'s> List<'s> {
-  /// `count` rows `row_h` high, growing to fill its parent.
+/// A row's index, the key of a list given none.
+fn index(i: usize) -> usize {
+  i
+}
+
+impl List<'_> {
+  /// `count` rows `row_h` high, keyed by their index, growing to fill its parent.
   pub fn new(count: usize, row_h: f32) -> Self {
     Self {
       n: count,
       h: row_h,
-      key: None,
+      key: &index,
       sel: None,
       multi: false,
       clicked: false,
@@ -350,14 +379,20 @@ impl<'s> List<'s> {
       row: None,
     }
   }
+}
 
-  /// Row keys, unique and stable while the row is the same thing; the index by default.
-  pub fn key(self, key: &'s dyn Fn(usize) -> u64) -> Self {
-    Self { key: Some(key), ..self }
+impl<'s, K> List<'s, K> {
+  /// Row keys of the app's own type, its rows' ids, as SwiftUI's `ForEach(items, id: \.id)`:
+  /// unique and stable while the row is the same thing; the index by default. Given before
+  /// [Self::selection], whose keys they are.
+  pub fn key<J>(self, key: &'s dyn Fn(usize) -> J) -> List<'s, J> {
+    debug_assert!(self.sel.is_none(), "List::key comes before List::selection");
+    let List { n, h, multi, sections, style, row, clicked, .. } = self;
+    List { n, h, key, sel: None, multi, sections, style, row, clicked }
   }
 
   /// The selection, held by the app; without it the list keeps its own.
-  pub fn selection(self, sel: &'s mut Selection) -> Self {
+  pub fn selection(self, sel: &'s mut Selection<K>) -> Self {
     Self { sel: Some(sel), ..self }
   }
 
@@ -397,13 +432,20 @@ impl<'s> List<'s> {
   pub fn row_style(self, row: Style) -> Self {
     Self { row: Some(row), ..self }
   }
+}
 
+impl<K: Hash + Eq + Clone + 'static> List<'_, K> {
   /// Builds the rows in view with `row(ui, row)` inside the list's scroll area, after applying
   /// the input since the last frame; the style builds the boxes ([ListStyle::make_body]).
-  pub fn show<'a>(self, ui: &mut Ui<'a>, mut f: impl FnMut(&mut Ui<'a>, Row)) -> ListResponse {
+  pub fn show<'a>(self, ui: &mut Ui<'a>, mut f: impl FnMut(&mut Ui<'a>, Row<K>)) -> ListResponse {
     /// The selection, when the app doesn't hold it.
-    #[derive(Default)]
-    struct Own(Selection);
+    struct Own<K>(Selection<K>);
+
+    impl<K> Default for Own<K> {
+      fn default() -> Self {
+        Self(Selection::default())
+      }
+    }
 
     let style = ui.environment_value::<&dyn ListStyle>();
     let id = ui.take_id();
@@ -417,12 +459,11 @@ impl<'s> List<'s> {
     let m = ui.next_content_margins();
     let rows = rows.section_spacing(layout.section_spacing);
     let rows = rows.padding(frame.pad[0] + m[0], frame.pad[2] + m[2]);
-    let keyf = self.key;
-    let key = move |i: usize| keyf.map_or(i as u64, |k| k(i));
+    let key = self.key;
     let mut own = None;
     let sel = match self.sel {
       Some(s) => s,
-      None => own.insert(std::mem::take(&mut ui.state::<Own>(id).0)),
+      None => own.insert(std::mem::take(&mut ui.state::<Own<K>>(id).0)),
     };
 
     // The mode is this build's, whatever the selection had.
@@ -430,13 +471,17 @@ impl<'s> List<'s> {
       *sel = std::mem::take(sel).multiple(multi);
     }
 
-    let b = ui.list_behavior_in(id, rows, sel, &key, self.clicked);
+    let b = ui.list_behavior_in(id, rows, sel, key, self.clicked);
     let mut shown = 0..0;
     let (frame, header_padding) = (b.style(frame.gap(0.0)), layout.header_padding);
-    let content = &mut f;
+    let (disabled, focused) = (b.disabled, b.focused);
+    let content = &mut |ui: &mut Ui<'a>, r: Row<()>| f(ui, r.keyed(key(r.index)));
     let config = ListConfiguration {
-      b,
+      id,
+      disabled,
+      focused,
       rows,
+      at: &|i| b.row(i),
       n,
       height: h,
       frame,
@@ -454,9 +499,9 @@ impl<'s> List<'s> {
     );
 
     let (changed, pressed, activated, delete) = (b.changed, b.pressed, b.activated, b.delete);
-    let (focused, clicked) = (b.focused, b.clicked);
+    let clicked = b.clicked;
     if let Some(own) = own {
-      ui.state::<Own>(id).0 = own;
+      ui.state::<Own<K>>(id).0 = own;
     }
 
     ListResponse { id, changed, pressed, activated, delete, clicked, shown, focused }
@@ -589,7 +634,7 @@ mod tests {
     h.move_to(50.0, 51.0);
     assert_eq!(h.cursor(), Cursor::Arrow);
     h.click(50.0, 50.0);
-    assert_eq!(h.app().sel.cursor(), Some(1));
+    assert_eq!(h.app().sel.cursor().copied(), Some(1));
   }
 
   /// Lists in a container given the tiles, and one after it.
@@ -624,10 +669,105 @@ mod tests {
   fn plain_is_the_default_without_the_shell() {
     let mut ui = Ui::new(UiState::default(), Size::new(100.0, 100.0), None, Duration::ZERO);
     let mut sel = Selection::default();
-    sel.select(1, 1);
+    sel.select(1);
     List::new(3, 20.0).selection(&mut sel).show(ui.id("list"), |_, _| {});
     let row = Id::of("list").key(("row", 1u64));
     let n = ui.st.tree.nodes.iter().find(|n| n.id == row).unwrap();
     assert_eq!(n.style.bg, [0.0; 4]);
+  }
+
+  const NAMES: [&str; 5] = ["Ada", "Grace", "Linus", "Margaret", "Rob"];
+
+  /// People keyed by their names, several at a time, Grace selected at first, deleted as the list
+  /// asks: each change the list told kept with the one selected then; a second list over the
+  /// selection when `twin`, its changes counted.
+  struct Named {
+    sel: Selection<&'static str>,
+    gone: Vec<&'static str>,
+    heard: Vec<Option<&'static str>>,
+    twin: bool,
+    twin_heard: usize,
+  }
+
+  impl Default for Named {
+    fn default() -> Self {
+      let mut sel = Selection::default();
+      sel.select("Grace");
+      Self { sel, gone: Vec::new(), heard: Vec::new(), twin: false, twin_heard: 0 }
+    }
+  }
+
+  /// List `name` of `names` over `sel`, each row its name.
+  fn named(
+    ui: &mut Ui,
+    name: &str,
+    names: &[&'static str],
+    sel: &mut Selection<&'static str>,
+  ) -> ListResponse {
+    let key = |i: usize| names[i];
+    let list = List::new(names.len(), 20.0).key(&key).multi().selection(sel);
+    let list = list.style(Style::new().w(px(200.0)).h(px(100.0)));
+    list.show(ui.id(name), |ui, row| ui.label(row.key))
+  }
+
+  impl App for Named {
+    fn view(&mut self, ui: &mut Ui) {
+      let names: Vec<&str> = NAMES.into_iter().filter(|n| !self.gone.contains(n)).collect();
+      let r = named(ui, "list", &names, &mut self.sel);
+      if r.changed {
+        self.heard.push(self.sel.selected().copied());
+      }
+
+      if r.delete {
+        self.gone.extend(self.sel.keys());
+        self.sel.retain(|k| !self.gone.contains(k));
+      }
+
+      if self.twin {
+        self.twin_heard += named(ui, "twin", &names, &mut self.sel).changed as usize;
+      }
+    }
+  }
+
+  /// The selection by the app's own keys, read as the one selected, and a change told the same
+  /// way however it came: a click, the keys, Cmd-A, Escape, the app setting it or deleting its
+  /// rows, another list; not on the first build, nor for a click that changes nothing.
+  #[test]
+  fn every_change_of_the_selection_is_told() {
+    use crate::{Key, Modifiers, NamedKey as K};
+    let mut h = Harness::new(Named::default(), Size::new(300.0, 300.0), 1.0);
+    let row = |name: &str| Id::of("list").key(("row", name));
+    let none = Modifiers::empty();
+    h.frame();
+    assert!(h.app().heard.is_empty(), "the first build");
+    assert!(h.a11y().contains("row \"Grace\" selected"), "{}", h.a11y());
+
+    h.click_id(row("Ada"));
+    h.click_id(row("Ada"));
+    h.key(K::ArrowDown, none);
+    h.key(K::ArrowDown, Modifiers::SHIFT);
+    h.key(Key::Char('a'), crate::CMD);
+    h.key(K::Escape, none);
+    assert_eq!(h.app().heard, [Some("Ada"), Some("Grace"), None, None, None]);
+    assert_eq!(h.app().sel.len(), 0);
+
+    // The app's own, told at the list's next build.
+    h.app_mut().sel.select("Rob");
+    h.redraw();
+    h.frame();
+    assert_eq!(h.app().heard.last(), Some(&Some("Rob")));
+    h.key(K::Backspace, none);
+    h.frame();
+    assert_eq!((h.app().gone.as_slice(), h.app().heard.last()), (&["Rob"][..], Some(&None)));
+    assert_eq!(h.app().heard.len(), 7);
+
+    // Another list over the selection hears the first one's change.
+    h.app_mut().twin = true;
+    h.redraw();
+    h.frame();
+    h.click_id(row("Linus"));
+    h.frame();
+    assert_eq!((h.app().heard.last(), h.app().twin_heard), (Some(&Some("Linus")), 1));
+    assert!(h.a11y().contains("row \"Linus\" selected"), "{}", h.a11y());
   }
 }

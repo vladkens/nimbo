@@ -750,7 +750,8 @@ pub struct Messenger {
   pub open: usize,
   pub sel: Selection,
   pub query: String,
-  pub hit: Selection,
+  /// The message found and selected: its chat's place and its own.
+  pub hit: Selection<(usize, usize)>,
   pub sidebar: bool,
   /// The sidebar's share of the window, dragged between [SIDE_MIN] and [SIDE_MAX] wide.
   pub side: f32,
@@ -784,7 +785,7 @@ impl Default for Messenger {
   fn default() -> Self {
     let (chats, next) = chats();
     let mut sel = Selection::default();
-    sel.select(0, 0);
+    sel.select(0);
     Self {
       chats,
       open: 0,
@@ -850,7 +851,7 @@ impl Messenger {
   /// Opens chat `i`: its unread are read.
   pub fn open_chat(&mut self, i: usize) {
     self.open = i.min(self.chats.len() - 1);
-    self.sel.select(self.open as u64, self.open);
+    self.sel.select(self.open);
     self.chats[self.open].unread = 0;
   }
 
@@ -1049,7 +1050,7 @@ impl ListStyle for ChatRows {
 }
 
 /// The text colours of a row: its own and the secondary, white on the selection.
-fn inks(ui: &Ui, row: Row) -> (Color, Color) {
+fn inks<K>(ui: &Ui, row: Row<K>) -> (Color, Color) {
   let (t, ct) = (ui.theme(), ui.controls_theme());
   match row.selected {
     true => (ct.on_accent(), alpha(ct.on_accent(), 0.8)),
@@ -1148,7 +1149,7 @@ impl Messenger {
       });
     });
     if r.changed
-      && let Some(i) = self.sel.cursor_index(self.chats.len(), &|i| i as u64)
+      && let Some(&i) = self.sel.selected()
     {
       self.open_chat(i);
     }
@@ -1163,14 +1164,14 @@ impl Messenger {
       return;
     }
 
-    let chats = &self.chats;
-    let list = List::new(hits.len(), 52.0).selection(&mut self.hit);
+    let (chats, key) = (&self.chats, |i: usize| hits[i]);
+    let list = List::new(hits.len(), 52.0).key(&key).selection(&mut self.hit);
 
     let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
     let row = Style::new().w(grow()).pad_xy(10.0, 0.0).align(Align::Start, Align::Center);
     let ui = ui.list_style(&ChatRows).a11y_label(&t!("Found")).id(HITS);
     let r = list.style(frame).row_style(row).show(ui, |ui, row| {
-      let (c, i) = hits[row.index];
+      let (c, i) = row.key;
       let (ink, dim) = inks(ui, row);
 
       ui.col(Style::new().w(grow()).gap(2.0), |ui| {
@@ -1186,9 +1187,8 @@ impl Messenger {
       });
     });
     if r.changed
-      && let Some(k) = self.hit.cursor_index(hits.len(), &|i| i as u64)
+      && let Some(&(c, i)) = self.hit.selected()
     {
-      let (c, i) = hits[k];
       self.open_chat(c);
       self.reveal = Some(i);
     }

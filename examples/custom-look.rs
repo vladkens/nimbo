@@ -1358,12 +1358,12 @@ impl Rill {
 
   /// The commit selected, by its place in the history.
   pub fn selected(&self) -> Option<usize> {
-    self.sel.keys().next().map(|k| k as usize)
+    self.sel.selected().copied()
   }
 
   /// The file of the commit's diff selected.
   pub fn file(&self) -> Option<usize> {
-    self.files.keys().next().map(|k| k as usize)
+    self.files.selected().copied()
   }
 
   /// Selects commit `c` and scrolls its row into view, clearing a search that hides it.
@@ -1374,7 +1374,7 @@ impl Rill {
     }
 
     let row = self.shown.iter().position(|&s| s == c).unwrap_or(0);
-    self.sel.select(c as u64, row);
+    self.sel.select(c);
     self.reveal = Some((row, None));
   }
 
@@ -1568,7 +1568,7 @@ impl Rill {
     let joined = query.trim().is_empty();
     let graph_w = 8.0 + LANE * repo.lanes as f32;
 
-    let key = |i: usize| shown[i] as u64;
+    let key = |i: usize| shown[i];
     let list = List::new(shown.len(), ROW).key(&key).selection(sel);
     let list = list.style(Style::new().grow().bg(p.list));
     ui.col(Style::new().grow().bg(p.list), |ui| {
@@ -1667,7 +1667,7 @@ impl Rill {
       });
       rule(ui, p.edge, Axis::Horizontal);
 
-      let file = files.keys().next().map(|f| f as usize);
+      let file = files.selected().copied();
       let lines = match file {
         Some(f) => &diff.lines[diff.starts[f]..diff.starts[f + 1]],
         None => &diff.lines[..],

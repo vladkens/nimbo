@@ -319,14 +319,21 @@ fn update_and_delete_act_on_the_selected_person() {
   h.click_id(id("update"));
   assert_eq!(h.app().crud.people[1].name, "Maxine");
 
+  // The list tells the change it didn't make in the frame after, which fills the fields.
   h.click_id(id("delete"));
+  h.frame();
   let left = h.app().crud.people.iter().map(|p| p.surname.as_str()).collect::<Vec<_>>();
   assert_eq!(left, ["Emil", "Tisch"]);
   assert_eq!(h.app().crud.selected(), Some(1), "the next one takes the selection");
   assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("Roman", "Tisch"));
+
   h.click_id(id("delete"));
+  h.frame();
   assert_eq!(h.app().crud.selected(), Some(0), "at the end, the one before");
+  assert_eq!(h.app().crud.surname, "Emil");
+
   h.click_id(id("delete"));
+  h.frame();
   assert!(h.app().crud.people.is_empty() && h.app().crud.selected().is_none());
   assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("", ""));
 }
@@ -378,6 +385,7 @@ fn a_new_person_is_selected_and_shown_past_the_filter() {
   let p = &h.app().crud.people[3];
   assert_eq!((p.name.as_str(), p.surname.as_str()), ("Ada", "Lovelace"), "trimmed");
   assert_eq!(h.app().crud.selected(), Some(3));
+  assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("Ada", "Lovelace"));
   reads(&h.a11y(), &["row \"Lovelace, Ada\" selected"]);
 }
 
