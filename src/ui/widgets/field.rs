@@ -12,6 +12,8 @@
 //! ui.id("key").secure_field(&mut self.key, "API key");
 //! TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id("notes"));
 //! ui.id("about").selectable_text(ABOUT, t.body());
+//! // A press anywhere in the page, its padding too, selects from the nearest character.
+//! ui.selection_area(Style::new().grow().pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
 //! ```
 //!
 //! The app owns the text; the field writes edits back and reports them in its
@@ -274,6 +276,58 @@ mod tests {
     h.frame();
     assert!(h.editor(Id::of("t")).unwrap().sel().head > 0);
     assert!(h.due_in().is_some_and(|d| d <= std::time::Duration::from_millis(16)));
+  }
+
+  /// Two paragraphs of selectable text in a selection area padded 20, as a page of a pane.
+  struct Area;
+
+  impl App for Area {
+    fn view(&mut self, ui: &mut Ui) {
+      let body = ui.theme().body();
+      let area = Style::new().w(px(300.0)).h(px(200.0)).pad(20.0).gap(10.0);
+      ui.id("area").selection_area(area, |ui| {
+        ui.id("a").selectable_text("Hello world", body);
+        ui.id("b").selectable_text("Other words", body);
+      });
+    }
+  }
+
+  /// A press anywhere in the area, off the glyphs, goes to the nearest character of the text
+  /// nearest to it, and a drag from there selects, as on the text: from past a line's end to
+  /// its start, from the padding beside a line, from under the last line; the I-beam over it.
+  #[test]
+  fn a_press_in_a_selection_area_selects_the_nearest_text() {
+    let mut h = Harness::new(Area, Size::new(300.0, 200.0), 1.0);
+    h.frame();
+    h.frame();
+    let (a, b) = (Id::of("a"), Id::of("b"));
+    let (ra, rb) = (h.rect(a).unwrap(), h.rect(b).unwrap());
+    assert!(ra.x + ra.w < 200.0, "short: {ra:?}");
+    h.move_to(250.0, ra.y + 5.0);
+    assert_eq!(h.cursor(), Cursor::Text);
+
+    // From past the end of the first line back to its start.
+    h.press(250.0, ra.y + 5.0);
+    h.move_to(ra.x - 10.0, ra.y + 5.0);
+    h.frame();
+    h.release(ra.x - 10.0, ra.y + 5.0);
+    h.frame();
+    assert_eq!((h.focus_id(), h.selection(a)), (Some(a), Some((11, 0))));
+
+    // In the left padding beside the second, a double click selects its first word.
+    let y = rb.y + 5.0;
+    h.clicks(2).click(5.0, y);
+    h.frame();
+    assert_eq!((h.focus_id(), h.selection(b)), (Some(b), Some((0, 5))));
+    assert_eq!(h.selection(a), Some((0, 0)), "ended where it was");
+
+    // Under the last line: the caret at its end, Shift-click in the padding above extends.
+    h.click(100.0, 190.0);
+    h.frame();
+    assert_eq!(h.selection(b), Some((11, 11)));
+    h.modifiers(crate::Modifiers::SHIFT).click(rb.x + 1.0, rb.y - 4.0);
+    h.frame();
+    assert_eq!(h.selection(b), Some((11, 0)));
   }
 
   #[test]

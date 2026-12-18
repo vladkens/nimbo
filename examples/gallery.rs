@@ -75,6 +75,7 @@ pub const BLOCKS: &[Block] = &[
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
   b("Text", "Selectable text", "Text(log).textSelection(.enabled); Text(\"Read the [docs](https://…)\")", "ui.selectable_text(\"Select this text and copy it.\", t.body())\nlinked.push_link(\"docs\", url, a.color(t.link()).underline(LinePattern::Solid))"),
+  b("Text", "Selection area", "NSTextView(isEditable: false, textContainerInset: …), a press anywhere in it selecting", "ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text(\"Drag from anywhere in the box.\", t.body()))"),
   b("Text", "Link", "Link(\"Learn more\", destination: url)", "ui.link(\"Learn more…\")"),
   b("Text", "Image", "Image(systemName: \"gear\")", "ui.icon(icon.stroke(1.6), 20.0, t.text())"),
   b("Text", "Label content", "Label { Text(title) } icon: { Image(systemName: \"folder\") }; configuration.label in a style", "let labels: [Content; 3] = [Icon::FOLDER.into(), \"Data folder\".into(), Icon::INFO.into()];\nlabel.build(ui, t.label())"),
@@ -2793,6 +2794,16 @@ mod pages {
             ui.col(Style::new().w(px(300.0)).gap(6.0), |ui| {
               _ = ui.selectable_text("Select this text and copy it.", t.body());
               _ = ui.selectable_text(&linked, t.body());
+            });
+          }),
+
+          // A press past the line's end, under it or in the padding selects from the nearest
+          // character, the I-beam over all of the box.
+          "Selection area" => Self::variants(ui, Shown::Plain, |ui| {
+            let t = ui.theme();
+            let area = Style::new().w(px(300.0)).h(px(80.0)).pad(12.0).radius(6.0);
+            ui.selection_area(area.border(1.0, t.line()), |ui| {
+              _ = ui.selectable_text("Drag from anywhere in the box.", t.body());
             });
           }),
 

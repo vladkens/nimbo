@@ -75,9 +75,17 @@ fn every_block_has_a_page_named_by_it() {
   }
 }
 
+/// The gallery on its first page, tall enough that the sidebar shows the Controls.
+fn tall() -> H {
+  let mut h = gallery(0, false);
+  h.resize(Size::new(WIDTH + 200.0, 900.0), 1.0);
+  h.frame();
+  h
+}
+
 #[test]
 fn the_sidebar_turns_the_pages() {
-  let mut h = gallery(0, false);
+  let mut h = tall();
   let button = page("Button");
   h.click_id(Id::of(SIDEBAR).key(("row", button as u64)));
   h.frame();
@@ -93,7 +101,7 @@ fn the_sidebar_turns_the_pages() {
 /// filled, frame after frame.
 #[test]
 fn the_sidebar_keeps_its_selection_under_a_header_press() {
-  let mut h = gallery(0, false);
+  let mut h = tall();
   let row = h.rect(Id::of(SIDEBAR).key(("row", page("Button") as u64))).unwrap();
   let (x, y) = mid(row);
   h.click(x, y);
