@@ -26,12 +26,13 @@
 //!     `state(id) -> Option<WindowState>` (the runtime's `window_state`; `None` while busy);
 //!   - an overlay (`cfg.overlay`, [crate::Config::overlay]): no frame, transparent (the renderer's
 //!     `transparent`, the buffer's alpha composited), click-through unless `cfg.hit_testing`
-//!     ([crate::Config::allows_hit_testing]: its input then as a window's, a click activating
-//!     nothing, its cursor shown while another app is active), never key or active, above
-//!     full-screen apps on every Space or workspace, not in the Dock, taskbar or window cycling;
-//!     `front` places it at its [crate::Anchor] in the work area of the screen with the pointer
-//!     (where the OS lets an app place itself) and shows it without activating anything; a size the
-//!     app asks for keeps it at its anchor;
+//!     ([crate::Config::allows_hit_testing]: then click-through only where the frame shown has
+//!     alpha 0 (`drawn` reads it), its input elsewhere as a window's, a click activating nothing,
+//!     its cursor shown while another app is active), never key or active, above full-screen apps
+//!     on every Space or workspace, not in the Dock, taskbar or window cycling; `front` places it
+//!     at its [crate::Anchor] in the work area of the screen with the pointer (where the OS lets an
+//!     app place itself) and shows it without activating anything; a size the app asks for keeps it
+//!     at its anchor;
 //!   - a tray window (`cfg.tray`, [crate::Config::tray_window]): no frame, fixed, over other
 //!     windows, not in the Dock, taskbar or window cycling; `front` places it at the icon's frame
 //!     with `tray::window::place` in the work area of the icon's screen (where the OS lets an app
@@ -371,6 +372,11 @@ pub(crate) mod badge;
 #[cfg(any(all(test, unix), target_os = "linux"))]
 #[path = "linux/app/write.rs"]
 pub(crate) mod write;
+
+/// What an overlay's frame draws on, the part that takes the pointer on macOS and Linux (a layered
+/// window on Windows lets it through its clear pixels itself): on every OS for its tests.
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+pub(crate) mod drawn;
 
 /// The spell checking of Windows and Linux, whose dictionaries answer at once on a thread.
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]

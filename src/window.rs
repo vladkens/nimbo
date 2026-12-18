@@ -282,7 +282,8 @@ impl Config {
   /// An overlay, a HUD over everything: no frame, transparent where the app draws nothing
   /// (so is its shot: [Harness::set_transparent](crate::Harness::set_transparent)), of a fixed
   /// size; it never activates the app or takes the keys, the mouse goes through it (unless
-  /// [Config::allows_hit_testing]), it shows on every Space and over full-screen apps.
+  /// [Config::allows_hit_testing], and then still where it draws nothing), it shows on every
+  /// Space and over full-screen apps.
   /// [Window::front] shows it at `anchor` on the screen with the pointer (again at each call),
   /// [Window::hide] hides it. Size it to the widest the app draws, as it draws its own shape and
   /// shadow inside. A window is an overlay or a tray window ([Config::tray_window]), not both: the
@@ -302,15 +303,18 @@ impl Config {
   /// Whether an overlay ([Config::overlay]) takes the pointer, as SwiftUI's `.allowsHitTesting`:
   /// `true` gives it clicks, hover, scrolling and the pointer's shape (the pointing hand over a
   /// button while another app is active too), yet it never activates the app or takes the keys
-  /// from the app in front. All its frame takes the pointer, the margin for its shadow too (on
-  /// Windows only what it draws). `false`, the default, lets the mouse through; for a window or a
-  /// tray window it means nothing.
+  /// from the app in front. It takes the pointer where it draws, a pixel of alpha above 0 (its
+  /// shadow too), and lets it through to what is below where it draws nothing, as each frame
+  /// draws, on every OS. `false`, the default, lets the mouse through; for a window or a tray
+  /// window it means nothing.
   ///
-  /// Per OS: macOS a panel that doesn't ignore the mouse, the app let set the cursor from the
-  /// background (WindowServer's private `SetsCursorInBackground`; only overlays set it then).
-  /// Windows not click-through, its clicks activating nothing. Linux an input shape left whole:
-  /// the popup on X11 and XWayland and the layer surface take no focus; GNOME's toplevel with no
-  /// XWayland takes it ([Main::overlay_takes_focus]).
+  /// Per OS: macOS a panel that doesn't ignore the mouse, with an event shape of what it draws
+  /// (WindowServer's private `CGSSetWindowEventShape`, as it takes the pointer over all of a
+  /// layer-backed window), the app let set the cursor from the background (its private
+  /// `SetsCursorInBackground`; only overlays set it then). Windows not click-through, its clicks
+  /// activating nothing; a layered window lets the pointer through its clear pixels. Linux an
+  /// input shape of what it draws: the popup on X11 and XWayland and the layer surface take no
+  /// focus; GNOME's toplevel with no XWayland takes it ([Main::overlay_takes_focus]).
   pub const fn allows_hit_testing(self, yes: bool) -> Self {
     Self { hit_testing: yes, ..self }
   }

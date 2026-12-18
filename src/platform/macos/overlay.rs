@@ -5,8 +5,14 @@
 //! activating the app, as the view takes the first mouse), never becomes key or main (a
 //! borderless window can't), joins every Space and shows over full-screen apps, placed on the
 //! screen with the pointer and ordered in front without activating the app.
+//!
+//! One that allows hit testing takes the pointer only where its frame draws ([take_pointer]):
+//! the window server takes it over all of a layer-backed window, its clear pixels too, whether
+//! `ignoresMouseEvents` is false or was never set (macOS 27).
 
-use std::sync::Once;
+use std::ffi::c_void;
+use std::ptr::null_mut;
+use std::sync::{Once, OnceLock};
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -15,9 +21,10 @@ use objc2_app_kit::{
   NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFBoolean, CFString};
-use objc2_foundation::{NSMouseInRect, NSPoint, NSRect};
+use objc2_foundation::{NSMouseInRect, NSPoint, NSRect, NSSize};
 
 use super::link::{RTLD_LAZY, RTLD_LOCAL, dlopen, sym};
+use crate::cpu::raster::IRect;
 use crate::scene::Size;
 use crate::shell::Anchor;
 
@@ -92,15 +99,9 @@ fn cursor_in_background() {
   type Set = unsafe extern "C" fn(i32, i32, &CFString, &CFBoolean) -> i32;
   static ONCE: Once = Once::new();
   ONCE.call_once(|| {
-    let path = c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
-    // SAFETY: a NUL-terminated path; the handle stays open for the process; each function has the
-    // type the SkyLight framework's callers give it.
+    let Some(lib) = core_graphics() else { return };
+    // SAFETY: each function has the type the SkyLight framework's callers give it.
     unsafe {
-      let lib = dlopen(path.as_ptr(), RTLD_LAZY | RTLD_LOCAL);
-      if lib.is_null() {
-        return;
-      }
-
       let main = sym::<Main>(lib, c"CGSMainConnectionID");
       let Some((main, set)) = main.zip(sym::<Set>(lib, c"CGSSetConnectionProperty")) else {
         return;
@@ -110,4 +111,61 @@ fn cursor_in_background() {
       set(id, id, &CFString::from_static_str("SetsCursorInBackground"), CFBoolean::new(true));
     }
   });
+}
+
+/// The window server's calls that set the part of a window taking the pointer.
+struct Shape {
+  main: unsafe extern "C" fn() -> i32,
+  region: unsafe extern "C" fn(*const NSRect, i32, *mut *mut c_void) -> i32,
+  release: unsafe extern "C" fn(*mut c_void) -> i32,
+  set: unsafe extern "C" fn(i32, i32, *mut c_void) -> i32,
+}
+
+/// Lets the pointer through overlay `window` but over `rects`, what it draws, in points from its
+/// top left: its event shape, set by WindowServer's private calls looked up at run time; nothing
+/// where they are gone, all the frame then taking the pointer.
+pub fn take_pointer(window: &NSWindow, rects: &[IRect]) {
+  static SHAPE: OnceLock<Option<Shape>> = OnceLock::new();
+  let shape = SHAPE.get_or_init(|| {
+    let lib = core_graphics()?;
+    // SAFETY: each function has the type the SkyLight framework's callers give it.
+    unsafe {
+      Some(Shape {
+        main: sym(lib, c"CGSMainConnectionID")?,
+        region: sym(lib, c"CGSNewRegionWithRectList")?,
+        release: sym(lib, c"CGSReleaseRegion")?,
+        set: sym(lib, c"CGSSetWindowEventShape")?,
+      })
+    }
+  });
+
+  let (Some(shape), Ok(id)) = (shape, i32::try_from(window.windowNumber())) else { return };
+  let rects: Vec<NSRect> = rects
+    .iter()
+    .map(|r| {
+      let (x, y, w, h) = (r.x0.into(), r.y0.into(), (r.x1 - r.x0).into(), (r.y1 - r.y0).into());
+      NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
+    })
+    .collect();
+  let mut region = null_mut();
+  // SAFETY: the rects and their count; a region made here, released once set (the window server
+  // keeps its own copy).
+  unsafe {
+    if (shape.region)(rects.as_ptr(), rects.len() as i32, &mut region) != 0 || region.is_null() {
+      return;
+    }
+
+    (shape.set)((shape.main)(), id, region);
+    (shape.release)(region);
+  }
+}
+
+/// CoreGraphics, opened once for the process, where the window server's private calls are
+/// (SkyLight's, re-exported).
+fn core_graphics() -> Option<*mut c_void> {
+  static LIB: OnceLock<usize> = OnceLock::new();
+  let path = c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+  // SAFETY: a NUL-terminated path; the handle stays open for the process.
+  let lib = *LIB.get_or_init(|| unsafe { dlopen(path.as_ptr(), RTLD_LAZY | RTLD_LOCAL) } as usize);
+  (lib != 0).then_some(lib as *mut c_void)
 }
