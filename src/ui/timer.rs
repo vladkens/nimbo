@@ -21,6 +21,7 @@ use super::{Id, Ui};
 #[derive(Default)]
 struct Ticks {
   start: Duration,
+  period: Duration,
   told: u128,
   frame: Option<u64>,
 }
@@ -31,13 +32,15 @@ impl Ui<'_> {
   /// periods that ended since it last told, each told to one pass only, so a view that runs
   /// again adds nothing; a frame follows at the end of the next. Kept per `id` (`id.key("name")`
   /// for several on one element). A frame that doesn't ask for it stops it: it draws no frames,
-  /// and asked again it starts over from then, the time it was stopped not counted.
+  /// and asked again it starts over from then, the time it was stopped not counted; another
+  /// `period` starts it over too.
   pub fn timer(&mut self, id: Id, period: Duration) -> u32 {
     let (now, frame) = (self.now(), self.st.stats.count);
     let t = self.state::<Ticks>(id);
-    // Asked in the frame before this one, or in this one's passes: running; else it starts.
-    if t.frame.is_none_or(|f| frame > f + 1) {
-      *t = Ticks { start: now, ..Ticks::default() };
+    // Asked in the frame before this one, or in this one's passes, at the same period: running;
+    // else it starts.
+    if t.frame.is_none_or(|f| frame > f + 1) || t.period != period {
+      *t = Ticks { start: now, period, ..Ticks::default() };
     }
 
     t.frame = Some(frame);
@@ -60,11 +63,13 @@ mod tests {
 
   const TICK: Duration = Duration::from_millis(100);
 
-  /// Ticks counted while `on`, and the passes that counted some; the timer kept by the button's
-  /// id, whose state outlives a frame that doesn't ask for it.
+  /// Ticks counted while `on`, every `slow` period if set, else every [TICK], and the passes that
+  /// counted some; the timer kept by the button's id, whose state outlives a frame that doesn't
+  /// ask for it.
   #[derive(Default)]
   struct Counter {
     on: bool,
+    slow: Option<Duration>,
     ticks: u32,
     passes: u32,
   }
@@ -72,7 +77,7 @@ mod tests {
   impl App for Counter {
     fn view(&mut self, ui: &mut Ui) {
       if self.on {
-        let n = ui.timer(Id::of("button"), TICK);
+        let n = ui.timer(Id::of("button"), self.slow.unwrap_or(TICK));
         self.ticks += n;
         self.passes += (n > 0) as u32;
       }
@@ -113,5 +118,21 @@ mod tests {
     assert_eq!(h.app().ticks, 6, "the time stopped not counted");
     h.wait(Duration::from_millis(150));
     assert_eq!(h.app().ticks, 7);
+  }
+
+  /// A longer period, asked while it runs, starts it over: nothing counted from the shorter
+  /// one's periods, then one tick a longer period.
+  #[test]
+  fn another_period_starts_it_over() {
+    let mut h =
+      Harness::new(Counter { on: true, ..Counter::default() }, Size::new(200.0, 100.0), 1.0);
+    h.wait(Duration::from_millis(550));
+    assert_eq!(h.app().ticks, 5);
+
+    h.app_mut().slow = Some(Duration::from_secs(1));
+    h.frame();
+    assert_eq!(h.app().ticks, 5);
+    h.wait(Duration::from_millis(1050));
+    assert_eq!(h.app().ticks, 6);
   }
 }
