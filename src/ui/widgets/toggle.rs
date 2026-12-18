@@ -50,10 +50,10 @@ impl ToggleStyle for SwitchToggleStyle {
     let row = ui.dim_style(row.radius(h / 2.0), !c.is_enabled());
 
     ui.row(row, |ui| {
-      let track = Style::new().w(px(w)).h(px(h)).pad(inset).radius(h / 2.0);
+      let track = Style::new().size(px(w), px(h)).pad(inset).radius(h / 2.0);
       ui.row(track.bg(mix(rest, mix(t.accent, t.accent_hover(), hot), k)), |ui| {
         ui.el(Style::new().w(px((w - 2.0 * inset - kw) * k)));
-        let knob = Style::new().w(px(kw)).h(px(kh)).radius(kh / 2.0).bg(t.knob);
+        let knob = Style::new().size(px(kw), px(kh)).radius(kh / 2.0).bg(t.knob);
         let (ring, drop) = ([0.0, 0.0, 0.0, 0.04], [0.0, 0.0, 0.0, 0.14]);
         ui.el(knob.border(0.5, ring).shadow(Shadow::new(0.5, 2.5, drop)));
       });
@@ -163,7 +163,7 @@ mod tests {
   impl App for Picked {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().w(grow()).h(grow()).bg(ui.theme().bg);
+      let ground = Style::new().size(grow(), grow()).bg(ui.theme().bg);
       ui.toggle_style(&ButtonToggleStyle).row(ground, |ui| {
         ui.id("on").toggle(&mut true, "On");
         ui.id("off").toggle(&mut false, "Off");
@@ -216,7 +216,7 @@ mod tests {
   impl App for Icons {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().w(grow()).h(grow()).gap(20.0).bg(ui.theme().bg);
+      let ground = Style::new().size(grow(), grow()).gap(20.0).bg(ui.theme().bg);
       ui.disabled(self.0).col(ground, |ui| {
         ui.id("s").toggle(&mut true, Icon::GEAR);
         ui.toggle_style(&CheckboxToggleStyle).id("c").toggle(&mut true, Icon::GEAR);

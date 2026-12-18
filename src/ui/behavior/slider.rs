@@ -11,7 +11,7 @@
 //! impl SliderStyle for Meter {
 //!   fn make_body(&self, ui: &mut Ui, c: SliderConfiguration) {
 //!     let k = c.fraction();
-//!     c.root(ui).canvas(Style::new().w(grow()).h(px(6.0)), move |f, r| {
+//!     c.root(ui).canvas(Style::new().size(grow(), px(6.0)), move |f, r| {
 //!       f.rect(r, TRACK, 3.0);
 //!       f.rect(Rect::new(r.x, r.y, r.w * k, r.h), FILL, 3.0);
 //!     });
@@ -317,7 +317,7 @@ mod tests {
   impl SliderStyle for Bar {
     fn make_body(&self, ui: &mut Ui<'_>, c: SliderConfiguration<'_>) {
       let (k, on) = (c.fraction(), c.is_enabled());
-      let s = Style::new().w(px(120.0)).h(px(20.0)).pad_xy(10.0, 0.0);
+      let s = Style::new().size(px(120.0), px(20.0)).pad_xy(10.0, 0.0);
       c.root(ui).canvas(s, move |f, r| {
         let x = r.x + 10.0 + 100.0 * k;
         let (l, rt) = if on { (LEFT, RIGHT) } else { ([1.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0]) };
@@ -434,7 +434,7 @@ mod tests {
       ui.slider_style(&Inner).slider(&mut 0.5, 0.0..=1.0);
       let id = ui.take_id();
       ui.with_id(id)
-        .col(Style::new(), |ui| _ = c.root(ui).el(Style::new().w(px(100.0)).h(px(10.0))));
+        .col(Style::new(), |ui| _ = c.root(ui).el(Style::new().size(px(100.0), px(10.0))));
     }
   }
 
@@ -443,7 +443,7 @@ mod tests {
 
   impl SliderStyle for Inner {
     fn make_body(&self, ui: &mut Ui<'_>, c: SliderConfiguration<'_>) {
-      ui.col(Style::new(), |ui| _ = c.root(ui).el(Style::new().w(px(100.0)).h(px(10.0))));
+      ui.col(Style::new(), |ui| _ = c.root(ui).el(Style::new().size(px(100.0), px(10.0))));
     }
   }
 
@@ -453,7 +453,7 @@ mod tests {
   impl SliderStyle for Labeled {
     fn make_body(&self, ui: &mut Ui<'_>, c: SliderConfiguration<'_>) {
       ui.text("Level", TextStyle::new(Font::ui(13.0), [0.0; 4]));
-      c.root(ui).el(Style::new().w(px(100.0)).h(px(10.0)));
+      c.root(ui).el(Style::new().size(px(100.0), px(10.0)));
       ui.id("reset").button("Reset");
     }
   }

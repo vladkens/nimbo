@@ -87,14 +87,14 @@ mod tests {
 
   impl App for Tiles {
     fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
-      let tile = Style::new().w(px(60.0)).h(px(40.0));
+      let tile = Style::new().size(px(60.0), px(40.0));
       let file = ui.draggable(Path::new("/tmp/a.png")).with_id(Id::of("file"));
       if file.el(tile.bg([1.0, 0.0, 0.0, 1.0])).clicked {
         self.clicks += 1;
       }
 
       ui.draggable("Hi").col(tile.pad(10.0), |ui| {
-        if ui.with_id(Id::of("in")).el(Style::new().w(px(20.0)).h(px(20.0))).clicked {
+        if ui.with_id(Id::of("in")).el(Style::new().size(px(20.0), px(20.0))).clicked {
           self.button += 1;
         }
       });

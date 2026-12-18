@@ -144,7 +144,7 @@ mod tests {
     struct OnWhite;
     impl App for OnWhite {
       fn view(&mut self, ui: &mut Ui) {
-        let ground = Style::new().w(px(200.0)).h(px(100.0)).pad(10.0).bg([1.0; 4]);
+        let ground = Style::new().size(px(200.0), px(100.0)).pad(10.0).bg([1.0; 4]);
         ui.col(ground, |ui| _ = ui.id("s").slider(&mut 0.5, 0.0..=1.0));
       }
     }

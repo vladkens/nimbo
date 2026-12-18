@@ -51,7 +51,7 @@ impl ButtonStyle for Key {
     let t = ui.theme();
     let hot = ui.ctl_hot(c.id(), c.is_hovered());
     let bg = if c.is_pressed() { t.pressed() } else { mix(t.raised(), t.hover(), hot) };
-    let s = Style::new().w(rigid()).h(px(36.0)).min_w(64.0).pad_xy(12.0, 0.0).gap(5.0).center();
+    let s = Style::new().size(rigid(), px(36.0)).min_w(64.0).pad_xy(12.0, 0.0).gap(5.0).center();
     let s = s.radius(t.radius()).border(t.control_border().width(), t.line()).bg(bg);
     ui.row(s, |ui| c.label(ui, TextStyle::new(Font::ui(22.0), t.text()).line_limit(1)));
   }
@@ -68,7 +68,7 @@ impl App for Counter {
     // Digits of one width: the count keeps its width as it changes.
     let count = Font::ui(64.0).weight(Weight::Semibold).monospaced_digit();
     let count = TextStyle::new(count, t.text()).nowrap();
-    ui.col(Style::new().w(grow()).h(grow()).center().gap(16.0).bg(t.bg()), |ui| {
+    ui.col(Style::new().size(grow(), grow()).center().gap(16.0).bg(t.bg()), |ui| {
       ui.text("COUNTER", t.section());
       // Read as it changes: a reader says the new count at each click.
       let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);

@@ -46,7 +46,7 @@ impl Content<'_> {
       Content::Text(s) => ui.with_id(id).allows_hit_testing(false).text(s, style),
       Content::Icon(i) => {
         let (size, color) = (ui.line_height(style), style.color);
-        let s = Style::new().w(px(size)).h(px(size));
+        let s = Style::new().size(px(size), px(size));
         let i = i.default_stroke(1.6);
         ui.with_id(id).allows_hit_testing(false).canvas(s, move |f, r| i.draw(f, r, color));
       }

@@ -9,7 +9,7 @@
 //! [Ui::scroll_to] and [Ui::reveal_item] are those of the whole.
 //!
 //! ```ignore
-//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
+//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().size(grow(), grow()), |ui| {
 //!   let col = Style::new().w(grow()).gap(6.0);
 //!   ui.id("history").lazy_col(col, self.msgs.len(), |i| self.msgs[i].id, |ui, i| bubble(ui, i));
 //! });
@@ -450,7 +450,7 @@ mod tests {
       }
 
       let (wide, order) = (self.wide, &self.order);
-      let area = Style::new().w(grow()).h(px(300.0));
+      let area = Style::new().size(grow(), px(300.0));
       let ui = if self.bottom { ui.default_scroll_anchor(UnitPoint::BOTTOM) } else { ui };
       let built = &mut self.built;
       ui.id("area").scroll_area(area, |ui| {
@@ -616,7 +616,7 @@ mod tests {
           ui.reveal_item(Id::of("col"), i, None);
         }
 
-        ui.id("area").scroll_area(Style::new().w(grow()).h(px(300.0)), |ui| {
+        ui.id("area").scroll_area(Style::new().size(grow(), px(300.0)), |ui| {
           let (col, item) =
             (Style::new().w(grow()), |ui: &mut Ui, _| _ = ui.el(Style::new().h(px(400.0))));
           ui.id("col").lazy_col(col, 50, |i| i, item);
@@ -763,9 +763,9 @@ mod tests {
       let (tall, high) = (self.tall, self.high);
       let col = Style::new().w(grow()).gap(self.gap).align(self.align, Align::Start);
       let ui = if self.bottom { ui.default_scroll_anchor(UnitPoint::BOTTOM) } else { ui };
-      ui.id("area").scroll_area(Style::new().w(grow()).h(px(300.0)), |ui| {
+      ui.id("area").scroll_area(Style::new().size(grow(), px(300.0)), |ui| {
         let item = |ui: &mut Ui, i| {
-          let cell = Style::new().w(px(20.0)).h(px(high[usize::from(i >= tall)]));
+          let cell = Style::new().size(px(20.0), px(high[usize::from(i >= tall)]));
           _ = ui.id(("cell", i)).el(cell);
         };
         ui.id("col").lazy_col(col, self.n, |i| i, item);

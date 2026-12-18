@@ -78,7 +78,7 @@ mod tests {
 
   /// `icon` `size` points square in black, as Lucide draws it.
   fn black(ui: &mut Ui, icon: Icon, size: f32) {
-    let s = Style::new().w(px(size)).h(px(size));
+    let s = Style::new().size(px(size), px(size));
     ui.canvas(s, move |f, r| icon.draw(f, r, [0.0, 0.0, 0.0, 1.0]));
   }
 
@@ -99,7 +99,7 @@ mod tests {
 
   impl App for Icons {
     fn view(&mut self, ui: &mut Ui) {
-      let row = Style::new().w(grow()).h(grow()).bg([1.0; 4]);
+      let row = Style::new().size(grow(), grow()).bg([1.0; 4]);
       ui.row(row, |ui| {
         black(ui, Icon::PLAY, 48.0);
         black(ui, Icon::new(Icon::PLAY.d), 48.0);
@@ -126,7 +126,7 @@ mod tests {
 
   impl App for Nested {
     fn view(&mut self, ui: &mut Ui) {
-      let row = Style::new().w(grow()).h(grow()).bg([1.0; 4]);
+      let row = Style::new().size(grow(), grow()).bg([1.0; 4]);
       let icon = Icon::filled("M2 2H22V22H2ZM6.3 6.3H17.7V17.7H6.3Z");
       let touching = Icon::filled("M2 2H8.25V22H2ZM8.25 2H22V22H8.25Z");
       ui.row(row, |ui| {

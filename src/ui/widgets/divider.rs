@@ -10,8 +10,8 @@ impl Ui<'_> {
   pub fn divider(&mut self) -> Response {
     let t = self.theme();
     let line = match self.parent_axis() {
-      Some(Axis::Horizontal) => Style::new().w(px(1.0)).h(grow()),
-      Some(Axis::Vertical) | None => Style::new().w(grow()).h(px(1.0)),
+      Some(Axis::Horizontal) => Style::new().size(px(1.0), grow()),
+      Some(Axis::Vertical) | None => Style::new().size(grow(), px(1.0)),
     };
 
     self.el(line.bg(t.line))

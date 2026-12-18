@@ -109,7 +109,7 @@ impl Ui<'_> {
     };
 
     let pads = [(2.0 * mid - h).max(0.0), TRAIL, (h - 2.0 * mid).max(0.0), lead];
-    let band = Style::new().w(grow()).h(px(h)).pads(pads).align(Align::Start, Align::Center);
+    let band = Style::new().size(grow(), px(h)).pads(pads).align(Align::Start, Align::Center);
     let group = Style::new().gap(GAP).align(Align::Start, Align::Center);
     // Only a band beside the window's buttons moves the window and takes the pointer: under the
     // OS's title bar or in full screen it lets the content have it.
@@ -163,7 +163,7 @@ impl Ui<'_> {
     // Laid out elsewhere (the window resized), the view runs again on where it is now.
     self.settle(slot);
     self.settle(slot.key(0));
-    let room = Style::new().w(grow()).h(grow()).min_w(0.0).clip().pads([0.0, 0.0, 0.0, off]);
+    let room = Style::new().size(grow(), grow()).min_w(0.0).clip().pads([0.0, 0.0, 0.0, off]);
     self.with_id(slot).allows_hit_testing(false).row(
       room.align(Align::Start, Align::Center),
       |ui| {
@@ -322,16 +322,16 @@ mod tests {
 
   impl Columns {
     fn content(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(grow()).h(grow()), |ui| {
+      ui.col(Style::new().size(grow(), grow()), |ui| {
         ui.row(Style::new().h(px(52.0)).pad(12.0).gap(8.0), |ui| {
-          ui.id("capsule").el(Style::new().w(px(120.0)).h(px(28.0)).radius(14.0).bg([0.9; 4]));
+          ui.id("capsule").el(Style::new().size(px(120.0), px(28.0)).radius(14.0).bg([0.9; 4]));
           if ui.id("info").button("Info").clicked {
             self.pressed += 1;
           }
         });
 
         let across = Float::parent().offset(300.0, 40.0);
-        _ = ui.id("across").float(across).el(Style::new().w(px(60.0)).h(px(24.0)).hit());
+        _ = ui.id("across").float(across).el(Style::new().size(px(60.0), px(24.0)).hit());
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
             if ui.id("title").button("Title").clicked {
@@ -363,7 +363,7 @@ mod tests {
           return self.content(ui);
         }
 
-        ui.col(Style::new().w(grow()).h(grow()).bg([0.5, 0.5, 0.5, 1.0]), |ui| {
+        ui.col(Style::new().size(grow(), grow()).bg([0.5, 0.5, 0.5, 1.0]), |ui| {
           ui.toolbar(|ui| {
             ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
               if ui.id("toggle").icon_button(Icon::SIDEBAR).clicked {
@@ -373,7 +373,7 @@ mod tests {
           });
           ui.el(Style::new().h(px(52.0)));
           List::new(200, 24.0)
-            .style(Style::new().w(grow()).h(grow()))
+            .style(Style::new().size(grow(), grow()))
             .show(ui.id("list"), |ui, row| {
               ui.text(format_args!("Row {}", row.index), ui.theme().label())
             });
@@ -413,7 +413,7 @@ mod tests {
 
   impl App for Padded {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(grow()).h(grow()).pads([0.0, 40.0, 0.0, 0.0]), |ui| {
+      ui.col(Style::new().size(grow(), grow()).pads([0.0, 40.0, 0.0, 0.0]), |ui| {
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
             _ = ui.id("back").icon_button(Icon::RESET)
@@ -435,7 +435,7 @@ mod tests {
 
   impl App for Strip {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(grow()).h(px(52.0)).bg([0.9; 4]), |ui| {
+      ui.col(Style::new().size(grow(), px(52.0)).bg([0.9; 4]), |ui| {
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
             _ = ui.id("back").icon_button(Icon::RESET)
@@ -578,13 +578,13 @@ mod tests {
         // Its rows scrolled under the bar.
         ui.scroll_to(Id::of("list"), Point::new(0.0, 100.0));
         let list =
-          List::new(100, 24.0).style(Style::new().w(grow()).h(grow()).pads([52.0, 0.0, 0.0, 0.0]));
+          List::new(100, 24.0).style(Style::new().size(grow(), grow()).pads([52.0, 0.0, 0.0, 0.0]));
         list.show(ui.id("list"), |ui, row| {
           ui.text(format_args!("Row {}", row.index), ui.theme().label())
         });
       } else {
-        ui.col(Style::new().w(grow()).h(grow()), |ui| {
-          ui.el(Style::new().w(grow()).h(px(52.0)).bg([0.9; 4]))
+        ui.col(Style::new().size(grow(), grow()), |ui| {
+          ui.el(Style::new().size(grow(), px(52.0)).bg([0.9; 4]))
         });
       }
 
@@ -623,7 +623,7 @@ mod tests {
   impl App for Wheel {
     fn view(&mut self, ui: &mut Ui) {
       let list =
-        List::new(100, 24.0).style(Style::new().w(grow()).h(grow()).pads([52.0, 0.0, 0.0, 0.0]));
+        List::new(100, 24.0).style(Style::new().size(grow(), grow()).pads([52.0, 0.0, 0.0, 0.0]));
       list.show(ui.id("list"), |ui, row| {
         ui.text(format_args!("Row {}", row.index), ui.theme().label())
       });
@@ -657,7 +657,7 @@ mod tests {
       self.0 += 1;
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
-          _ = ui.id("title").el(Style::new().w(px(47.77)).h(px(29.0)))
+          _ = ui.id("title").el(Style::new().size(px(47.77), px(29.0)))
         });
       });
     }
@@ -691,8 +691,8 @@ mod tests {
 
   impl App for Lower {
     fn view(&mut self, ui: &mut Ui) {
-      ui.el(Style::new().w(grow()).h(px(100.0)));
-      ui.col(Style::new().w(grow()).h(grow()), |ui| {
+      ui.el(Style::new().size(grow(), px(100.0)));
+      ui.col(Style::new().size(grow(), grow()), |ui| {
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
             _ = ui.id("back").icon_button(Icon::RESET)
@@ -730,7 +730,7 @@ mod tests {
 
         Split::new(Axis::Vertical).show(ui, |ui, pane| {
           if pane == 0 {
-            ui.col(Style::new().w(grow()).h(grow()), |ui| {
+            ui.col(Style::new().size(grow(), grow()), |ui| {
               ui.toolbar(|ui| {
                 ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
                   _ = ui.id("back").icon_button(Icon::RESET)

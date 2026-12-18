@@ -370,13 +370,13 @@ impl Crud {
     let w = column(ui, &["Name", "Surname"]);
     let list_w = 250.0;
     // A text field's box: its ground, edge and corners; the rows a little in from its ends.
-    let boxed = Style::new().w(grow()).h(grow()).pad_xy(0.0, 5.0).radius(t.radius());
+    let boxed = Style::new().size(grow(), grow()).pad_xy(0.0, 5.0).radius(t.radius());
     let boxed = boxed.bg(t.field_fill()).border(1.0, t.field_line());
-    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
+    ui.col(Style::new().size(grow(), grow()).gap(10.0), |ui| {
       let filter = ui.frame(px(list_w), None).a11y_label("Filter").id("filter");
       filter.search_field(&mut self.filter, "Filter by name");
 
-      ui.row(Style::new().w(grow()).h(grow()).gap(20.0), |ui| {
+      ui.row(Style::new().size(grow(), grow()).gap(20.0), |ui| {
         let people = &self.people;
         let r = List::new(shown.len(), 24.0)
           .key(&|i| people[shown[i]].id)
@@ -558,7 +558,7 @@ impl Circles {
       ui.focus(Some(Id::of("d")));
     }
 
-    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
+    ui.col(Style::new().size(grow(), grow()).gap(10.0), |ui| {
       ui.row(line(8.0), |ui| {
         if ui.disabled(self.done.is_empty()).id("undo").button("Undo").clicked {
           self.step(true);
@@ -580,7 +580,7 @@ impl Circles {
 
         f.pop_clip();
       };
-      let area = Style::new().w(grow()).h(grow()).radius(6.0).bg(t.bg()).border(1.0, t.line());
+      let area = Style::new().size(grow(), grow()).radius(6.0).bg(t.bg()).border(1.0, t.line());
       ui.with_id(canvas).canvas(area, paint);
     });
 
@@ -649,9 +649,9 @@ impl App for Seven {
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     ui.follow_system();
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
+    ui.col(Style::new().size(grow(), grow()).bg(fs.bg()), |ui| {
       ui.id(TABS).toolbar_tabs(&fs, &mut self.task, &TASKS);
-      let page = Style::new().w(grow()).h(grow()).pad(20.0).gap(12.0);
+      let page = Style::new().size(grow(), grow()).pad(20.0).gap(12.0);
       ui.key(self.task as u8).col(page, |ui| match self.task {
         Task::Temperature => self.temperature.view(ui),
         Task::Flight => self.flight.view(ui),
@@ -799,7 +799,7 @@ struct CellField;
 impl TextFieldStyle for CellField {
   fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) {
     let t = ui.theme();
-    let frame = Style::new().w(grow()).h(grow()).pad_xy(3.0, 0.0).focusable_quiet();
+    let frame = Style::new().size(grow(), grow()).pad_xy(3.0, 0.0).focusable_quiet();
     let frame = frame.align(Align::Start, Align::Center).scroll(Axes::HORIZONTAL);
     ui.row(frame, |ui| c.text(ui, &t.field()));
   }
@@ -1013,7 +1013,7 @@ impl Cells {
       self.keys(ui);
     }
 
-    let end = ui.col(Style::new().w(grow()).h(grow()).gap(8.0), |ui| {
+    let end = ui.col(Style::new().size(grow(), grow()).gap(8.0), |ui| {
       let mut end = self.bar(ui);
       let click = self.sheet(ui, &mut end);
 
@@ -1043,7 +1043,7 @@ impl Cells {
     let t = ui.theme();
     let keys = Id::of(BAR).key("keys");
     let r = ui.row(line(8.0).w(grow()), |ui| {
-      let name = Style::new().w(px(52.0)).h(px(t.sizes().control_h())).center();
+      let name = Style::new().size(px(52.0), px(t.sizes().control_h())).center();
       let name = name.radius(t.radius()).border(1.0, t.line());
       ui.row(name, |ui| ui.id("name").text(cell_name(self.sel), t.muted()));
 
@@ -1073,7 +1073,7 @@ impl Cells {
     let t = ui.theme();
     let sheet = Id::of(SHEET);
     let off = ui.scroll(sheet).map_or(Point::new(0.0, 0.0), |s| s.offset);
-    let area = Style::new().w(grow()).h(grow()).scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
+    let area = Style::new().size(grow(), grow()).scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
     let mut click = None;
 
     // The cells and the scrollers clear of the headers.
@@ -1103,7 +1103,7 @@ impl Cells {
   /// on it, by its count.
   fn cell(&mut self, ui: &mut Ui, at: (usize, usize), end: &mut Option<End>) -> Option<u32> {
     let t = ui.theme();
-    let style = Style::new().w(px(CELL_W)).h(px(CELL_H)).border(0.5, t.line()).clip();
+    let style = Style::new().size(px(CELL_W), px(CELL_H)).border(0.5, t.line()).clip();
     let selected = at == self.sel;
     let style = if selected { style.border(2.0, t.accent()) } else { style };
     let id = Id::of(("cell", at.0, at.1));
@@ -1130,7 +1130,7 @@ impl Cells {
     let over = Style::new().min_w(CELL_W).max_w(CELL_W * 4.0).h(px(CELL_H)).pad(1.0);
     let over = over.bg(t.bg()).border(2.0, t.accent());
     let text = self.editing.as_mut()?;
-    let r = ui.with_id(id).row(Style::new().w(px(CELL_W)).h(px(CELL_H)), |ui| {
+    let r = ui.with_id(id).row(Style::new().size(px(CELL_W), px(CELL_H)), |ui| {
       let ui = ui.float(Float::parent().clip()).keymap(EDIT_KEYS).with_id(keys);
       ui.row(over, |ui| {
         ui.text_field_style(&CellField).a11y_label(&name).id(EDIT).text_field(text, "")

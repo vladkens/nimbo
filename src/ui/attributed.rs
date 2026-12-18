@@ -461,7 +461,7 @@ mod tests {
       let mut s = AttributedString::new();
       s.push("A", Attributes::new().background(RED)).push("\nB", Attributes::new());
       let style = TextStyle::new(Font::ui(13.0), [0.0, 0.0, 0.0, 1.0]).line_h(100.0);
-      ui.col(Style::new().w(px(100.0)).h(px(20.0)).clip().bg([1.0; 4]), |ui| {
+      ui.col(Style::new().size(px(100.0), px(20.0)).clip().bg([1.0; 4]), |ui| {
         ui.id("t").text(&s, style)
       });
     }

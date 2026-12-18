@@ -153,7 +153,7 @@ mod app {
       let r = List::new(ROWS, ROW_H)
         .multi()
         .selection(&mut self.sel)
-        .style(Style::new().w(grow()).h(grow()).pad_xy(0.0, 4.0))
+        .style(Style::new().size(grow(), grow()).pad_xy(0.0, 4.0))
         .show(ui.id(LIST), |ui, row| {
           ui.text(format_args!("Item {:06}", row.index + 1), name);
           ui.spacer();
@@ -179,7 +179,7 @@ mod app {
       let text = TextStyle::new(t.font(), t.text());
       // Each title over its value, the pairs further apart than a title from its value.
       let pair = Style::new().w(grow()).gap(6.0);
-      ui.col(Style::new().w(grow()).h(grow()).pad(16.0).gap(16.0), |ui| {
+      ui.col(Style::new().size(grow(), grow()).pad(16.0).gap(16.0), |ui| {
         ui.col(pair, |ui| {
           ui.text("SELECTION", t.section());
           match self.sel.cursor() {
@@ -208,7 +208,7 @@ mod app {
     fn notes(&self, ui: &mut Ui) {
       let t = ui.theme();
       let text = TextStyle::new(t.font(), t.text()).line_h(19.0);
-      let area = Style::new().w(grow()).h(grow()).pad(16.0).gap(12.0);
+      let area = Style::new().size(grow(), grow()).pad(16.0).gap(12.0);
       ui.id(NOTES).fade_edges(t.bg(), 28.0).scroll_area(area, |ui| {
         for (i, p) in NOTE.iter().cycle().take(12).enumerate() {
           ui.text(format_args!("{}. {p}", i + 1), text);
@@ -228,7 +228,7 @@ mod app {
   impl App for Lists {
     fn view(&mut self, ui: &mut Ui) {
       let t = ui.theme();
-      ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
+      ui.col(Style::new().size(grow(), grow()).bg(t.bg()), |ui| {
         self.toolbar(ui);
 
         // The split and the tabs edit copies: their panes borrow the app.

@@ -116,7 +116,7 @@ pub(crate) fn look(
 
   // Its label's width, as AppKit's push buttons keep theirs: text beside it wraps instead.
   let pad = t.button_padding(size);
-  let frame = Style::new().w(Dim::Rigid).h(px(h)).min_w(h).pad_xy(pad, 0.0).gap(5.0).center();
+  let frame = Style::new().size(Dim::Rigid, px(h)).min_w(h).pad_xy(pad, 0.0).gap(5.0).center();
   let frame = frame.radius(if h < z.control_h { t.radius - 1.0 } else { t.radius });
   let text = TextStyle::new(font, t.text).line_limit(1);
   let destructive = matches!(role, Some(ButtonRole::Destructive));
@@ -257,7 +257,7 @@ impl Ui<'_> {
     let size = (t.font.size + 3.0).round();
     let k = if b.pressed { 1.0 } else { 0.5 * hot };
     let color = self.dim(mix(ink[0], ink[1], k), off);
-    let s = Style::new().w(px(size)).h(px(size)).radius(size / 2.0);
+    let s = Style::new().size(px(size), px(size)).radius(size / 2.0);
     let paint = move |f: &mut Frame, r: Rect| icon.default_stroke(1.5).draw(f, r, color);
     let Some(&mut MarkShift(dy)) = self.slot::<MarkShift>() else {
       let mut r = self.control(&b).canvas(s, paint);
@@ -269,7 +269,7 @@ impl Ui<'_> {
     // box comes first, keyed apart from the mark, which has the id.
     let help = self.take_help();
     let boxed = self.with_id(id.key("box")).allows_hit_testing(false);
-    let mut r = boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
+    let mut r = boxed.row(Style::new().size(px(size), px(size)), |ui| {
       if let Some(tip) = &help {
         ui.help(tip);
       }
@@ -290,7 +290,7 @@ impl Ui<'_> {
     let hot = self.ctl_hot(id, b.hovered);
     let d = t.sizes.control_h;
     let bg = if b.pressed { t.pressed } else { mix(t.raised, t.hover, hot) };
-    let s = Style::new().w(px(d)).h(px(d)).center().radius(d / 2.0).bg(bg);
+    let s = Style::new().size(px(d), px(d)).center().radius(d / 2.0).bg(bg);
     let s = self.dim_style(s, b.disabled);
     let text = TextStyle::new(t.bold, t.text).nowrap();
     let mut r = self.control(&b).row(s, |ui| ui.text("?", text)).response;
@@ -490,7 +490,7 @@ mod tests {
   impl App for Strokes {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().size(grow(), grow()).bg(ui.theme().bg), |ui| {
         ui.id("own").icon_button(Icon::GEAR);
         ui.id("app").icon_button(Icon::GEAR.stroke(3.0));
       });
@@ -516,7 +516,7 @@ mod tests {
   impl App for Reset {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().size(grow(), grow()).bg(ui.theme().bg), |ui| {
         ui.disabled(self.0).id("r").icon_button(Icon::RESET);
       });
     }

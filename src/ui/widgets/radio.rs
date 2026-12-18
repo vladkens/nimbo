@@ -67,7 +67,7 @@ fn button(ui: &mut Ui, t: &Theme, b: &Behavior, c: &PickerConfiguration, i: usiz
   let dot = on.then(|| if off { ui.dim(t.text, true) } else { t.on_accent });
   let ring = ring.then_some(t.focus);
 
-  let circle = Style::new().w(px(d)).h(px(d)).radius(d / 2.0).bg(fill).border(edge.0, edge.1);
+  let circle = Style::new().size(px(d), px(d)).radius(d / 2.0).bg(fill).border(edge.0, edge.1);
   let s = b.pointer(Style::new().gap((d * 0.4).round()).align(Align::Start, Align::Center));
   ui.with_id(item).row(s, |ui| {
     ui.canvas(circle, move |f, r| radio(f, r, dot, ring));

@@ -22,7 +22,7 @@
 //! let fs = FormStyle::plates(&ui.theme());
 //! ui.set_window_size(680.0, self.page.height());
 //! ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &[Tag::new(Page::General, "General").icon(Icon::GEAR), ..]);
-//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| ui.col(fs.page(), |ui| {
+//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().size(grow(), grow()), |ui| ui.col(fs.page(), |ui| {
 //!   ui.form_section(&fs, "Startup", |ui| {
 //!     let label = |ui: &mut Ui, s: TextStyle| {
 //!       ui.text("On launch", s);
@@ -557,7 +557,7 @@ impl FormStyle {
       inset: [10.0, 10.0],
       label: TextStyle::new(t.font, t.text).line_h(16.0),
       caption: TextStyle::new(small, t.secondary).line_h(14.0),
-      tile: Style::new().w(px(h)).h(px(h)).center().radius(6.0).bg(t.raised),
+      tile: Style::new().size(px(h), px(h)).center().radius(6.0).bg(t.raised),
       tile_x: 12.0,
       tile_text: TextStyle::new(
         Font { size: 11.0, ..t.font }.weight(Weight::Semibold),
@@ -781,7 +781,7 @@ impl Ui<'_> {
     // In the text's colour, dimmed with it, not again as a disabled image.
     let paint = move |f: &mut Frame, r: Rect| Icon::WARNING.default_stroke(2.0).draw(f, r, ink);
     self.row(row.gap(4.0).align(Align::Start, Align::Start), |ui| {
-      ui.row(mark, |ui| ui.canvas(Style::new().w(px(size)).h(px(size)), paint));
+      ui.row(mark, |ui| ui.canvas(Style::new().size(px(size), px(size)), paint));
       ui.a11y_labeled_pair(LabeledPairRole::Error, pair, |ui| {
         ui.with_id(pair.key("error")).text(error, style)
       });
@@ -910,8 +910,7 @@ impl Ui<'_> {
         // A slot as high as the row, at least the label's first line and the padding around
         // it, holding the controls centred: on the label and its description, as the tile.
         let slot = Style::new()
-          .w(rigid())
-          .h(grow())
+          .size(rigid(), grow())
           .min_h(top + fs.pad_y + below + line_h)
           .pads([over, 0.0, 0.0, 0.0])
           .align(Align::End, Align::Center);
@@ -995,7 +994,7 @@ impl Ui<'_> {
       // Unnamed, a click on it is the row's.
       ui.with_id(id.key("chevron"))
         .allows_hit_testing(false)
-        .canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| chevron(f, r, turn, ink))
+        .canvas(Style::new().size(px(14.0), px(14.0)), move |f, r| chevron(f, r, turn, ink))
     });
     // The row records itself by the same id: the behaviour's role again.
     self.a11y(id, Role::DisclosureTriangle);
@@ -1078,7 +1077,7 @@ impl Ui<'_> {
     let ring = b.focused.then_some((t.focus_ring().color, t.focus_ring().width));
     let r = self.with_id(id.key("head")).allows_hit_testing(head.hit).col(head, |ui| {
       if let Some(bar) = titlebar {
-        let line = Style::new().w(grow()).h(px(bar.height)).center().clip();
+        let line = Style::new().size(grow(), px(bar.height)).center().clip();
         ui.row(line, |ui| ui.text(bar.title, fs.title));
         // Beside the tabs the bar of them moves the window too.
         ui.drags_window();
@@ -1739,7 +1738,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let tabs = [Tag::new(0, "General").icon(Icon::GEAR), Tag::new(1, "About").icon(Icon::INFO)];
-      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg), |ui| {
+      ui.col(Style::new().size(grow(), grow()).bg(fs.bg), |ui| {
         ui.disabled(self.0).id("bar").toolbar_tabs(&fs, &mut 0, &tabs);
       });
     }
@@ -1814,8 +1813,8 @@ mod tests {
   impl App for Chevrons {
     fn view(&mut self, ui: &mut Ui) {
       const INK: Color = [0.0, 0.0, 0.0, 1.0];
-      let s = Style::new().w(px(14.0)).h(px(14.0));
-      ui.row(Style::new().w(grow()).h(grow()).bg(WHITE), |ui| {
+      let s = Style::new().size(px(14.0), px(14.0));
+      ui.row(Style::new().size(grow(), grow()).bg(WHITE), |ui| {
         ui.canvas(s, |f, r| chevron(f, r, 0.0, INK));
         for icon in [Icon::CHEVRON_RIGHT, Icon::CHEVRON_LEFT] {
           ui.canvas(s, move |f, r| icon.stroke(1.5 * 24.0 / 14.0).draw(f, r, INK));

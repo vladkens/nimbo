@@ -180,7 +180,7 @@ mod app {
     fn view(&mut self, ui: &mut Ui) {
       let sq = self.square();
       let cursor = if self.grab.is_some() { Cursor::Grabbing } else { Cursor::Grab };
-      let style = Style::new().w(px(sq.w)).h(px(sq.h)).cursor(cursor);
+      let style = Style::new().size(px(sq.w), px(sq.h)).cursor(cursor);
       ui.float(Float::window().offset(sq.x, sq.y)).el(style);
     }
 

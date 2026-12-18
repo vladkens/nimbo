@@ -9,7 +9,7 @@
 //! ```ignore
 //! let b = ui.button_behavior(Id::of("play"));
 //! let fill = if b.pressed { DOWN } else if b.hovered { OVER } else { REST };
-//! ui.control(&b).canvas(Style::new().w(px(32.0)).h(px(32.0)), move |f, r| {
+//! ui.control(&b).canvas(Style::new().size(px(32.0), px(32.0)), move |f, r| {
 //!   f.quad(Quad::new(r, fill).radius(16.0));
 //! });
 //! if b.clicked { self.play() }
@@ -341,7 +341,7 @@ mod tests {
         _ => REST,
       };
 
-      let s = Style::new().w(px(40.0)).h(px(40.0));
+      let s = Style::new().size(px(40.0), px(40.0));
       ui.control(&b).canvas(s, move |f, r| f.quad(Quad::new(r, fill).radius(20.0)));
       if b.clicked {
         self.plays += 1;
@@ -406,7 +406,7 @@ mod tests {
 
   impl App for PlayCheck {
     fn view(&mut self, ui: &mut Ui) {
-      let sq = Style::new().w(px(20.0)).h(px(20.0));
+      let sq = Style::new().size(px(20.0), px(20.0));
       let b = ui.button_behavior(Id::of("play"));
       let fill = if b.pressed { DOWN } else { REST };
       ui.control(&b).canvas(sq, move |f, r| f.quad(Quad::new(r, fill)));
@@ -459,7 +459,7 @@ mod tests {
 
     fn view(&mut self, ui: &mut Ui) {
       let b = ui.button_behavior(Id::of("ok"));
-      ui.control(&b).el(Style::new().w(px(20.0)).h(px(20.0)));
+      ui.control(&b).el(Style::new().size(px(20.0), px(20.0)));
     }
   }
 
@@ -482,7 +482,7 @@ mod tests {
 
   impl App for Pair {
     fn view(&mut self, ui: &mut Ui) {
-      let sq = Style::new().w(px(20.0)).h(px(20.0));
+      let sq = Style::new().size(px(20.0), px(20.0));
       let a = ui.disabled(true).button_behavior(Id::of("a"));
       ui.control(&a).el(sq.tab_focusable().cursor(Cursor::Pointer));
       // Built under its id without [Ui::control]: disabled all the same.
@@ -499,7 +499,7 @@ mod tests {
 
   impl App for Ahead {
     fn view(&mut self, ui: &mut Ui) {
-      let sq = Style::new().w(px(20.0)).h(px(20.0));
+      let sq = Style::new().size(px(20.0), px(20.0));
       let a = ui.focusable(false).button_behavior(Id::of("a"));
       let b = ui.pointer_style(Cursor::Crosshair).button_behavior(Id::of("b"));
       ui.row(Style::new(), |ui| {

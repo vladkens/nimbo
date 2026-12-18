@@ -1213,7 +1213,7 @@ mod tests {
       let b = ui.text_field_behavior(Id::of("own"), &mut self.text, FieldKind::SingleLine);
       let style = Theme::PLATES_DARK.field();
       let frame =
-        b.style(Style::new().w(px(120.0)).h(px(24.0)).bg(if b.focused { OVER } else { REST }));
+        b.style(Style::new().size(px(120.0), px(24.0)).bg(if b.focused { OVER } else { REST }));
       ui.with_id(b.id).row(frame, |ui| ui.field_text(&b, "", &style, Style::new()));
       self.seen.push(b);
     }

@@ -13,7 +13,7 @@
 //! TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id("notes"));
 //! ui.id("about").selectable_text(ABOUT, t.body());
 //! // A press anywhere in the page, its padding too, selects from the nearest character.
-//! ui.selection_area(Style::new().w(grow()).h(grow()).pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
+//! ui.selection_area(Style::new().size(grow(), grow()).pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
 //! ```
 //!
 //! The app owns the text; the field writes edits back and reports them in its
@@ -185,7 +185,7 @@ mod tests {
 
   impl App for Page {
     fn view(&mut self, ui: &mut Ui) {
-      let page = Style::new().w(px(200.0)).h(px(40.0)).scroll(Axes::VERTICAL);
+      let page = Style::new().size(px(200.0), px(40.0)).scroll(Axes::VERTICAL);
       let body = ui.theme().body();
       ui.id("page").col(page, |ui| _ = ui.id("t").selectable_text(&"line\n".repeat(20), body));
     }
@@ -293,7 +293,7 @@ mod tests {
   impl App for Area {
     fn view(&mut self, ui: &mut Ui) {
       let body = ui.theme().body();
-      let area = Style::new().w(px(300.0)).h(px(200.0)).pad(20.0).gap(10.0);
+      let area = Style::new().size(px(300.0), px(200.0)).pad(20.0).gap(10.0);
       ui.id("area").selection_area(area, |ui| {
         ui.id("a").selectable_text("Hello world", body);
         ui.id("b").selectable_text("Other words", body);
@@ -402,7 +402,7 @@ mod tests {
   impl App for Texts {
     fn view(&mut self, ui: &mut Ui) {
       let body = ui.theme().body();
-      ui.col(Style::new().w(px(300.0)).h(px(200.0)).gap(10.0), |ui| {
+      ui.col(Style::new().size(px(300.0), px(200.0)).gap(10.0), |ui| {
         ui.id("a").selectable_text("Hello world", body);
         ui.id("b").selectable_text("Other words", body);
         ui.id("f").text_field(&mut self.text, "");
@@ -525,7 +525,7 @@ mod tests {
 
   impl App for Cuts {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(px(300.0)).h(px(200.0)).gap(10.0), |ui| {
+      ui.col(Style::new().size(px(300.0), px(200.0)).gap(10.0), |ui| {
         let [a, b] = &mut self.text;
         ui.id("f").text_field(a, "");
         ui.id("g").text_field(b, "");
@@ -625,7 +625,7 @@ mod tests {
 
   impl App for Leaves {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(px(300.0)).h(px(200.0)), |ui| {
+      ui.col(Style::new().size(px(300.0), px(200.0)), |ui| {
         if self.swapped {
           ui.id("f").label("Label");
           return;

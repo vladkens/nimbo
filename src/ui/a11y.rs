@@ -1305,7 +1305,7 @@ mod tests {
       ui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| {
         control(ui, "note", Role::StaticText, "New");
         ui.a11y(Id::of("level"), Role::Slider);
-        ui.id("level").el(Style::new().w(px(30.0)).h(px(16.0)));
+        ui.id("level").el(Style::new().size(px(30.0), px(16.0)));
       });
       ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.text("Volume", T));
     });
@@ -1326,7 +1326,7 @@ mod tests {
       ui.a11y_labeled_pair(LabeledPairRole::Content, a, |ui| {
         ui.a11y(level, Role::Slider);
         ui.a11y_of(level).unwrap().name("Explicit name").description("Explicit description");
-        ui.with_id(level).el(Style::new().w(px(30.0)).h(px(16.0)));
+        ui.with_id(level).el(Style::new().size(px(30.0), px(16.0)));
       });
       pair(ui, a, LabeledPairRole::Label, "Pair label");
       pair(ui, a, LabeledPairRole::Description, "Pair description");
@@ -1340,7 +1340,7 @@ mod tests {
 
         ui.a11y_labeled_pair(LabeledPairRole::Content, b, |ui| {
           ui.a11y_label("Explicit name").a11y(b, Role::Slider);
-          ui.with_id(b).el(Style::new().w(px(30.0)).h(px(16.0)));
+          ui.with_id(b).el(Style::new().size(px(30.0), px(16.0)));
         });
         if first {
           pair(ui, b, LabeledPairRole::Label, "Pair label");
@@ -1361,7 +1361,7 @@ mod tests {
     };
     let field = |ui: &mut Ui, id: Id| {
       ui.a11y(id, Role::TextField);
-      ui.with_id(id).el(Style::new().w(px(30.0)).h(px(16.0)));
+      ui.with_id(id).el(Style::new().size(px(30.0), px(16.0)));
     };
     let s = dump(|ui| {
       let (a, b, c, d) = (Id::of("a"), Id::of("b"), Id::of("c"), Id::of("d"));
@@ -1374,7 +1374,7 @@ mod tests {
 
       ui.a11y_labeled_pair(LabeledPairRole::Content, c, |ui| {
         ui.a11y(c, Role::TextField).invalid("Its own");
-        ui.with_id(c).el(Style::new().w(px(30.0)).h(px(16.0)));
+        ui.with_id(c).el(Style::new().size(px(30.0), px(16.0)));
       });
       error(ui, c, "The pair's");
 
@@ -1398,7 +1398,7 @@ mod tests {
         ui.a11y_label("Help");
         control(ui, "help", Role::Button, "?");
         ui.a11y(Id::of("login"), Role::Switch).value(Value::Off);
-        ui.id("login").el(Style::new().w(px(30.0)).h(px(16.0)));
+        ui.id("login").el(Style::new().size(px(30.0), px(16.0)));
         control(ui, "more", Role::Button, "More");
       });
       ui.form_row(&fs, FormRow::new("Plain"), |ui| ui.text("Note", T));
@@ -1484,10 +1484,10 @@ mod tests {
     let area = Id::of("area");
     let st = frame(UiState::default(), |ui| {
       ui.scroll_to(area, Point::new(0.0, 15.0));
-      ui.with_id(area).col(Style::new().w(px(100.0)).h(px(30.0)).scroll(Axes::VERTICAL), |ui| {
+      ui.with_id(area).col(Style::new().size(px(100.0), px(30.0)).scroll(Axes::VERTICAL), |ui| {
         for i in 0..5 {
           ui.a11y(area.key(i), Role::Row);
-          ui.with_id(area.key(i)).el(Style::new().w(px(100.0)).h(px(20.0)));
+          ui.with_id(area.key(i)).el(Style::new().size(px(100.0), px(20.0)));
         }
       });
     });
@@ -1553,7 +1553,7 @@ mod tests {
   /// the row it covers, so a hit there finds it.
   #[test]
   fn an_overlay_is_above_the_rows_it_covers() {
-    let row = Style::new().w(px(100.0)).h(px(20.0));
+    let row = Style::new().size(px(100.0), px(20.0));
     let st = frame(UiState::default(), |ui| {
       ui.a11y(Id::of("r0"), Role::Row);
       ui.id("r0").col(row, |ui| {
@@ -1576,7 +1576,7 @@ mod tests {
   /// node there.
   #[test]
   fn children_focus_and_hits_follow_the_tree() {
-    let row = Style::new().w(px(100.0)).h(px(20.0));
+    let row = Style::new().size(px(100.0), px(20.0));
     let mut st = UiState::default();
     st.set_focus(Some(Id::of("list")));
     let st = frame(st, |ui| {
@@ -1611,7 +1611,7 @@ mod tests {
       ui.id("rec").row(Style::new(), |ui| {
         ui.text("F5", T);
         ui.a11y(Id::of("clear"), Role::Button).name("Clear");
-        ui.id("clear").el(Style::new().w(px(10.0)).h(px(10.0)));
+        ui.id("clear").el(Style::new().size(px(10.0), px(10.0)));
       });
       ui.a11y(Id::of("list"), Role::List).state(State::Disabled, true);
       ui.id("list").col(Style::new(), |ui| control(ui, "row", Role::Row, "One"));

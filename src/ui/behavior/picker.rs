@@ -336,7 +336,7 @@ impl PickerStyle for InlinePickerStyle {
         });
 
         if c.divider_after(i) {
-          ui.el(Style::new().w(px(1.0)).h(px(h)).bg(line));
+          ui.el(Style::new().size(px(1.0), px(h)).bg(line));
         }
       }
     });
@@ -396,7 +396,7 @@ mod tests {
             _ => UP,
           };
 
-          let s = Style::new().w(px(20.0)).h(px(20.0));
+          let s = Style::new().size(px(20.0), px(20.0));
           ui.with_id(item).canvas(s, move |f, r| f.quad(Quad::new(r, fill)));
         }
       });

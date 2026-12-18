@@ -81,7 +81,7 @@ mod app {
       let mut sel = std::mem::take(&mut self.sel);
       let list = List::new(rows, ROW_H).key(&key).selection(&mut sel);
       let list = list.sections(starts, head_h, &head);
-      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
+      ui.col(Style::new().size(grow(), grow()).bg(fs.bg()), |ui| {
         list.show(ui.list_style(&InsetGroupedListStyle).id(LIST), |ui, row| {
           let i = row.index - starts[starts.partition_point(|&s| s <= row.index) - 1];
           let e = row.key;

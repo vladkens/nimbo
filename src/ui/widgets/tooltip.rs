@@ -44,7 +44,7 @@ mod tests {
       let t = ui.theme();
       ui.help("A box").id("box").row(Style::new().h(px(20.0)), |ui| ui.text("Inside", t.label()));
       let dot = |f: &mut Frame, r: Rect| f.rect(r, [0.0, 0.0, 0.0, 1.0], 2.0);
-      ui.help("A dot").id("dot").canvas(Style::new().w(px(8.0)).h(px(8.0)), dot);
+      ui.help("A dot").id("dot").canvas(Style::new().size(px(8.0), px(8.0)), dot);
     }
   }
 

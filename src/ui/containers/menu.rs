@@ -26,14 +26,14 @@ impl MenuStyle for DefaultMenuStyle {
     let t = ui.theme();
     let pads = if checks { [5.0, 11.0, 5.0, 25.0] } else { [5.0, 10.0, 5.0, 10.0] };
     ui.row(Style::new().w(grow()).pads(pads), |ui| {
-      ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line));
+      ui.el(Style::new().size(grow(), px(1.0)).bg(t.line));
     });
   }
 
   /// [crate::Theme::section]'s small semibold secondary text.
   fn make_header(&self, ui: &mut Ui<'_>, title: &str, checks: bool) {
     let t = ui.theme();
-    let s = Style::new().w(grow()).h(px(t.sizes.item_h));
+    let s = Style::new().size(grow(), px(t.sizes.item_h));
     let s = s.pads([0.0, 10.0, 0.0, if checks { 26.0 } else { 10.0 }]);
     ui.row(s.align(Align::Start, Align::Center), |ui| ui.text(title, t.section()));
   }
@@ -49,8 +49,7 @@ impl MenuStyle for DefaultMenuStyle {
     // The check column 6 in, as a pop-up button's menu; without one, the text 10 in.
     let pads = if c.has_check_column() { [0.0, 12.0, 0.0, 6.0] } else { [0.0, 10.0, 0.0, 10.0] };
     let s = Style::new()
-      .w(grow())
-      .h(px(t.sizes.item_h))
+      .size(grow(), px(t.sizes.item_h))
       .pads(pads)
       .gap(4.0)
       .align(Align::Start, Align::Center)
@@ -60,7 +59,7 @@ impl MenuStyle for DefaultMenuStyle {
     let (checked, key, icon) = (c.is_checked(), c.shortcut(), c.icon());
     ui.row(s, |ui| {
       if c.has_check_column() {
-        ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
+        ui.canvas(Style::new().size(px(16.0), px(16.0)), move |f, r| {
           if checked {
             check(f, r, 1.6, ink);
           }
@@ -68,7 +67,7 @@ impl MenuStyle for DefaultMenuStyle {
       }
 
       if c.has_icon_column() {
-        ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
+        ui.canvas(Style::new().size(px(16.0), px(16.0)), move |f, r| {
           if let Some(icon) = icon {
             icon.default_stroke(1.6).draw(f, r, ink);
           }

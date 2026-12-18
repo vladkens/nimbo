@@ -28,7 +28,7 @@ impl DisclosureGroupStyle for AutomaticDisclosureGroupStyle {
     let ink = ui.dim(if c.is_pressed() { t.text } else { t.secondary }, off);
     let head = Style::new().w(rigid()).min_h(t.sizes.control_h).gap(GAP);
     ui.row(head.align(Align::Start, Align::Center), |ui| {
-      let s = Style::new().w(px(CHEVRON)).h(px(CHEVRON));
+      let s = Style::new().size(px(CHEVRON), px(CHEVRON));
       ui.canvas(s, move |f, r| chevron(f, r, turn, ink));
       let label = t.label();
       c.label(ui, label.color(ui.dim(label.color, off)));

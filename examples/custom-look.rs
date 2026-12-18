@@ -194,8 +194,8 @@ fn hot(ui: &mut Ui, id: Id, on: bool) -> f32 {
 /// A hairline across its parent.
 fn rule(ui: &mut Ui, color: Color, axis: Axis) {
   let s = match axis {
-    Axis::Horizontal => Style::new().w(grow()).h(px(1.0)),
-    Axis::Vertical => Style::new().w(px(1.0)).h(grow()),
+    Axis::Horizontal => Style::new().size(grow(), px(1.0)),
+    Axis::Vertical => Style::new().size(px(1.0), grow()),
   };
 
   ui.el(s.bg(color));
@@ -225,7 +225,7 @@ impl ButtonStyle for SideRow {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered());
     let k = if c.is_pressed() { 0.12 } else { 0.06 * h };
-    let s = Style::new().w(grow()).h(px(ROW)).pads([0.0, 8.0, 0.0, 22.0]).gap(6.0);
+    let s = Style::new().size(grow(), px(ROW)).pads([0.0, 8.0, 0.0, 22.0]).gap(6.0);
     let s = s.align(Align::Start, Align::Center).radius(4.0).bg(alpha(p.ink, k));
     ui.row(s, |ui| c.label(ui, text(12.0, p.ink)));
   }
@@ -254,9 +254,9 @@ impl DisclosureGroupStyle for Disclosure {
     let h = hot(ui, c.id(), c.is_hovered());
     let k = ui.animate(c.id().key("open"), c.is_expanded() as u8 as f32, FADE);
     let ink = mix(p.muted, p.ink, h);
-    let s = Style::new().w(grow()).h(px(26.0)).pad_xy(8.0, 0.0).gap(6.0).radius(4.0);
+    let s = Style::new().size(grow(), px(26.0)).pad_xy(8.0, 0.0).gap(6.0).radius(4.0);
     ui.row(s.align(Align::Start, Align::Center).bg(alpha(p.ink, 0.04 * h)), |ui| {
-      ui.canvas(Style::new().w(px(9.0)).h(px(9.0)), move |f, r| chevron(f, r, k, ink));
+      ui.canvas(Style::new().size(px(9.0), px(9.0)), move |f, r| chevron(f, r, k, ink));
       c.label(ui, bold(10.5, ink));
     });
     c.content(ui);
@@ -306,7 +306,7 @@ impl TextFieldStyle for Find {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered());
     let edge = if c.is_focused() { p.accent } else { mix(p.edge, p.faint, 0.7 * h) };
-    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(8.0, 0.0).radius(4.0);
+    let s = Style::new().size(grow(), px(24.0)).pad_xy(8.0, 0.0).radius(4.0);
     let s = s.bg(p.raised).border(1.0, edge).align(Align::Start, Align::Center);
     let field = FieldStyle::new(text(12.0, p.ink)).placeholder(p.faint).caret(p.accent);
     let field = field.accessory(p.muted).selection(alpha(p.accent, 0.35));
@@ -367,7 +367,7 @@ impl MenuStyle for Pop {
   fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) {
     let p = ui.environment_value::<Palette>();
     let bg = if c.is_highlighted() { alpha(p.accent, 0.42) } else { [0.0; 4] };
-    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(10.0, 0.0).radius(3.0).bg(bg);
+    let s = Style::new().size(grow(), px(24.0)).pad_xy(10.0, 0.0).radius(3.0).bg(bg);
     let s = s.align(Align::Start, Align::Center).opacity(if c.is_enabled() { 1.0 } else { 0.4 });
     ui.row(s, |ui| ui.text(c.label(), text(12.0, p.ink)));
   }
@@ -381,9 +381,9 @@ impl SplitStyle for Hairline {
   fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered() || c.is_held());
-    ui.row(Style::new().w(grow()).h(grow()).bg(mix(p.edge, p.accent, h)), |ui| {
+    ui.row(Style::new().size(grow(), grow()).bg(mix(p.edge, p.accent, h)), |ui| {
       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
-      c.grip(ui).float(at).el(Style::new().w(px(7.0)).h(grow()));
+      c.grip(ui).float(at).el(Style::new().size(px(7.0), grow()));
     });
   }
 }
@@ -1438,7 +1438,7 @@ impl Rill {
       None => (30.0, 0.0),
     };
 
-    let s = Style::new().w(grow()).h(px(h)).pads([0.0, 0.0, 0.0, lead]).bg(p.chrome);
+    let s = Style::new().size(grow(), px(h)).pads([0.0, 0.0, 0.0, lead]).bg(p.chrome);
     ui.id(BAND).row(s, |ui| {
       let was = self.repo;
       ui.id(TABS).a11y_label("Repositories").picker(&mut self.repo, &REPOS);
@@ -1452,7 +1452,7 @@ impl Rill {
   }
 
   fn toolbar(&mut self, ui: &mut Ui, p: Palette) {
-    let s = Style::new().w(grow()).h(px(38.0)).pad_xy(10.0, 0.0).gap(4.0);
+    let s = Style::new().size(grow(), px(38.0)).pad_xy(10.0, 0.0).gap(4.0);
     ui.row(s.align(Align::Start, Align::Center).bg(p.bar), |ui| {
       let ahead = self.repo().ahead();
       let head = self.repo().refs[0][0].commit;
@@ -1516,7 +1516,7 @@ impl Rill {
     let mut go = None;
     let repo = &self.repos[self.repo];
     let open = &mut self.open;
-    let s = Style::new().w(grow()).h(grow()).bg(p.side).pad_xy(6.0, 6.0);
+    let s = Style::new().size(grow(), grow()).bg(p.side).pad_xy(6.0, 6.0);
 
     ui.button_style(&SideRow).id(SIDEBAR).scroll_area(s, |ui| {
       for (k, refs) in repo.refs.iter().enumerate() {
@@ -1568,15 +1568,15 @@ impl Rill {
 
     let key = |i: usize| shown[i];
     let list = List::new(shown.len(), ROW).key(&key).selection(sel);
-    let list = list.style(Style::new().w(grow()).h(grow()).bg(p.list));
-    ui.col(Style::new().w(grow()).h(grow()).bg(p.list), |ui| {
+    let list = list.style(Style::new().size(grow(), grow()).bg(p.list));
+    ui.col(Style::new().size(grow(), grow()).bg(p.list), |ui| {
       list.show(ui.autofocus().id(COMMITS).a11y_label("History"), |ui, r| {
         let c = shown[r.index];
         let commit = &repo.commits[c];
         let g = repo.graph[c].clone();
 
         let colors = p.lanes;
-        let s = Style::new().w(px(graph_w)).h(px(ROW));
+        let s = Style::new().size(px(graph_w), px(ROW));
         ui.canvas(s, move |f, rect| lanes(f, rect, &g, joined, colors));
         refs(ui, repo, c, p, r.selected);
 
@@ -1596,7 +1596,7 @@ impl Rill {
 
   fn detail(&mut self, ui: &mut Ui, p: Palette) {
     let Some(c) = self.selected() else {
-      ui.col(Style::new().w(grow()).h(grow()).center().bg(p.view), |ui| {
+      ui.col(Style::new().size(grow(), grow()).center().bg(p.view), |ui| {
         let none =
           if self.query.trim().is_empty() { "No commit selected" } else { "No commits match" };
         ui.text(none, text(13.0, p.faint))
@@ -1616,7 +1616,7 @@ impl Rill {
     let commit = &repo.commits[c];
     let diff = &diffs[commit.diff];
 
-    ui.col(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
+    ui.col(Style::new().size(grow(), grow()).bg(p.view), |ui| {
       ui.col(Style::new().w(grow()).pad_xy(14.0, 10.0).gap(5.0), |ui| {
         let s = TextStyle::new(Font::ui(14.0).weight(Weight::Semibold), p.ink);
         ui.id(SUBJECT).text(&commit.subject, s);
@@ -1644,7 +1644,7 @@ impl Rill {
       rule(ui, p.edge, Axis::Horizontal);
       let (added, removed) =
         diff.files.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
-      let s = Style::new().w(grow()).h(px(28.0)).pad_xy(14.0, 0.0).gap(8.0);
+      let s = Style::new().size(grow(), px(28.0)).pad_xy(14.0, 0.0).gap(8.0);
       ui.row(s.align(Align::Start, Align::Center), |ui| {
         let n = diff.files.len();
         ui.text(format_args!("{n} {}", if n == 1 { "file" } else { "files" }), bold(11.5, p.muted));
@@ -1659,7 +1659,7 @@ impl Rill {
       let n = diff.files.len();
       let list = List::new(n, ROW).selection(files);
       let list =
-        list.style(Style::new().w(grow()).h(px(ROW * n.min(6) as f32 + 4.0)).pad_xy(0.0, 2.0));
+        list.style(Style::new().size(grow(), px(ROW * n.min(6) as f32 + 4.0)).pad_xy(0.0, 2.0));
       list.show(ui.id(FILES).a11y_label("Files"), |ui, r| {
         file_row(ui, &diff.files[r.index], p, r.selected)
       });
@@ -1671,7 +1671,7 @@ impl Rill {
         None => &diff.lines[..],
       };
 
-      ui.id(DIFF).scroll_area(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
+      ui.id(DIFF).scroll_area(Style::new().size(grow(), grow()).bg(p.view), |ui| {
         let key = |i: usize| (c, file, i);
         ui.id(LINES)
           .lazy_col(Style::new(), lines.len(), key, |ui, i| line(ui, &lines[i], i == 0, diff, p));
@@ -1758,7 +1758,7 @@ fn file_row(ui: &mut Ui, f: &FileDiff, p: Palette, selected: bool) {
   };
 
   ui.el(Style::new().w(px(8.0)));
-  ui.row(Style::new().w(px(16.0)).h(px(16.0)).center().radius(3.0).bg(alpha(color, 0.2)), |ui| {
+  ui.row(Style::new().size(px(16.0), px(16.0)).center().radius(3.0).bg(alpha(color, 0.2)), |ui| {
     ui.text(letter, bold(10.5, color))
   });
   let (dir, name) = f.path.rsplit_once('/').map_or(("", f.path.as_str()), |(d, n)| (d, n));
@@ -1814,7 +1814,7 @@ fn line(ui: &mut Ui, l: &Line, first: bool, d: &Diff, p: Palette) {
       let gutter =
         if kind == LineKind::Same { mix(p.view, p.list, 0.6) } else { mix(bg, word, 0.45) };
       let num = |ui: &mut Ui, n: u32| {
-        let s = Style::new().w(px(38.0)).h(grow()).pads([0.0, 6.0, 0.0, 0.0]).bg(gutter);
+        let s = Style::new().size(px(38.0), grow()).pads([0.0, 6.0, 0.0, 0.0]).bg(gutter);
         ui.row(s.align(Align::End, Align::Center), |ui| {
           if n > 0 {
             ui.text(n, mono(11.0, p.faint));
@@ -1854,7 +1854,7 @@ impl App for Rill {
     // The look, window-wide: on the root, so every control built in it reads it.
     let ui = ui.button_style(&Tool).disclosure_group_style(&Disclosure).picker_style(&Tabs);
     let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline).menu_style(&Pop);
-    ui.col(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
+    ui.col(Style::new().size(grow(), grow()).bg(p.view), |ui| {
       self.tabs(ui, p);
       self.toolbar(ui, p);
       let (mut side, mut mid) = (self.side, self.split);

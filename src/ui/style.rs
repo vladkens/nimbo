@@ -37,7 +37,7 @@ pub const fn pct(v: f32) -> Dim {
 
 /// [Dim::Grow] by a weight of 1, along the one axis it is given for, as SwiftUI's
 /// `.frame(maxWidth: .infinity)` names its axis: `Style::new().w(grow())` takes the width left,
-/// `.w(grow()).h(grow())` fills the parent both ways.
+/// `.size(grow(), grow())` fills the parent both ways.
 pub const fn grow() -> Dim {
   Dim::Grow(1.0)
 }
@@ -221,6 +221,12 @@ impl Style {
       focus: Focus::None,
       cursor: Cursor::Inherit,
     }
+  }
+
+  /// The width and the height at once, as SwiftUI's `.frame(width:height:)` sets them and
+  /// [super::Ui::frame] does for the next element.
+  pub const fn size(self, w: Dim, h: Dim) -> Self {
+    Self { size: [w, h], ..self }
   }
 
   pub const fn w(self, w: Dim) -> Self {

@@ -22,7 +22,7 @@ impl Ui<'_> {
 
     let value = k.map_or(Value::None, |k| Value::Number { now: k.into(), min: 0.0, max: 1.0 });
     self.a11y(id, Role::ProgressIndicator).value(value).state(State::Disabled, off);
-    self.with_id(id).canvas(Style::new().w(grow()).h(px(4.0)), move |f, r| {
+    self.with_id(id).canvas(Style::new().size(grow(), px(4.0)), move |f, r| {
       f.rect(r, rail, r.h / 2.0);
       let (x0, x1) = match k {
         Some(k) => (0.0, k.clamp(0.0, 1.0) * r.w),
@@ -58,7 +58,7 @@ impl Ui<'_> {
     }
 
     self.a11y(id, Role::ProgressIndicator).state(State::Disabled, off);
-    self.with_id(id).canvas(Style::new().w(px(size)).h(px(size)), move |f, r| {
+    self.with_id(id).canvas(Style::new().size(px(size), px(size)), move |f, r| {
       let w = (size / 8.0).max(1.5);
       let (cx, cy, rad) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0 - w);
       let pts: Vec<Point> = (0..=24)

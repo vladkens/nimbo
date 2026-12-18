@@ -123,7 +123,12 @@ impl Default for ListLayout {
   fn default() -> Self {
     let row = Style::new().w(grow()).align(Align::Start, Align::Center);
     let row = row.pads([0.0, 14.0, 0.0, 10.0]).gap(8.0);
-    Self { frame: Style::new().w(grow()).h(grow()), row, section_spacing: 0.0, header_padding: 4.0 }
+    Self {
+      frame: Style::new().size(grow(), grow()),
+      row,
+      section_spacing: 0.0,
+      header_padding: 4.0,
+    }
   }
 }
 
@@ -597,7 +602,7 @@ mod tests {
 
   impl App for Tiled {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().w(px(100.0)).h(px(100.0)), |ui| {
+      ui.col(Style::new().size(px(100.0), px(100.0)), |ui| {
         let list = List::new(5, 20.0).selection(&mut self.sel);
         list.show(ui.list_style(&Tiles).disabled(self.off).id("list"), |_, _| {});
       });
@@ -639,7 +644,7 @@ mod tests {
   impl App for Cascade {
     fn view(&mut self, ui: &mut Ui) {
       let list = |ui: &mut Ui, name: &str| {
-        List::new(2, 20.0).style(Style::new().w(px(60.0)).h(px(40.0))).show(ui.id(name), |_, _| {})
+        List::new(2, 20.0).style(Style::new().size(px(60.0), px(40.0))).show(ui.id(name), |_, _| {})
       };
       ui.list_style(&Tiles).row(Style::new(), |ui| {
         list(ui, "a");
@@ -701,7 +706,7 @@ mod tests {
   ) -> ListResponse {
     let key = |i: usize| names[i];
     let list = List::new(names.len(), 20.0).key(&key).multi().selection(sel);
-    let list = list.style(Style::new().w(px(200.0)).h(px(100.0)));
+    let list = list.style(Style::new().size(px(200.0), px(100.0)));
     list.show(ui.id(name), |ui, row| ui.label(row.key))
   }
 
