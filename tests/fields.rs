@@ -86,13 +86,11 @@ mod app {
 
         ui.row(row.align(Align::Start, Align::Start), |ui| {
           ui.row(label.pads([4.0, 0.0, 0.0, 0.0]), |ui| ui.text("Notes", t.label()));
-          // A multi-line field fills the height its parent gives it.
-          ui.col(Style::new().w(grow()).h(px(84.0)), |ui| {
-            let notes = TextField::new(&mut self.notes, "A few lines").axis(Axis::Vertical);
-            if notes.show(ui.a11y_label("Notes").id(NOTES)).changed {
-              self.changes.push(NOTES);
-            }
-          });
+          // A multi-line field as high as its frame.
+          let notes = TextField::new(&mut self.notes, "A few lines").axis(Axis::Vertical);
+          if notes.show(ui.frame(grow(), px(84.0)).a11y_label("Notes").id(NOTES)).changed {
+            self.changes.push(NOTES);
+          }
         });
 
         ui.row(row, |ui| {

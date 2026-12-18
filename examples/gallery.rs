@@ -176,6 +176,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
+  b("Modifiers", "Frame", "TextField(\"\", text: $celsius).frame(width: 90)", "ui.frame(px(90.0), None).text_field(&mut self.celsius, \"\")"),
   b("Modifiers", "Accessibility label", ".accessibilityLabel(\"Reset\")", "ui.a11y_label(\"Reset\").icon_button(Icon::RESET)"),
   b("Modifiers", "Keyboard shortcut", "Button(\"Count\") { … }.keyboardShortcut(\"k\", modifiers: .command)", "Binding::new(Shortcut::char('k').cmd(), Command::Action(\"count\"))\nui.keymap(KEYS).with_id(id).row(…)\nif ui.command(id) == Some(Command::Action(\"count\")) { … }"),
   b("Modifiers", "Environment", ".environment(\\.tint, .green) { … }; @Environment(\\.tint) var tint", "impl EnvironmentValue for Tint { … }\nui.environment(Tint(t.success())).row(row, |ui| …)\nui.environment_value::<Tint>().0"),
@@ -833,11 +834,9 @@ mod pages {
             ui.toggle_style(&PlainToggleStyle).toggle(&mut self.wrap, "Plain");
           }),
 
-          // A slider fills the width it is offered: 160 here.
+          // A slider fills the width it is offered, or its frame: 160 here.
           "Slider" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              ui.a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
-            });
+            ui.frame(px(160.0), None).a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
             ui.label(format_args!("{:.0}%", self.zoom));
           }),
           "Slider steps" => Self::variants(ui, Shown::Plain, |ui| {
@@ -882,9 +881,7 @@ mod pages {
 
             let t = ui.theme();
             let s = Slider::new(&mut self.level, 10.0..=90.0).step(10.0);
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              s.show(ui.slider_style(&Meter).a11y_label("Level"));
-            });
+            s.show(ui.slider_style(&Meter).frame(px(160.0), None).a11y_label("Level"));
             ui.text(format_args!("{:.0}%", self.level), t.muted().nowrap());
           }),
 
@@ -951,21 +948,19 @@ mod pages {
           }),
 
           "Text field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.name, "Name"));
+            ui.frame(px(200.0), None).text_field(&mut self.name, "Name");
           }),
-          // A multi-line field fills the height its parent gives it.
+          // A multi-line field fills the height its parent gives it, or its frame.
           "Multi-line field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)).h(px(60.0)), |ui| {
-              TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui);
-            });
+            let notes = TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical);
+            notes.show(ui.frame(px(200.0), px(60.0)));
           }),
 
           // A multi-line field checks its spelling unless told not to, a single-line one when told.
           "Spell checking" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(240.0)).gap(8.0), |ui| {
-              ui.col(Style::new().h(px(60.0)), |ui| {
-                TextField::new(&mut self.draft, "Draft").axis(Axis::Vertical).show(ui);
-              });
+              let draft = TextField::new(&mut self.draft, "Draft").axis(Axis::Vertical);
+              draft.show(ui.frame(None, px(60.0)));
               ui.spell_checking(true).text_field(&mut self.subject, "Subject");
             });
           }),
@@ -974,13 +969,11 @@ mod pages {
           // message.
           "Invalid field" => Self::variants(ui, Shown::Plain, |ui| {
             let error = port_error(&self.listen);
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              ui.invalid(error).text_field(&mut self.listen, "Port")
-            });
+            ui.frame(px(200.0), None).invalid(error).text_field(&mut self.listen, "Port");
           }),
 
           "Secure field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.secure_field(&mut self.key, "Password"));
+            ui.frame(px(200.0), None).secure_field(&mut self.key, "Password");
           }),
 
           // In the click: the gallery's own item asks nothing on macOS; an app whose keyring may
@@ -989,7 +982,7 @@ mod pages {
             let (t, item) = (ui.theme(), ("com.example.gallery", "ann"));
             ui.col(Style::new().gap(8.0), |ui| {
               ui.row(Style::new().gap(8.0).align(Align::Start, Align::Center), |ui| {
-                ui.col(Style::new().w(px(160.0)), |ui| ui.secure_field(&mut self.key, "Password"));
+                ui.frame(px(160.0), None).secure_field(&mut self.key, "Password");
                 if ui.button("Save").clicked {
                   self.vault = match keychain::set(item.0, item.1, &self.key) {
                     Ok(()) => "Saved in the keychain".into(),
@@ -1018,24 +1011,21 @@ mod pages {
           }),
 
           "Search field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.search_field(&mut self.query, "Search"));
+            ui.frame(px(200.0), None).search_field(&mut self.query, "Search");
           }),
 
           // A sign and a unit beside the text; a button after it takes its own clicks.
           "Field accessories" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD").show(ui);
-            });
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              let mut reset = false;
-              let button = |ui: &mut Ui, _: TextStyle| {
-                reset = ui.help("Back to 8080").icon_button(Icon::RESET).clicked;
-              };
-              TextField::new(&mut self.port, "Port").trailing(button).show(ui);
-              if reset {
-                self.port = "8080".into();
-              }
-            });
+            let amount = TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD");
+            amount.show(ui.frame(px(160.0), None));
+            let mut reset = false;
+            let button = |ui: &mut Ui, _: TextStyle| {
+              reset = ui.help("Back to 8080").icon_button(Icon::RESET).clicked;
+            };
+            TextField::new(&mut self.port, "Port").trailing(button).show(ui.frame(px(160.0), None));
+            if reset {
+              self.port = "8080".into();
+            }
           }),
 
           // Day, month and year in the user's order in a window (ISO in the harness); typed, or
@@ -1053,7 +1043,7 @@ mod pages {
           // A message field and its emoji button where the OS has a picker; a button takes
           // focus by Tab only, so a click leaves it on the field.
           "Character palette" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.message, "Message"));
+            ui.frame(px(200.0), None).text_field(&mut self.message, "Message");
             if character_palette::available().is_ok() && ui.icon_button(Icon::SMILE).clicked {
               ui.character_palette();
             }
@@ -1066,7 +1056,7 @@ mod pages {
               ui.text_field(&mut self.name, "Name");
               ui.text_field(&mut self.city, "City");
             });
-            ui.col(Style::new().w(px(160.0)), |ui| ui.text_field(&mut self.email, "E-mail"));
+            ui.frame(px(160.0), None).text_field(&mut self.email, "E-mail");
           }),
           "Custom text field style" => Self::variants(ui, Shown::Plain, |ui| {
             /// The theme field's text over a line, the accent's while focused, its invalid colour
@@ -1091,22 +1081,18 @@ mod pages {
               }
             }
 
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              ui.text_field_style(&Underline).text_field(&mut self.city, "City");
-            });
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              let ui = ui.text_field_style(&Underline).invalid(port_error(&self.listen));
-              ui.text_field(&mut self.listen, "Port");
-            });
+            let w = px(200.0);
+            ui.text_field_style(&Underline).frame(w, None).text_field(&mut self.city, "City");
+            let error = port_error(&self.listen);
+            let field = ui.text_field_style(&Underline).frame(w, None).invalid(error);
+            field.text_field(&mut self.listen, "Port");
             // A search in it too, told it is one: the field puts its magnifier and ⊗.
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              ui.text_field_style(&Underline).search_field(&mut self.query, "Search");
-            });
+            ui.text_field_style(&Underline).frame(w, None).search_field(&mut self.query, "Search");
           }),
 
           "Progress" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(150.0)), |ui| ui.progress(Some(0.42)));
-            ui.col(Style::new().w(px(150.0)), |ui| ui.progress(None));
+            ui.frame(px(150.0), None).progress(Some(0.42));
+            ui.frame(px(150.0), None).progress(None);
           }),
 
           // The screen kept on while the switch is, as a video player keeps it.
@@ -1261,7 +1247,7 @@ mod pages {
               ui.form_section(&fs, "", |ui| {
                 let row = FormRow::new("Port").caption("Where the server listens.");
                 ui.invalid(error).form_row(&fs, row, |ui| {
-                  ui.col(Style::new().w(px(100.0)), |ui| ui.text_field(&mut self.listen, ""))
+                  ui.frame(px(100.0), None).text_field(&mut self.listen, "")
                 })
               });
             });
@@ -1686,7 +1672,7 @@ mod pages {
               self.crew_name = picked.map_or(String::new(), |c| c.1.into());
             }
 
-            ui.col(Style::new().w(px(160.0)), |ui| ui.text_field(&mut self.crew_name, "Name"));
+            ui.frame(px(160.0), None).text_field(&mut self.crew_name, "Name");
           }),
 
           "List sections" => Self::variants(ui, Shown::Plain, |ui| {
@@ -1818,6 +1804,12 @@ mod pages {
             ui.toggle(&mut self.on, ());
             ui.badge("Beta", Tone::Neutral);
           }),
+
+          // A field and a slider as wide as their frames, the slider under its least (160).
+          "Frame" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.frame(px(90.0), None).a11y_label("Celsius").text_field(&mut self.celsius, "");
+            ui.frame(px(120.0), None).a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
+          }),
           "Accessibility label" => Self::variants(ui, Shown::Plain, |ui| {
             ui.a11y_label("Reset").icon_button(Icon::RESET);
           }),
@@ -1925,7 +1917,7 @@ mod pages {
           // it hides over and a button that hides it until the mouse moves.
           "Pointer visibility" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            ui.col(Style::new().w(px(150.0)), |ui| ui.text_field(&mut self.typed, "Type here"));
+            ui.frame(px(150.0), None).text_field(&mut self.typed, "Type here");
             let area = Style::new().h(px(28.0)).pad_xy(10.0, 0.0).center().radius(6.0);
             let area = area.border(1.0, t.line()).bg(t.bg());
             ui.pointer_style(Cursor::Hidden).row(area, |ui| ui.text("Hidden over this", t.label()));
@@ -1980,7 +1972,7 @@ mod pages {
             let pair = Id::of("volume");
             ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label("Volume"));
             ui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| {
-              ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
+              ui.frame(px(160.0), None).slider(&mut self.level, 0.0..=100.0);
             });
             ui.badge("New", Tone::Accent);
           }),
@@ -1995,7 +1987,7 @@ mod pages {
           // The level beside the slider, read as it changes.
           "Updates frequently" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
+            ui.frame(px(160.0), None).slider(&mut self.level, 0.0..=100.0);
             let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);
             live.text(format_args!("{:.0}%", self.level), t.muted().nowrap());
           }),
@@ -2646,7 +2638,7 @@ mod pages {
           "Window control" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             ui.col(Style::new().gap(10.0), |ui| {
-              ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.title, "Title"));
+              ui.frame(px(200.0), None).text_field(&mut self.title, "Title");
               ui.window().set_title(&self.title);
               ui.row(Style::new().gap(8.0), |ui| {
                 if ui.button("Center").clicked {
@@ -2746,7 +2738,7 @@ mod pages {
 
                 let markup = self.pasted_html.as_deref().unwrap_or("No HTML pasted yet");
                 let mono = TextStyle::new(Font::mono(11.0), t.secondary()).line_limit(4);
-                ui.col(Style::new().w(px(200.0)), |ui| ui.text(markup, mono));
+                ui.frame(px(200.0), None).text(markup, mono);
               });
             });
           }),
@@ -3046,7 +3038,7 @@ mod pages {
       ui.col(Style::new().w(grow()).gap(12.0), |ui| {
         let put = |ui: &mut Ui, k: &str, f: &mut dyn FnMut(&mut Ui)| {
           ui.key(k).row(line(12.0).w(grow()), |ui| {
-            ui.col(Style::new().w(px(64.0)), |ui| ui.text(k, t.muted().nowrap()));
+            ui.frame(px(64.0), None).text(k, t.muted().nowrap());
             ui.row(line(10.0).w(grow()), f);
           });
         };
@@ -3365,6 +3357,8 @@ pub struct Gallery {
   pub subject: String,
   pub city: String,
   pub email: String,
+  /// The frame block's field.
+  pub celsius: String,
   /// The field accessories' amount and port.
   pub amount: String,
   pub port: String,
@@ -3527,6 +3521,7 @@ impl Default for Gallery {
       city: String::new(),
       typed: String::new(),
       email: String::new(),
+      celsius: "36.6".into(),
       amount: "42.00".into(),
       port: "3000".into(),
       hotkey: Hotkey::parse("ctrl+option+space").ok(),

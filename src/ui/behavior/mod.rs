@@ -162,11 +162,12 @@ impl Ui<'_> {
     let mods = self.take_kept_modifiers(id);
     let (focus, pointer) = match disabled {
       true => (Some(false), Some(Cursor::Inherit)),
-      false => (self.next_focus.or(mods.0), self.next_cursor.or(mods.1)),
+      false => (self.next_focus.or(mods.focus), self.next_cursor.or(mods.cursor)),
     };
 
     self.next_focus = focus.or(Some(true));
     self.next_cursor = pointer.or(Some(cursor));
+    self.next_frame = mods.under(self.next_frame);
     self.with_id(id)
   }
 

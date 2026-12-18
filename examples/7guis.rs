@@ -54,7 +54,7 @@ pub const TASKS: [Tag<Task>; 6] = [
 pub const TABS: &str = "tasks";
 
 /// A text field `w` wide that reads as `name`, marked invalid with `error` (edged in red, read
-/// with it); its answer out of the column that sizes it.
+/// with it).
 fn field(
   ui: &mut Ui,
   w: f32,
@@ -63,8 +63,7 @@ fn field(
   text: &mut String,
   error: Option<&str>,
 ) -> Response {
-  let field = |ui: &mut Ui| ui.invalid(error).a11y_label(name).id(id).text_field(text, "");
-  ui.col(Style::new().w(px(w)), field).inner
+  ui.frame(px(w), None).invalid(error).a11y_label(name).id(id).text_field(text, "")
 }
 
 /// A row of controls centred on each other, `gap` apart.
@@ -250,11 +249,11 @@ impl Timer {
 
     // The gauge and the slider as wide, their ends in line.
     let w = column(ui, &["Elapsed Time", "Duration"]);
-    let (t, wide) = (ui.theme(), Style::new().w(px(240.0)));
+    let t = ui.theme();
     ui.col(Style::new().gap(10.0), |ui| {
       let done = self.elapsed / self.duration;
       labeled(ui, w, "Elapsed Time", |ui| {
-        ui.col(wide, |ui| ui.a11y_label("Elapsed Time").id("gauge").progress(Some(done)))
+        ui.frame(px(240.0), None).a11y_label("Elapsed Time").id("gauge").progress(Some(done))
       });
       // Its digits one width: the label keeps its width as the time counts.
       labeled(ui, w, "", |ui| {
@@ -262,9 +261,8 @@ impl Timer {
         ui.id("elapsed").text(format_args!("{:.1}s", self.elapsed), digits)
       });
       labeled(ui, w, "Duration", |ui| {
-        ui.col(wide, |ui| {
-          ui.a11y_label("Duration").id("duration").slider(&mut self.duration, 1.0..=30.0)
-        })
+        let ui = ui.frame(px(240.0), None).a11y_label("Duration").id("duration");
+        ui.slider(&mut self.duration, 1.0..=30.0)
       });
       if labeled(ui, w, "", |ui| ui.id("reset").button("Reset")).clicked {
         self.elapsed = 0.0;
@@ -375,28 +373,25 @@ impl Crud {
     let boxed = Style::new().w(grow()).h(grow()).pad_xy(0.0, 5.0).radius(t.radius());
     let boxed = boxed.bg(t.field_fill()).border(1.0, t.field_line());
     ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
-      ui.col(Style::new().w(px(list_w)), |ui| {
-        ui.a11y_label("Filter").id("filter").search_field(&mut self.filter, "Filter by name")
-      });
+      let filter = ui.frame(px(list_w), None).a11y_label("Filter").id("filter");
+      filter.search_field(&mut self.filter, "Filter by name");
 
       ui.row(Style::new().w(grow()).h(grow()).gap(20.0), |ui| {
-        ui.col(Style::new().w(px(list_w)).h(grow()), |ui| {
-          let people = &self.people;
-          let r = List::new(shown.len(), 24.0)
-            .key(&|i| people[shown[i]].id)
-            .selection(&mut self.sel)
-            .style(boxed)
-            .show(ui.a11y_label("People").id("people"), |ui, row| {
-              let p = &people[shown[row.index]];
-              ui.text(format_args!("{}, {}", p.surname, p.name), t.label());
-            });
-          // By a click, the keys, Create or Delete: the names fill the fields to edit.
-          if r.changed {
-            let p = self.selected().map(|i| &self.people[i]);
-            self.name = p.map_or(String::new(), |p| p.name.clone());
-            self.surname = p.map_or(String::new(), |p| p.surname.clone());
-          }
-        });
+        let people = &self.people;
+        let r = List::new(shown.len(), 24.0)
+          .key(&|i| people[shown[i]].id)
+          .selection(&mut self.sel)
+          .style(boxed)
+          .show(ui.frame(px(list_w), None).a11y_label("People").id("people"), |ui, row| {
+            let p = &people[shown[row.index]];
+            ui.text(format_args!("{}, {}", p.surname, p.name), t.label());
+          });
+        // By a click, the keys, Create or Delete: the names fill the fields to edit.
+        if r.changed {
+          let p = self.selected().map(|i| &self.people[i]);
+          self.name = p.map_or(String::new(), |p| p.name.clone());
+          self.surname = p.map_or(String::new(), |p| p.surname.clone());
+        }
 
         ui.col(Style::new().w(grow()).gap(10.0), |ui| {
           for (title, id, text) in

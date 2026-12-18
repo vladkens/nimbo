@@ -1290,7 +1290,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let fs = FormStyle::plates(&ui.theme());
       let field = |ui: &mut Ui, id: &str, text: &mut String| {
-        ui.col(Style::new().w(px(120.0)), |ui| _ = ui.id(id).text_field(text, ""));
+        ui.frame(px(120.0), None).id(id).text_field(text, "");
       };
       let slider = |ui: &mut Ui, _: TextStyle| _ = ui.slider(&mut 0.5, 0.0..=1.0);
       ui.col(fs.page, |ui| {

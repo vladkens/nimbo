@@ -152,9 +152,10 @@ pub(crate) struct UiState {
   /// shell puts after each view ([Ui::set_default_focus_ring]).
   own_ring: Option<Option<FocusRing>>,
   ring: Option<FocusRing>,
-  /// The focus and pointer the app set on controls whose behaviours have read them, by the id of
-  /// the root each is for, until it is built ([Ui::take_control_modifiers]); cleared each frame.
-  control_mods: Vec<(Id, Option<bool>, Option<Cursor>)>,
+  /// The focus, pointer and frame the app set on controls whose behaviours have read them, by the
+  /// id of the root each is for, until it is built ([Ui::take_control_modifiers]); cleared each
+  /// frame.
+  control_mods: Vec<(Id, Mods)>,
   /// The ids of controls whose roots are yet to be built, inside what their styles build around
   /// them ([Ui::control_body]): an element there never takes one by its place; cleared each frame.
   roots: Vec<Id>,
@@ -477,6 +478,22 @@ impl UiState {
   }
 }
 
+/// What the app set on a control whose behaviour read it, kept for its root
+/// ([Ui::take_control_modifiers]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Mods {
+  focus: Option<bool>,
+  cursor: Option<Cursor>,
+  frame: [Option<Dim>; 2],
+}
+
+impl Mods {
+  /// `frame` along each axis it sets, the kept one along the others: what is set later wins.
+  fn under(self, frame: [Option<Dim>; 2]) -> [Option<Dim>; 2] {
+    [frame[0].or(self.frame[0]), frame[1].or(self.frame[1])]
+  }
+}
+
 /// The element tree builder an app's `view` gets each frame it redraws. `'a` lets canvas
 /// callbacks borrow the app's data: `fn view<'a>(&'a mut self, ui: &mut Ui<'a>)`. The view
 /// may run several times for a frame, or not at all: it changes the app's state only in answer
@@ -508,6 +525,8 @@ pub struct Ui<'a> {
   /// [Ui::pointer_style]).
   next_focus: Option<bool>,
   next_cursor: Option<Cursor>,
+  /// The next element's width and height, over its style's ([Ui::frame]).
+  next_frame: [Option<Dim>; 2],
   /// The runtime's text system, lent while the view runs ([Ui::measure]).
   pub(crate) text: Option<TextSystem>,
   /// The runtime's images, lent while the view runs ([Ui::rgba_image]).
@@ -555,6 +574,7 @@ impl<'a> Ui<'a> {
       next_no_hit: false,
       next_focus: None,
       next_cursor: None,
+      next_frame: [None; 2],
       text: None,
       images: Images::default(),
       next_span: 1,
@@ -753,31 +773,28 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// Takes [Ui::focusable] and [Ui::pointer_style] set for the next element off it for control
-  /// `id`'s root, the element built under `id`, for a behaviour to read before the widget builds
-  /// anything around its root; what is set after still wins. Disabled (`off`), the root takes no
-  /// focus and the parent's pointer, whatever its style asks. Whether the control takes focus:
-  /// `false` when the app said not.
+  /// Keeps [Ui::focusable], [Ui::pointer_style] and [Ui::frame] for control `id`'s root, past
+  /// what its style builds around it; what is set after wins. Disabled (`off`): no focus, the
+  /// parent's pointer, whatever its style asks. Whether it takes focus: not when the app said so.
   fn take_control_modifiers(&mut self, id: Id, off: bool) -> bool {
     let (focus, cursor) = (self.next_focus.take(), self.next_cursor.take());
+    let frame = std::mem::take(&mut self.next_frame);
     self.take_kept_modifiers(id);
-    if off || focus.is_some() || cursor.is_some() {
-      let kept = if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
-      self.st.control_mods.push((id, kept.0, kept.1));
+    if off || focus.is_some() || cursor.is_some() || frame != [None; 2] {
+      let (focus, cursor) =
+        if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
+      self.st.control_mods.push((id, Mods { focus, cursor, frame }));
     }
 
     focus != Some(false)
   }
 
-  /// The focus and pointer kept for control `id`'s root ([Ui::take_control_modifiers]), taken.
-  fn take_kept_modifiers(&mut self, id: Id) -> (Option<bool>, Option<Cursor>) {
+  /// The modifiers kept for control `id`'s root ([Ui::take_control_modifiers]), taken.
+  fn take_kept_modifiers(&mut self, id: Id) -> Mods {
     let mods = &mut self.st.control_mods;
     match mods.iter().position(|m| m.0 == id) {
-      Some(i) => {
-        let (_, focus, cursor) = mods.swap_remove(i);
-        (focus, cursor)
-      }
-      None => (None, None),
+      Some(i) => mods.swap_remove(i).1,
+      None => Mods::default(),
     }
   }
 
@@ -797,6 +814,22 @@ impl<'a> Ui<'a> {
   /// The next element takes `n` columns of the grid it is in ([Ui::grid]): the keypad's wide 0.
   pub fn span(&mut self, n: u8) -> &mut Self {
     self.next_span = n;
+    self
+  }
+
+  /// The next element's width and height, as SwiftUI's `.frame(width:height:)`, in place of its
+  /// own and their least and most; `None` keeps its own. On a widget, its root ([Ui::control]),
+  /// whatever its style builds around or in it; no box goes around it.
+  ///
+  /// ```ignore
+  /// ui.frame(px(90.0), None).text_field(&mut self.celsius, "");
+  /// ```
+  pub fn frame(
+    &mut self,
+    width: impl Into<Option<Dim>>,
+    height: impl Into<Option<Dim>>,
+  ) -> &mut Self {
+    self.next_frame = [width.into(), height.into()];
     self
   }
 
@@ -1113,9 +1146,16 @@ impl<'a> Ui<'a> {
     // The modifiers over its style, before what they decide: focus, the pointer, hit testing; a
     // control's root those its behaviour took where none are set since.
     let (mut focus, mut cursor) = (self.next_focus.take(), self.next_cursor.take());
+    let mut frame = std::mem::take(&mut self.next_frame);
     if !self.st.control_mods.is_empty() {
-      let (f, c) = self.take_kept_modifiers(id);
-      (focus, cursor) = (focus.or(f), cursor.or(c));
+      let m = self.take_kept_modifiers(id);
+      (focus, cursor, frame) = (focus.or(m.focus), cursor.or(m.cursor), m.under(frame));
+    }
+
+    for (ax, d) in frame.into_iter().enumerate() {
+      if let Some(d) = d {
+        (style.size[ax], style.min[ax], style.max[ax]) = (d, 0.0, f32::INFINITY);
+      }
     }
 
     match focus {

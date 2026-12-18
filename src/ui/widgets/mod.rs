@@ -122,7 +122,7 @@ mod tests {
         ui.picker_style(&SegmentedPickerStyle).id("seg").picker(&mut 1, &views);
         ui.id("switch").toggle(&mut true, "Live");
         ui.toggle_style(&CheckboxToggleStyle).id("check").toggle(&mut true, "Wrap");
-        ui.col(Style::new().w(px(200.0)), |ui| _ = ui.id("slider").slider(&mut 1.0, 0.0..=1.0));
+        ui.frame(px(200.0), None).id("slider").slider(&mut 1.0, 0.0..=1.0);
       });
     }
   }
@@ -181,5 +181,54 @@ mod tests {
 
       assert_eq!(ui.dim(t.track, false), t.track);
     }
+  }
+
+  /// A field, a search field and a disabled slider framed, the slider under its least width; the
+  /// same unframed after them; a row framed high around a field.
+  #[derive(Default)]
+  struct Framed {
+    text: String,
+    level: f32,
+  }
+
+  impl App for Framed {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(px(300.0)).gap(10.0), |ui| {
+        ui.frame(px(90.0), None).id("field").text_field(&mut self.text, "");
+        ui.frame(px(120.0), None).id("search").search_field(&mut self.text, "");
+        let slider = ui.disabled(true).frame(px(90.0), px(30.0)).id("slider");
+        slider.slider(&mut self.level, 0.0..=1.0);
+
+        ui.id("after").text_field(&mut self.text, "");
+        ui.id("after_slider").slider(&mut self.level, 0.0..=1.0);
+        ui.frame(None, px(40.0)).id("row").row(Style::new(), |ui| {
+          ui.id("inside").text_field(&mut self.text, "");
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn a_text_field_and_a_slider_take_the_frame() {
+    let mut h = Harness::new(Framed::default(), Size::new(400.0, 400.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (field, after) = (rect("field"), rect("after"));
+    assert_eq!((field.w, field.h), (90.0, after.h), "the width, its own height");
+    assert_eq!(rect("search").w, 120.0);
+    let slider = rect("slider");
+    assert_eq!((slider.w, slider.h), (90.0, 30.0), "under its least width, disabled");
+  }
+
+  #[test]
+  fn a_frame_is_used_once() {
+    let mut h = Harness::new(Framed::default(), Size::new(400.0, 400.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (after, slider) = (rect("after"), rect("after_slider"));
+    assert_eq!((after.w, slider.w), (300.0, 300.0), "the elements after keep their own");
+    assert!(slider.h < 30.0, "{slider:?}");
+    let (row, inside) = (rect("row"), rect("inside"));
+    assert_eq!((row.h, inside.h), (40.0, after.h), "the row's, not its child's");
   }
 }

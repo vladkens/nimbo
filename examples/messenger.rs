@@ -1391,9 +1391,9 @@ impl Messenger {
           }
         });
 
-        ui.col(Style::new().w(grow()).h(px(h)), |ui| {
-          TextField::new(&mut c.draft, &t!("Message")).axis(Axis::Vertical).show(ui.with_id(field))
-        });
+        let prompt = t!("Message");
+        let draft = TextField::new(&mut c.draft, &prompt).axis(Axis::Vertical);
+        draft.show(ui.frame(grow(), px(h)).with_id(field));
         // The system's picker, for the field: none where the OS has none (Linux).
         if character_palette::available().is_ok() {
           ui.row(slot, |ui| {
