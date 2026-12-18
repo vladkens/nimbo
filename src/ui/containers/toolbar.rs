@@ -138,6 +138,7 @@ impl Ui<'_> {
         ui.set_slot(was);
       }
     })
+    .response
   }
 
   /// The room `slot` between a toolbar's leading and trailing items, `band` wide as of the last

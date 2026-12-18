@@ -31,8 +31,8 @@ use super::a11y::LabeledPairRole;
 use super::icon::Icon;
 use super::widgets::{ButtonLook, Face, Variant, draw, look};
 use super::{
-  Button, ButtonConfiguration, ButtonStyle, ControlSize, Enabled, Float, Id, Invalid, Role, State,
-  Style, TextStyle, Theme, Ui, grow, pct, px,
+  Button, ButtonConfiguration, ButtonStyle, ControlSize, Enabled, Float, Id, InnerResponse,
+  Invalid, Role, State, Style, TextStyle, Theme, Ui, grow, pct, px,
 };
 use crate::menu::ButtonRole;
 use crate::scene::alpha;
@@ -263,8 +263,14 @@ impl Ui<'_> {
   /// middle in `card`, built by `f`; `shown` (0 to 1, [Ui::dialog_behavior]'s) fades both in, the
   /// card rising into place. The card is a modal dialog to assistive technology. Built anywhere in
   /// the view, it is placed on the window and enables its widgets though a disabled scope is
-  /// around it.
-  pub fn modal<R>(&mut self, id: Id, shown: f32, card: Style, f: impl FnOnce(&mut Self) -> R) {
+  /// around it. Returns the card's response and what `f` returned.
+  pub fn modal<R>(
+    &mut self,
+    id: Id,
+    shown: f32,
+    card: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let scrim = self.theme().scrim();
     let cover = Style::new().w(pct(100.0)).h(pct(100.0)).tab_focusable_quiet();
     let cover = cover.bg(alpha(scrim, scrim[3] * shown));
@@ -277,8 +283,8 @@ impl Ui<'_> {
     // The values put for it reach the card past the backdrop.
     self.group(|ui| {
       ui.with_id(id.key("backdrop")).float(Float::window().z(MODAL_Z)).el(cover);
-      ui.with_id(id.key("card")).float(at.z(MODAL_Z + 1)).environment(Enabled(true)).col(card, f);
-    });
+      ui.with_id(id.key("card")).float(at.z(MODAL_Z + 1)).environment(Enabled(true)).col(card, f)
+    })
   }
 }
 

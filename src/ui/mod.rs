@@ -26,6 +26,7 @@ mod lazy;
 mod menus;
 mod paint;
 mod query;
+mod response;
 pub(crate) mod store;
 mod style;
 pub(crate) mod textlayout;
@@ -72,6 +73,7 @@ pub use input::{Click, Press, Scroll};
 pub use layout::ContentMode;
 pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree};
 pub use menus::NativeMenu;
+pub use response::{InnerResponse, Response};
 pub use store::{Ease, Transition};
 pub use style::{
   Align, Axes, Axis, Clip, ControlSize, CoordinateSpace, Cursor, Dim, Float, Focus, FocusRing,
@@ -473,28 +475,6 @@ impl UiState {
       blurred: false,
     }
   }
-}
-
-/// What an interactive element got from the pointer, as its builder returns it. Hover and press
-/// are known before building, from the last frame: query them first with [Ui::hovered] and
-/// [Ui::pressed] to pick the element's style. [Ui::click] has the details of a click.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Response {
-  pub id: Id,
-  pub hovered: bool,
-  pub pressed: bool,
-  pub focused: bool,
-  /// Clicked with the left button; seen once.
-  pub clicked: bool,
-  /// The value a widget edits changed: a text field's text.
-  pub changed: bool,
-  /// Enter in a single-line text field.
-  pub submitted: bool,
-  /// Escape in a text field.
-  pub cancelled: bool,
-  /// A text field lost focus since the view last built it.
-  pub blurred: bool,
 }
 
 /// The element tree builder an app's `view` gets each frame it redraws. `'a` lets canvas
@@ -962,13 +942,14 @@ impl<'a> Ui<'a> {
 
   // MARK: Elements
 
-  /// A container laying its children out left to right.
-  pub fn row<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  /// A container laying its children out left to right; its response and what `f` returned
+  /// ([InnerResponse]), as every container returns them.
+  pub fn row<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> InnerResponse<R> {
     self.container(Flow::Row, style, f)
   }
 
-  /// A container laying its children out top to bottom.
-  pub fn col<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  /// A container laying its children out top to bottom ([Ui::row]'s answer).
+  pub fn col<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> InnerResponse<R> {
     self.container(Flow::Column, style, f)
   }
 
@@ -977,12 +958,14 @@ impl<'a> Ui<'a> {
   /// one cell, or [Ui::span] columns; growing children fill their cell, others sit in it by
   /// `style.align`. Rows are as high as their highest child and share the height left over
   /// when the grid is taller.
-  pub fn grid<R>(&mut self, cols: u8, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  pub fn grid<R>(
+    &mut self,
+    cols: u8,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let cols = NonZeroU8::new(cols).unwrap_or(NonZeroU8::MIN);
-    let (i, r) = self.open(Flow::Grid(cols), style);
-    f(self);
-    self.close(i);
-    r
+    self.container(Flow::Grid(cols), style, f)
   }
 
   /// A box with no children: a divider, a swatch, a fixed gap.
@@ -1049,7 +1032,7 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvas_container(Flow::Row, style, Box::new(paint), f)
   }
 
@@ -1059,7 +1042,7 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvas_container(Flow::Column, style, Box::new(paint), f)
   }
 
@@ -1069,27 +1052,31 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: Canvas<'a>,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvases.push(Some(paint));
-    let (i, r) = self.node(Kind::Canvas(self.canvases.len() as u32 - 1), style, flow);
-    self.st.stack.push((i, 0));
-    self.st.scoped.open(i);
-    f(self);
+    let kind = Kind::Canvas(self.canvases.len() as u32 - 1);
+    let (i, response) = self.open(kind, flow, style);
+    let inner = f(self);
     self.close(i);
-    r
+    InnerResponse { response, inner }
   }
 
-  fn container<R>(&mut self, flow: Flow, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    let (i, r) = self.open(flow, style);
-    f(self);
+  fn container<R>(
+    &mut self,
+    flow: Flow,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
+    let (i, response) = self.open(Kind::Box, flow, style);
+    let inner = f(self);
     self.close(i);
-    r
+    InnerResponse { response, inner }
   }
 
   /// Starts a container; out of line, so each `row` / `col` call site stays small.
   #[inline(never)]
-  fn open(&mut self, flow: Flow, style: Style) -> (u32, Response) {
-    let (i, r) = self.node(Kind::Box, style, flow);
+  fn open(&mut self, kind: Kind, flow: Flow, style: Style) -> (u32, Response) {
+    let (i, r) = self.node(kind, style, flow);
     self.st.stack.push((i, 0));
     self.st.scoped.open(i);
     (i, r)

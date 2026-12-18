@@ -74,13 +74,12 @@ impl<'s> Tabs<'s> {
       f.quad(Quad::new(r, fill).radius(RADIUS).border(1.0, edge));
     };
 
-    let mut resp = Response::default();
     // The box of tabs and page keyed apart from the tabs, which have the id.
     let boxed = ui.with_id(id.key("box")).allows_hit_testing(false);
-    boxed.canvas_col(Style::new().w(grow()).h(grow()), paint, |ui| {
-      ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
+    let built = boxed.canvas_col(Style::new().w(grow()).h(grow()), paint, |ui| {
+      let tabs = ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
         ui.row(back, |ui| {
-          resp = ui.control(&b).row(frame, |ui| {
+          ui.control(&b).row(frame, |ui| {
             segments(
               ui,
               &c,
@@ -92,8 +91,8 @@ impl<'s> Tabs<'s> {
                 ui.text(titles[i], text.nowrap());
               },
             );
-          });
-        });
+          })
+        })
       });
       for i in (0..n).filter(|&i| i != sel) {
         ui.retain(key(i, "page"));
@@ -103,7 +102,10 @@ impl<'s> Tabs<'s> {
         let page_box = Style::new().w(grow()).h(grow()).pads([8.0, 12.0, 12.0, 12.0]).clip();
         ui.with_id(key(sel, "page")).allows_hit_testing(false).col(page_box, |ui| page(ui, sel));
       }
+
+      tabs.inner.inner.response
     });
+    let mut resp = built.inner;
     resp.changed = b.changed;
     resp
   }

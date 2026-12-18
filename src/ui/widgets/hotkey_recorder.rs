@@ -50,7 +50,7 @@ impl Ui<'_> {
     let frame = frame.bg(bg).border(if b.on { 1.0 } else { 0.0 }, t.accent);
     let frame = self.dim_style(frame, b.disabled);
     let label = t.label();
-    let mut r = self.control(&b).row(frame, |ui| {
+    let r = self.control(&b).row(frame, |ui| {
       match (b.on, *value) {
         (true, _) => {
           ui.el(Style::new().w(px(7.0)).h(px(7.0)).radius(3.5).bg(t.danger));
@@ -73,6 +73,7 @@ impl Ui<'_> {
         ui.with_id(clear).float(at).canvas(s, move |f, r| Icon::CLEAR.draw(f, r, mark));
       }
     });
+    let mut r = r.response;
     (r.clicked, r.changed) = (b.clicked, b.changed);
     r
   }

@@ -1354,10 +1354,9 @@ impl Messenger {
     let least = t.sizes().control_h() + 4.0;
     let h = (text_h + 10.0).clamp(least, 6.0 * line + 10.0);
 
-    let mut send = false;
     let bar = Style::new().w(grow()).pads([10.0, 12.0, 12.0, 12.0]).gap(8.0);
 
-    ui.keymap(SEND_KEYS).id(COMPOSER).col(bar, |ui| {
+    let clicked = ui.keymap(SEND_KEYS).id(COMPOSER).col(bar, |ui| {
       if !c.files.is_empty() {
         let mut gone = None;
         ui.row(Style::new().w(grow()).gap(6.0), |ui| {
@@ -1408,11 +1407,11 @@ impl Messenger {
 
         let empty = c.draft.trim().is_empty() && c.files.is_empty();
         let ui = ui.disabled(empty).a11y_label(&t!("Send")).help(&t!("Send")).id(SEND);
-        send |= ui.button_style(&Round).button(ARROW_UP).clicked;
-      });
+        ui.button_style(&Round).button(ARROW_UP).clicked
+      })
     });
-    send |= ui.command(Id::of(COMPOSER)) == Some(Command::Action("send"));
-    if send {
+    let keyed = ui.command(Id::of(COMPOSER)) == Some(Command::Action("send"));
+    if clicked.inner.inner || keyed {
       self.send();
     }
   }
@@ -1603,10 +1602,11 @@ impl Messenger {
     ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       // Hidden, the sidebar's column is no wider than nothing, its toolbar there all the same.
       if out == 0.0 {
-        return ui.row(Style::new().w(grow()).h(grow()), |ui| {
+        ui.row(Style::new().w(grow()).h(grow()), |ui| {
           ui.col(Style::new().w(px(0.0)).h(grow()), |ui| self.toggle(ui));
           self.chat(ui, bar);
         });
+        return;
       }
 
       // Sliding, the sidebar takes that part of its share, the share kept for when it is out;
@@ -1615,12 +1615,11 @@ impl Messenger {
       let mut sliding = side * out;
       let ratio = if out < 1.0 { &mut sliding } else { &mut side };
       let split = Split::navigation().ratio(ratio).min(SIDE_MIN * out, CHAT_MIN);
-      let r = split.max(SIDE_MAX, f32::INFINITY).show(ui.id(SPLIT), |ui, pane| match pane {
+      split.max(SIDE_MAX, f32::INFINITY).show(ui.id(SPLIT), |ui, pane| match pane {
         0 => self.sidebar(ui, bar),
         _ => self.chat(ui, bar),
       });
       self.side = side;
-      r
     });
   }
 }

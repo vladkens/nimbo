@@ -43,8 +43,8 @@ use crate::text::edit::{
 use crate::ui::input::ScrollState;
 use crate::ui::textlayout::{Edit, Hit};
 use crate::ui::{
-  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, OpenUrl, Response, Role, Run, Selectable,
-  Style, TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
+  Align, Cursor, EnvironmentValue, Focus, Id, InnerResponse, NativeMenu, OpenUrl, Role, Run,
+  Selectable, Style, TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
 };
 use crate::{character_palette, t};
 
@@ -469,7 +469,11 @@ impl Ui<'_> {
   /// press anywhere in it (past a line's end, under the last line, in the padding) is the press
   /// of its selectable text nearest to it, at the nearest character, the I-beam over all of it.
   /// Its id from [Ui::id], else its place.
-  pub fn selection_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  pub fn selection_area<R>(
+    &mut self,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let id = self.take_id();
     let texts = self.state::<AreaTexts>(id);
     texts.last = std::mem::take(&mut texts.now);

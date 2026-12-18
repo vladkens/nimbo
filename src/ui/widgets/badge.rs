@@ -35,6 +35,7 @@ impl Ui<'_> {
       .with_id(id)
       .allows_hit_testing(false)
       .row(pill, |ui| ui.text(&text, TextStyle::new(font, t.tone(tone)).nowrap()))
+      .response
   }
 }
 

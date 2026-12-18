@@ -28,7 +28,7 @@
 use std::hash::Hash;
 
 use crate::ui::icon::Icon;
-use crate::ui::{Align, Content, Id, Response, Style, TextStyle, Ui, grow};
+use crate::ui::{Align, Content, Id, InnerResponse, Response, Style, TextStyle, Ui, grow};
 
 /// Between the back button, the title and the actions.
 const GAP: f32 = 10.0;
@@ -49,7 +49,7 @@ impl Ui<'_> {
     &mut self,
     path: &[K],
     content: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let (id, focus) = (self.take_id(), self.focus_id());
     let last = std::mem::take(&mut self.state::<Stack>(id).pages);
     let at = |p: Id| last.iter().position(|l| l.0 == p);
@@ -90,13 +90,13 @@ impl Ui<'_> {
     let (t, id) = (self.theme(), self.take_id());
     let style = TextStyle::new(t.bold, t.text).line_limit(1);
     let bar = Style::new().w(grow()).gap(GAP).align(Align::Start, Align::Center);
-    let mut back = Response::default();
-    self.with_id(id).row(bar, |ui| {
-      back = ui.with_id(id.key("back")).button(Icon::CHEVRON_LEFT);
+    let back = self.with_id(id).row(bar, |ui| {
+      let back = ui.with_id(id.key("back")).button(Icon::CHEVRON_LEFT);
       ui.col(Style::new().w(grow()).min_w(0.0), |ui| title.into().build(ui, style));
       actions(ui);
+      back
     });
-    back
+    back.inner
   }
 }
 

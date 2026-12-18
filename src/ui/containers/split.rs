@@ -152,7 +152,7 @@ impl<'s> Split<'s> {
       column(ui, 1, second);
     };
     let (ui, fill) = (ui.with_id(id), Style::new().w(grow()).h(grow()).clip());
-    let mut resp = if ax == 0 { ui.row(fill, panes) } else { ui.col(fill, panes) };
+    let mut resp = if ax == 0 { ui.row(fill, panes) } else { ui.col(fill, panes) }.response;
     resp.changed = b.handle.changed;
     resp
   }

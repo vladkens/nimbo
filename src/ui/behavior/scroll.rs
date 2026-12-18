@@ -20,8 +20,8 @@ use crate::app::MouseButton;
 use crate::scene::{Color, Point, alpha};
 use crate::ui::input::ScrollState;
 use crate::ui::{
-  Align, Axes, Axis, EnvironmentValue, Float, Flow, Id, Kind, Response, Scroll, Style, Transition,
-  Ui, UnitPoint, pct, px,
+  Align, Axes, Axis, EnvironmentValue, Float, Flow, Id, InnerResponse, Kind, Scroll, Style,
+  Transition, Ui, UnitPoint, pct, px,
 };
 
 /// How long scrollbars stay after the content last moved or the pointer came in.
@@ -362,7 +362,11 @@ impl Ui<'_> {
   /// [Style::scroll] (vertical by default), as SwiftUI's `ScrollView`. Its id is the scroll
   /// container's ([Ui::scroll], [Ui::scroll_to]); the thumbs and tracks are its behaviour's
   /// ([ScrollBehavior::thumb], [ScrollBehavior::track]).
-  pub fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  pub fn scroll_area<R>(
+    &mut self,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let knob = self.environment_value::<ScrollerKnob>();
     let id = self.take_id();
     let mask = self.set_slot::<EdgeFade>(None);
@@ -391,7 +395,7 @@ impl Ui<'_> {
     let b = self.scroll_bars(id, style.scroll, m);
     let (opacity, shown) = (b.opacity, b.shown);
     self.with_id(id).container(Flow::Column, style, |ui| {
-      f(ui);
+      let inner = f(ui);
       // The fades over the content, under the scrollbars, out of the pointer's way: the paint
       // pass draws them by the offset the layout settled on.
       if let Some(EdgeFade(color, len)) = mask.filter(|_| style.scroll.at(1)) {
@@ -447,6 +451,8 @@ impl Ui<'_> {
           ui.el(bar.radius(thick / 2.0).bg(color));
         });
       }
+
+      inner
     })
   }
 }

@@ -268,17 +268,16 @@ impl Ui<'_> {
     // On a form label's line: in a box as high as the mark, moved onto the capitals' middle. The
     // box comes first, keyed apart from the mark, which has the id.
     let help = self.take_help();
-    let mut r = Response::default();
     let boxed = self.with_id(id.key("box")).allows_hit_testing(false);
-    boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
+    let mut r = boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
       if let Some(tip) = &help {
         ui.help(tip);
       }
 
-      r = ui.control(&b).float(Float::parent().offset(0.0, dy).clip()).canvas(s, paint);
+      ui.control(&b).float(Float::parent().offset(0.0, dy).clip()).canvas(s, paint)
     });
-    r.clicked = b.clicked;
-    r
+    r.inner.clicked = b.clicked;
+    r.inner
   }
 
   /// The round "?" at the bottom of a settings page: opens its help. As high as a push button
@@ -294,7 +293,7 @@ impl Ui<'_> {
     let s = Style::new().w(px(d)).h(px(d)).center().radius(d / 2.0).bg(bg);
     let s = self.dim_style(s, b.disabled);
     let text = TextStyle::new(t.bold, t.text).nowrap();
-    let mut r = self.control(&b).row(s, |ui| ui.text("?", text));
+    let mut r = self.control(&b).row(s, |ui| ui.text("?", text)).response;
     r.clicked = b.clicked;
     r
   }

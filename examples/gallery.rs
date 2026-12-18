@@ -2262,22 +2262,24 @@ mod pages {
     /// buttons; whether Close was clicked.
     fn card(ui: &mut Ui) -> bool {
       let t = ui.theme();
-      let mut close = false;
       let s = Style::new().w(px(CARD.0)).h(px(CARD.1)).pad(14.0).gap(12.0);
-      ui.col(s, |ui| {
+      let card = ui.col(s, |ui| {
         let n = CLICKS.get();
         ui.col(Style::new().gap(2.0), |ui| {
           ui.text("Over every app", t.label().font(t.font().weight(Weight::Semibold)));
           ui.text(format_args!("Clicks: {n}; the keys stay where you type"), t.muted());
         });
-        ui.row(Style::new().w(grow()).gap(8.0).align(Align::End, Align::Center), |ui| {
-          close = ui.button("Close").clicked;
+        let buttons = Style::new().w(grow()).gap(8.0).align(Align::End, Align::Center);
+        ui.row(buttons, |ui| {
+          let close = ui.button("Close").clicked;
           if ui.button_style(&BorderedProminentButtonStyle).button("Click").clicked {
             CLICKS.set(n + 1);
           }
-        });
+
+          close
+        })
       });
-      close
+      card.inner.inner
     }
 
     /// Shows the overlay card, opened the first time and again after it closed.
@@ -2768,9 +2770,7 @@ mod pages {
               }
 
               let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
-              let mut close = false;
-              ui.col(s, |ui| close = card(ui));
-              if close {
+              if ui.col(s, card).inner {
                 self.on_main(|main| {
                   if let Some(w) = CARD_WINDOW.get().and_then(|id| main.window::<Card>(id)) {
                     w.close();

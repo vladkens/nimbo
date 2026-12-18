@@ -40,8 +40,8 @@ use crate::menu::{ButtonRole, Item, Menu};
 use crate::scene::{Point, alpha};
 use crate::ui::behavior::MenuPlacement;
 use crate::ui::{
-  Align, Behavior, Button, Cursor, Enabled, EnvironmentValue, Id, NativeMenu, Response, Role,
-  State, Style, TextStyle, Ui, grow, px,
+  Align, Behavior, Button, Cursor, Enabled, EnvironmentValue, Id, InnerResponse, NativeMenu,
+  Response, Role, State, Style, TextStyle, Ui, grow, px,
 };
 
 /// How a drawn menu looks: its box ([MenuStyle::panel]) and its items ([MenuStyle::make_item]),
@@ -236,12 +236,13 @@ impl Ui<'_> {
 impl Ui<'_> {
   /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: the
   /// button in the environment's [crate::ButtonStyle] (an [Icon] then a chevron, as SwiftUI's
-  /// `.menuIndicator(.visible)`), [Ui::menu_popup] in the environment's [MenuStyle].
+  /// `.menuIndicator(.visible)`), [Ui::menu_popup] in the environment's [MenuStyle]. The
+  /// button's response, and what `items` returned while the menu is open.
   pub fn menu<'s, R>(
     &mut self,
     label: impl Into<Content<'s>>,
     items: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<Option<R>> {
     let label = label.into();
     // The values put for it reach its items too.
     self.group(|ui| {
@@ -262,8 +263,9 @@ impl Ui<'_> {
       // Disabled while open, it closes.
       let toggle = r.clicked || off && ui.menu_open(id);
       let panel = ui.environment_value::<&dyn MenuStyle>().panel(ui).min_w(160.0);
-      ui.menu_popup(id, toggle, MenuPlacement::Below, panel, items);
-      r
+      let mut inner = None;
+      ui.menu_popup(id, toggle, MenuPlacement::Below, panel, |ui| inner = Some(items(ui)));
+      InnerResponse { response: r, inner }
     })
   }
 

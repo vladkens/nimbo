@@ -54,8 +54,7 @@ pub const TASKS: [Tag<Task>; 6] = [
 pub const TABS: &str = "tasks";
 
 /// A text field `w` wide that reads as `name`, marked invalid with `error` (edged in red, read
-/// with it); its answer out of the column that sizes it: a container drops what its closure
-/// returns.
+/// with it); its answer out of the column that sizes it.
 fn field(
   ui: &mut Ui,
   w: f32,
@@ -64,11 +63,8 @@ fn field(
   text: &mut String,
   error: Option<&str>,
 ) -> Response {
-  let mut r = Response::default();
-  ui.col(Style::new().w(px(w)), |ui| {
-    r = ui.invalid(error).a11y_label(name).id(id).text_field(text, "")
-  });
-  r
+  let field = |ui: &mut Ui| ui.invalid(error).a11y_label(name).id(id).text_field(text, "");
+  ui.col(Style::new().w(px(w)), field).inner
 }
 
 /// A row of controls centred on each other, `gap` apart.
@@ -84,9 +80,9 @@ fn column(ui: &mut Ui, titles: &[&str]) -> f32 {
 }
 
 /// A row of a form in columns, as SwiftUI's `.formStyle(.columns)` on the Mac: `title` and a
-/// colon at the right of a column `w` wide, dimmed when the row is disabled, and what `control`
-/// builds 8 after it; an empty title leaves the column empty, for a button under the controls.
-fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) -> R) {
+/// colon at the right of a column `w` wide, dimmed when the row is disabled, and `control`'s
+/// answer 8 after it; an empty title leaves the column empty, for a button under the controls.
+fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
   let t = ui.theme();
   ui.row(line(8.0).w(grow()), |ui| {
     let on = ui.environment_value::<Enabled>().0;
@@ -97,8 +93,9 @@ fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) ->
         ui.text(format_args!("{title}:"), text.nowrap());
       }
     });
-    _ = control(ui);
-  });
+    control(ui)
+  })
+  .inner
 }
 
 // MARK: Temperature
@@ -205,11 +202,9 @@ impl Flight {
 
       // The spec's rule, though the return's range keeps it.
       let ok = one_way || self.back >= self.start;
-      labeled(ui, w, "", |ui| {
-        if ui.disabled(!ok).id("book").button("Book").clicked {
-          self.booked = true;
-        }
-      });
+      if labeled(ui, w, "", |ui| ui.disabled(!ok).id("book").button("Book")).clicked {
+        self.booked = true;
+      }
     });
 
     let f = ui.environment_value::<DateFormat>();
@@ -271,11 +266,9 @@ impl Timer {
           ui.a11y_label("Duration").id("duration").slider(&mut self.duration, 1.0..=30.0)
         })
       });
-      labeled(ui, w, "", |ui| {
-        if ui.id("reset").button("Reset").clicked {
-          self.elapsed = 0.0;
-        }
-      });
+      if labeled(ui, w, "", |ui| ui.id("reset").button("Reset")).clicked {
+        self.elapsed = 0.0;
+      }
     });
   }
 }
@@ -1028,9 +1021,8 @@ impl Cells {
       self.keys(ui);
     }
 
-    let mut end = None;
-    ui.col(Style::new().w(grow()).h(grow()).gap(8.0), |ui| {
-      end = self.bar(ui);
+    let end = ui.col(Style::new().w(grow()).h(grow()).gap(8.0), |ui| {
+      let mut end = self.bar(ui);
       let click = self.sheet(ui, &mut end);
 
       // A click elsewhere keeps the edit, then selects; a second click edits.
@@ -1046,9 +1038,11 @@ impl Cells {
           self.edit(ui, self.text());
         }
       }
+
+      end
     });
 
-    self.finish(ui, end);
+    self.finish(ui, end.inner);
   }
 
   /// The formula bar: the cell's name and its text, which an edit there changes; how that edit
@@ -1056,8 +1050,7 @@ impl Cells {
   fn bar(&mut self, ui: &mut Ui) -> Option<End> {
     let t = ui.theme();
     let keys = Id::of(BAR).key("keys");
-    let mut r = Response::default();
-    ui.row(line(8.0).w(grow()), |ui| {
+    let r = ui.row(line(8.0).w(grow()), |ui| {
       let name = Style::new().w(px(52.0)).h(px(t.sizes().control_h())).center();
       let name = name.radius(t.radius()).border(1.0, t.line());
       ui.row(name, |ui| ui.id("name").text(cell_name(self.sel), t.muted()));
@@ -1065,19 +1058,21 @@ impl Cells {
       ui.keymap(EDIT_KEYS).with_id(keys).col(Style::new().w(grow()), |ui| {
         let field = ui.a11y_label("Formula").id(BAR);
         match &mut self.editing {
-          Some(text) => r = field.text_field(text, ""),
+          Some(text) => field.text_field(text, ""),
           None => {
             let mut text = self.text();
-            r = field.text_field(&mut text, "");
+            let r = field.text_field(&mut text, "");
             if r.changed {
               self.editing = Some(text);
             }
+
+            r
           }
         }
-      });
+      })
     });
 
-    self.ended(ui, &r, keys, Id::of(EDIT))
+    self.ended(ui, &r.inner.inner, keys, Id::of(EDIT))
   }
 
   /// The sheet: the cells in a column clear of the headers, which stay over it as it scrolls,
@@ -1142,17 +1137,15 @@ impl Cells {
     let (keys, name) = (id.key("keys"), cell_name(self.sel));
     let over = Style::new().min_w(CELL_W).max_w(CELL_W * 4.0).h(px(CELL_H)).pad(1.0);
     let over = over.bg(t.bg()).border(2.0, t.accent());
-    let mut r = Response::default();
     let text = self.editing.as_mut()?;
-    ui.with_id(id).row(Style::new().w(px(CELL_W)).h(px(CELL_H)), |ui| {
+    let r = ui.with_id(id).row(Style::new().w(px(CELL_W)).h(px(CELL_H)), |ui| {
       let ui = ui.float(Float::parent().clip()).keymap(EDIT_KEYS).with_id(keys);
       ui.row(over, |ui| {
-        let ui = ui.text_field_style(&CellField).a11y_label(&name).id(EDIT);
-        r = ui.text_field(text, "");
-      });
+        ui.text_field_style(&CellField).a11y_label(&name).id(EDIT).text_field(text, "")
+      })
     });
 
-    self.ended(ui, &r, keys, Id::of(BAR))
+    self.ended(ui, &r.inner.inner, keys, Id::of(BAR))
   }
 
   /// How the edit in a field ends: Return keeps it and goes down, Tab and Shift-Tab across (the

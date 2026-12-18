@@ -51,8 +51,8 @@ use super::containers::popup::InFormRow;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
-  Align, Content, Cursor, Enabled, Icon, Id, Invalid, Response, Role, Shadow, State, Style, Tag,
-  TextStyle, Transition, Ui, grow, px, rigid,
+  Align, Content, Cursor, Enabled, Icon, Id, InnerResponse, Invalid, Response, Role, Shadow, State,
+  Style, Tag, TextStyle, Transition, Ui, grow, px, rigid,
 };
 use crate::locale::Localized;
 use crate::scene::{Color, Frame, Point, Quad, Rect, alpha, mix, rgb};
@@ -707,7 +707,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     style: Style,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     if fs.fade > 0.0 {
       self.fade_edges(fs.bg, fs.fade);
     }
@@ -724,7 +724,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     section: impl Into<Section<'s>>,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let (fs, Section { header, footer }) = (*fs, section.into());
     // The page's first section starts at the page's top; the others 30 under the plate above.
     let first = self.child_count() == 0;
@@ -741,11 +741,7 @@ impl Ui<'_> {
       }
 
       let outer = ui.set_slot(Some(Plate::default()));
-      let mut n = 0;
-      ui.col(fs.group.clip(), |ui| {
-        rows(ui);
-        n = ui.child_count();
-      });
+      let (inner, n) = ui.col(fs.group.clip(), |ui| (rows(ui), ui.child_count())).inner;
       // A row held down that the plate ends with, nothing built after it, rounds its fill as
       // the plate.
       if let Some((_, end)) = ui.set_slot(outer).and_then(|p| p.held).filter(|h| h.0 == n) {
@@ -756,6 +752,8 @@ impl Ui<'_> {
         let pad = Style::new().w(grow()).pads(fs.foot_pad).opacity(dim);
         ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), fs.caption));
       }
+
+      inner
     })
   }
 
@@ -815,7 +813,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     row: FormRow,
     control: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let fs = *fs;
     let t = self.theme();
     let id = self.take_id();
@@ -876,7 +874,7 @@ impl Ui<'_> {
     // Disabled as its own, it is the row's scope; a pop-up button in it is borderless.
     let r = self.environment(InFormRow(true)).with_id(id).allows_hit_testing(style.hit);
     let r = r.canvas_col(style.gap(0.0), hairline, |ui| {
-      ui.row(line, |ui| {
+      let inner = ui.row(line, |ui| {
         if !tile.is_empty() {
           let x = (fs.tile_x - pad_x).max(0.0);
           let slot =
@@ -920,10 +918,9 @@ impl Ui<'_> {
         ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
           // Named for its width ([Ui::invalid]'s message), a click on it the row's.
           let ui = ui.with_id(id.key("controls")).allows_hit_testing(false);
-          ui.col(slot, |ui| {
-            ui.row(Style::new().gap(fs.gap).align(Align::Start, Align::Center), control)
-          })
-        });
+          let controls = Style::new().gap(fs.gap).align(Align::Start, Align::Center);
+          ui.col(slot, |ui| ui.row(controls, control).inner).inner
+        })
       });
       if let Some(e) = &error {
         let pad = if footer.is_empty() { fs.pad_y } else { 0.0 };
@@ -938,6 +935,8 @@ impl Ui<'_> {
           ui.key("below").col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
         });
       }
+
+      inner.inner
     });
     // Held down, its place among the plate's rows, for the row under it and the section's end.
     let n = self.child_count();
@@ -959,13 +958,13 @@ impl Ui<'_> {
   /// Assistive technology reads a disclosure triangle ([Ui::disclosure_behavior]) named by the
   /// label's plain texts, described by the description's, on and [State::Expanded] while open,
   /// disabled with it; it holds them, so their other elements (a badge) are not read. `changed`
-  /// when it toggled.
+  /// when it toggled; what `rows` returned while expanded.
   pub fn form_disclosure<R>(
     &mut self,
     fs: &FormStyle,
     row: FormRow,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<Option<R>> {
     // The values put for it reach the rows under it too.
     self.group(|ui| ui.disclosure(fs, row, rows))
   }
@@ -975,7 +974,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     row: FormRow,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<Option<R>> {
     let (id, t) = (self.take_id(), self.theme());
     // Disabled before the behaviour: it reads so and lets go of the focus.
     let mut open = self.state::<Disclosed>(id).0;
@@ -1001,12 +1000,8 @@ impl Ui<'_> {
     // The row records itself by the same id: the behaviour's role again.
     self.a11y(id, Role::DisclosureTriangle);
 
-    if open {
-      rows(self);
-    }
-
     r.changed = clicked;
-    r
+    InnerResponse { response: r.response, inner: open.then(|| rows(self)) }
   }
 
   /// How far below the middle of a one-line label in `style` a mark centred beside it goes to
@@ -1029,17 +1024,17 @@ impl Ui<'_> {
   /// page's help; [Ui::help] on the footer is the "?"'s tip.
   pub fn form_footer(&mut self, fs: &FormStyle, buttons: impl FnOnce(&mut Self)) -> Response {
     let (id, help) = (self.take_id(), self.take_help());
-    let mut r = Response::default();
     // The row by a key of its own: the "?" has the id.
-    self.with_id(id.key("footer")).allows_hit_testing(fs.footer.hit).row(fs.footer, |ui| {
+    let ui = self.with_id(id.key("footer")).allows_hit_testing(fs.footer.hit);
+    let r = ui.row(fs.footer, |ui| {
       buttons(ui);
       if let Some(tip) = &help {
         ui.help(tip);
       }
 
-      r = ui.with_id(id).help_button();
+      ui.with_id(id).help_button()
     });
-    r
+    r.inner
   }
 
   /// A toolbar of tabs, one per [Tag], centred, as a `TabView` of `.tabItem`s in a `Settings`
@@ -1081,8 +1076,7 @@ impl Ui<'_> {
     };
 
     let ring = b.focused.then_some((t.focus_ring().color, t.focus_ring().width));
-    let mut r = Response::default();
-    self.with_id(id.key("head")).allows_hit_testing(head.hit).col(head, |ui| {
+    let r = self.with_id(id.key("head")).allows_hit_testing(head.hit).col(head, |ui| {
       if let Some(bar) = titlebar {
         let line = Style::new().w(grow()).h(px(bar.height)).center().clip();
         ui.row(line, |ui| ui.text(bar.title, fs.title));
@@ -1090,7 +1084,7 @@ impl Ui<'_> {
         ui.drags_window();
       }
 
-      r = ui.with_id(id).row(bar, |ui| {
+      ui.with_id(id).row(bar, |ui| {
         for (i, &Tag { value: v, icon, label, .. }) in items.iter().enumerate() {
           let tab = id.key(i);
           let on = v == *cur;
@@ -1125,8 +1119,9 @@ impl Ui<'_> {
             ui.text(label, fs.tab_text.color(color));
           });
         }
-      });
+      })
     });
+    let mut r = r.inner.response;
     (r.changed, r.clicked) = (b.changed, b.changed);
     r
   }

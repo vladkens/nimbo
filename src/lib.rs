@@ -67,7 +67,9 @@
 //! A text styled in runs (colours, weights, italic, code, lines, grounds) is an
 //! [AttributedString], shown and wrapped as one paragraph by the same [Ui::text].
 //!
-//! Containers take their children in a closure, so the code nests like the tree. Every element
+//! Containers take their children in a closure, so the code nests like the tree, and return
+//! their response with what the closure returned ([InnerResponse]: a field's answer out of the
+//! column that sizes it). Every element
 //! gets an [Id]: its index among its siblings hashed with its parent's id, a key hashed the same
 //! way ([Ui::key], stable when lists change), or a frame-wide name ([Ui::id], found again with
 //! [Id::of]). The last frame's tree with every element's rect is kept for hit testing
@@ -237,8 +239,8 @@ pub use ui::{
   DisclosureGroupStyle, Ease, EditMenu, Editing, Enabled, EnvironmentValue, FieldBehavior,
   FieldDatePickerStyle, FieldKind, FieldStyle, Float, Focus, FocusDirection, FocusRing, FormRow,
   FormStyle, FrameStats, Glass, HelpConfiguration, HelpStyle, Icon, IconPaint, Id, ImageSource,
-  InlinePickerStyle, InsetGroupedListStyle, InsetListStyle, IntoText, Invalid, LinePattern,
-  LinearSliderStyle, List, ListBehavior, ListConfiguration, ListLayout, ListResponse,
+  InlinePickerStyle, InnerResponse, InsetGroupedListStyle, InsetListStyle, IntoText, Invalid,
+  LinePattern, LinearSliderStyle, List, ListBehavior, ListConfiguration, ListLayout, ListResponse,
   ListRowConfiguration, ListRows, ListStyle, MenuItemConfiguration, MenuPickerStyle, MenuPlacement,
   MenuStyle, NativeMenu, OpenUrl, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
   PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle,
