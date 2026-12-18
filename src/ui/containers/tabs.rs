@@ -14,7 +14,7 @@
 
 use crate::scene::{Frame, Quad, Rect, mix};
 use crate::ui::widgets::{segmented_frame, segments};
-use crate::ui::{Axes, Response, Style, Ui, grow, px};
+use crate::ui::{Axes, InnerResponse, Style, Ui, grow, px};
 
 /// The box's corners, as a form's plates'.
 const RADIUS: f32 = 12.0;
@@ -36,8 +36,13 @@ impl<'s> Tabs<'s> {
   }
 
   /// Builds the tabs and the selected page with `page(ui, index)`, keeping the other pages'
-  /// state; the tabs' response, `changed` when the selection moved.
-  pub fn show<'a>(self, ui: &mut Ui<'a>, page: impl FnOnce(&mut Ui<'a>, usize)) -> Response {
+  /// state; the tabs' response, `changed` when the selection moved, and what `page` returned
+  /// (`None` with no tabs).
+  pub fn show<'a, R>(
+    self,
+    ui: &mut Ui<'a>,
+    page: impl FnOnce(&mut Ui<'a>, usize) -> R,
+  ) -> InnerResponse<Option<R>> {
     let (t, c) = (ui.theme(), ui.controls_theme());
     let id = ui.take_id();
     let (n, titles) = (self.titles.len(), self.titles);
@@ -98,16 +103,16 @@ impl<'s> Tabs<'s> {
         ui.retain(key(i, "page"));
       }
 
-      if sel < n {
+      let page = (sel < n).then(|| {
         let page_box = Style::new().w(grow()).h(grow()).pads([8.0, 12.0, 12.0, 12.0]).clip();
-        ui.with_id(key(sel, "page")).allows_hit_testing(false).col(page_box, |ui| page(ui, sel));
-      }
-
-      tabs.inner.inner.response
+        let page_ui = ui.with_id(key(sel, "page")).allows_hit_testing(false);
+        page_ui.col(page_box, |ui| page(ui, sel)).inner
+      });
+      (tabs.inner.inner.response, page)
     });
-    let mut resp = built.inner;
-    resp.changed = b.changed;
-    resp
+    let (mut response, inner) = built.inner;
+    response.changed = b.changed;
+    InnerResponse { response, inner }
   }
 }
 

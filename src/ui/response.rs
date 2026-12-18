@@ -19,7 +19,8 @@ pub struct Response {
   pub focused: bool,
   /// Clicked with the left button; seen once.
   pub clicked: bool,
-  /// The value a widget edits changed: a text field's text.
+  /// The person changed the value a widget edits: a text field's text. A list's
+  /// ([crate::ListResponse::changed]) hears the app's own changes of its selection too.
   pub changed: bool,
   /// Enter in a single-line text field.
   pub submitted: bool,
@@ -30,9 +31,10 @@ pub struct Response {
 }
 
 /// A container's [Response] and what its closure returned (`inner`), as [Ui::row] and every
-/// container return them: a field's answer out of the column that sizes it. The two are named
-/// apart (`.response.clicked`, `.inner.submitted`), so the container's flags are never read for
-/// its content's.
+/// container whose closure builds its content return them (`None` inside for content shown at
+/// times, a disclosure's or a menu's): a field's answer out of the column that sizes it. The two
+/// are named apart (`.response.clicked`, `.inner.submitted`), so the container's flags are never
+/// read for its content's.
 ///
 /// ```ignore
 /// let r = ui.col(Style::new().w(px(120.0)).gap(4.0), |ui| {
