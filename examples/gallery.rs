@@ -73,6 +73,7 @@ pub const BLOCKS: &[Block] = &[
   b("Text", "Time and relative date", "Text(now, format: .dateTime.hour().minute()); Text(then, format: .relative(presentation: .named))", "f.format_time(at, TimeStyle::Shortened)\nthen.relative(now, RelativePresentation::Named)"),
   b("Text", "Line limit", "Text(path).lineLimit(1).truncationMode(.middle)", "ui.text(path, t.body().truncation(TruncationMode::Middle))"),
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
+  b("Text", "Monospaced digits", "Text(amount).font(.body.monospacedDigit())", "ui.text(amount, t.label().font(t.font().monospaced_digit()))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
   b("Text", "Selectable text", "Text(log).textSelection(.enabled); Text(\"Read the [docs](https://…)\")", "ui.selectable_text(\"Select this text and copy it.\", t.body())\nlinked.push_link(\"docs\", url, a.color(t.link()).underline(LinePattern::Solid))"),
   b("Text", "Selection area", "NSTextView(isEditable: false, textContainerInset: …), a press anywhere in it selecting", "ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text(\"Drag from anywhere in the box.\", t.body()))"),
@@ -2689,8 +2690,8 @@ mod pages {
   }
   mod text {
     //! The text blocks, built live: text styles, localized lines, times and relative dates,
-    //! truncation, underlines, styled text, selectable text, a link, icons, a label's content and
-    //! a photo.
+    //! truncation, underlines, monospaced digits, styled text, selectable text, a link, icons, a
+    //! label's content and a photo.
 
     use std::time::Duration;
 
@@ -2774,6 +2775,24 @@ mod pages {
 
             ui.text("struck", t.label().strikethrough(LinePattern::Solid));
           }),
+
+          // Amounts to the right: the font's own digits, then monospaced ones, which line up.
+          "Monospaced digits" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let amounts = ["1,111.11", "8,888.88", "17.10", "940.25"];
+            let digits = t.label().font(t.font().monospaced_digit());
+            let column = Style::new().gap(4.0).align(Align::End, Align::Start);
+
+            for (head, style) in [("Proportional", t.label()), ("Monospaced", digits)] {
+              ui.col(column, |ui| {
+                ui.text(head, t.muted());
+                for amount in amounts {
+                  ui.text(amount, style);
+                }
+              });
+            }
+          }),
+
           // A paragraph of runs, wrapping as one; code coloured as Xcode colours it, in its light
           // or dark palette, and a diff's lines on their grounds, selectable.
           "Styled text" => Self::variants(ui, Shown::Alone, |ui| {

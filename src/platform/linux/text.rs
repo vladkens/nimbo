@@ -6,7 +6,8 @@
 //! OpenType functions, at the font's units per em: unhinted advances, scaled to points), FreeType
 //! gives metrics and draws glyphs: grayscale coverage with light hinting (vertical only, so
 //! subpixel x positions stay; none when fontconfig turns hinting off), colour glyphs (CBDT strikes
-//! scaled to the size, COLR layers) as RGBA.
+//! scaled to the size, COLR layers) as RGBA. Monospaced digits are the `tnum` feature HarfBuzz
+//! shapes with, on a face of its own over the same fallback chain.
 //!
 //! Process-wide state: the libraries, fontconfig's config, one FreeType library, and every font
 //! file opened once (`Arc`, shared across text systems and threads), each FT_Face behind its
@@ -177,7 +178,7 @@ fns!(Hb {
   fn hb_buffer_destroy(buf: P);
   fn hb_buffer_add_utf8(buf: P, text: *const c_char, len: c_int, offset: c_uint, item: c_int);
   fn hb_buffer_guess_segment_properties(buf: P);
-  fn hb_shape(font: P, buf: P, features: *const c_void, n: c_uint);
+  fn hb_shape(font: P, buf: P, features: *const HbFeature, n: c_uint);
   fn hb_buffer_get_glyph_infos(buf: P, len: *mut c_uint) -> *const HbGlyphInfo;
   fn hb_buffer_get_glyph_positions(buf: P, len: *mut c_uint) -> *const HbGlyphPosition;
   fn hb_ot_metrics_get_position(font: P, tag: u32, position: *mut i32) -> c_int;
@@ -192,6 +193,19 @@ struct HbGlyphInfo {
   var1: u32,
   var2: u32,
 }
+
+/// `hb_feature_t`: an OpenType feature's tag and value over the clusters `start..end`.
+#[repr(C)]
+struct HbFeature {
+  tag: u32,
+  value: u32,
+  start: c_uint,
+  end: c_uint,
+}
+
+/// Tabular figures over the whole text: digits all one width.
+const TNUM: HbFeature =
+  HbFeature { tag: u32::from_be_bytes(*b"tnum"), value: 1, start: 0, end: c_uint::MAX };
 
 #[repr(C)]
 struct HbGlyphPosition {
@@ -339,7 +353,8 @@ impl FontFile {
 
 /// A font and its fallbacks, as fontconfig sorts them for one request.
 struct Chain {
-  /// The request, its size zeroed: sizes share a chain.
+  /// The request, its size zeroed and its digits proportional: sizes share a chain, and the
+  /// monospaced digits' face shapes over the same.
   font: Font,
   primary: Arc<FontFile>,
   primary_charset: P,
@@ -415,7 +430,7 @@ impl Cache {
 
   /// The chain for `font` (any size), matched on first use.
   fn chain(&mut self, font: Font) -> usize {
-    let key = Font { size: 0.0, ..font };
+    let key = Font { size: 0.0, monospaced_digit: false, ..font };
     if let Some(i) = self.chains.iter().position(|c| c.font == key) {
       return i;
     }
@@ -614,28 +629,33 @@ fn ignorable(c: char) -> bool {
 
 // MARK: Faces
 
-/// A font file at a point size; `chain` is the request it came from, for fallback.
+/// A font file at a point size; `chain` is the request it came from, for fallback; `tnum` its
+/// digits shaped one width ([TNUM]).
 #[derive(Clone)]
 pub struct Face {
   file: Arc<FontFile>,
   size: f32,
   chain: usize,
+  tnum: bool,
 }
 
 /// The same file at the same size from another request is another face: its fallbacks may
-/// differ (Medium falling back to Regular has a chain of its own).
+/// differ (Medium falling back to Regular has a chain of its own), and so may its digits.
 impl PartialEq for Face {
   fn eq(&self, other: &Self) -> bool {
-    Arc::ptr_eq(&self.file, &other.file) && self.size == other.size && self.chain == other.chain
+    let same = Arc::ptr_eq(&self.file, &other.file) && self.size == other.size;
+    same && self.chain == other.chain && self.tnum == other.tnum
   }
 }
 
 /// The system UI font (fontconfig's `sans-serif`), or its monospaced one, at the size and
-/// weight, upright or italic (the family's italic face, upright where it has none).
+/// weight, upright or italic (the family's italic face, upright where it has none), with
+/// monospaced digits when asked.
 pub fn face(font: Font) -> Face {
   let mut c = cache();
   let chain = c.chain(font);
-  Face { file: c.chains[chain].primary.clone(), size: font.size, chain }
+  let tnum = font.monospaced_digit;
+  Face { file: c.chains[chain].primary.clone(), size: font.size, chain, tnum }
 }
 
 /// From the font's hhea (or typo) metrics, unhinted.
@@ -689,10 +709,13 @@ pub const TAB: f32 = 28.0;
 pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
   let runs = cache().itemize(face.chain, s);
   let hb = &sys().hb;
+  // Monospaced digits' face: every run with them.
+  let features: &[HbFeature] = if face.tnum { &[TNUM] } else { &[] };
+
   let (mut glyphs, mut clusters, mut pen) = (Vec::new(), Vec::new(), 0.0);
   for (range, file) in runs {
     let (k, font) = (face.size / file.upem, file.hb);
-    let id = index(Face { file, size: face.size, chain: face.chain });
+    let id = index(Face { file, size: face.size, chain: face.chain, tnum: face.tnum });
     // SAFETY: the buffer is ours until destroyed; HarfBuzz's arrays hold `n` entries while it
     // lives.
     unsafe {
@@ -700,7 +723,7 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       let (off, len) = (range.start as c_uint, range.len() as c_int);
       (hb.hb_buffer_add_utf8)(buf, s.as_ptr().cast(), s.len() as c_int, off, len);
       (hb.hb_buffer_guess_segment_properties)(buf);
-      (hb.hb_shape)(font, buf, std::ptr::null(), 0);
+      (hb.hb_shape)(font, buf, features.as_ptr(), features.len() as c_uint);
 
       let mut n = 0;
       let infos = (hb.hb_buffer_get_glyph_infos)(buf, &mut n);
@@ -1085,6 +1108,14 @@ mod tests {
 
     assert!(shapeable(Some(c"TrueType")) && shapeable(Some(c"CFF")) && shapeable(None));
     assert!(!shapeable(Some(c"Type 1")) && !shapeable(Some(c"PCF")) && !shapeable(Some(c"BDF")));
+  }
+
+  /// Monospaced digits shape over the font's own chain, on a face of their own.
+  #[test]
+  fn monospaced_digits_share_the_chain() {
+    let (plain, digits) = (face(Font::ui(13.0)), face(Font::ui(13.0).monospaced_digit()));
+    assert_eq!(plain.chain, digits.chain);
+    assert!(plain != digits && digits.tnum && !plain.tnum);
   }
 
   #[test]

@@ -65,7 +65,9 @@ pub const RESET: &str = "reset";
 impl App for Counter {
   fn view(&mut self, ui: &mut Ui) {
     let t = ui.theme();
-    let count = TextStyle::new(Font::ui(64.0).weight(Weight::Semibold), t.text()).nowrap();
+    // Digits of one width: the count keeps its width as it changes.
+    let count = Font::ui(64.0).weight(Weight::Semibold).monospaced_digit();
+    let count = TextStyle::new(count, t.text()).nowrap();
     ui.col(Style::new().grow().center().gap(16.0).bg(t.bg()), |ui| {
       ui.text("COUNTER", t.section());
       // Read as it changes: a reader says the new count at each click.

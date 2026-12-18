@@ -64,7 +64,8 @@ impl<V: Held> Memo<V> {
   /// time.
   pub fn get(&mut self, font: Font, text: &str, key: u64, f: impl FnOnce() -> V) -> &V {
     let mut h = FxHasher::default();
-    (font.size.to_bits(), font.weight as u8, font.design, font.italic, key, text).hash(&mut h);
+    (font.size.to_bits(), font.weight as u8, font.design, font.italic).hash(&mut h);
+    (font.monospaced_digit, key, text).hash(&mut h);
     let same = |e: &Entry<V>| e.key == key && e.font == font && *e.text == *text;
     let e = match self.map.entry(h.finish()) {
       Slot::Occupied(o) if same(o.get()) => o.into_mut(),
@@ -114,6 +115,8 @@ mod tests {
     assert_eq!([get(ui, "a", 0), get(ui, "a", 0)], [1, 1]);
     assert_eq!([get(mono, "a", 0), get(ui, "b", 0), get(ui, "a", 1)], [2, 3, 4]);
     assert_eq!([get(ui.weight(Weight::Bold), "a", 0), get(ui, "a", 0)], [5, 1]);
+    // Kept apart, not one in the other's place.
+    assert_eq!([get(ui.monospaced_digit(), "a", 0), get(ui, "a", 0)], [6, 1]);
   }
 
   #[test]

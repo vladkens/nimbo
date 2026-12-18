@@ -269,8 +269,10 @@ impl Timer {
       labeled(ui, w, "Elapsed Time", |ui| {
         ui.col(wide, |ui| ui.a11y_label("Elapsed Time").id("gauge").progress(Some(done)))
       });
+      // Its digits one width: the label keeps its width as the time counts.
       labeled(ui, w, "", |ui| {
-        ui.id("elapsed").text(format_args!("{:.1}s", self.elapsed), t.label())
+        let digits = t.label().font(t.font().monospaced_digit());
+        ui.id("elapsed").text(format_args!("{:.1}s", self.elapsed), digits)
       });
       labeled(ui, w, "Duration", |ui| {
         ui.col(wide, |ui| {

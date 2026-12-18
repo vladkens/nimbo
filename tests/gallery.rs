@@ -75,34 +75,27 @@ fn every_block_has_a_page_named_by_it() {
   }
 }
 
-/// The gallery on its first page, tall enough that the sidebar shows the Controls.
-fn tall() -> H {
-  let mut h = gallery(0, false);
-  h.resize(Size::new(WIDTH + 200.0, 900.0), 1.0);
-  h.frame();
-  h
-}
-
+/// A row in view turns the page: the Text group's first, as the groups before grow.
 #[test]
 fn the_sidebar_turns_the_pages() {
-  let mut h = tall();
-  let button = page("Button");
-  h.click_id(Id::of(SIDEBAR).key(("row", button as u64)));
+  let mut h = gallery(0, false);
+  let text = page("Text");
+  h.click_id(Id::of(SIDEBAR).key(("row", text as u64)));
   h.frame();
-  assert_eq!(h.app().page, button);
+  assert_eq!(h.app().page, text);
   let read = h.a11y();
   assert!(
-    read.contains("static text \"Button\"") && read.contains("button \"Prominent\""),
+    read.contains("static text \"Title\"") && read.contains("static text \"Secondary\""),
     "{read}"
   );
 }
 
-/// A press held on the header above the selected row ("Controls" over "Button") keeps the row
-/// filled, frame after frame.
+/// A press held on the header above the selected row ("Text" over "Text") keeps the row filled,
+/// frame after frame.
 #[test]
 fn the_sidebar_keeps_its_selection_under_a_header_press() {
-  let mut h = tall();
-  let row = h.rect(Id::of(SIDEBAR).key(("row", page("Button") as u64))).unwrap();
+  let mut h = gallery(0, false);
+  let row = h.rect(Id::of(SIDEBAR).key(("row", page("Text") as u64))).unwrap();
   let (x, y) = mid(row);
   h.click(x, y);
   h.wait(Duration::from_millis(100));
@@ -117,7 +110,7 @@ fn the_sidebar_keeps_its_selection_under_a_header_press() {
 
   h.release(x, row.y - 8.0);
   h.frame();
-  assert_eq!(h.app().page, page("Button"));
+  assert_eq!(h.app().page, page("Text"));
 }
 
 /// The switch reads on in its enabled line, disabled in its disabled one; a small one is
@@ -1698,4 +1691,19 @@ fn the_popover_renames() {
     assert!(!h.app().naming);
     assert_eq!(h.app().new_name, "Notes");
   }
+}
+
+/// The monospaced digits block: in its monospaced column `1,111.11` is as wide as `8,888.88` and
+/// the amounts end in line; in the proportional one, on macOS (SF Pro's digits are proportional),
+/// the ones are narrower.
+#[test]
+fn monospaced_digits_line_up_their_amounts() {
+  let h = gallery(page("Monospaced digits"), true);
+  let texts = h.find_all(Role::StaticText);
+  let at = |s: &str| texts.iter().filter(|n| n.name == s).map(|n| n.rect).collect::<Vec<_>>();
+  let (ones, eights) = (at("1,111.11"), at("8,888.88"));
+  assert!(ones.len() == 2 && eights.len() == 2, "{}", h.a11y());
+  assert!((ones[1].w - eights[1].w).abs() < 0.01, "{ones:?} {eights:?}");
+  assert!((ones[1].x + ones[1].w - eights[1].x - eights[1].w).abs() < 0.01);
+  assert!(cfg!(not(target_os = "macos")) || eights[0].w - ones[0].w > 2.0, "{ones:?} {eights:?}");
 }
