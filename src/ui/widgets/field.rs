@@ -475,7 +475,9 @@ mod tests {
     let page = Id::of("page");
     let offset = |h: &Harness<Page>| h.scroll(page).unwrap().offset.y;
     h.frame();
-    h.click(20.0, 10.0);
+    // On the text, as wide as the platform's font makes it.
+    let t = h.rect(Id::of("t")).unwrap();
+    h.click(t.x + t.w / 2.0, 10.0);
     h.key('a', CMD);
     h.frame();
     h.frame();
