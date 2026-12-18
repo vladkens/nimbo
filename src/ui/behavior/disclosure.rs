@@ -350,8 +350,7 @@ mod tests {
 
   #[test]
   fn the_theme_indents_the_content_to_the_label() {
-    let mut h = Harness::new(Themed(true), Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Themed(true), Size::new(200.0, 200.0), 1.0);
     let (head, main) = (h.rect(Id::of("g")).unwrap(), h.rect(Id::of("main")).unwrap());
     assert_eq!((main.x, main.y), (18.0, head.y + head.h), "{head:?} {main:?}");
     assert!(head.h >= 22.0 && head.w < 100.0, "a control high, as wide as its label: {head:?}");

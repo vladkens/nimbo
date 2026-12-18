@@ -29,9 +29,7 @@ type H = Harness<Seven>;
 /// The app on `task`'s tab, a frame in.
 fn on(task: Task) -> H {
   let app = Seven { task, cells: seven::sheet(), ..Seven::default() };
-  let mut h = Harness::new(app, Size::new(620.0, 420.0), 1.0);
-  h.frame();
-  h
+  Harness::new(app, Size::new(620.0, 420.0), 1.0)
 }
 
 fn key(h: &mut H, k: NamedKey) {
@@ -466,7 +464,6 @@ fn a_resize_is_one_undo_step() {
   add(&mut h, &[(60.0, 60.0), (200.0, 120.0)]);
   let r = h.rect(id("canvas")).unwrap();
   h.right_click(r.x + 62.0, r.y + 62.0);
-  h.frame();
   h.click_menu_item("Adjust diameter…");
   h.wait(Duration::from_millis(300));
   reads(&h.a11y(), &["static text \"Adjust diameter of circle at (60, 60).\""]);
@@ -494,7 +491,6 @@ fn the_diameter_dialog_keeps_the_keys_on_its_slider_and_close() {
   add(&mut h, &[(60.0, 60.0)]);
   let r = h.rect(id("canvas")).unwrap();
   h.right_click(r.x + 62.0, r.y + 62.0);
-  h.frame();
   h.click_menu_item("Adjust diameter…");
   h.wait(Duration::from_millis(300));
   assert_eq!(h.focus_id(), Some(id("d")));

@@ -100,7 +100,6 @@ mod tests {
   #[test]
   fn a_switch_flips_by_click_and_space_and_slides() {
     let mut h = Harness::new(Switch::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     assert!(h.click_id(Id::of("s")));
     assert_eq!((h.app().on, h.app().flips), (true, 1));
     // The knob slides there in under 170 ms.
@@ -176,7 +175,6 @@ mod tests {
   #[test]
   fn a_button_toggle_on_takes_the_accent() {
     let mut h = Harness::new(Picked, Size::new(200.0, 60.0), 1.0);
-    h.frame();
     let img = h.render();
     let fill = |h: &Harness<Picked>, n: &str| {
       let r = h.rect(Id::of(n)).unwrap();
@@ -200,8 +198,7 @@ mod tests {
   #[test]
   fn a_switch_takes_the_control_size() {
     let track = |c: ControlSize| {
-      let mut h = Harness::new(AtSize(c), Size::new(200.0, 100.0), 1.0);
-      h.frame();
+      let h = Harness::new(AtSize(c), Size::new(200.0, 100.0), 1.0);
       let r = h.rect(Id::of("s")).unwrap();
       [r.w, r.h]
     };
@@ -231,7 +228,6 @@ mod tests {
   #[test]
   fn a_disabled_toggle_dims_its_icon() {
     let mut h = Harness::new(Icons(false), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     // The icon's box, the row's end.
     let ink = |h: &mut Harness<Icons>, n: &str| {
       let (r, img) = (h.rect(Id::of(n)).unwrap(), h.render());

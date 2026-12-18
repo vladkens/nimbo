@@ -114,7 +114,6 @@ mod tests {
   #[test]
   fn recording_takes_the_apps_shortcuts_too() {
     let mut h = Harness::new(Undo::default(), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     h.key('z', CMD);
     assert_eq!(h.app().undos, 1);
     h.click_id(Id::of("rec"));

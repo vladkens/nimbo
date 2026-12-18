@@ -496,8 +496,7 @@ mod tests {
       }
     }
 
-    let mut h = Harness::new(Custom, Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Custom, Size::new(200.0, 200.0), 1.0);
     assert!(h.rect(Id::of("area").key(("thumb", 1usize))).is_some());
   }
 
@@ -644,7 +643,6 @@ mod tests {
     }
 
     let mut h = Harness::new(Red, Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.move_to(195.0, 100.0);
     h.wait(Duration::from_millis(300));
     let thumb = h.rect(Id::of("area").key(("thumb", 1usize))).expect("a thumb");
@@ -668,7 +666,6 @@ mod tests {
 
     let at = |p: ContentMarginPlacement| {
       let mut h = Harness::new(Sheet(p), Size::new(200.0, 200.0), 1.0);
-      h.frame();
       h.move_to(100.0, 100.0);
       h.wait(Duration::from_millis(300));
       let thumb = |ax: usize| h.rect(Id::of("area").key(("thumb", ax)));
@@ -718,7 +715,6 @@ mod tests {
   #[test]
   fn the_bottom_anchor_follows_the_end_until_scrolled_away() {
     let mut h = Harness::new(Chat(20), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     assert_eq!(offset(&h), 400.0, "opens at the end");
 
     h.app_mut().0 = 21;
@@ -746,7 +742,6 @@ mod tests {
   #[test]
   fn small_steps_and_the_wheel_leave_the_end() {
     let mut h = Harness::new(Chat(20), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     for _ in 0..4 {
       swipe(&mut h, 0.5);
     }
@@ -754,7 +749,6 @@ mod tests {
     assert_eq!(offset(&h), 398.0);
 
     let mut h = Harness::new(Chat(20), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     let (pos, delta, mods) = (Point::new(100.0, 100.0), Point::new(0.0, 10.0), Modifiers::empty());
     let (phase, momentum) = (Phase::None, Phase::None);
     h.event(Event::Scroll { pos, delta, precise: false, phase, momentum, mods });
@@ -765,8 +759,7 @@ mod tests {
   /// Rows fewer than fill it sit at the bottom, as a chat's first messages.
   #[test]
   fn short_content_sits_at_the_anchor() {
-    let mut h = Harness::new(Chat(2), Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Chat(2), Size::new(200.0, 200.0), 1.0);
     let area = h.rect(Id::of("area")).unwrap();
     let row = h.rect(Id::of("area").key(1usize)).unwrap();
     assert_eq!(row.y + row.h, area.y + area.h);
@@ -797,8 +790,7 @@ mod tests {
   #[test]
   fn a_scroll_asked_first_wins_over_the_anchor() {
     let app = Anchored { n: 20, anchor: UnitPoint::BOTTOM, ask: Some(100.0) };
-    let mut h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
     assert_eq!(h.scroll(Id::of("area")).unwrap().offset.y, 100.0);
   }
 
@@ -807,7 +799,6 @@ mod tests {
   fn a_scroll_asked_at_the_held_end_stays() {
     let app = Anchored { n: 2, anchor: UnitPoint::BOTTOM, ask: None };
     let mut h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
-    h.frame();
     (h.app_mut().n, h.app_mut().ask) = (40, Some(0.0));
     h.redraw();
     h.frame();
@@ -819,7 +810,6 @@ mod tests {
   fn a_scroll_to_the_held_end_keeps_it_held() {
     let app = Anchored { n: 20, anchor: UnitPoint::BOTTOM, ask: None };
     let mut h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.app_mut().ask = Some(400.0);
     h.redraw();
     h.frame();
@@ -834,8 +824,7 @@ mod tests {
   fn short_content_sits_where_the_anchor_is_nearest() {
     for (y, top) in [(0.2, 0.0), (0.3, 70.0), (0.7, 70.0), (0.8, 140.0)] {
       let app = Anchored { n: 2, anchor: UnitPoint::new(0.0, y), ask: None };
-      let mut h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
-      h.frame();
+      let h = Harness::new(app, Size::new(200.0, 200.0), 1.0);
       let (area, row) = (h.rect(Id::of("area")).unwrap(), h.rect(Id::of("area").key(0usize)));
       assert_eq!(row.unwrap().y - area.y, top, "at {y}");
     }

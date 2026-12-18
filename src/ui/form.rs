@@ -1135,7 +1135,6 @@ mod tests {
   #[test]
   fn an_unnamed_footer_and_a_disabled_row() {
     let mut h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
     // The row's control is disabled with it.
     h.click_id(Id::of("t"));
     assert!(!h.app().0);
@@ -1145,8 +1144,7 @@ mod tests {
   /// from the box that sets it on the line, and reads with its tip.
   #[test]
   fn unnamed_marks_on_a_label_have_ids_of_their_own() {
-    let mut h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
+    let h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
     let nodes = &h.rt.ui.last.nodes;
     let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
     assert_eq!(ids.len(), nodes.len(), "one id each");
@@ -1240,8 +1238,7 @@ mod tests {
   #[test]
   fn a_control_as_high_as_the_row_keeps_its_height() {
     let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
-    let mut h = Harness::new(Tall, Size::new(400.0, 300.0), 2.0);
-    h.frame();
+    let h = Harness::new(Tall, Size::new(400.0, 300.0), 2.0);
     let (switch, tall) = (h.rect(Id::of("switch")).unwrap(), h.rect(Id::of("tall")).unwrap());
     assert_eq!(switch.h + hair, tall.h);
   }
@@ -1250,8 +1247,7 @@ mod tests {
   /// footer of a row with no controls takes the row's name and description.
   #[test]
   fn a_footer_follows_the_controls_and_takes_the_name() {
-    let mut h = Harness::new(Tall, Size::new(400.0, 500.0), 2.0);
-    h.frame();
+    let h = Harness::new(Tall, Size::new(400.0, 500.0), 2.0);
     let (over, under) = (h.rect(Id::of("over")).unwrap(), h.rect(Id::of("under")).unwrap());
     assert!(under.y >= over.y + over.h, "{over:?} {under:?}");
     let read = r#"slider "Volume" 0.5 in 0..1 desc "How loud""#;
@@ -1268,7 +1264,6 @@ mod tests {
     let long = "A label long enough to run under the badges and the button at the right";
     for label in ["Row", long] {
       let mut h = Harness::new(Badged(label, Ctl::Use), Size::new(400.0, 300.0), 2.0);
-      h.frame();
       let (badged, plain) = (h.rect(Id::of("badged")).unwrap(), h.rect(Id::of("plain")).unwrap());
       assert_eq!(badged.h + hair, plain.h, "{label}: one height");
 
@@ -1310,8 +1305,7 @@ mod tests {
   fn a_composed_label_names_its_control_then_its_tags() {
     let name = "Download in the background";
     for (ctl, read) in [(Ctl::Switch, "switch"), (Ctl::Segments, "radio group")] {
-      let mut h = Harness::new(Badged(name, ctl), Size::new(500.0, 300.0), 1.0);
-      h.frame();
+      let h = Harness::new(Badged(name, ctl), Size::new(500.0, 300.0), 1.0);
 
       let tree = h.a11y();
       let lines: Vec<&str> = tree.lines().map(str::trim).collect();
@@ -1381,7 +1375,6 @@ mod tests {
   #[test]
   fn a_caption_composed_reads_as_one() {
     let mut h = Harness::new(Composed, Size::new(400.0, 500.0), 2.0);
-    h.frame();
     let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
     let (whole, parts) = (h.rect(Id::of("whole")).unwrap(), h.rect(Id::of("parts")).unwrap());
     assert_eq!(whole.h + hair, parts.h, "as high");
@@ -1454,7 +1447,6 @@ mod tests {
   #[test]
   fn a_disclosure_opens_by_click_and_closes_by_space() {
     let mut h = Harness::new(Fold::default(), Size::new(400.0, 300.0), 2.0);
-    h.frame();
     let fold = Id::of("fold");
     let read =
       |h: &Harness<Fold>| h.a11y().lines().find(|l| l.contains("Other models")).map(str::to_owned);
@@ -1544,7 +1536,6 @@ mod tests {
   #[test]
   fn a_held_rows_fill_is_rounded_where_the_plate_is() {
     let mut h = Harness::new(Held(false), Size::new(400.0, 200.0), 2.0);
-    h.frame();
     let r = h.rect(Id::of("fold")).unwrap();
     let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
     h.press(x, y);
@@ -1566,7 +1557,6 @@ mod tests {
   #[test]
   fn a_held_row_above_more_of_the_plate_is_square_at_its_bottom() {
     let mut h = Harness::new(Held(true), Size::new(400.0, 200.0), 2.0);
-    h.frame();
     let r = h.rect(Id::of("fold")).unwrap();
     let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
     h.press(x, y);
@@ -1589,7 +1579,6 @@ mod tests {
   #[test]
   fn a_disclosure_toggles_by_its_chevron_and_disabled_takes_nothing() {
     let mut h = Harness::new(Fold::default(), Size::new(400.0, 300.0), 2.0);
-    h.frame();
     let (fold, off) = (Id::of("fold"), Id::of("off"));
     h.click_id(fold.key("chevron"));
     h.frame();
@@ -1670,8 +1659,7 @@ mod tests {
   /// plate in the caption's style; an empty title shows no header.
   #[test]
   fn a_section_has_a_header_and_a_footer() {
-    let mut h = Harness::new(Sections(false), Size::new(400.0, 400.0), 1.0);
-    h.frame();
+    let h = Harness::new(Sections(false), Size::new(400.0, 400.0), 1.0);
     let (title, note) = (h.rect(Id::of("b").key("header")), h.rect(Id::of("note")).unwrap());
     assert!(title.is_none(), "a built header has no text of its own");
     let b = h.rect(Id::of("b")).unwrap();
@@ -1695,7 +1683,6 @@ mod tests {
   fn a_disabled_section_dims_its_header_and_footer() {
     let darkest = |off: bool, id: Id| {
       let mut h = Harness::new(Sections(off), Size::new(400.0, 400.0), 2.0);
-      h.frame();
       let (r, img) = (h.rect(id).unwrap(), h.render());
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
       px.map(|(x, y)| img.pixel(r.x + x as f32 / 2.0, r.y + y as f32 / 2.0)[0]).min().unwrap()
@@ -1728,7 +1715,6 @@ mod tests {
   #[test]
   fn the_chevron_icons_are_the_disclosures_chevron() {
     let mut h = Harness::new(Chevrons, Size::new(42.0, 14.0), 2.0);
-    h.frame();
     let img = h.render();
     let at = |x: usize, y: usize| img.pixel(x as f32 / 2.0, y as f32 / 2.0)[0];
     let px = || (0..28).flat_map(|x| (0..28).map(move |y| (x, y)));
@@ -1745,7 +1731,6 @@ mod tests {
     // The unselected tab's icon, above its label.
     let darkest = |off: bool| {
       let mut h = Harness::new(Bar(off), Size::new(300.0, 80.0), 2.0);
-      h.frame();
       let r = h.rect(Id::of("bar").key(1)).unwrap();
       let img = h.render();
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..56).map(move |y| (x, y)));
@@ -1774,7 +1759,6 @@ mod tests {
   #[test]
   fn tabs_sit_halfway_under_the_os_title_bar_and_never_drag_the_window() {
     let mut h = Harness::new(Bar(false), Size::new(300.0, 120.0), 2.0);
-    h.frame();
     let tab = h.rect(Id::of("bar").key(1)).unwrap();
     assert_eq!(tab.y, 8.0, "8 over the tabs");
     // 8 under them the hairline, over the window's ground.

@@ -138,7 +138,6 @@ mod tests {
   fn shown(mode: Option<ContentMode>) -> [[u8; 4]; 4] {
     let square = Style::new().w(px(20.0)).h(px(20.0));
     let mut h = Harness::new(Wide(mode, square), Size::new(20.0, 20.0), 1.0);
-    h.frame();
     let img = h.render();
     [img.pixel(1.0, 10.0), img.pixel(10.0, 10.0), img.pixel(19.0, 10.0), img.pixel(10.0, 2.0)]
   }
@@ -157,8 +156,7 @@ mod tests {
 
   /// The box's size with the image built in `style`.
   fn laid_out(mode: Option<ContentMode>, style: Style) -> (f32, f32) {
-    let mut h = Harness::new(Wide(mode, style), Size::new(100.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Wide(mode, style), Size::new(100.0, 100.0), 1.0);
     let r = h.rect(Id::of("pic")).unwrap();
     (r.w, r.h)
   }

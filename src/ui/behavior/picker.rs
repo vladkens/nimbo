@@ -505,8 +505,7 @@ mod tests {
   /// The container's style reaches its pickers only; the one after it is the shell's pop-up.
   #[test]
   fn a_containers_style_reaches_its_pickers_only() {
-    let mut h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((60.0, 20.0), (60.0, 20.0)));
     assert_ne!(side("c"), (60.0, 20.0));
@@ -532,7 +531,6 @@ mod tests {
   #[test]
   fn segments_close_a_menu_left_open() {
     let mut h = Harness::new(Switched(false, 'a'), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.key(NamedKey::Tab, Modifiers::empty());
     assert!(h.click_id(Id::of("p")));
     assert!(h.menu_open(Id::of("p")));

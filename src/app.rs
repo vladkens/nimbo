@@ -1383,7 +1383,6 @@ mod tests {
 
     for read in [false, true] {
       let mut h = Harness::new(Reads(read, 0), Size::new(100.0, 100.0), 1.0);
-      h.frame();
       let mut s = h.window().0;
       s.position = Some(Point::new(5.0, 5.0));
       assert_eq!((h.event(Event::Window(s)), h.needs_frame()), (read, read));

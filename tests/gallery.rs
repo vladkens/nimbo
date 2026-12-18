@@ -34,9 +34,7 @@ use nimbo::{
 type H = Harness<Gallery>;
 
 fn gallery(page: usize, only: bool) -> H {
-  let mut h = Harness::new(Gallery::on(page, only), Size::new(WIDTH + 200.0, 600.0), 1.0);
-  h.frame();
-  h
+  Harness::new(Gallery::on(page, only), Size::new(WIDTH + 200.0, 600.0), 1.0)
 }
 
 fn page(name: &str) -> usize {
@@ -296,8 +294,6 @@ fn the_character_palette_types_into_the_field() {
   assert!(!h.character_palette(None), "asked once");
 
   h.right_click(r.x + 10.0, r.y + r.h / 2.0);
-  h.frame();
-  h.frame();
   assert!(h.click_menu_item("Emoji & Symbols"));
   h.frame();
   assert!(h.character_palette(Some("🎉")), "asked from the edit menu");
@@ -1165,8 +1161,7 @@ fn the_keyboard_shortcut_counts_on_its_box() {
 
 /// The gallery on the Canvas page, high enough for all of it, a frame in.
 fn canvas() -> (H, Rect) {
-  let mut h = Harness::new(Gallery::on(CANVAS, false), Size::new(WIDTH + 200.0, 900.0), 1.0);
-  h.frame();
+  let h = Harness::new(Gallery::on(CANVAS, false), Size::new(WIDTH + 200.0, 900.0), 1.0);
   let pad = h.rect(Id::of(PAD)).expect("the pad");
   (h, pad)
 }
@@ -1240,7 +1235,6 @@ fn the_pad_ignores_the_pointer_elsewhere_and_other_pages() {
 #[test]
 fn the_pace_scene_moves_then_stands_still() {
   let mut h = Harness::new(Pace::default(), PACE_SIZE, 1.0);
-  h.frame();
   assert!(h.needs_frame(), "moving");
   h.wait(RUN + Duration::from_millis(200));
   let moving = h.app().frames;

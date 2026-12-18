@@ -120,7 +120,6 @@ mod tests {
   #[test]
   fn the_shells_stepper_steps_the_selected_segment() {
     let mut h = Harness::new(One(Date::new(2026, 11, 27).unwrap()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     let (id, w) = (Id::of("day"), h.rect(Id::of("day")).unwrap().w);
     assert!(h.click_id(id.key("increment")));
     assert_eq!((h.app().0, h.focus_id()), (Date::new(2027, 11, 27).unwrap(), Some(id)));
@@ -138,7 +137,6 @@ mod tests {
   #[test]
   fn the_separators_sit_tight_and_the_digits_tabular() {
     let mut h = Harness::new(One(Date::new(2026, 11, 27).unwrap()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     let seg = |h: &Harness<One>, i: usize| h.rect(Id::of("day").key(("segment", i))).unwrap();
     let (year, month, day) = (seg(&h, 0), seg(&h, 1), seg(&h, 2));
     let font = Theme::PLATES_LIGHT.font();

@@ -451,7 +451,6 @@ mod tests {
   #[test]
   fn the_wheel_scrolls_nothing_under_an_open_menu() {
     let mut h = Harness::new(Menus::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
     let (menu, area) = (Id::of("menu"), Id::of("area"));
     let wheel = |h: &mut Harness<Menus>, x: f32, y: f32| {
       let (pos, delta, mods) = (Point::new(x, y), Point::new(0.0, -100.0), Modifiers::empty());
@@ -516,7 +515,6 @@ mod tests {
   #[test]
   fn a_menu_is_no_wider_than_its_window() {
     let mut h = Harness::new(Wide, Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.click_id(Id::of("m"));
     h.frame();
     h.frame();
@@ -593,7 +591,6 @@ mod tests {
   #[test]
   fn a_disabled_submenus_items_are_disabled_when_drawn() {
     let mut h = Harness::new(Sub::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     h.right_click(50.0, 20.0);
     h.frame();
     h.frame();
@@ -736,7 +733,6 @@ mod tests {
   #[test]
   fn a_menus_values_reach_its_items() {
     let mut h = Harness::new(Given::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     assert!(h.click_id(Id::of("menu")));
     h.frame();
     h.frame();
@@ -802,9 +798,7 @@ mod tests {
   }
 
   fn styled() -> Harness<Styled> {
-    let mut h = Harness::new(Styled::default(), Size::new(500.0, 300.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Styled::default(), Size::new(500.0, 300.0), 1.0)
   }
 
   fn open(h: &mut Harness<Styled>, id: &str) {

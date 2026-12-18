@@ -494,7 +494,6 @@ mod tests {
   #[test]
   fn a_tall_menu_scrolls_keeps_focus_and_follows_the_pointer() {
     let mut h = Harness::new(Long::default(), Size::new(300.0, 240.0), 1.0);
-    h.frame();
     let open = Id::of("open");
     let (menu, list) = (open.key("menu"), open.key("menu").key("list"));
     h.click_id(open);

@@ -271,8 +271,7 @@ mod tests {
   #[test]
   fn a_long_value_stops_at_its_most() {
     let value = "A microphone with a very long name, as USB devices report theirs";
-    let mut h = Harness::new(Long { value, max: Some(220.0) }, Size::new(500.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Long { value, max: Some(220.0) }, Size::new(500.0, 200.0), 1.0);
     assert_eq!(h.rect(Id::of("pick")).map(|r| r.w), Some(220.0));
     assert!(h.rect(Id::of("row")).unwrap().h < 60.0, "the label on one line");
   }
@@ -281,8 +280,7 @@ mod tests {
   #[test]
   fn a_value_that_fits_stays_whole() {
     let value = "System Default (MacBook Pro Microphone)";
-    let mut h = Harness::new(Long { value, max: None }, Size::new(560.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Long { value, max: None }, Size::new(560.0, 200.0), 1.0);
     let w = h.rect(Id::of("pick")).unwrap().w;
     assert!(w > Theme::system(h.rt.ui.appearance()).sizes.menu_w, "{w}");
     assert!(h.rect(Id::of("row")).unwrap().h < 60.0, "the label on one line");

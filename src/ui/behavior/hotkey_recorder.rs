@@ -141,7 +141,6 @@ mod tests {
   #[test]
   fn no_modifier_alone_where_the_platform_grabs_none() {
     let mut h = Harness::new(Chords::default(), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     h.click_id(Id::of("rec"));
     for down in [true, false] {
       h.event(Event::Modifier { key: Code::AltRight, down });

@@ -110,7 +110,6 @@ mod tests {
   #[test]
   fn a_filled_icon_fills_inside_its_outline() {
     let mut h = Harness::new(Icons, Size::new(96.0, 48.0), 2.0);
-    h.frame();
     let img = h.render();
     // The triangle's middle (12.5, 12 in its view box), its tip, and outside it.
     let at = |x: f32, y: f32| img.pixel(x * 2.0, y * 2.0);
@@ -140,7 +139,6 @@ mod tests {
   #[test]
   fn a_compound_fill_has_no_seams_inside() {
     let mut h = Harness::new(Nested, Size::new(48.0, 24.0), 1.0);
-    h.frame();
     let img = h.render();
     for x in (3..21).chain(27..45) {
       assert_eq!(img.pixel(x as f32 + 0.5, 12.5), [0, 0, 0, 255], "at {x}");

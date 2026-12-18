@@ -148,9 +148,7 @@ mod tests {
   }
 
   fn harness() -> Harness<Documents> {
-    let mut h = Harness::new(Documents::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Documents::default(), Size::new(300.0, 200.0), 1.0)
   }
 
   fn scroll_to(h: &mut Harness<Documents>, id: Id, y: f64) {

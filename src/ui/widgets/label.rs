@@ -58,7 +58,6 @@ mod tests {
   #[test]
   fn a_disabled_label_dims_and_leaves_the_next_button_enabled() {
     let mut h = Harness::new(Note::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let t = Theme::system(h.rt.ui.appearance());
     let Kind::Text { style, .. } = h.rt.ui.last.get(Id::of("note")).unwrap().kind else { panic!() };
     assert_eq!(style.color[3], t.label().color[3] * t.disabled);

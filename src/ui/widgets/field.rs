@@ -196,8 +196,7 @@ mod tests {
 
   /// The second of two fields, and the first one's edit menu; open: whether it is.
   fn two() -> (Harness<Two>, Id, Id) {
-    let mut h = Harness::new(Two::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Two::default(), Size::new(300.0, 200.0), 1.0);
     let (first, second) = (h.rt.ui.last.nodes[1].id, h.rt.ui.last.nodes[3].id);
     (h, first, second)
   }
@@ -252,7 +251,6 @@ mod tests {
   #[test]
   fn a_selection_moved_by_keys_scrolls_into_view() {
     let mut h = Harness::new(Page, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.click(10.0, 5.0);
     for _ in 0..8 {
       h.key(crate::NamedKey::ArrowDown, crate::Modifiers::SHIFT);
@@ -270,7 +268,6 @@ mod tests {
   #[test]
   fn a_drag_below_a_scrolled_page_selects_and_scrolls_on() {
     let mut h = Harness::new(Page, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.press(10.0, 5.0);
     h.move_to(10.0, 70.0);
     h.frame();
@@ -366,7 +363,6 @@ mod tests {
   #[test]
   fn disabled_selectable_text_is_plain_and_keeps_the_flag_to_itself() {
     let mut h = Harness::new(Off::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let note = h.rect(Id::of("note")).unwrap();
     // Dimmed as a disabled control.
     let node = h.rt.ui.last.get(Id::of("note")).unwrap();
@@ -553,8 +549,6 @@ mod tests {
     h.click_id(f);
     h.key('a', CMD);
     h.click_id(Id::of("actions"));
-    h.frame();
-    h.frame();
     assert!(h.click_menu_item("Cut"));
     h.frame();
     h.frame();
@@ -800,8 +794,6 @@ mod tests {
     h.click_id(g);
     h.key('a', CMD);
     h.click_id(Id::of("actions"));
-    h.frame();
-    h.frame();
     assert!(h.click_menu_item("Cut"));
     h.frame();
     h.frame();

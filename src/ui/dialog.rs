@@ -284,7 +284,6 @@ mod tests {
   #[test]
   fn nothing_under_a_dialog_hears_its_keys() {
     let mut h = Harness::new(Under { open: true, heard: 0 }, Size::new(400.0, 300.0), 1.0);
-    h.frame();
     let d = Id::of("d");
 
     // The app's binding, a command from elsewhere, a letter: none reaches the app.
@@ -326,7 +325,6 @@ mod tests {
     fn harness() -> Harness<Self> {
       let app = Rename { open: true, name: "Untitled".into(), answer: None, heard: 0 };
       let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
-      h.frame();
       h.frame();
       h
     }
@@ -424,7 +422,6 @@ mod tests {
   fn dialog_buttons_take_their_labels_by_role() {
     let mut h = Harness::new(Roles(true, None), Size::new(400.0, 300.0), 1.0);
     h.frame();
-    h.frame();
     let tree = h.a11y();
     assert!(tree.contains(r#"button "Keep""#) && tree.contains(r#"button "Discard""#), "{tree}");
     h.key(NamedKey::Enter, Modifiers::empty());
@@ -464,7 +461,6 @@ mod tests {
   fn a_dialog_with_no_action_tells_with_one_ok() {
     for key in [NamedKey::Enter, NamedKey::Escape] {
       let mut h = Harness::new(Told(true, None), Size::new(400.0, 300.0), 1.0);
-      h.frame();
       h.frame();
       let tree = h.a11y();
       assert!(tree.contains(r#"button "OK""#) && !tree.contains("Cancel"), "{tree}");

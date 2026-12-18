@@ -140,8 +140,7 @@ mod tests {
   #[test]
   fn segments_keep_their_width_beside_a_note() {
     let width = |row: f32| {
-      let mut h = Harness::new(Beside(row), Size::new(400.0, 100.0), 1.0);
-      h.frame();
+      let h = Harness::new(Beside(row), Size::new(400.0, 100.0), 1.0);
       h.rect(Id::of("v")).unwrap().w
     };
     let (narrow, wide) = (width(140.0), width(400.0));
@@ -151,7 +150,6 @@ mod tests {
   #[test]
   fn segments_pick_by_click_and_arrows() {
     let mut h = Harness::new(Seg(1), Size::new(400.0, 100.0), 1.0);
-    h.frame();
     assert!(h.click_id(Id::of("v").key(("item", 2usize))));
     assert_eq!(h.app().0, 3);
     h.key(NamedKey::Tab, Modifiers::empty());

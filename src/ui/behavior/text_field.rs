@@ -494,8 +494,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_fields_only() {
-    let mut h = Harness::new(Cascade::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade::default(), Size::new(200.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((120.0, 30.0), (120.0, 30.0)));
     assert_ne!(side("c"), (120.0, 30.0));
@@ -524,8 +523,7 @@ mod tests {
 
   #[test]
   fn the_shell_draws_a_rounded_border() {
-    let mut h = Harness::new(Shell("secret".into()), Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Shell("secret".into()), Size::new(200.0, 100.0), 1.0);
     let s = h.rt.ui.last.get(Id::of("f")).unwrap().style;
     assert_eq!((s.border, s.scroll), ([1.0; 4], Axes::HORIZONTAL));
     assert_ne!(s.bg, [0.0; 4]);

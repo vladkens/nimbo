@@ -431,7 +431,6 @@ mod tests {
   #[test]
   fn a_flash_keeps_the_apps_timer() {
     let mut h = Harness::new(Alarm, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.key(NamedKey::Tab, Modifiers::empty());
     h.key(Key::Char('t'), Modifiers::empty());
     h.key(Key::Char(' '), Modifiers::empty());
@@ -478,7 +477,6 @@ mod tests {
   #[test]
   fn controls_built_after_their_behaviours_keep_their_modifiers() {
     let mut h = Harness::new(Ahead, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.move_to(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Pointer);
     h.move_to(30.0, 10.0);
@@ -492,7 +490,6 @@ mod tests {
   #[test]
   fn tab_passes_a_disabled_control_by_whatever_its_style() {
     let mut h = Harness::new(Pair, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.move_to(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Arrow);
     h.move_to(10.0, 30.0);

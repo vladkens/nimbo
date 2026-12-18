@@ -357,7 +357,6 @@ mod tests {
   #[test]
   fn a_style_draws_over_the_behaviour() {
     let mut h = Harness::new(Bars::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("bar")).unwrap();
     let (x0, y) = (r.x + 10.0, r.y + 10.0);
     let px = |h: &mut Harness<Bars>, x: f32| h.render().pixel(x, y);
@@ -408,8 +407,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_sliders_only() {
-    let mut h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((120.0, 20.0), (120.0, 20.0)));
     assert_ne!(side("c"), (120.0, 20.0));
@@ -485,8 +483,7 @@ mod tests {
   /// What a style builds around its root is disabled with it.
   #[test]
   fn a_disabled_slider_disables_all_its_style_builds() {
-    let mut h = Harness::new(Reset, Size::new(300.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Reset, Size::new(300.0, 100.0), 1.0);
     let a = h.a11y();
     assert!(a.lines().any(|l| l.trim() == "button \"Reset\" disabled"), "{a}");
   }

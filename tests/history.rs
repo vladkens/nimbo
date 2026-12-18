@@ -118,9 +118,7 @@ use nimbo::{Event, Harness, Id, Modifiers, Phase, Point, Rect, Size};
 type H = Harness<History>;
 
 fn history() -> H {
-  let mut h = Harness::new(History::default(), Size::new(560.0, 520.0), 1.0);
-  h.frame();
-  h
+  Harness::new(History::default(), Size::new(560.0, 520.0), 1.0)
 }
 
 /// Row `i` of day `g`'s box, keyed by its dictation.
@@ -247,7 +245,6 @@ fn a_row_from_the_middle_is_revealed() {
 fn a_million_rows_scroll_to_the_point() {
   const MILLION: usize = 1_000_000;
   let mut h = Harness::new(History::new(MILLION), Size::new(560.0, 520.0), 2.0);
-  h.frame();
   let row = |g: usize, i: usize| Id::of(LIST).key(("row", (MILLION - g * PER_DAY - i) as u64));
   let step = |h: &H, g, i| rect(h, row(g, i + 1)).unwrap().y - rect(h, row(g, i)).unwrap().y;
 

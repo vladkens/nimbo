@@ -158,7 +158,6 @@ mod tests {
   #[test]
   fn the_tabs_sit_on_the_box_and_dim_when_disabled() {
     let mut h = Harness::new(Two(false), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let tabs = Id::of("tabs");
     let (strip, page) = (h.rect(tabs).unwrap(), h.rect(tabs.key(("page", "A"))).unwrap());
     assert!((strip.x + strip.w / 2.0 - 150.0).abs() <= 1.0, "centred: {strip:?}");
@@ -177,7 +176,6 @@ mod tests {
   fn unnamed_tabs_build_without_duplicate_ids() {
     // Duplicate ids panic in a debug build's layout.
     let mut h = Harness::new(Plain(0), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let strip = Id::ROOT.nth(0);
     h.click_id(strip.key(("tab", "B")));
     h.frame();
@@ -198,7 +196,6 @@ mod tests {
   #[test]
   fn the_arrows_bring_the_picked_tab_into_view() {
     let mut h = Harness::new(Many(0), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let tabs = Id::of("tabs");
     h.rt.ui.set_focus(Some(tabs));
     for _ in 0..9 {
@@ -215,7 +212,6 @@ mod tests {
   #[test]
   fn repeated_titles_stay_apart_and_hidden_pages_keep_their_state() {
     let mut h = Harness::new(Same { tab: 0 }, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let page = Id::of(("page", 0usize));
     h.rt.ui.store.raw::<ScrollState>(page).offset[1] = 50.0;
     h.redraw();

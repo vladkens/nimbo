@@ -78,7 +78,6 @@ mod tests {
   #[test]
   fn a_check_box_checks_in_the_accent_and_not_when_disabled() {
     let mut h = Harness::new(Boxes::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("c")).unwrap();
     let (x, y) = (r.x + 8.0, r.y + r.h / 2.0 - 6.0);
     assert!(h.click_id(Id::of("c")));

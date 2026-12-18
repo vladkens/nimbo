@@ -1200,7 +1200,6 @@ mod tests {
     let mut s = AttributedString::new();
     s.push("a", bold).push("b", plain);
     let mut h = Harness::new(Turns(s, None), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().1 = Some("é".into());
     h.frame();
     assert_eq!(h.text(Id::of("t")), Some("é"));
@@ -1217,7 +1216,6 @@ mod tests {
       s
     };
     let mut h = Harness::new(Styled(text("abc", "de")), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().0 = text("a\r\n", "é");
     assert_eq!(h.app().0.runs().iter().map(|r| r.end).collect::<Vec<_>>(), [3, 5]);
     h.frame();
@@ -1230,7 +1228,6 @@ mod tests {
   #[test]
   fn typing_hides_the_pointer_until_the_mouse_moves() {
     let mut h = Harness::new(Own::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.click(10.0, 10.0);
     h.type_text("hi");
     assert_eq!(h.cursor(), Cursor::Hidden);
@@ -1263,7 +1260,6 @@ mod tests {
   #[test]
   fn a_custom_drawn_field_on_the_behaviour() {
     let mut h = Harness::new(Own::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.click(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Text);
     h.type_text("hi");

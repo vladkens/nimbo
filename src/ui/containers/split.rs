@@ -210,7 +210,6 @@ mod tests {
   #[test]
   fn a_style_draws_over_the_behaviour() {
     let mut h = Harness::new(Styled(0.5, true, false), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     let rgb = |c: Color| c.map(|v| (v * 255.0).round() as u8);
     let px = |h: &mut Harness<Styled>| h.render().pixel(100.0, 50.0);
     assert_eq!(px(&mut h), rgb(REST));
@@ -252,7 +251,6 @@ mod tests {
   fn a_containers_style_reaches_its_splits_only() {
     for styled in [true, false] {
       let mut h = Harness::new(Styled(0.5, styled, false), Size::new(200.0, 200.0), 1.0);
-      h.frame();
       let line = Theme::system(h.rt.ui.appearance()).line;
       let theirs = h.render().pixel(100.0, 50.0);
       let ours = [REST, line].map(|c| c.map(|v| (v * 255.0).round() as u8));
@@ -313,7 +311,6 @@ mod tests {
   fn a_drag_starts_from_the_divider_where_it_shows() {
     let mut h = Harness::new(Held(0.1), Size::new(500.0, 200.0), 1.0);
     h.frame();
-    h.frame();
     let handle = h.rect(Id::of("split").key("handle")).unwrap();
     let (x, y) = (handle.x + handle.w / 2.0, handle.y + 20.0);
     assert!((x - 200.5).abs() < 1.0, "{handle:?}");
@@ -354,7 +351,6 @@ mod tests {
   #[test]
   fn a_drag_stops_at_the_panes_bounds() {
     let mut h = Harness::new(Bounded(0.3), Size::new(500.0, 200.0), 1.0);
-    h.frame();
     let first = |h: &Harness<Bounded>| h.rect(Id::of("split").key("handle")).unwrap().x + 3.0;
     assert_eq!(first(&h), 150.0);
 
@@ -398,7 +394,6 @@ mod tests {
   #[test]
   fn a_split_refits_in_the_frame_its_box_grows() {
     let mut h = Harness::new(Boxed(500.0), Size::new(1000.0, 200.0), 1.0);
-    h.frame();
     let at = |h: &Harness<Boxed>| h.rect(Id::of("split").key("handle")).unwrap().x + 3.5;
     assert!((at(&h) - 200.5).abs() < 1.0, "{}", at(&h));
     // Twice as wide: the first pane keeps its 200, not 40% of the new width.

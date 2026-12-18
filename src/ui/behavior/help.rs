@@ -217,7 +217,6 @@ mod tests {
   #[test]
   fn the_windows_style_draws_the_tips() {
     let mut h = Harness::new(Helped(true), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("a")).unwrap();
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     h.move_to(x, y);

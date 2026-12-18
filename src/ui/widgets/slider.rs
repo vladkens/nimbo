@@ -131,8 +131,7 @@ mod tests {
   /// Under the shell the theme's: as high as its knob and 4, at least 160 wide.
   #[test]
   fn linear_is_the_shells_default() {
-    let mut h = Harness::new(One, Size::new(100.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(One, Size::new(100.0, 100.0), 1.0);
     let r = h.rect(Id::of("s")).unwrap();
     let kh = Theme::PLATES_DARK.sizes.knob[1];
     assert_eq!((r.w, r.h), (160.0, kh + 4.0));

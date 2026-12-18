@@ -519,9 +519,7 @@ mod tests {
   }
 
   fn harness(app: Day) -> Harness<Day> {
-    let mut h = Harness::new(app, Size::new(300.0, 100.0), 1.0);
-    h.frame();
-    h
+    Harness::new(app, Size::new(300.0, 100.0), 1.0)
   }
 
   #[test]

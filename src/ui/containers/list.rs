@@ -320,7 +320,6 @@ mod tests {
   fn a_list_selects_one_row_again_without_multi() {
     use crate::{Harness, NamedKey as K};
     let mut h = Harness::new(Modes(true, Selection::default()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().0 = false;
     h.frame();
     for name in ["held", "own"] {
@@ -582,7 +581,6 @@ mod tests {
   fn a_press_near_the_end_finds_its_row_without_a_scan() {
     use crate::Harness;
     let mut h = Harness::new(Counted::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.rt.ui.store.raw::<ScrollState>(Id::of("list")).offset[1] = 1_999_000.0;
     h.redraw();
     h.frame();
@@ -654,7 +652,6 @@ mod tests {
   fn a_click_on_a_rows_button_is_the_buttons_on_its_text_the_rows() {
     use crate::Harness;
     let mut h = Harness::new(Buttons::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.click_id(Id::of(("t", 1)));
     h.frame();
     assert_eq!((h.app().sel.cursor().copied(), h.app().clicks), (Some(1), 0));
@@ -930,8 +927,7 @@ mod tests {
   #[test]
   fn a_row_styles_padding_moves_the_content_in() {
     use crate::Harness;
-    let mut h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
+    let h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
     let row = h.rect(Id::of("list").key(("row", 1u64))).unwrap();
     let inner = h.rect(Id::of(("in", 1))).unwrap();
     assert_eq!((inner.x - row.x, inner.y - row.y), (8.0, 8.0));
@@ -942,7 +938,6 @@ mod tests {
   fn plain_rows_leave_the_selection_to_the_app() {
     use crate::Harness;
     let mut h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     let row = h.rect(Id::of("list").key(("row", 1u64))).unwrap();
     // Inset, the selection fills the row; plain, the row shows the ground as a row below.
     h.click_id(Id::of("list").key(("row", 1u64)));
@@ -979,7 +974,6 @@ mod tests {
     sel.select(0);
     sel.toggle(1);
     let mut h = Harness::new(Two(sel), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let (row, inner) =
       (h.rect(Id::of("list").key(("row", 0u64))).unwrap(), h.rect(Id::of(("in", 0))));
     assert_eq!(inner.unwrap().x - row.x, 16.0);
@@ -1012,7 +1006,6 @@ mod tests {
     let mut sel = Selection::default();
     sel.select(0);
     let mut h = Harness::new(Tall(sel), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let row = |k: u64| h.rect(Id::of("list").key(("row", k))).unwrap();
     let (r0, r1) = (row(0), row(1));
     assert_eq!((r0.h, r1.y), (20.0, r0.y + 20.0));
@@ -1036,7 +1029,6 @@ mod tests {
     }
 
     let mut h = Harness::new(Clipped, Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let row = h.rect(Id::of("list").key(("row", 0u64))).unwrap();
     let img = h.render();
     assert_eq!(img.pixel(row.x + 20.0, row.y + 20.0), [0, 0, 0, 255], "the content");
@@ -1063,7 +1055,6 @@ mod tests {
       let mut sel = Selection::default();
       sel.select(0);
       let mut h = Harness::new(Faded(sel, off, opacity), Size::new(200.0, 100.0), 1.0);
-      h.frame();
       let row = h.rect(Id::of("list").key(("row", 0u64))).unwrap();
       h.render().pixel(row.x + 12.0, row.y + 10.0)
     };
@@ -1096,7 +1087,6 @@ mod tests {
   fn a_changed_selection_shows_in_the_next_frame() {
     use crate::Harness;
     let mut h = Harness::new(Above::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     // Focused by a first click, so the press changes only the selection.
     h.click_id(Id::of("list").key(("row", 0u64)));
     h.wait(Duration::from_millis(500));
@@ -1141,7 +1131,6 @@ mod tests {
     ];
     for (i, anchor, want) in cases {
       let mut h = Harness::new(Anchored(None, Selection::default()), Size::new(300.0, 300.0), 1.0);
-      h.frame();
       h.app_mut().0 = Some((i, anchor));
       h.redraw();
       h.frame();

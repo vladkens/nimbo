@@ -262,8 +262,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_toggles_only() {
-    let mut h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((40.0, 40.0), (40.0, 40.0)));
     assert_ne!(side("c"), (40.0, 40.0));
@@ -291,8 +290,7 @@ mod tests {
 
   #[test]
   fn an_icon_alone_names_its_toggle() {
-    let mut h = Harness::new(Bell, Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Bell, Size::new(200.0, 100.0), 1.0);
     let a = h.a11y();
     assert!(a.lines().any(|l| l.trim() == "switch \"Settings\" on"), "{a}");
   }

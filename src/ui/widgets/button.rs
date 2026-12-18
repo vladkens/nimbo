@@ -344,7 +344,6 @@ mod tests {
   #[test]
   fn the_shell_puts_the_bordered_style() {
     let mut h = Harness::new(Window(None), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let push = Theme::system(h.rt.ui.appearance()).sizes.control_h;
     let height = |h: &mut Harness<Window>, s| {
       h.app_mut().0 = s;
@@ -370,7 +369,6 @@ mod tests {
   #[test]
   fn a_prominent_icon_takes_the_label_colour() {
     let mut h = Harness::new(Cross, Size::new(100.0, 100.0), 2.0);
-    h.frame();
     let r = h.rt.ui.last.rect(Id::of("b")).unwrap();
     let t = Theme::system(h.rt.ui.appearance());
     let img = h.render();
@@ -418,7 +416,6 @@ mod tests {
   #[test]
   fn a_disabled_button_is_never_hovered_or_pressed() {
     let mut h = Harness::new(Off::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rt.ui.last.rect(Id::of("off")).unwrap();
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     h.move_to(x, y);
@@ -443,8 +440,7 @@ mod tests {
   #[test]
   fn a_button_keeps_its_width_beside_a_note() {
     let width = |row: f32| {
-      let mut h = Harness::new(Beside(row), Size::new(400.0, 200.0), 1.0);
-      h.frame();
+      let h = Harness::new(Beside(row), Size::new(400.0, 200.0), 1.0);
       h.rt.ui.last.rect(Id::of("b")).unwrap().w
     };
     // The note wraps down to its widest letter; the button stays (its edges on whole points, so
@@ -478,7 +474,6 @@ mod tests {
   #[test]
   fn sizes_and_disabled_scope_a_container() {
     let mut h = Harness::new(Scoped::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     let z = Theme::system(h.rt.ui.appearance()).sizes;
     let height = |n: &str| h.rect(Id::of(n)).unwrap().h;
     let large = z.control_h + 8.0;
@@ -507,7 +502,6 @@ mod tests {
   #[test]
   fn an_icons_own_stroke_stays() {
     let mut h = Harness::new(Strokes, Size::new(100.0, 100.0), 2.0);
-    h.frame();
     let img = h.render();
     let ink = |r: Rect| {
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
@@ -533,7 +527,6 @@ mod tests {
   fn a_disabled_icon_button_dims_its_icon() {
     let darkest = |off: bool| {
       let mut h = Harness::new(Reset(off), Size::new(100.0, 60.0), 2.0);
-      h.frame();
       let r = h.rect(Id::of("r")).unwrap();
       let img = h.render();
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
@@ -568,7 +561,6 @@ mod tests {
   #[test]
   fn the_apps_focus_and_pointer_win_over_the_controls() {
     let mut h = Harness::new(Own::default(), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     assert_eq!(h.focus_id(), None, "the field doesn't autofocus");
     let r = h.rect(Id::of("own")).unwrap();
     h.move_to(r.x + 4.0, r.y + 4.0);

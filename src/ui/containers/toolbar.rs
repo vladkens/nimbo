@@ -424,7 +424,6 @@ mod tests {
   fn only_a_sidebar_column_puts_its_items_at_its_end() {
     let mut h = Harness::new(Padded, Size::new(640.0, 400.0), 2.0);
     h.frame();
-    h.frame();
     assert_eq!(h.rect(Id::of("back")).unwrap().x, LEAD);
   }
 
@@ -742,12 +741,10 @@ mod tests {
     // A navigation split's sidebar, through a vertical split in it: at its end.
     let mut h = Harness::new(Panes(true), Size::new(640.0, 400.0), 2.0);
     h.frame();
-    h.frame();
     let back = h.rect(Id::of("back")).unwrap();
     assert!(back.x > 200.0, "{back:?}");
     // An HSplitView's leading pane is no sidebar: at its start.
     let mut h = Harness::new(Panes(false), Size::new(640.0, 400.0), 2.0);
-    h.frame();
     h.frame();
     assert_eq!(h.rect(Id::of("back")).unwrap().x, LEAD);
   }

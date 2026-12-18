@@ -656,7 +656,6 @@ mod tests {
   #[test]
   fn a_containers_style_reaches_its_lists_only() {
     let mut h = Harness::new(Cascade, Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let img = h.render();
     let at = |n: &str| h.rect(Id::of(n)).map(|r| img.pixel(r.x + 30.0, r.y + 10.0)).unwrap();
     let blue = UP.map(|v| (v * 255.0) as u8);
