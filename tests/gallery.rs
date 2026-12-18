@@ -1677,12 +1677,12 @@ fn the_time_block_writes_times_and_relative_dates() {
 }
 
 /// The popover opens under its button with the field focused, in both looks, and Return in the
-/// field names the voice and closes it.
+/// field renames the button and closes it.
 #[test]
-fn the_popover_names_a_voice() {
+fn the_popover_renames() {
   for (look, _) in LOOKS {
     let mut h = on("Popover", look);
-    let them = find(&h, Role::Button, "Them 2");
+    let them = find(&h, Role::Button, "Untitled");
     assert!(h.act(them, Action::Press));
     h.frame();
     h.frame();
@@ -1692,10 +1692,10 @@ fn the_popover_names_a_voice() {
       h.shot(&PathBuf::from(dir).join(format!("popover-{look:?}.png"))).unwrap();
     }
 
-    h.type_text("Anna");
+    h.type_text("Notes");
     h.key(NamedKey::Enter, Modifiers::empty());
     h.frame();
     assert!(!h.app().naming);
-    assert_eq!(h.app().voice, "Anna");
+    assert_eq!(h.app().new_name, "Notes");
   }
 }

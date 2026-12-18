@@ -167,7 +167,7 @@ mod tests {
 
   impl App for Name {
     fn view(&mut self, ui: &mut Ui) {
-      let b = ui.with_id(Id::of("who")).button("Them 2");
+      let b = ui.with_id(Id::of("who")).button("Untitled");
       if b.clicked {
         self.shown = !self.shown;
       }
@@ -175,7 +175,7 @@ mod tests {
       let (name, saved, quote) = (&mut self.name, &mut self.saved, self.quote);
       let mut shown = self.shown;
       ui.popover(b.id, &mut shown, |ui| {
-        ui.text("Who is Them 2?", ui.theme().label());
+        ui.text("Rename Untitled", ui.theme().label());
         if quote {
           return;
         }
@@ -290,10 +290,10 @@ mod tests {
     let mut h = harness();
     h.click_id(Id::of("who"));
     h.frame();
-    h.type_text("Anna");
+    h.type_text("Notes");
     h.key(Key::Named(NamedKey::Enter), Modifiers::empty());
     h.frame();
-    assert_eq!(h.app().saved.as_deref(), Some("Anna"));
+    assert_eq!(h.app().saved.as_deref(), Some("Notes"));
     assert!(!h.app().shown);
   }
 

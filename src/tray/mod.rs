@@ -8,7 +8,7 @@
 //! | | macOS | Windows | Linux |
 //! |---|---|---|---|
 //! | icon | NSStatusItem, a template NSImage | `Shell_NotifyIconW`, tinted for the taskbar | StatusNotifierItem over D-Bus (GIO), an SVG the panel colours |
-//! | [TrayPath::rgb] | in its colour, the NSImage no template: its other paths in `labelColor` | in its colour, the rest tinted | in its colour on Plasma, the rest in the panel's; GTK and GNOME Shell fill every path of the symbolic icon with theirs |
+//! | [TrayPath::color] | in its colour, the NSImage no template: its other paths in `labelColor` | in its colour, the rest tinted | in its colour on Plasma, the rest in the panel's; GTK and GNOME Shell fill every path of the symbolic icon with theirs |
 //! | title | the NSStatusItem's | none | `XAyatanaLabel`, where the panel shows it |
 //! | menu | NSMenu | `TrackPopupMenu` | `com.canonical.dbusmenu` |
 //! | opens on | a click | a left or right click | as the panel shows menus (KDE: a click) |
@@ -27,7 +27,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 
-use crate::geom::Rect;
+use crate::geom::{self, Color, Rect};
 pub use crate::menu::LABEL;
 use crate::platform::tray as imp;
 #[cfg(doc)]
@@ -55,17 +55,18 @@ pub enum TrayIcon {
 pub struct TrayPath {
   pub d: String,
   pub even_odd: bool,
-  /// Its own colour (sRGB) in the menu bar, the taskbar and Plasma's panel, and in the highlight
-  /// (a recording's red dot; GTK and GNOME Shell fill a symbolic icon's every path), or `None`
-  /// for the OS's. On macOS an icon with one is no template: its other paths fill with the menu
-  /// bar's tint of a template, `labelColor`, but don't dim with an inactive menu bar.
-  pub rgb: Option<[u8; 3]>,
+  /// Its own colour, its alpha the path's opacity, in the menu bar, the taskbar and Plasma's
+  /// panel, and in the highlight (a status dot; GTK and GNOME Shell fill a symbolic icon's every
+  /// path), or `None` for the OS's. On macOS an icon with one is no template: its other paths fill
+  /// with the menu bar's tint of a template, `labelColor`, but don't dim with an inactive menu
+  /// bar.
+  pub color: Option<Color>,
 }
 
 impl TrayIcon {
   /// Path data `d` in a `size` box, filled non-zero, a template.
   pub fn path(size: f32, d: &str) -> Self {
-    Self::Path { size, paths: vec![TrayPath { d: d.into(), even_odd: false, rgb: None }] }
+    Self::Path { size, paths: vec![TrayPath { d: d.into(), even_odd: false, color: None }] }
   }
 
   /// An icon file, drawn as [TrayIcon::Path]: a square `viewBox` from `0 0` and `<path>`s that
@@ -76,7 +77,10 @@ impl TrayIcon {
   /// unfilled path or data that doesn't parse is an [Error::Invalid].
   pub fn from_svg(svg: &str) -> Result<Self, Error> {
     let (size, paths) = svg::document(svg)?;
-    let paths = paths.into_iter().map(|(d, even_odd, rgb)| TrayPath { d, even_odd, rgb });
+    let paths = paths.into_iter().map(|(d, even_odd, rgb)| {
+      let color = rgb.map(|[r, g, b]| geom::rgb(u32::from_be_bytes([0, r, g, b])));
+      TrayPath { d, even_odd, color }
+    });
     Ok(Self::Path { size, paths: paths.collect() })
   }
 
@@ -393,6 +397,7 @@ impl<A: Clone + PartialEq + 'static> Tray<A> {
 mod tests {
   use super::*;
   use crate::Item;
+  use crate::geom::rgb;
 
   /// An SVG file's ring of two paths fills even-odd, as the file draws it.
   #[test]
@@ -415,7 +420,7 @@ mod tests {
       fill="#ff3b30"/></svg>"##;
     let icon = TrayIcon::from_svg(svg).unwrap();
     let TrayIcon::Path { paths, .. } = &icon else { unreachable!() };
-    assert_eq!(paths.iter().map(|p| p.rgb).collect::<Vec<_>>(), [None, Some([255, 59, 48])]);
+    assert_eq!(paths.iter().map(|p| p.color).collect::<Vec<_>>(), [None, Some(rgb(0xff3b30))]);
     let px = icon.pixels(4, [1, 2, 3]);
     let at = |x: usize, y: usize| px[(y * 4 + x) * 4..][..4].to_vec();
     assert_eq!((at(0, 0), at(1, 3)), (vec![1, 2, 3, 255], vec![1, 2, 3, 255]), "the template's");
@@ -437,14 +442,18 @@ mod tests {
     let icon = TrayIcon::Path {
       size: 2.0,
       paths: vec![
-        TrayPath { d: "M0 0H2V2H0Z".into(), even_odd: false, rgb: None },
-        TrayPath { d: "M0 0H0.5V2H0Z".into(), even_odd: false, rgb: Some([255, 255, 255]) },
+        TrayPath { d: "M0 0H2V2H0Z".into(), even_odd: false, color: None },
+        TrayPath { d: "M0 0H0.5V2H0Z".into(), even_odd: false, color: Some(rgb(0xffffff)) },
       ],
     };
     assert_eq!(icon.pixels(2, [0; 3])[..8], [127, 127, 127, 255, 0, 0, 0, 255]);
     let half = TrayIcon::Path {
       size: 2.0,
-      paths: vec![TrayPath { d: "M0 0H1V2H0Z".into(), even_odd: false, rgb: Some([200, 0, 0]) }],
+      paths: vec![TrayPath {
+        d: "M0 0H1V2H0Z".into(),
+        even_odd: false,
+        color: Some(rgb(0xc80000)),
+      }],
     };
     assert_eq!(half.pixels(1, [0, 0, 100]), [200, 0, 0, 127]);
   }
@@ -492,7 +501,7 @@ mod tests {
   fn icons_as_svgs() {
     let ring = TrayIcon::Path {
       size: 18.0,
-      paths: vec![TrayPath { d: "M0 0H9V9Z".into(), even_odd: true, rgb: None }],
+      paths: vec![TrayPath { d: "M0 0H9V9Z".into(), even_odd: true, color: None }],
     };
     let svg = ring.svg(44, [0; 3]);
     assert!(

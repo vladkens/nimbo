@@ -31,8 +31,8 @@ fn an_icon_reads_from_an_svg_file() {
     <path fill="#FF3B30" d="{DOT}"/></svg>"##
   );
   let paths = vec![
-    TrayPath { d: RING.into(), even_odd: true, rgb: None },
-    TrayPath { d: DOT.into(), even_odd: false, rgb: Some([255, 59, 48]) },
+    TrayPath { d: RING.into(), even_odd: true, color: None },
+    TrayPath { d: DOT.into(), even_odd: false, color: Some(nimbo::rgb(0xff3b30)) },
   ];
   assert_eq!(TrayIcon::from_svg(&file).unwrap(), TrayIcon::Path { size: 18.0, paths });
 }

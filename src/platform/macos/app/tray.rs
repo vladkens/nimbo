@@ -395,7 +395,9 @@ impl Tray {
 fn image(icon: &TrayIcon) -> Retained<NSImage> {
   let (image, template) = match icon {
     TrayIcon::Rgba { w, h, scale, px } => (rgba(*w, *h, *scale, px), true),
-    TrayIcon::Path { size, paths } => (vector(*size, paths), paths.iter().all(|p| p.rgb.is_none())),
+    TrayIcon::Path { size, paths } => {
+      (vector(*size, paths), paths.iter().all(|p| p.color.is_none()))
+    }
   };
 
   image.setTemplate(template);
@@ -446,20 +448,22 @@ fn rgba(w: u32, h: u32, scale: f32, px: &[u8]) -> Retained<NSImage> {
 /// `labelColor`, resolved for the appearance it's drawn in (the menu bar's tint of a template).
 fn vector(size: f32, paths: &[TrayPath]) -> Retained<NSImage> {
   let k = SIZE.width / size.max(f32::EPSILON) as f64;
-  let template = paths.iter().all(|p| p.rgb.is_none());
+  let template = paths.iter().all(|p| p.color.is_none());
   let paths: Vec<_> = paths
     .iter()
     .map(|path| {
       let mut polys = Vec::new();
       _ = flatten(&path.d, (k * 4.0) as f32, &mut polys);
-      (polys, path.even_odd, path.rgb)
+      (polys, path.even_odd, path.color)
     })
     .collect();
   let draw = RcBlock::new(move |_rect: NSRect| {
-    for (polys, even_odd, rgb) in &paths {
-      let c = |v: u8| v as f64 / 255.0;
-      match rgb {
-        Some([r, g, b]) => NSColor::colorWithSRGBRed_green_blue_alpha(c(*r), c(*g), c(*b), 1.0),
+    for (polys, even_odd, color) in &paths {
+      match color {
+        Some([r, g, b, a]) => {
+          let c = |v: &f32| v.clamp(0.0, 1.0) as f64;
+          NSColor::colorWithSRGBRed_green_blue_alpha(c(r), c(g), c(b), c(a))
+        }
         None if template => NSColor::blackColor(),
         None => NSColor::labelColor(),
       }
@@ -530,7 +534,8 @@ mod tests {
     let template = TrayIcon::path(18.0, "M0 0H6V18H0Z");
     assert!(image(&template).isTemplate());
     let TrayIcon::Path { size, mut paths } = template else { unreachable!() };
-    let dot = TrayPath { d: "M12 0H18V18H12Z".into(), even_odd: false, rgb: Some([255, 59, 48]) };
+    let color = Some(crate::rgb(0xff3b30));
+    let dot = TrayPath { d: "M12 0H18V18H12Z".into(), even_odd: false, color };
     paths.push(dot);
     let icon = image(&TrayIcon::Path { size, paths });
     assert!(!icon.isTemplate());

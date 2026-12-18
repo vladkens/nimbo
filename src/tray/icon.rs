@@ -6,6 +6,7 @@
 //! panel recolours ([symbolic]).
 
 use super::TrayPath;
+use crate::geom::Color;
 use crate::svg::{flatten, spans};
 
 /// Samples a pixel's side is cut into: 4 × 4 per pixel.
@@ -43,13 +44,20 @@ pub fn paint(paths: &[TrayPath], size: f32, side: u32, tint: [u8; 3]) -> Vec<u8>
   let [r, g, b] = tint;
   let mut out = vec![[r, g, b, 0]; (side * side) as usize];
   for path in paths {
-    let [r, g, b] = path.rgb.unwrap_or(tint);
+    let ([r, g, b], k) =
+      path.color.map_or((tint, 255), |c| (bytes(c), (c[3].clamp(0.0, 1.0) * 255.0) as u32));
     for (px, a) in out.iter_mut().zip(fill(&path.d, size, side, path.even_odd)) {
-      *px = over([r, g, b, a], *px);
+      *px = over([r, g, b, (a as u32 * k / 255) as u8], *px);
     }
   }
 
   out.concat()
+}
+
+/// The 8-bit sRGB of colour `c`, its alpha aside.
+fn bytes(c: Color) -> [u8; 3] {
+  let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+  [b(c[0]), b(c[1]), b(c[2])]
 }
 
 /// Straight RGBA `src` over `dst`.
@@ -104,9 +112,12 @@ pub fn symbolic(size: f32, paths: &[(TrayPath, f32)], tint: [u8; 3]) -> String {
     r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}"><style id="current-color-scheme">.ColorScheme-Text {{ color:#{r:02x}{g:02x}{b:02x}; }}</style>"#
   );
   for (path, opacity) in paths {
-    let fill = match path.rgb {
-      Some([r, g, b]) => format!(r##"fill="#{r:02x}{g:02x}{b:02x}""##),
-      None => r#"class="ColorScheme-Text" style="fill:currentColor""#.into(),
+    let (fill, opacity) = match path.color {
+      Some(c) => {
+        let [r, g, b] = bytes(c);
+        (format!(r##"fill="#{r:02x}{g:02x}{b:02x}""##), opacity * c[3].clamp(0.0, 1.0))
+      }
+      None => (r#"class="ColorScheme-Text" style="fill:currentColor""#.into(), *opacity),
     };
 
     let rule = if path.even_odd { "evenodd" } else { "nonzero" };
@@ -138,7 +149,7 @@ pub fn runs(alpha: &[u8], side: usize) -> Vec<(TrayPath, f32)> {
   }
 
   let paths = ds.into_iter().enumerate().filter(|(_, d)| !d.is_empty());
-  let path = |d| TrayPath { d, even_odd: false, rgb: None };
+  let path = |d| TrayPath { d, even_odd: false, color: None };
   paths.map(|(l, d)| (path(d), l as f32 / LEVELS as f32)).collect()
 }
 
@@ -162,7 +173,7 @@ mod tests {
   /// Path data goes in as it is; an image as runs of pixels by alpha level, recoloured by class.
   #[test]
   fn symbolic_svgs_fill_with_the_text_colour() {
-    let path = |d: &str, even_odd| TrayPath { d: d.into(), even_odd, rgb: None };
+    let path = |d: &str, even_odd| TrayPath { d: d.into(), even_odd, color: None };
     let svg = symbolic(18.0, &[(path("M0 0H9\"/>", true), 1.0)], [255; 3]);
     assert!(svg.contains(r#"fill-rule="evenodd" fill-opacity="1" d="M0 0H9/"/>"#), "{svg}");
     assert!(
@@ -173,6 +184,16 @@ mod tests {
     assert_eq!(r[0], (path("M0 1h1v1H0z", false), 0.5));
     assert_eq!(r[1], (path("M0 0h2v1H0z", false), 1.0));
     assert_eq!(r.len(), 2);
+  }
+
+  /// A path's colour fills it, its alpha the path's opacity, in a pixmap and in a symbolic icon.
+  #[test]
+  fn a_colour_s_alpha_is_its_opacity() {
+    let color = Some([1.0, 0.0, 0.0, 0.5]);
+    let half = TrayPath { d: "M0 0H2V2H0Z".into(), even_odd: false, color };
+    assert_eq!(paint(std::slice::from_ref(&half), 2.0, 2, [0; 3])[..4], [255, 0, 0, 127]);
+    let svg = symbolic(2.0, &[(half, 1.0)], [0; 3]);
+    assert!(svg.contains(r##"fill="#ff0000" fill-rule="nonzero" fill-opacity="0.5""##), "{svg}");
   }
 
   #[test]
