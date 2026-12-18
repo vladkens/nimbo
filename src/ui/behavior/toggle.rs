@@ -30,7 +30,7 @@ impl Ui<'_> {
   /// it was, `on` its value after. A check box on or off to assistive technology; a switch's look
   /// refines it.
   pub fn toggle_behavior(&mut self, id: Id, on: &mut bool) -> Behavior {
-    let mut b = self.button_behavior(id);
+    let mut b = self.press_behavior(id, false);
     if b.clicked {
       *on = !*on;
     }

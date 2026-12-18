@@ -49,7 +49,7 @@ impl ButtonConfiguration<'_> {
     self.b.id
   }
 
-  /// Held with the pointer over it, or Space flashing it.
+  /// Held with the pointer over it, or the key that activated it flashing it.
   pub fn is_pressed(&self) -> bool {
     self.b.pressed
   }

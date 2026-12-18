@@ -22,8 +22,8 @@
 //! [super::Ui::disabled] before the call disables it: no input is read, no hand. Hover fades are
 //! the look's (`Ui::hot`). What each one covers, each in a module of its own here:
 //!
-//! - [Ui::button_behavior]: click, Space while focused (flashes it pressed); the [Button] over it,
-//!   drawn by a [ButtonStyle] ([Ui::button_style]);
+//! - [Ui::button_behavior]: click, Space while focused (flashes it pressed), Enter too on Windows
+//!   and Linux; the [Button] over it, drawn by a [ButtonStyle] ([Ui::button_style]);
 //! - [Ui::toggle_behavior]: a button that flips a `bool`; [Ui::toggle] over it, drawn by a
 //!   [ToggleStyle] ([Ui::toggle_style]);
 //! - [Ui::disclosure_behavior]: a button that shows or hides content; the [DisclosureGroup] over
@@ -114,8 +114,8 @@ pub use text_field::{PlainTextFieldStyle, TextField, TextFieldConfiguration, Tex
 pub use toggle::{PlainToggleStyle, ToggleConfiguration, ToggleStyle};
 
 use super::{Cursor, Enabled, Id, Role, State, Style, Ui};
-use crate::Modifiers;
-use crate::keys::{Command, Key, Move};
+use crate::keys::{Command, Key, KeyEvent, Move, Os};
+use crate::{Modifiers, NamedKey};
 
 /// What a control got this frame, read before it is built; see the module's docs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,13 +125,14 @@ pub struct Behavior {
   /// Disabled by [Ui::disabled]: no input was read and the rest is false.
   pub disabled: bool,
   pub hovered: bool,
-  /// A button held on it with the pointer over it, or Space flashing it.
+  /// A button held on it with the pointer over it, or the key that activated it flashing it.
   pub pressed: bool,
   /// A button went down on it and is held, wherever the pointer is (drags).
   pub held: bool,
   /// Focused in the key window: when to draw a focus ring of its own.
   pub focused: bool,
-  /// Clicked with the left button, or activated by Space.
+  /// Clicked with the left button, or activated by Space (a push button by Enter too on Windows
+  /// and Linux).
   pub clicked: bool,
   /// The value it edits changed, written back already.
   pub changed: bool,
@@ -169,12 +170,14 @@ impl Ui<'_> {
     self.with_id(id)
   }
 
-  /// Whether Space was pressed on `id` (focused), which flashes it pressed; another key goes on
-  /// unused, Space with Cmd, Ctrl or Alt too (Alt-Space opens the window menu on Windows). A
-  /// key something built before used (a dialog around it) stays used.
-  fn activated(&mut self, id: Id) -> bool {
+  /// Whether Space was pressed on `id` (focused), or Enter alone when `enter`, which flashes it
+  /// pressed; another key goes on unused, Space with Cmd, Ctrl or Alt too (Alt-Space opens the
+  /// window menu on Windows). A key something built before used (a dialog around it) stays used.
+  fn activated(&mut self, id: Id, enter: bool) -> bool {
+    let space = |k: KeyEvent| k.key == Key::Char(' ') && (k.mods - Modifiers::SHIFT).is_empty();
+    let enter = |k: KeyEvent| enter && k.key == Key::Named(NamedKey::Enter) && k.mods.is_empty();
     match self.key_unused(id) {
-      Some(k) if k.key == Key::Char(' ') && (k.mods - Modifiers::SHIFT).is_empty() => {
+      Some(k) if space(k) || enter(k) => {
         self.flash(id);
         true
       }
@@ -236,14 +239,22 @@ impl Ui<'_> {
     (self.st.grab, self.st.modal) = (Some(id), true);
   }
 
-  /// A button: hover, press, and a click or Space while focused.
+  /// A button: hover, press, and a click or Space while focused; Enter too on Windows and
+  /// Linux, as their push buttons take it (on macOS Return is the default button's).
   pub fn button_behavior(&mut self, id: Id) -> Behavior {
+    let enter = self.st.os != Os::Mac;
+    self.press_behavior(id, enter)
+  }
+
+  /// [Ui::button_behavior], activated by Enter only where `enter`: a check box or a disclosure
+  /// takes Space alone, as on every platform but GTK.
+  fn press_behavior(&mut self, id: Id, enter: bool) -> Behavior {
     if let Some(b) = self.begin(id, Role::Button) {
       return b;
     }
 
     let mut b = self.pointer_state(id);
-    b.clicked |= self.activated(id);
+    b.clicked |= self.activated(id, enter);
     b
   }
 
@@ -349,6 +360,52 @@ mod tests {
     assert_eq!(h.app().plays, 3);
     h.key(NamedKey::Tab, Modifiers::empty());
     assert_eq!(h.focus_id(), None);
+  }
+
+  /// A round button and a check box the app draws, each a 20-point square.
+  #[derive(Default)]
+  struct PlayCheck {
+    plays: usize,
+    on: bool,
+  }
+
+  impl App for PlayCheck {
+    fn view(&mut self, ui: &mut Ui) {
+      let sq = Style::new().w(px(20.0)).h(px(20.0));
+      let b = ui.button_behavior(Id::of("play"));
+      let fill = if b.pressed { DOWN } else { REST };
+      ui.control(&b).canvas(sq, move |f, r| f.quad(Quad::new(r, fill)));
+      self.plays += b.clicked as usize;
+      let t = ui.toggle_behavior(Id::of("check"), &mut self.on);
+      ui.control(&t).el(sq);
+    }
+  }
+
+  /// Enter activates a focused push button on Windows and Linux, flashing it pressed, as their
+  /// buttons take it; on macOS it goes on unused (Return is the default button's). A check box
+  /// takes Space alone everywhere.
+  #[test]
+  fn enter_activates_a_push_button_on_windows_and_linux() {
+    for os in [Os::Mac, Os::Windows, Os::Linux] {
+      let mut h = Harness::new(PlayCheck::default(), Size::new(100.0, 100.0), 1.0);
+      h.set_os(os);
+      h.frame();
+      h.key(NamedKey::Tab, Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(Id::of("play")));
+      let pc = os != Os::Mac;
+      assert_eq!(h.key(NamedKey::Enter, Modifiers::empty()), pc, "{os:?}");
+      assert_eq!(h.app().plays, pc as usize, "{os:?}");
+      let down = if pc { [255, 0, 0, 255] } else { [51, 51, 51, 255] };
+      assert_eq!(h.render().pixel(10.0, 10.0), down, "{os:?}: flashed pressed");
+
+      // With a modifier it goes on; the check box keeps Space alone.
+      h.key(NamedKey::Enter, Modifiers::SHIFT);
+      h.key(NamedKey::Tab, Modifiers::empty());
+      h.key(NamedKey::Enter, Modifiers::empty());
+      assert_eq!((h.app().plays, h.app().on), (pc as usize, false), "{os:?}");
+      h.key(Key::Char(' '), Modifiers::empty());
+      assert!(h.app().on, "{os:?}");
+    }
   }
 
   /// A button, and a timer a second away that the app sets on T.

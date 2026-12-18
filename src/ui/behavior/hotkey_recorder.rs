@@ -92,7 +92,7 @@ impl Ui<'_> {
       let click = self.st.input.click.map(|c| c.id);
       let away = self.press().map(|p| p.id).or(click).is_some_and(|p| p != id);
       stop |= b.clicked || away || !self.focused(id);
-    } else if b.clicked || self.activated(id) {
+    } else if b.clicked || self.activated(id, false) {
       b.clicked = true;
       rec = Rec { on: true, prev: self.focus_id().filter(|&f| f != id), ..Rec::default() };
       self.focus(Some(id));

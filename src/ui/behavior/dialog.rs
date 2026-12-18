@@ -5,7 +5,7 @@
 
 use super::field::FieldState;
 use crate::app::Event;
-use crate::keys::{Command, Key};
+use crate::keys::{Command, Key, Os};
 use crate::ui::{Id, Transition, Ui};
 use crate::{Modifiers, NamedKey};
 
@@ -20,7 +20,8 @@ pub struct DialogBehavior {
   pub id: Id,
   /// 0 to 1 as it opens, on the runtime's clock.
   pub shown: f32,
-  /// Clicked, Space on the focused button, Return (the default) or Escape (the cancel).
+  /// Clicked, Space on the focused button, Return (the default; on Windows and Linux the
+  /// focused button's) or Escape (the cancel).
   pub chosen: Option<usize>,
   pub focus: Option<usize>,
 }
@@ -33,7 +34,8 @@ impl Ui<'_> {
   /// and keeps it there and among the buttons: Tab and Shift-Tab move from the field or the
   /// `default` button, ringing the one they reach, and cycle them; nothing else gets focus.
   /// Return chooses the default, Escape the `cancel` one (in the field too, but not while an
-  /// input method composes there), Space the focused button, a click any; choosing closes it
+  /// input method composes there), Space the focused button (Enter too on Windows and Linux,
+  /// as their dialogs), a click any; choosing closes it
   /// (`open` false) and gives focus back where it was. The field types as any; nothing under the
   /// dialog hears its keys while it is open. The backdrop (`Ui::modal`) takes the pointer and
   /// does nothing with a click, as a macOS alert. `shown` fades in from 0 as it opens.
@@ -94,6 +96,7 @@ impl Ui<'_> {
     let marked =
       |f: Id| self.st.store.peek::<FieldState>(f).is_some_and(|s| s.ed.marked().is_some());
     let composing = typing.is_some_and(marked);
+    let mac = self.st.os == Os::Mac;
 
     if let Some(f) = self.focus_id()
       && let Some(k) = self.key_down(f)
@@ -109,10 +112,13 @@ impl Ui<'_> {
         Key::Named(NamedKey::Escape) if !composing => b.chosen = Some(cancel),
         // The field's: it types, moves and edits; Return comes back as its command.
         _ if typing.is_some() => self.pass(f),
-        Key::Named(NamedKey::Enter) => b.chosen = Some(default),
+        // macOS's Return is the default's; Windows' and GTK's Enter the focused button's, as Space.
+        Key::Named(NamedKey::Enter) if at.is_none() || mac => b.chosen = Some(default),
         // Alt-Space opens the window menu on Windows.
         Key::Char(' ') if k.mods.contains(Modifiers::ALT) => self.pass(f),
-        Key::Char(' ') if at.is_some() && (k.mods - Modifiers::SHIFT).is_empty() => {
+        Key::Char(' ') | Key::Named(NamedKey::Enter)
+          if at.is_some() && (k.mods - Modifiers::SHIFT).is_empty() =>
+        {
           self.flash(f);
           b.chosen = at;
         }

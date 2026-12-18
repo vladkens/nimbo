@@ -35,7 +35,7 @@ impl Ui<'_> {
   /// when it was, `on` its value after. A disclosure triangle to assistive technology, on and
   /// [State::Expanded] while expanded.
   pub fn disclosure_behavior(&mut self, id: Id, expanded: &mut bool) -> Behavior {
-    let mut b = self.button_behavior(id);
+    let mut b = self.press_behavior(id, false);
     *expanded ^= b.clicked;
     (b.changed, b.on) = (b.clicked, *expanded);
     let value = if *expanded { Value::On } else { Value::Off };

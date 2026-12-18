@@ -17,7 +17,8 @@
 //! ```
 //!
 //! Its keys, focus and fade are [Ui::dialog_behavior]: Return chooses the default button (the
-//! action, or Cancel when the action is destructive), Escape cancels, Tab and Shift-Tab move
+//! action, or Cancel when the action is destructive; on Windows and Linux the focused button once
+//! Tab reached one), Escape cancels, Tab and Shift-Tab move
 //! between the field and the buttons, ringing the one focused (no ring on a button until then),
 //! and focus stays in the dialog; it opens on the field, its text selected. The backdrop takes
 //! the pointer, and a click on it does nothing, as on a macOS alert.
@@ -252,7 +253,7 @@ mod tests {
   use super::*;
   use crate::a11y::Action;
   use crate::app::{App, Cx, Event};
-  use crate::keys::{Binding, CMD, Command, Shortcut};
+  use crate::keys::{Binding, CMD, Command, Os, Shortcut};
   use crate::scene::Size;
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -429,6 +430,24 @@ mod tests {
     h.key(NamedKey::Enter, Modifiers::empty());
     h.frame();
     assert_eq!(h.app().1, Some(Answer::Cancel), "Return keeps things");
+  }
+
+  /// Return chooses the default button on macOS wherever the focus is; on Windows and Linux
+  /// Enter chooses the focused button once Tab reached one, as their dialogs.
+  #[test]
+  fn enter_chooses_the_focused_button_on_windows_and_linux() {
+    for os in [Os::Mac, Os::Windows, Os::Linux] {
+      let mut h = Harness::new(Roles(true, None), Size::new(400.0, 300.0), 1.0);
+      h.set_os(os);
+      h.frame();
+      h.frame();
+      h.key(NamedKey::Tab, Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(Id::of("d").key("action")), "{os:?}");
+      h.key(NamedKey::Enter, Modifiers::empty());
+      h.frame();
+      let answer = if os == Os::Mac { Answer::Cancel } else { Answer::Action };
+      assert_eq!((h.app().0, h.app().1), (false, Some(answer)), "{os:?}");
+    }
   }
 
   /// Given no action, one OK, which Escape and Return both answer.
