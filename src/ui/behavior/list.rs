@@ -218,6 +218,26 @@ impl<K: Hash + Eq + Clone> Selection<K> {
     at.map_or(0, |(_, i)| *i)
   }
 
+  /// Brings the cursor's and the anchor's hints to their rows' indices among `n` rows keyed by
+  /// `key`, as a list does at each build: a key the app set alone ([Self::select]) is scanned
+  /// for once, then found at its hint. Neither a change nor a revision.
+  fn rehint(&mut self, n: usize, key: &dyn Fn(usize) -> K) {
+    if let Some(c) = &mut self.cursor
+      && let Some(i) = find(&c.0, c.1, n, key)
+    {
+      c.1 = i;
+    }
+
+    // On the cursor's row, as after a select or a click, it takes the index found for it.
+    let found = self.cursor.as_ref().map(|c| (&c.0, c.1));
+    if let Some(a) = &mut self.anchor {
+      match found {
+        Some((k, i)) if *k == a.0 => a.1 = i,
+        _ => a.1 = find(&a.0, a.1, n, key).unwrap_or(a.1),
+      }
+    }
+  }
+
   /// A change of the keys or the cursor: a revision none had.
   fn touch(&mut self) {
     self.revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
@@ -461,6 +481,8 @@ impl<'a> Ui<'a> {
       self.focus(None);
     }
 
+    // The app's own selects found at their rows once, not scanned for at every read.
+    sel.rehint(rows.n, key);
     let mut st = std::mem::take(self.state::<ListState>(id));
     // A row a secondary click targeted stays so while its menu is open, its answer included: a
     // native menu's answer comes with the menu closed already.
@@ -859,7 +881,28 @@ impl<'a> Ui<'a> {
 
 #[cfg(test)]
 mod tests {
+  use std::cell::Cell;
+
   use super::*;
+
+  /// A key the app selected alone is scanned for once, at the list's next build, then read at
+  /// its row in one lookup; the selection is no other for it.
+  #[test]
+  fn a_build_finds_the_apps_select_once() {
+    let asked = Cell::new(0);
+    let key = |i: usize| {
+      asked.set(asked.get() + 1);
+      i * 10
+    };
+    let mut s = Selection::default();
+    s.select(9_000);
+    let revision = s.revision;
+    s.rehint(1000, &key);
+    assert_eq!((asked.get(), s.revision), (902, revision), "its hint, then rows 0 to 900");
+    asked.set(0);
+    assert_eq!(s.cursor_index(1000, &key), Some(900));
+    assert_eq!(asked.get(), 1);
+  }
 
   #[test]
   fn selection_by_key_survives_moves() {
