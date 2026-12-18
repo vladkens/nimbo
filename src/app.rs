@@ -846,6 +846,7 @@ impl<A: App> Runtime<A> {
   /// Runs the view once to deliver input, without layout or drawing.
   fn pass(&mut self) {
     let mut ui = Ui::new(std::mem::take(&mut self.ui), self.size, self.mouse, self.clock.now());
+    ui.pass = true;
     run_view(&mut self.app, &mut self.text, &mut self.images, &mut ui);
     self.ui = ui.discard();
   }

@@ -23,7 +23,8 @@ struct Ticks {
   start: Duration,
   period: Duration,
   told: u128,
-  frame: Option<u64>,
+  /// The frame count as it was last asked, and whether that was in a pass between frames.
+  frame: Option<(u64, bool)>,
 }
 
 impl Ui<'_> {
@@ -36,14 +37,17 @@ impl Ui<'_> {
   /// `period` starts it over too.
   pub fn timer(&mut self, id: Id, period: Duration) -> u32 {
     let (now, frame) = (self.now(), self.st.stats.count);
+    // Running while every frame built since it was last asked asked too, at the same period:
+    // asked in a frame, the passes after it and the next frame read one count more; asked in a
+    // pass, only the passes and the frame that follow it read the same count. Else it starts.
+    let pass = self.pass;
     let t = self.state::<Ticks>(id);
-    // Asked in the frame before this one, or in this one's passes, at the same period: running;
-    // else it starts.
-    if t.frame.is_none_or(|f| frame > f + 1) || t.period != period {
+    let running = t.frame.is_some_and(|(f, in_pass)| frame <= f + u64::from(!in_pass));
+    if !running || t.period != period {
       *t = Ticks { start: now, period, ..Ticks::default() };
     }
 
-    t.frame = Some(frame);
+    t.frame = Some((frame, pass));
     let (p, since) = (period.as_nanos().max(1), now.saturating_sub(t.start).as_nanos());
     let told = std::mem::replace(&mut t.told, since / p);
     let n = u32::try_from(since / p - told).unwrap_or(u32::MAX);
@@ -118,6 +122,24 @@ mod tests {
     assert_eq!(h.app().ticks, 6, "the time stopped not counted");
     h.wait(Duration::from_millis(150));
     assert_eq!(h.app().ticks, 7);
+  }
+
+  /// Last asked in a pass between frames, then not by the frame after it: stopped, so asked
+  /// again in a pass it starts over, the time between not counted.
+  #[test]
+  fn a_frame_after_a_pass_that_asked_stops_it() {
+    let mut h = Harness::new(Counter::default(), Size::new(200.0, 100.0), 1.0);
+    // A click runs the view once to deliver it, between frames.
+    let pass = |h: &mut Harness<Counter>, on: bool| {
+      h.app_mut().on = on;
+      h.click_id(Id::of("button"));
+    };
+    pass(&mut h, true);
+    h.app_mut().on = false;
+    h.frame();
+    h.advance(Duration::from_secs(2));
+    pass(&mut h, true);
+    assert_eq!(h.app().ticks, 0, "the stopped time not counted");
   }
 
   /// A longer period, asked while it runs, starts it over: nothing counted from the shorter

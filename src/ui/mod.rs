@@ -527,6 +527,9 @@ pub struct Ui<'a> {
   next_cursor: Option<Cursor>,
   /// The next element's width and height, over its style's ([Ui::frame]).
   next_frame: [Option<Dim>; 2],
+  /// A run of the view that only delivers input, between frames: nothing it builds is laid out
+  /// or drawn.
+  pub(crate) pass: bool,
   /// The runtime's text system, lent while the view runs ([Ui::measure]).
   pub(crate) text: Option<TextSystem>,
   /// The runtime's images, lent while the view runs ([Ui::rgba_image]).
@@ -575,6 +578,7 @@ impl<'a> Ui<'a> {
       next_focus: None,
       next_cursor: None,
       next_frame: [None; 2],
+      pass: false,
       text: None,
       images: Images::default(),
       next_span: 1,
