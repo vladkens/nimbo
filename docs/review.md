@@ -59,3 +59,9 @@ A grab the toolkit takes for a window's own menu can read as the window losing t
 `Ui::take_id` hands a widget the id of the next element's place but doesn't take the place. A widget that builds another element first, a box around its root, gives that box the same place and so the root's id. The ⓘ and the warning mark on a form row's label sat in a box that sets them on the capitals' middle: the box and the mark had one id, a panic in a debug build and a "duplicate element id" line in a release one, on every settings page of wavo-app with an ⓘ (#176). nimbo's tests named every mark (`with_id`), which leaves the place free, so none saw it.
 
 After a `take_id` by place, build the root first, or key what comes before it off the id (`ui.with_id(id.key("box")).allows_hit_testing(false)`), or, in the core, build around the root in `Ui::control_body`. Test a widget unnamed, as apps write it, and that every element of the frame has an id of its own.
+
+## One rule, OS by OS
+
+What an API promises can come free from one OS and need work on the others. An overlay that allows hit testing let the pointer through its clear pixels on Windows, as a layered window does, and took it over all its frame on macOS and Linux, its shadow's clear margin swallowing clicks meant for the app below; its docs said so (#178, fixed in #193). And what an OS is said to do needs a run: macOS is said to let clicks through a window's clear pixels while `ignoresMouseEvents` was never set, yet a layer-backed window took them over all its frame (macOS 27).
+
+State the rule once for every OS and make each backend keep it; a per-OS exception in a doc is a bug to fix unless the OS can't.

@@ -75,6 +75,7 @@ pub const BLOCKS: &[Block] = &[
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
   b("Text", "Selectable text", "Text(log).textSelection(.enabled); Text(\"Read the [docs](https://…)\")", "ui.selectable_text(\"Select this text and copy it.\", t.body())\nlinked.push_link(\"docs\", url, a.color(t.link()).underline(LinePattern::Solid))"),
+  b("Text", "Selection area", "NSTextView(isEditable: false, textContainerInset: …), a press anywhere in it selecting", "ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text(\"Drag from anywhere in the box.\", t.body()))"),
   b("Text", "Link", "Link(\"Learn more\", destination: url)", "ui.link(\"Learn more…\")"),
   b("Text", "Image", "Image(systemName: \"gear\")", "ui.icon(icon.stroke(1.6), 20.0, t.text())"),
   b("Text", "Label content", "Label { Text(title) } icon: { Image(systemName: \"folder\") }; configuration.label in a style", "let labels: [Content; 3] = [Icon::FOLDER.into(), \"Data folder\".into(), Icon::INFO.into()];\nlabel.build(ui, t.label())"),
@@ -125,7 +126,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
   b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
-  b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\"))\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
+  b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]); ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\")).credits(&CREDITS)\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
   b("List", "List sections", "Section(header:) in a List; .listStyle(…)", "let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);\nlist.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })"),
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
@@ -150,6 +151,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
   b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
+  b("Presentation", "Popover", ".popover(isPresented: $naming) { TextField(\"Name\", text: $name) }", "let r = ui.button(\"Untitled\");\nui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.new_name, \"Name\"); })"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
@@ -1124,13 +1126,13 @@ mod pages {
   mod form {
     //! The form blocks, built live in the form's look on its ground: a section, rows (a composed
     //! label, a tile, a footer), a disclosure, a pane's footer, the toolbar's tabs and an About
-    //! pane of the app's version, the OS's and the folders.
+    //! pane of the app's version and credits, the OS's and the folders.
 
     use std::path::PathBuf;
 
     use nimbo::{
-      AppInfo, ControlSize, FormRow, FormStyle, Icon, LinePattern, Section, Slider, Style, Tag,
-      TextStyle, Tone, TruncationMode, Ui, grow, os, paths,
+      AppInfo, ControlSize, Credit, FormRow, FormStyle, Icon, LinePattern, Localized, Section,
+      Slider, Style, Tag, TextStyle, Tone, TruncationMode, Ui, grow, os, paths,
     };
 
     use super::{Gallery, Shown};
@@ -1249,11 +1251,18 @@ mod pages {
             });
           }),
 
-          // The app's version and the OS's, then the user's folders and the app's as the user
-          // reads them; a folder not on disk is "None".
+          // The app's version, credits and the OS's, then the user's folders and the app's as
+          // the user reads them; a folder not on disk is "None".
           "About" => Self::variants(ui, Shown::Alone, |ui| {
-            const APP: AppInfo =
-              AppInfo::new("com.example.gallery", "Gallery").version(env!("CARGO_PKG_VERSION"));
+            // What the About window thanks, a paragraph and the names in it that link; one
+            // translated would be `t!("Settings saved by serde.")`.
+            const CREDITS: [Credit; 1] = [Credit::new(
+              Localized::new("Settings saved by serde."),
+              &[("serde", "https://serde.rs")],
+            )];
+            const APP: AppInfo = AppInfo::new("com.example.gallery", "Gallery")
+              .version(env!("CARGO_PKG_VERSION"))
+              .credits(&CREDITS);
             let fs = FormStyle::plates(&ui.theme());
             let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
             let value = fs.note().truncation(TruncationMode::Middle);
@@ -1285,6 +1294,9 @@ mod pages {
                 ui.form_row(&fs, FormRow::new("System"), |ui| ui.text(os::pretty_name(), value));
                 let os_version = os::version().unwrap_or("None");
                 ui.form_row(&fs, FormRow::new(os::name()), |ui| ui.text(os_version, value));
+                for c in APP.get_credits() {
+                  ui.form_row(&fs, FormRow::new("Credits"), |ui| ui.text(c.text.as_str(), value));
+                }
               });
               ui.form_section(&fs, "Folders", |ui| {
                 for (name, path) in user.iter().chain(&own) {
@@ -2332,6 +2344,25 @@ mod pages {
               picked => picked.iter().for_each(|p| ui.text(&*p.to_string_lossy(), path)),
             });
           }),
+
+          "Popover" => Self::variants(ui, Shown::Alone, |ui| {
+            // Room under the button for the popover, open in the picture.
+            ui.col(Style::new().h(px(150.0)), |ui| {
+              let r = ui.button("Untitled");
+              if r.clicked {
+                self.naming = !self.naming;
+              }
+
+              let new_name = &mut self.new_name;
+              let done = ui.popover(r.id, &mut self.naming, |ui| {
+                ui.text("Rename Untitled", ui.theme().label());
+                ui.autofocus().text_field(new_name, "Name").submitted
+              });
+              // Return names it and closes it.
+              self.naming &= done != Some(true);
+            });
+          }),
+
           "Context menu" => Self::variants(ui, Shown::Alone, |ui| {
             // Room under the button for its menu, open in the picture.
             ui.col(Style::new().h(px(120.0)), |ui| {
@@ -2796,6 +2827,16 @@ mod pages {
             });
           }),
 
+          // A press past the line's end, under it or in the padding selects from the nearest
+          // character, the I-beam over all of the box.
+          "Selection area" => Self::variants(ui, Shown::Plain, |ui| {
+            let t = ui.theme();
+            let area = Style::new().w(px(300.0)).h(px(80.0)).pad(12.0).radius(6.0);
+            ui.selection_area(area.border(1.0, t.line()), |ui| {
+              _ = ui.selectable_text("Drag from anywhere in the box.", t.body());
+            });
+          }),
+
           "Link" => Self::variants(ui, Shown::Plain, |ui| {
             ui.link("Learn more…");
           }),
@@ -3238,6 +3279,9 @@ pub struct Gallery {
   /// The file importer's last answer.
   pub picked: Vec<PathBuf>,
   pub copied: usize,
+  /// The popover's new name for the button and whether it shows.
+  pub new_name: String,
+  pub naming: bool,
   /// The keyboard shortcut block's ⌘K presses.
   pub counted: usize,
   pub on: bool,
@@ -3357,6 +3401,8 @@ impl Default for Gallery {
       renaming: false,
       picked: Vec::new(),
       copied: 0,
+      new_name: String::new(),
+      naming: false,
       counted: 0,
       on: true,
       playing: false,

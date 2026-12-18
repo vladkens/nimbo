@@ -130,6 +130,13 @@ pub fn with_app(id: u64, f: &mut dyn FnMut(&mut dyn App)) -> bool {
 
 pub fn set_presence(_: Presence) {}
 
+/// GTK's about dialog, as Help's About shows it, over the app's active window, else none.
+pub fn show_about() {
+  let g = gtk();
+  let active = windows().into_iter().find(|&w| unsafe { (g.gtk_window_is_active)(w) } != 0);
+  super::bar::about(active.unwrap_or(std::ptr::null_mut()));
+}
+
 /// The windows marked urgent and the app's launcher entry with them ([mark]); on Wayland, where
 /// GTK 3 marks nothing, each window asks to come to the front with no valid token, which the
 /// compositor shows as a request for attention (GNOME's "… is ready"). `None` while a window of

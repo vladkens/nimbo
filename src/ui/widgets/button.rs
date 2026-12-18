@@ -177,8 +177,9 @@ pub(crate) fn themed(
 }
 
 /// Draws button `c` in `s`, hovered by `hot` (0 to 1), the `label` in its text style, an icon
-/// alone muted until hovered when `muted`. Disabled, its colours fade themselves, as a canvas
-/// (an icon) draws past an element's opacity; an icon alone toward the ground ([Ui::dim]).
+/// alone muted until hovered when `muted`. Disabled, its colours fade, an icon alone toward the
+/// ground ([Ui::dim]). An icon alone with no fill at rest (a toolbar's) is ringed around the
+/// icon, as the ⓘ is, not around its tile, which shows only under the pointer.
 pub(crate) fn draw(
   ui: &mut Ui,
   c: Face,
@@ -198,7 +199,19 @@ pub(crate) fn draw(
   let fade = |c: Color| if off { alpha(c, c[3] * t.disabled) } else { c };
   let ink = if c.icon_only { ui.dim(ink, off) } else { fade(ink) };
   let frame = Style { bg: fade(bg), border_color: fade(s.frame.border_color), ..s.frame };
-  ui.row(frame, |ui| label(ui, s.text.color(ink)));
+  if !c.icon_only || c.selected || s.bg[3] > 0.0 {
+    ui.row(frame, |ui| label(ui, s.text.color(ink)));
+    return;
+  }
+
+  // The icon's box, as build_label sizes it, with the ring's width and a point around it where
+  // the tile has room.
+  let ring = t.focus_ring();
+  let icon = (s.text.font.size + 2.0).round();
+  let pad = ((frame.min[0] - icon) / 2.0).clamp(0.0, ring.width + 1.0);
+  let color = if ui.focus_visible(c.id) { ring.color } else { [0.0; 4] };
+  let mark = Style::new().pad(pad).radius(t.radius).border(ring.width, color).center();
+  ui.row(frame.tab_focusable_quiet(), |ui| ui.row(mark, |ui| label(ui, s.text.color(ink))));
 }
 
 impl Ui<'_> {
@@ -295,8 +308,8 @@ mod tests {
   use crate::scene::{Rect, Size};
   use crate::text::Font;
   use crate::ui::{
-    BorderedProminentButtonStyle, ButtonStyle, ControlSize, Cursor, Icon, Id, PlainButtonStyle,
-    Response, Style, TextStyle, Theme, Ui, px,
+    BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonStyle, ControlSize, Cursor, Icon,
+    Id, PlainButtonStyle, Response, Style, TextStyle, Theme, Ui, px,
   };
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -364,6 +377,32 @@ mod tests {
     let px = img.pixel(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let on = t.on_accent.map(|v| (v * 255.0).round() as u8);
     assert!((0..3).all(|i| px[i].abs_diff(on[i]) < 24), "{px:?}, not {on:?}");
+  }
+
+  /// A toolbar's gear.
+  struct Gear;
+
+  impl App for Gear {
+    fn view(&mut self, ui: &mut Ui) {
+      let ui = ui.control_size(ControlSize::Large).button_style(&BorderlessButtonStyle);
+      ui.col(Style::new().pad(20.0), |ui| _ = ui.id("gear").button(Icon::GEAR));
+    }
+  }
+
+  /// Focused by Tab, an icon alone with no fill is ringed around the icon, inside its tile.
+  #[test]
+  fn a_borderless_icon_is_ringed_around_the_icon() {
+    let mut h = Harness::new(Gear, Size::new(100.0, 100.0), 2.0);
+    h.frame();
+    let r = h.rt.ui.last.rect(Id::of("gear")).unwrap();
+    let (edge, mid) = (r.x + 5.0, r.y + r.h / 2.0);
+    let rest = h.render();
+    h.key(NamedKey::Tab, Modifiers::empty());
+    assert_eq!(h.focus_id(), Some(Id::of("gear")));
+
+    let ringed = h.render();
+    assert_ne!(ringed.pixel(edge, mid), rest.pixel(edge, mid), "the ring inside the tile");
+    assert_eq!(ringed.pixel(r.x - 1.5, mid), rest.pixel(r.x - 1.5, mid), "none outside it");
   }
 
   /// A disabled button, its last response kept.

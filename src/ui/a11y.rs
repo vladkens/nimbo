@@ -1054,7 +1054,7 @@ impl A11yTree {
       let stops = ats.zip(0..).map(|(b, k)| Stop { at: start + b as u32, x: 6.0 * k as f32 });
       self.stops.extend(stops);
       let (elide, width, ink) = (Elide::default(), 0.0, Ink::default());
-      self.lines.push(Line { start, end, width, ink, stop, elide });
+      self.lines.push(Line { start, end, width, ink, stop, elide, x: 0.0 });
     }
 
     let rect = self.nodes[i as usize].rect;

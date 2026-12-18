@@ -856,10 +856,10 @@ ui.help("Help on these settings").form_footer(&fs, |ui| _ = ui.button("Reset All
 
 ### About
 
-SwiftUI: `Bundle.main.infoDictionary?["CFBundleShortVersionString"]; ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory`
+SwiftUI: `Bundle.main.infoDictionary?["CFBundleShortVersionString"]; NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]); ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory`
 
 ```rust
-AppInfo::new("com.example.gallery", "Gallery").version(env!("CARGO_PKG_VERSION"))
+AppInfo::new("com.example.gallery", "Gallery").version(env!("CARGO_PKG_VERSION")).credits(&CREDITS)
 os::pretty_name(); os::version()
 paths::documents(); paths::logs_dir(id); paths::temp_dir()
 ```

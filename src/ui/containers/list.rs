@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The System Settings lists over the headless [List]: the selected rows on a rounded fill inset
-//! from the sides ([InsetListStyle], the window's default, which the shell puts), or each
+//! from the sides ([InsetListStyle], the window's default, which the shell puts; the row a menu
+//! is open on outside the selection outlined in the accent), or each
 //! section's rows on a rounded plate as a grouped form's ([InsetGroupedListStyle]). No hover fill,
 //! as SwiftUI's on macOS; [Row::hovered] is there for an app that draws its own.
 
@@ -35,7 +36,7 @@ impl ListStyle for InsetListStyle {
     const INSET: f32 = 10.0;
     const RADIUS: f32 = 5.0;
     let t = ui.theme();
-    let fill = selection(&t, c.is_focused());
+    let (fill, accent) = (selection(&t, c.is_focused()), t.accent);
     let frame = if c.is_enabled() { c.frame() } else { c.frame().opacity(t.disabled) };
     ui.scroll_area(frame, |ui| {
       c.rows(ui, |ui, mut r| {
@@ -59,6 +60,12 @@ impl ListStyle for InsetListStyle {
         let (gap, align) = (frame.gap, frame.align);
         let inner = Style { size: [pct(100.0); 2], gap, align, clip: inside, ..Style::new() };
         let inner = inner.pads([t, right - ir, b, left - il]).bg(bg).radii([top, top, end, end]);
+        // The row a menu is open on outside the selection, outlined in the accent.
+        let inner = match r.is_clicked() && !r.is_selected() {
+          true => inner.radii([RADIUS; 4]).border(2.0, accent),
+          false => inner,
+        };
+
         let outer = Style { clip, ..frame.pads([0.0, ir, 0.0, il]) };
         ui.row(outer, |ui| ui.row(inner, |ui| r.content(ui)));
       })
@@ -620,6 +627,7 @@ mod tests {
   struct Buttons {
     sel: Selection,
     clicks: usize,
+    focused: bool,
   }
 
   impl crate::App for Buttons {
@@ -636,6 +644,7 @@ mod tests {
       });
       ui.context_menu(r.id, || crate::Menu::new(vec![crate::Item::button("row", "Row")]));
       self.clicks += clicks;
+      self.focused = r.focused;
     }
   }
 
@@ -688,6 +697,107 @@ mod tests {
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Own"));
     assert_eq!(h.app().sel.cursor(), Some(2));
+  }
+
+  /// Rows whose secondary click targets the row outside the selection ([List::clicked_row]):
+  /// the row its menu is open on, and the menu's answer with that row.
+  #[derive(Default)]
+  struct Clicked {
+    sel: Selection,
+    on: Option<usize>,
+    outlined: Vec<usize>,
+    answered: Option<(usize, &'static str)>,
+  }
+
+  impl crate::App for Clicked {
+    fn view(&mut self, ui: &mut Ui) {
+      let list = List::new(6, 20.0).multi().clicked_row().selection(&mut self.sel);
+      let mut outlined = Vec::new();
+      let ui2 = ui.list_style(&InsetListStyle).id("list");
+      let r = list.style(Style::new().grow()).show(ui2, |ui, row| {
+        if row.clicked {
+          outlined.push(row.index);
+        }
+
+        ui.label("Row");
+      });
+      let menu = || crate::Menu::new(vec![crate::Item::button("open", "Open")]);
+      if let Some(a) = ui.context_menu(r.id, menu) {
+        self.answered = r.clicked.map(|i| (i, a));
+      }
+
+      (self.on, self.outlined) = (r.clicked, outlined);
+    }
+  }
+
+  /// As AppKit's: a secondary click on a row outside the selection leaves it, the menu that
+  /// row's alone, the row outlined while it is open and still its in the answer's frame; one on a
+  /// selected row is the selection's.
+  #[test]
+  fn a_menu_on_a_row_outside_the_selection_targets_it_alone() {
+    use crate::Harness;
+    let mut h = Harness::new(Clicked::default(), Size::new(200.0, 200.0), 1.0);
+    h.frame();
+    let row = |h: &Harness<Clicked>, k: u64| {
+      let r = h.rect(Id::of("list").key(("row", k))).unwrap();
+      (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    };
+    let (x, y) = row(&h, 1);
+    h.click(x, y);
+    h.frame();
+
+    let (x, y) = row(&h, 3);
+    h.right_click(x, y);
+    h.frame();
+    assert_eq!(sorted(&h.app().sel), [1]);
+    assert_eq!((h.app().on, h.app().outlined.clone()), (Some(3), vec![3]));
+
+    h.click_menu_item("Open");
+    h.frame();
+    assert_eq!(h.app().answered, Some((3, "open")));
+    assert_eq!((h.app().on, sorted(&h.app().sel)), (None, vec![1]));
+
+    // On the selected row: the selection's, none outlined.
+    let (x, y) = row(&h, 1);
+    h.right_click(x, y);
+    h.frame();
+    assert_eq!((h.app().on, h.app().outlined.clone()), (None, vec![]));
+    assert!(h.menu_open(Id::of("list")));
+  }
+
+  /// The platform's own menu answers with the menu closed already: the row is still the one the
+  /// answer is for.
+  #[test]
+  fn a_native_menus_answer_targets_the_clicked_row() {
+    use crate::Harness;
+    let mut h = Harness::new(Clicked::default(), Size::new(200.0, 200.0), 1.0);
+    h.set_native_menus(true);
+    h.frame();
+    let r = h.rect(Id::of("list").key(("row", 3))).unwrap();
+    h.right_click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.frame();
+    assert_eq!(h.app().on, Some(3));
+    assert!(h.context_menu(Some("Open")).is_some());
+    assert_eq!(h.app().answered, Some((3, "open")));
+    h.frame();
+    assert_eq!(h.app().on, None);
+  }
+
+  /// A list looks focused under the drawn menu it opened, as under a native one, while the menu
+  /// has the keys; closed, the focus is back.
+  #[test]
+  fn a_list_looks_focused_under_its_drawn_menu() {
+    use crate::Harness;
+    let mut h = Harness::new(Buttons::default(), Size::new(200.0, 200.0), 1.0);
+    h.frame();
+    let r = h.rect(Id::of(("t", 2))).unwrap();
+    h.right_click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.frame();
+    assert!(h.menu_open(Id::of("list")) && h.app().focused);
+    assert_ne!(h.focus_id(), Some(Id::of("list")), "the menu has the keys");
+    h.key(crate::NamedKey::Escape, crate::Modifiers::empty());
+    h.frame();
+    assert_eq!((h.focus_id(), h.app().focused), (Some(Id::of("list")), true));
   }
 
   /// Six rows 20 high in two sections under headers 30 high, each with a text, a button and a

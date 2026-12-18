@@ -75,9 +75,17 @@ fn every_block_has_a_page_named_by_it() {
   }
 }
 
+/// The gallery on its first page, tall enough that the sidebar shows the Controls.
+fn tall() -> H {
+  let mut h = gallery(0, false);
+  h.resize(Size::new(WIDTH + 200.0, 900.0), 1.0);
+  h.frame();
+  h
+}
+
 #[test]
 fn the_sidebar_turns_the_pages() {
-  let mut h = gallery(0, false);
+  let mut h = tall();
   let button = page("Button");
   h.click_id(Id::of(SIDEBAR).key(("row", button as u64)));
   h.frame();
@@ -93,7 +101,7 @@ fn the_sidebar_turns_the_pages() {
 /// filled, frame after frame.
 #[test]
 fn the_sidebar_keeps_its_selection_under_a_header_press() {
-  let mut h = gallery(0, false);
+  let mut h = tall();
   let row = h.rect(Id::of(SIDEBAR).key(("row", page("Button") as u64))).unwrap();
   let (x, y) = mid(row);
   h.click(x, y);
@@ -1666,4 +1674,28 @@ fn the_time_block_writes_times_and_relative_dates() {
   h.redraw();
   h.frame();
   assert!(h.wait(Duration::from_millis(1100)) >= 1, "a second on, a frame");
+}
+
+/// The popover opens under its button with the field focused, in both looks, and Return in the
+/// field renames the button and closes it.
+#[test]
+fn the_popover_renames() {
+  for (look, _) in LOOKS {
+    let mut h = on("Popover", look);
+    let them = find(&h, Role::Button, "Untitled");
+    assert!(h.act(them, Action::Press));
+    h.frame();
+    h.frame();
+    let (b, card) = (h.rect(them).unwrap(), h.rect(them.key("popover")).unwrap());
+    assert!(card.y > b.y + b.h && card.x < b.x + b.w / 2.0 && card.x + card.w > b.x + b.w / 2.0);
+    if let Some(dir) = std::env::var_os("NIMBO_SHOTS") {
+      h.shot(&PathBuf::from(dir).join(format!("popover-{look:?}.png"))).unwrap();
+    }
+
+    h.type_text("Notes");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    assert!(!h.app().naming);
+    assert_eq!(h.app().new_name, "Notes");
+  }
 }

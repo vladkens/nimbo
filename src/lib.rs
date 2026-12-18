@@ -222,8 +222,8 @@ pub use menu::{ButtonRole, Item, Menu};
 pub use png::Png;
 pub use scene::{Color, Frame, ImageId, Images, Point, Quad, Rect, Size, alpha, mix, rgb};
 pub use shell::{
-  Anchor, AppInfo, AttentionRequest, Main, Presence, Proxy, UserAttentionType, Window, WindowId,
-  app, attach_console,
+  Anchor, AppInfo, AttentionRequest, Credit, Main, Presence, Proxy, UserAttentionType, Window,
+  WindowId, app, attach_console,
 };
 pub use text::{Design, Font, Metrics, Weight};
 pub use transfer::Transfer;
@@ -246,10 +246,10 @@ pub use ui::{
   RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior, ScrollerKnob, Section,
   SectionHeader, SegmentedPickerStyle, Selectable, Selection, Shadow, Sizes, Slider,
   SliderConfiguration, SliderStyle, Split, SplitBehavior, SplitConfiguration, SplitStyle,
-  StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag, TextField,
-  TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme, ThinSplitStyle,
-  ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement, TooltipHelpStyle, Transition,
-  TruncationMode, TypeSelect, Ui, UnitPoint, grow, pct, px, rigid,
+  StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag, TextAlignment,
+  TextField, TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme,
+  ThinSplitStyle, ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement, TooltipHelpStyle,
+  Transition, TruncationMode, TypeSelect, Ui, UnitPoint, grow, pct, px, rigid,
 };
 pub use window::{Config, TitleBar, WindowControl, WindowState, WindowToolbarStyle};
 

@@ -186,6 +186,35 @@ impl Icon {
   ))
   .symbol("accessibility");
 
+  /// A circle, as SF Symbols' `circle`: an option not taken. Its ink 20 points across in a box
+  /// of 24, stroked 1.5 so its edges fall on whole pixels at 2×.
+  pub const CIRCLE: Self =
+    Self::new("M2.75 12a9.25 9.25 0 1 0 18.5 0a9.25 9.25 0 1 0-18.5 0").symbol("circle");
+  /// A filled disc with a check mark cut out of it, the ground showing through: the option
+  /// taken, as SF Symbols' `checkmark.circle.fill`; [Icon::CIRCLE]'s size.
+  pub const CHECK_CIRCLE: Self = Self::filled(concat!(
+    "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0Z",
+    "M8.21 11.54 10.71 14.04 15.75 8.34A1 1 0 0 1 17.25 9.66L11.5 16.16A1 1 0 0 1 10.04 16.21",
+    "L6.79 12.96A1 1 0 0 1 8.21 11.54Z"
+  ))
+  .symbol("checkmark.circle.fill");
+  /// Three dots in a circle, as SF Symbols' `ellipsis.circle`: more actions. [Icon::CIRCLE]
+  /// with dots 2 points across when stroked 1.5, on whole pixels at 2×.
+  pub const MORE: Self = Self::new(concat!(
+    "M2.75 12a9.25 9.25 0 1 0 18.5 0a9.25 9.25 0 1 0-18.5 0",
+    "M6.75 12a.25 .25 0 1 0 .5 0a.25 .25 0 1 0-.5 0",
+    "M11.75 12a.25 .25 0 1 0 .5 0a.25 .25 0 1 0-.5 0",
+    "M16.75 12a.25 .25 0 1 0 .5 0a.25 .25 0 1 0-.5 0"
+  ))
+  .symbol("ellipsis.circle");
+  /// A cloud with an arrow down in it: a download from the network, as SF Symbols'
+  /// `icloud.and.arrow.down`; 20 points wide in a box of 24, stroked 1.5 on whole pixels at 2×.
+  pub const CLOUD_DOWNLOAD: Self = Self::new(concat!(
+    "M17.5 18.75H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z",
+    "M12.25 9v6.75M9.5 13l2.75 2.75L15 13"
+  ))
+  .symbol("icloud.and.arrow.down");
+
   /// A smiling face: emoji ([crate::Ui::character_palette]).
   pub const SMILE: Self = Self::new(
     "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.5M15 9.5v.5",
@@ -219,6 +248,10 @@ impl Icon {
     ("chevron-right", Self::CHEVRON_RIGHT, t!("Forward")),
     ("accessibility", Self::ACCESSIBILITY, t!("Accessibility")),
     ("smile", Self::SMILE, t!("Emoji & Symbols")),
+    ("circle", Self::CIRCLE, t!("Select")),
+    ("check-circle", Self::CHECK_CIRCLE, t!("Done")),
+    ("more", Self::MORE, t!("More")),
+    ("cloud-download", Self::CLOUD_DOWNLOAD, t!("Download")),
   ];
 
   /// What a button showing the icon alone does, read when nothing names it: its

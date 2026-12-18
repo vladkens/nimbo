@@ -45,10 +45,11 @@ use super::input::*;
 use super::link::{Link, Wake, refresh};
 use super::queue::post;
 use super::surface::Presenter;
-use super::{a11y, keyboard, titlebar};
+use super::{a11y, keyboard, overlay, titlebar};
 use crate::Modifiers;
 use crate::app::{App, Event, Ime, Runtime, WHEEL_LINE};
 use crate::keys::{self, Command, KeyEvent};
+use crate::platform::drawn::Drawn;
 use crate::scene::{Point, Rect, Size};
 use crate::shell::Anchor;
 use crate::text::edit::utf16_len;
@@ -523,12 +524,14 @@ define_class!(
 );
 
 impl View {
-  /// The view of a window, or of an overlay at `overlay`: the frame's alpha shows through.
+  /// The view of a window, or of an overlay at `overlay`: the frame's alpha shows through, and
+  /// the overlay takes the pointer where it draws if `hits`.
   pub fn new(
     mtm: MainThreadMarker,
     frame: NSRect,
     rt: Runtime<Box<dyn App>>,
     overlay: Option<Anchor>,
+    hits: bool,
   ) -> Retained<Self> {
     let ivars = Ivars { overlay: Cell::new(overlay), ..Default::default() };
     let this = Self::alloc(mtm).set_ivars(ivars);
@@ -541,6 +544,7 @@ impl View {
     let mut presenter = Presenter::new(layer);
     presenter.trace = std::env::var_os("NIMBO_TRACE").is_some();
     presenter.renderer.transparent = overlay.is_some();
+    presenter.drawn = (overlay.is_some() && hits).then(Drawn::default);
 
     // Mouse moves and exits for the visible rect, which AppKit keeps up to date, in an inactive
     // app too; `cursorUpdate:` in an area of its own, as AppKit sends none with `ActiveAlways`.
@@ -1077,6 +1081,14 @@ impl View {
     // Every surface busy: the frame is drawn again at the next tick.
     if st.presenter.starved {
       st.rt.redraw();
+    }
+
+    // Told once the view is in its window: the first frame comes before.
+    if let (true, Some(drawn), Some(window)) =
+      (st.presenter.reshaped, &st.presenter.drawn, self.window())
+    {
+      overlay::take_pointer(&window, &drawn.rects());
+      st.presenter.reshaped = false;
     }
 
     self.sync_cursor(st);

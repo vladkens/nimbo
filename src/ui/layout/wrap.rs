@@ -14,8 +14,8 @@ use super::{
 use crate::scene::Size;
 use crate::text::edit::graphemes;
 use crate::text::{Font, FxHasher, Ink, Memo, Metrics, whole};
-use crate::ui::Run;
 use crate::ui::attributed::fonts;
+use crate::ui::{Run, TextAlignment};
 
 /// What the layout keeps across frames per font and text ([Memo]): a wrapping text's least
 /// width, the lines of each line of text by the width it wraps at, and an editable line's caret
@@ -228,7 +228,7 @@ pub fn wrap(t: &mut Tree, m: &mut dyn Measure, kept: &mut Kept) {
       true => {
         let ink = sp.line(m, 0, s.len()).1;
         let elide = Elide::None;
-        t.lines.push(Line { start: start_at, end, width: wide, ink, stop: 0, elide })
+        t.lines.push(Line { start: start_at, end, width: wide, ink, stop: 0, elide, x: 0.0 })
       }
       false => {
         wrap_text(sp, start_at, width, cover, m, &mut kept.lines, &mut t.lines);
@@ -247,12 +247,25 @@ pub fn wrap(t: &mut Tree, m: &mut dyn Measure, kept: &mut Kept) {
     }
 
     *lines = (start, t.lines.len() as u32);
+    // Lines shorter than the box lie where its alignment says.
+    let k = match style.alignment {
+      TextAlignment::Leading => 0.0,
+      TextAlignment::Center => 0.5,
+      TextAlignment::Trailing => 1.0,
+    };
+
+    for l in t.lines[start as usize..].iter_mut().filter(|_| k > 0.0) {
+      l.x = ((width - l.width) * k).max(0.0);
+    }
+
     if let Some(e) = edit {
       let first = t.stops.len() as u32;
       for l in &mut t.lines[start as usize..] {
-        l.stop = t.stops.len() as u32;
+        let from = t.stops.len();
+        l.stop = from as u32;
         let (a, b) = ((l.start - start_at) as usize, (l.end - start_at) as usize);
         line_stops(sp, (a, b), m, &mut kept.stops, &mut t.stops);
+        t.stops[from..].iter_mut().for_each(|s| s.x += l.x);
       }
 
       e.stops = (first, t.stops.len() as u32);
@@ -358,7 +371,7 @@ pub fn elide(
     TruncationMode::Middle => (0, s.len() as u32, Elide::Middle(pa, sb)),
   };
 
-  Line { start, end, width: w, ink, stop: 0, elide }
+  Line { start, end, width: w, ink, stop: 0, elide, x: 0.0 }
 }
 
 /// The size of `s` in `style` wrapped at `w`, as [wrap_text] breaks it: its widest line, and
@@ -423,6 +436,7 @@ fn wrap_line(
       ink,
       stop: 0,
       elide: Elide::None,
+      x: 0.0,
     }];
   }
 
@@ -430,7 +444,8 @@ fn wrap_line(
   let wide = |m: &mut dyn Measure, x: usize, y: usize| sp.width(m, base + x, base + y);
   let mut push = |m: &mut dyn Measure, x: usize, y: usize| {
     let (width, ink) = sp.line(m, base + x, base + y);
-    out.push(Line { start: x as u32, end: y as u32, width, ink, stop: 0, elide: Elide::None });
+    let (start, end, elide) = (x as u32, y as u32, Elide::None);
+    out.push(Line { start, end, width, ink, stop: 0, elide, x: 0.0 });
   };
   // The line so far: start, end and width.
   let mut cur: Option<(usize, usize, f32)> = None;

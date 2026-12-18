@@ -1,8 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Overlays on Linux ([crate::Config::overlay]): a window with an RGBA visual that GTK paints
-//! with the frame's alpha, an empty input shape (the mouse goes through it) unless it allows hit
-//! testing, no focus, kept above and on every workspace, out of the taskbar and pager.
+//! with the frame's alpha, an empty input shape (the mouse goes through it), or one of what each
+//! frame draws if it allows hit testing ([take_pointer]), no focus, kept above and on every
+//! workspace, out of the taskbar and pager.
 //!
 //! On X11 it is a popup (override-redirect: no window manager frame, focus or stacking), moved
 //! to its anchor in the work area of the monitor with the pointer at each show. Wayland lets no
@@ -23,6 +24,7 @@ use std::sync::OnceLock;
 use super::display::{is_wayland, wayland, xdisplay};
 use super::dl::{Lib, fns};
 use super::{FALSE, P, S, TRUE, lib};
+use crate::cpu::raster::IRect;
 use crate::scene::Size;
 use crate::shell::Anchor;
 
@@ -32,7 +34,7 @@ fns!(Gdk {
   fn gtk_widget_set_visual(w: P, visual: P);
   fn gtk_widget_set_app_paintable(w: P, on: c_int);
   fn gtk_widget_input_shape_combine_region(w: P, region: P);
-  fn cairo_region_create() -> P;
+  fn cairo_region_create_rectangles(rects: *const [c_int; 4], count: c_int) -> P;
   fn cairo_region_destroy(region: P);
   fn gtk_window_set_decorated(w: P, on: c_int);
   fn gtk_window_set_accept_focus(w: P, on: c_int);
@@ -119,12 +121,6 @@ pub fn setup(window: P, anchor: Anchor, zoom: f32, hits: bool) {
     }
 
     (g.gtk_widget_set_app_paintable)(window, TRUE);
-    if !hits {
-      let none = (g.cairo_region_create)();
-      (g.gtk_widget_input_shape_combine_region)(window, none);
-      (g.cairo_region_destroy)(none);
-    }
-
     (g.gtk_window_set_decorated)(window, FALSE);
     (g.gtk_window_set_accept_focus)(window, FALSE);
     (g.gtk_window_set_focus_on_map)(window, FALSE);
@@ -133,6 +129,11 @@ pub fn setup(window: P, anchor: Anchor, zoom: f32, hits: bool) {
     (g.gtk_window_set_skip_taskbar_hint)(window, TRUE);
     (g.gtk_window_set_skip_pager_hint)(window, TRUE);
     (g.gtk_window_set_type_hint)(window, NOTIFICATION);
+  }
+
+  // The mouse goes through it all, set as it realizes; else the frames shape it.
+  if !hits {
+    take_pointer(window, &[]);
   }
 
   // Not loaded on X11, where it has nothing to do.
@@ -149,6 +150,21 @@ pub fn setup(window: P, anchor: Anchor, zoom: f32, hits: bool) {
   }
 
   margin(window, anchor, zoom);
+}
+
+/// Lets the pointer through overlay `window` but over `rects`, what it draws, in GTK's units: its
+/// input shape, which X11 sets at once and Wayland with the next frame's commit.
+pub fn take_pointer(window: P, rects: &[IRect]) {
+  let g = gdk();
+  let rects: Vec<[c_int; 4]> =
+    rects.iter().map(|r| [r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0]).collect();
+  // SAFETY: cairo's rects (x, y, width, height) and their count; a region made here, which GTK
+  // copies.
+  unsafe {
+    let region = (g.cairo_region_create_rectangles)(rects.as_ptr(), rects.len() as c_int);
+    (g.gtk_widget_input_shape_combine_region)(window, region);
+    (g.cairo_region_destroy)(region);
+  }
 }
 
 /// Sets a layer surface's margin from its edge to `anchor`'s at `zoom`; nothing for the others.

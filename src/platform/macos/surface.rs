@@ -4,7 +4,8 @@
 //! layer's `contents`, which the window server composites without a copy. A surface the window
 //! server still reads is left alone (a second, at most a third, is made; with all three busy the
 //! frame waits, [Presenter::starved]); each keeps the tile hashes of the frame it holds, so only
-//! the tiles that changed since are drawn into it.
+//! the tiles that changed since are drawn into it. An overlay that takes the pointer reads what
+//! each frame draws on ([Presenter::drawn]).
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -16,6 +17,7 @@ use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType
 use objc2_quartz_core::{CALayer, CATransaction};
 
 use crate::cpu::Renderer;
+use crate::platform::drawn::Drawn;
 use crate::scene::{Scene, Size};
 
 // IOSurface.framework, the few calls used (<IOSurface/IOSurfaceRef.h>).
@@ -92,12 +94,18 @@ pub struct Presenter {
   front: Option<usize>,
   /// A frame waits: the window server reads every surface. The caller draws it again later.
   pub starved: bool,
+  /// What the frame shown draws on, read for an overlay that takes the pointer there, and
+  /// whether it changed since the window server was told (the caller tells it and clears this).
+  pub drawn: Option<Drawn>,
+  pub reshaped: bool,
 }
 
 impl Presenter {
   pub fn new(layer: Retained<CALayer>) -> Self {
     let surfaces = Vec::new();
-    Self { renderer: Renderer::new(), trace: false, layer, surfaces, front: None, starved: false }
+    let renderer = Renderer::new();
+    let (front, starved, drawn, reshaped) = (None, false, None, false);
+    Self { renderer, trace: false, layer, surfaces, front, starved, drawn, reshaped }
   }
 
   /// Draws the scene into a surface the window server isn't reading and shows it; nothing when
@@ -117,11 +125,12 @@ impl Presenter {
       self.front = None;
     }
 
-    if let Some(f) = self.front
-      && r.damage(&self.surfaces[f].tiles).is_empty()
-    {
+    // What changed since the frame shown.
+    let changed = self.front.map(|f| r.damage(&self.surfaces[f].tiles));
+    if changed.as_ref().is_some_and(Vec::is_empty) {
       return false;
     }
+
     let free =
       (0..self.surfaces.len()).find(|&i| Some(i) != self.front && !self.surfaces[i].in_use());
     let i = match free {
@@ -143,7 +152,14 @@ impl Presenter {
 
     let s = &mut self.surfaces[i];
     let rects = r.damage(&s.tiles);
-    s.with_pixels(|px, stride| r.draw(scene, px, stride, &rects));
+    let (drawn, reshaped) = (&mut self.drawn, &mut self.reshaped);
+    s.with_pixels(|px, stride| {
+      r.draw(scene, px, stride, &rects);
+      // The rows that changed since the frame shown, all of a first one (drawn whole).
+      if let Some(d) = drawn {
+        *reshaped |= d.update(px, stride, (w, h), scale, changed.as_deref().unwrap_or(&rects));
+      }
+    });
     s.tiles.clear();
     s.tiles.extend_from_slice(r.tiles());
 

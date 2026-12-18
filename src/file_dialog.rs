@@ -8,7 +8,7 @@
 //! Per OS: macOS `NSOpenPanel` / `NSSavePanel` as a sheet; Windows `IFileOpenDialog` /
 //! `IFileSaveDialog` owned by the window; Linux the XDG desktop portal's `FileChooser`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Which panel a [FileDialog] is: SwiftUI's `fileImporter` of files, of folders (its
 /// `allowedContentTypes: [.folder]`), and its `fileExporter`.
@@ -84,6 +84,11 @@ impl FileDialog {
     self.name.as_deref()
   }
 
+  /// The folder it opens in ([FileDialog::dir]), `None` for the system's choice.
+  pub fn get_dir(&self) -> Option<&Path> {
+    self.dir.as_deref()
+  }
+
   /// Whether it picks several at once: asked so ([FileDialog::multiple]) and not a save panel.
   pub fn is_multiple(&self) -> bool {
     self.multiple && self.kind != FileDialogKind::Save
@@ -101,7 +106,7 @@ mod tests {
       (d.kind(), d.get_types(), d.get_name()),
       (FileDialogKind::Save, &["zip".into()][..], Some("a.zip"))
     );
-    assert_eq!(d.dir.as_deref(), Some(std::path::Path::new("/tmp")));
+    assert_eq!(d.get_dir(), Some(Path::new("/tmp")));
   }
 
   #[test]

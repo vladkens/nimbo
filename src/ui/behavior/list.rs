@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use crate::Modifiers;
-use crate::app::MouseButton;
+use crate::app::{Event, MouseButton};
 use crate::keys::{Binding, CMD, Command, Delete, Extent, Move, Os, Shortcut};
 use crate::scene::Point;
 use crate::text::FxHasher;
@@ -250,6 +250,9 @@ struct ListState {
   /// The rows built last time, keyed as then, from index `from`: what a press can be on.
   shown: Vec<u64>,
   from: usize,
+  /// The row a secondary click targeted outside the selection, by key and index as then, while
+  /// its menu is open ([ListBehavior::clicked]).
+  clicked: Option<(u64, usize)>,
 }
 
 // MARK: Behaviour
@@ -271,6 +274,9 @@ pub struct ListBehavior<'s> {
   pub activated: Option<usize>,
   /// Delete or Backspace with rows selected: the app asks to delete them.
   pub delete: bool,
+  /// The row a secondary click targeted outside the selection, which it left as it was: its
+  /// context menu is that row's alone, while it is open ([crate::List::clicked_row]).
+  pub clicked: Option<usize>,
   rows: ListRows<'s>,
   sel: &'s Selection,
   key: RowKeys<'s>,
@@ -306,6 +312,11 @@ impl<'s> ListBehavior<'s> {
     (self.key.0)(i)
   }
 
+  /// Whether row `k` (a key) is the one a secondary click targeted ([ListBehavior::clicked]).
+  pub(super) fn is_clicked(&self, k: u64) -> bool {
+    self.clicked.is_some_and(|i| i < self.rows.n && self.key(i) == k)
+  }
+
   /// The list's box: takes focus by a press, with no ring of its own (its selection shows it);
   /// disabled, none.
   pub const fn style(&self, s: Style) -> Style {
@@ -330,13 +341,36 @@ impl<'a> Ui<'a> {
     sel: &'s mut Selection,
     key: &'s dyn Fn(usize) -> u64,
   ) -> ListBehavior<'s> {
+    self.list_behavior_in(id, rows, sel, key, false)
+  }
+
+  /// [Ui::list_behavior]; a secondary click on a row outside the selection leaves it and
+  /// targets that row when `clicked` ([crate::List::clicked_row]).
+  pub(crate) fn list_behavior_in<'s>(
+    &mut self,
+    id: Id,
+    rows: ListRows<'s>,
+    sel: &'s mut Selection,
+    key: &'s dyn Fn(usize) -> u64,
+    clicked: bool,
+  ) -> ListBehavior<'s> {
     let disabled = !self.environment_value::<Enabled>().0;
     if disabled && self.focused(id) {
       self.focus(None);
     }
 
     let mut st = std::mem::take(self.state::<ListState>(id));
-    let focused = self.focus_visible(id);
+    // A row a secondary click targeted stays so while its menu is open, its answer included: a
+    // native menu's answer comes with the menu closed already.
+    let answer = self.st.input.deliver.as_ref();
+    let answer = answer.is_some_and(|d| d.target == id && matches!(d.ev, Event::Menu { .. }));
+    if !self.menu_open(id) && !answer {
+      st.clicked = None;
+    }
+
+    // Under a drawn menu it opened it looks focused still, as under a native one.
+    let lent = self.st.lent.iter().any(|&(e, _)| e == id);
+    let focused = (self.focused(id) || lent) && self.window_focused();
     let (mut out, multi) = (Events::default(), sel.multiple);
     let sc = self.scroll(id);
     let view_h = sc.map_or(self.size().h, |s| s.viewport.h);
@@ -345,8 +379,11 @@ impl<'a> Ui<'a> {
     }
 
     if !disabled {
-      self.list_press(id, &mut st, sel, &mut out, rows, multi, key);
+      self.list_press(id, &mut st, sel, &mut out, rows, (multi, clicked), key);
     }
+
+    st.clicked = st.clicked.and_then(|(k, i)| Some((k, find((k, i), rows.n, key)?)));
+    let clicked = st.clicked.map(|(_, i)| i);
 
     // Scroll a row into view, by the last frame's viewport; the first and the last with the
     // list's padding.
@@ -383,7 +420,19 @@ impl<'a> Ui<'a> {
     }
 
     let key = RowKeys(key);
-    ListBehavior { id, disabled, focused, changed, pressed, activated, delete, rows, sel, key }
+    ListBehavior {
+      id,
+      disabled,
+      focused,
+      changed,
+      pressed,
+      activated,
+      delete,
+      clicked,
+      rows,
+      sel,
+      key,
+    }
   }
 
   /// The rows in view and a few around them of the list whose input `b` took
@@ -552,9 +601,9 @@ impl<'a> Ui<'a> {
   }
 
   /// A press on a row selects it (a click when no frame saw its press: a quick one), as the
-  /// modifiers ask; a double click activates it. A secondary one, as a context menu opens
-  /// ([Ui::context_press]), focuses the list and selects the row alone unless it is selected
-  /// (Finder's rule): the app's context menu after it reads that selection.
+  /// modifiers ask; a double click activates it. A secondary one ([Ui::context_press]) focuses
+  /// the list and selects the row alone unless it is selected, for the app's menu; `clicked`,
+  /// it leaves the selection and targets the row ([ListState::clicked]).
   #[expect(clippy::too_many_arguments, reason = "the list's state, its response and the rows")]
   fn list_press(
     &mut self,
@@ -563,7 +612,7 @@ impl<'a> Ui<'a> {
     sel: &mut Selection,
     out: &mut Events,
     rows: ListRows,
-    multi: bool,
+    (multi, clicked): (bool, bool),
     key: &dyn Fn(usize) -> u64,
   ) {
     let n = rows.n;
@@ -643,7 +692,13 @@ impl<'a> Ui<'a> {
     match (right, multi) {
       (true, _) => {
         self.focus(Some(id));
+        st.clicked = None;
         if sel.contains(k) {
+          return;
+        }
+
+        if clicked {
+          st.clicked = Some((k, i));
           return;
         }
 

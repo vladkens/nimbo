@@ -392,6 +392,8 @@ pub struct TextStyle {
   pub(crate) underline: Option<LinePattern>,
   /// A line through the middle of the lowercase letters ([TextStyle::strikethrough]).
   pub(crate) strikethrough: Option<LinePattern>,
+  /// Where lines shorter than its box lie in it ([TextStyle::alignment]).
+  pub(crate) alignment: TextAlignment,
 }
 
 /// A set of axes, as SwiftUI's `Axis.Set`: what a scroll area scrolls along
@@ -453,6 +455,17 @@ pub enum TextLines {
   Limit(u16, TruncationMode),
 }
 
+/// Where the lines of a text shorter than its box lie in it, as SwiftUI's `TextAlignment`
+/// (`.multilineTextAlignment`): at its leading edge, as by default, in its middle, or at its
+/// trailing edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlignment {
+  #[default]
+  Leading,
+  Center,
+  Trailing,
+}
+
 /// Where a text cut to fit loses what doesn't, shown by "…", as SwiftUI's
 /// `Text.TruncationMode`: a path keeps its file name with [TruncationMode::Middle].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -492,7 +505,8 @@ impl LinePattern {
 impl TextStyle {
   pub const fn new(font: Font, color: Color) -> Self {
     let (underline, strikethrough, line_h) = (None, None, None);
-    Self { font, color, lines: TextLines::Wrap, line_h, underline, strikethrough }
+    let alignment = TextAlignment::Leading;
+    Self { font, color, lines: TextLines::Wrap, line_h, underline, strikethrough, alignment }
   }
 
   /// A line under the text in `pattern`, as SwiftUI's `Text.underline(pattern:)`: a sixth of an
@@ -550,6 +564,13 @@ impl TextStyle {
   /// Distance between baselines in points, as SwiftUI's `.lineSpacing` sets it in effect.
   pub const fn line_h(self, line_h: f32) -> Self {
     Self { line_h: Some(line_h), ..self }
+  }
+
+  /// Where its lines lie in its box when they are shorter than it, as SwiftUI's
+  /// `.multilineTextAlignment`: an empty state's text centred under its title. Selecting and
+  /// hit testing follow.
+  pub const fn alignment(self, alignment: TextAlignment) -> Self {
+    Self { alignment, ..self }
   }
 }
 
