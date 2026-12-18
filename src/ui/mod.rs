@@ -821,10 +821,10 @@ impl<'a> Ui<'a> {
 
   /// The next element shows `tip` under the pointer resting on it, a tooltip as macOS places one
   /// (its left edge at the pointer, 19 below it, after a rest of 200 ms, at once within a second
-  /// of another) in the window's help style, and reads it as its description to assistive
-  /// technology, as
-  /// SwiftUI's `.help`: any element, a text (read where it stands), a widget, a container or a
-  /// canvas (read as a group, its children as ever). It takes the hover for the tip alone: a
+  /// of another, none after a click until the pointer leaves) in the window's help style, and
+  /// reads it as its description to assistive technology, as SwiftUI's `.help`: any element, a
+  /// text (read where it stands), a widget, a container or a canvas (read as a group, its
+  /// children as ever). It takes the hover for the tip alone: a
   /// primary press on it is the interactive element's around it (a button whose label has a
   /// tip), a secondary one opens its own context menu if it has one. The tip is `id.key("tip")`
   /// of the element's id.

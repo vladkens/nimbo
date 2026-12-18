@@ -69,3 +69,7 @@ After a `take_id` by place, build the root first, or key what comes before it of
 What an API promises can come free from one OS and need work on the others. An overlay that allows hit testing let the pointer through its clear pixels on Windows, as a layered window does, and took it over all its frame on macOS and Linux, its shadow's clear margin swallowing clicks meant for the app below; its docs said so (#178, fixed in #193). And what an OS is said to do needs a run: macOS is said to let clicks through a window's clear pixels while `ignoresMouseEvents` was never set, yet a layer-backed window took them over all its frame (macOS 27).
 
 State the rule once for every OS and make each backend keep it; a per-OS exception in a doc is a bug to fix unless the OS can't.
+
+## A press between two frames
+
+A view reads the input at its passes, so a quick click's press and release can both come between two frames: the pass that delivers the click sees no press. A tooltip hid while `press()` was set, and so a click never hid it, its release started the rest again, and the tip showed after 200 ms over the menu the click had opened (0.2). Where a press is checked, check the click too (`Ui::click`), and that what a press stops stays stopped after its release when it should (AppKit's tooltip waits for the pointer to leave).
