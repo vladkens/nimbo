@@ -33,7 +33,8 @@ impl ToggleStyle for SwitchToggleStyle {
     let id = c.id();
     // The check box with the switch subrole.
     ui.a11y(id, Role::Switch);
-    let k = ui.animate(id.key("knob"), c.is_on() as u8 as f32, SLIDE);
+    let slide = if ui.accessibility_reduce_motion() { Transition::linear(0.0) } else { SLIDE };
+    let k = ui.animate(id.key("knob"), c.is_on() as u8 as f32, slide);
     let hot = ui.ctl_hot(id, c.is_hovered());
     let rest = mix(t.track, t.track_hover, hot);
 
@@ -73,7 +74,7 @@ impl ToggleStyle for ButtonToggleStyle {
 mod tests {
   use std::time::Duration;
 
-  use crate::app::App;
+  use crate::app::{App, Appearance, Event};
   use crate::keys::Key;
   use crate::scene::Size;
   use crate::ui::{
@@ -112,6 +113,24 @@ mod tests {
     h.key(NamedKey::Tab, Modifiers::empty());
     h.key(Key::Char(' '), Modifiers::empty());
     assert_eq!((h.app().on, h.app().flips), (false, 2));
+  }
+
+  /// With motion reduced the knob is at its end in the frame after the click; else it slides
+  /// there.
+  #[test]
+  fn reduce_motion_puts_the_knob_at_its_end() {
+    let ([w, h], [kw, kh]) = (Sizes::PLATES.switch().track, Sizes::PLATES.switch().knob);
+    for reduce in [false, true] {
+      let mut app = Harness::new(Switch::default(), Size::new(200.0, 100.0), 1.0);
+      app.event(Event::Appearance(Appearance::LIGHT.with_reduce_motion(reduce)));
+      app.frame();
+      assert!(app.click_id(Id::of("s")));
+      let r = app.rect(Id::of("s")).unwrap();
+      let (x, y) = (r.x + w - (h - kh) / 2.0 - kw / 2.0, r.y + r.h / 2.0);
+      let next = app.render().pixel(x, y);
+      app.wait(Duration::from_millis(300));
+      assert_eq!(app.render().pixel(x, y) == next, reduce, "reduce motion {reduce}: {next:?}");
+    }
   }
 
   /// A toggle in the window's style the view put, else in the shell's.

@@ -48,8 +48,8 @@ use super::a11y::LabeledPairRole;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
-  Align, Content, Cursor, Enabled, Response, Role, Shadow, State, Style, Tag, TextStyle, Ui, grow,
-  px, rigid,
+  Align, Content, Cursor, Enabled, Response, Role, Shadow, State, Style, Tag, TextStyle,
+  Transition, Ui, grow, px, rigid,
 };
 use crate::locale::Localized;
 use crate::scene::{Color, Frame, Point, Quad, Rect, alpha, mix, rgb};
@@ -932,7 +932,8 @@ impl Ui<'_> {
     let b = self.disclosure_behavior(id, &mut open);
     self.state::<Disclosed>(id).0 = open;
     let (off, clicked, pressed) = (b.disabled, b.clicked, b.pressed);
-    let turn = self.animate(id.key("turn"), if open { 1.0 } else { 0.0 }, t.fade);
+    let tr = if self.accessibility_reduce_motion() { Transition::linear(0.0) } else { t.fade };
+    let turn = self.animate(id.key("turn"), if open { 1.0 } else { 0.0 }, tr);
     let style = match off {
       true => fs.row.hit(),
       false => fs.row.hit().tab_focusable().cursor(Cursor::Pointer),

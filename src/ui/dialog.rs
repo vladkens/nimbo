@@ -237,7 +237,7 @@ impl Ui<'_> {
     let at = Float::window()
       .attach(UnitPoint::CENTER)
       .anchor(UnitPoint::CENTER)
-      .offset(0.0, (1.0 - shown) * 8.0);
+      .offset(0.0, if self.accessibility_reduce_motion() { 0.0 } else { (1.0 - shown) * 8.0 });
     let card = card.opacity(shown);
     // The values put for it reach the card past the backdrop.
     self.group(|ui| {
@@ -455,6 +455,21 @@ mod tests {
       h.key(key, Modifiers::empty());
       h.frame();
       assert_eq!((h.app().0, h.app().1), (false, Some(Answer::Action)), "{key:?}");
+    }
+  }
+
+  /// With motion reduced a dialog's card fades in where it stays; else it rises there.
+  #[test]
+  fn a_dialog_rises_unless_motion_is_reduced() {
+    use crate::app::Appearance;
+    for reduce in [false, true] {
+      let mut h = Harness::new(Told(true, None), Size::new(400.0, 300.0), 1.0);
+      h.event(Event::Appearance(Appearance::LIGHT.with_reduce_motion(reduce)));
+      h.frame();
+      let top = |h: &Harness<Told>| h.rect(Id::of("d").key("card")).unwrap().y;
+      let first = top(&h);
+      h.wait(std::time::Duration::from_millis(500));
+      assert_eq!(top(&h) == first, reduce, "reduce motion {reduce}: {first}");
     }
   }
 

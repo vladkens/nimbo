@@ -1301,7 +1301,7 @@ mod tests {
     // The same again is nothing new; an accent comes with it.
     assert!(!h.event(Event::Appearance(Appearance::LIGHT)));
     let red = crate::rgb(0xff3b30);
-    h.event(Event::Appearance(Appearance { scheme: ColorScheme::Dark, accent: Some(red) }));
+    h.event(Event::Appearance(Appearance { accent: Some(red), ..Appearance::DARK }));
     assert_eq!(ground(&mut h), px(Theme::PLATES_DARK.bg));
     assert_eq!(h.app().seen.last(), Some(&(ColorScheme::Dark, red)));
 

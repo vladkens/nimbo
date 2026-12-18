@@ -346,7 +346,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
       0
     }
 
-    m if settings::changed(m, lp) => {
+    m if settings::changed(m, wp, lp) => {
       tray::retint();
       settings::menus_follow();
       unsafe { DefWindowProcW(hwnd, msg, wp, lp) }

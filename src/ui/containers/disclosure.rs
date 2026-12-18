@@ -6,7 +6,7 @@
 
 use crate::ui::form::chevron;
 use crate::ui::{
-  Align, DisclosureGroupConfiguration, DisclosureGroupStyle, Style, Ui, grow, px, rigid,
+  Align, DisclosureGroupConfiguration, DisclosureGroupStyle, Style, Transition, Ui, grow, px, rigid,
 };
 
 /// The chevron's box, and the gap after it: the content is indented by both, under the label.
@@ -23,7 +23,8 @@ impl DisclosureGroupStyle for AutomaticDisclosureGroupStyle {
   fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) {
     let t = ui.theme();
     let (id, off) = (c.id(), !c.is_enabled());
-    let turn = ui.animate(id.key("turn"), if c.is_expanded() { 1.0 } else { 0.0 }, t.fade);
+    let tr = if ui.accessibility_reduce_motion() { Transition::linear(0.0) } else { t.fade };
+    let turn = ui.animate(id.key("turn"), if c.is_expanded() { 1.0 } else { 0.0 }, tr);
     let ink = ui.dim(if c.is_pressed() { t.text } else { t.secondary }, off);
     let head = Style::new().w(rigid()).min_h(t.sizes.control_h).gap(GAP);
     ui.row(head.align(Align::Start, Align::Center), |ui| {

@@ -3,7 +3,7 @@
 //! The environment: values the view reads by type ([EnvironmentValue]), scoped to an element and
 //! what is built inside it ([Ui::environment]), put for the whole window ([Ui::set_environment]),
 //! the shell's default ([UiState::set_environment_default]: the styled looks), or the type's
-//! default; [ControlSize] and [Enabled] among them.
+//! default; [ControlSize], [Enabled] and [ReduceMotion] among them.
 //!
 //! ```ignore
 //! ui.environment(ControlSize::Small).row(Style::new(), |ui| {
@@ -46,6 +46,18 @@ impl EnvironmentValue for ControlSize {
 impl EnvironmentValue for ColorScheme {
   fn default_value(ui: &Ui) -> Self {
     ui.appearance().scheme
+  }
+}
+
+/// Whether motion is reduced, as SwiftUI's `accessibilityReduceMotion`
+/// ([Ui::accessibility_reduce_motion]): the OS's setting ([Ui::appearance]) unless a container
+/// puts its own (a preview shown still).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReduceMotion(pub bool);
+
+impl EnvironmentValue for ReduceMotion {
+  fn default_value(ui: &Ui) -> Self {
+    Self(ui.appearance().reduce_motion)
   }
 }
 
@@ -276,11 +288,12 @@ mod tests {
   /// The defaults come from the window's appearance.
   #[test]
   fn defaults_follow_the_appearance() {
-    for a in [Appearance::LIGHT, Appearance::DARK] {
+    for a in [Appearance::LIGHT, Appearance::DARK.with_reduce_motion(true)] {
       let mut st = UiState::default();
       st.set_appearance(a);
       let ui = ui(st);
       assert_eq!(ui.environment_value::<ColorScheme>(), a.scheme);
+      assert_eq!(ui.accessibility_reduce_motion(), a.reduce_motion);
       assert_eq!(ui.environment_value::<ControlSize>(), ControlSize::Regular);
       assert_eq!(ui.environment_value::<Enabled>(), Enabled(true));
     }

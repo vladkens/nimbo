@@ -201,18 +201,28 @@ impl std::str::FromStr for ColorScheme {
 }
 
 /// The OS's look: its [ColorScheme] (the app's once it chose one, [crate::Main::set_color_scheme]),
-/// and the accent colour the user picked, if the OS has one ([crate::Ui::appearance]).
+/// the accent colour the user picked, if the OS has one, and its reduce motion
+/// ([crate::Ui::appearance]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Appearance {
   pub scheme: ColorScheme,
   /// sRGB; `None` where the OS has none or the user left it to apps (macOS Multicolor).
   pub accent: Option<Color>,
+  /// The user asked for less motion: macOS's Reduce motion, Windows' Animation effects off,
+  /// GNOME's animations off ([crate::Ui::accessibility_reduce_motion]).
+  pub reduce_motion: bool,
 }
 
 impl Appearance {
-  pub const LIGHT: Self = Self { scheme: ColorScheme::Light, accent: None };
-  pub const DARK: Self = Self { scheme: ColorScheme::Dark, accent: None };
+  pub const LIGHT: Self = Self { scheme: ColorScheme::Light, accent: None, reduce_motion: false };
+  pub const DARK: Self = Self { scheme: ColorScheme::Dark, accent: None, reduce_motion: false };
+
+  /// This look with reduce motion `on`: what a test sends ([Event::Appearance]) for the user's
+  /// setting, as it sends [Appearance::DARK] for dark.
+  pub const fn with_reduce_motion(self, on: bool) -> Self {
+    Self { reduce_motion: on, ..self }
+  }
 }
 
 /// What an input method does to the focused text field (macOS `NSTextInputClient`, Windows

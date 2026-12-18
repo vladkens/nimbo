@@ -186,6 +186,7 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Updates frequently", ".accessibilityAddTraits(.updatesFrequently)", "ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(level, s)"),
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
+  b("Modifiers", "Reduce motion", "@Environment(\\.accessibilityReduceMotion) var reduceMotion", "ui.accessibility_reduce_motion()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
   b("Modifiers", "Displays", "NSScreen.screens: .frame, .visibleFrame, .backingScaleFactor, .localizedName; NSApplication.didChangeScreenParametersNotification (AppKit; SwiftUI's DisplayProxy is a placement's)", "for d in system::displays() { … d.visible_frame … }\nEvent::System(Change::Displays) => self.displays = system::displays()"),
   b("Modifiers", "Draggable", ".draggable(fileURL); .draggable(\"Hello\"); .draggable(image)", "ui.draggable(sunset_file()).row(chip, |ui| { … })\nui.draggable(\"Hello from nimbo\").row(chip, |ui| …)\nui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)"),
@@ -1921,6 +1922,14 @@ mod pages {
             let t = ui.theme();
             let name = if ui.color_scheme().is_dark() { "Dark" } else { "Light" };
             ui.text(name, t.label());
+          }),
+
+          // The system's Reduce motion as read: on, the switch's knob jumps rather than slides.
+          "Reduce motion" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let on = if ui.accessibility_reduce_motion() { "On" } else { "Off" };
+            ui.text(format_args!("Reduce motion: {on}"), t.label());
+            ui.toggle(&mut self.on, "Wi-Fi");
           }),
 
           // The changes listed as they came, each state read again.

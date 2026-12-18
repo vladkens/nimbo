@@ -29,7 +29,8 @@ use objc2_app_kit::{
   NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType, NSEvent,
   NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSMenuItem, NSNormalWindowLevel,
   NSSystemColorsDidChangeNotification, NSWindow, NSWindowDelegate, NSWindowLevel,
-  NSWindowStyleMask, NSWindowTitleVisibility,
+  NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+  NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
 use objc2_foundation::{
   NSArray, NSDictionary, NSNotification, NSNotificationCenter, NSNumber, NSObject,
@@ -153,10 +154,11 @@ define_class!(
   }
 
   impl Delegate {
-    /// `NSSystemColorsDidChangeNotification`: the accent colour (or another system colour)
-    /// changed. Light and dark reach each view itself (`viewDidChangeEffectiveAppearance`).
-    #[unsafe(method(systemColorsChanged:))]
-    fn system_colors_changed(&self, _note: &NSNotification) {
+    /// The accent colour (`NSSystemColorsDidChangeNotification`) or reduce motion
+    /// (`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) changed. Light and dark
+    /// reach each view itself (`viewDidChangeEffectiveAppearance`).
+    #[unsafe(method(appearanceChanged:))]
+    fn appearance_changed(&self, _note: &NSNotification) {
       for view in views() {
         view.send(Event::Appearance(appearance()));
       }
@@ -264,16 +266,23 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   let ns_app = NSApplication::sharedApplication(mtm);
   let delegate = Delegate::new(mtm);
   ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
   let center = NSNotificationCenter::defaultCenter();
-  // SAFETY: the delegate lives until the app ends and has the selector, taking a notification.
+  let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
+  // SAFETY: the delegate lives until the app ends and has the selector, taking a notification;
+  // two names AppKit exports.
   unsafe {
+    let sel = sel!(appearanceChanged:);
+    let display = NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification;
     center.addObserver_selector_name_object(
       &delegate,
-      sel!(systemColorsChanged:),
+      sel,
       Some(NSSystemColorsDidChangeNotification),
       None,
-    )
+    );
+    workspace.addObserver_selector_name_object(&delegate, sel, Some(display), None);
   };
+
   let name = info.name;
   shell(|s| *s = Shell { info: Some(*info), delegate: Some(delegate.clone()), ..Shell::default() });
   super::app::set_presence(info.get_presence());
@@ -296,7 +305,10 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   shell::finish(close);
   release();
   // SAFETY: the observer is the delegate, added above.
-  unsafe { center.removeObserver(&delegate) };
+  unsafe {
+    center.removeObserver(&delegate);
+    workspace.removeObserver(&delegate);
+  }
   ns_app.setDelegate(None);
   SHELL.take();
 }

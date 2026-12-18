@@ -159,9 +159,10 @@
 //!     the content never stretches.
 //!   - appearance: send `Event::Appearance(appearance())` ([crate::Event::Appearance]) to the
 //!     runtime right after making it, before the first frame, and again whenever the OS's light or
-//!     dark setting or accent colour changes (macOS: `viewDidChangeEffectiveAppearance`,
-//!     `NSSystemColorsDidChangeNotification`); the runtime drops repeats. The theme follows it
-//!     unless the app set one.
+//!     dark setting, accent colour or reduce motion changes (macOS:
+//!     `viewDidChangeEffectiveAppearance`, `NSSystemColorsDidChangeNotification`,
+//!     `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`); the runtime drops repeats.
+//!     The theme follows it unless the app set one.
 //!   - context menus: `Runtime::set_native_menus(true)` when the window opens; after an event or a
 //!     frame, outside the window's borrow, `Runtime::take_context_menu()` gives `(on, at, Menu)` to
 //!     show as the OS's menu at `at` (macOS `popUpContextMenu` with the press kept, Windows
@@ -294,6 +295,9 @@
 //!   `color-scheme` and `accent-color`, changes by its `SettingChanged` signal; else GtkSettings'
 //!   dark preference or theme name. Once the app chose its scheme (`shell::set_color_scheme`), that
 //!   one in place of the OS's (macOS: `NSApp.appearance`, which `effectiveAppearance` follows).
+//!   `reduce_motion`: macOS `NSWorkspace.accessibilityDisplayShouldReduceMotion`; Windows
+//!   `SPI_GETCLIENTAREAANIMATION` off, re-read on `WM_SETTINGCHANGE` for
+//!   `SPI_SETCLIENTAREAANIMATION`; Linux GtkSettings' `gtk-enable-animations` off, by its `notify`.
 //! - `pub fn languages() -> Vec<String>` ([crate::Locale::System]), from any thread: the user's
 //!   preferred languages, the most preferred first, as BCP 47 tags (`ru-RU`; macOS
 //!   `NSLocale.preferredLanguages`, with the app's own language first; Windows

@@ -61,7 +61,7 @@ pub use containers::{
 };
 pub use dialog::{Answer, Dialog};
 pub(crate) use drag::DragOut;
-pub use environment::{Enabled, EnvironmentValue};
+pub use environment::{Enabled, EnvironmentValue, ReduceMotion};
 pub use form::{FormRow, FormStyle, Glass, Section};
 pub use icon::{Icon, IconPaint};
 pub use id::Id;
@@ -594,6 +594,13 @@ impl<'a> Ui<'a> {
   /// theme the app set puts its own), else the OS's.
   pub fn color_scheme(&self) -> ColorScheme {
     self.environment_value()
+  }
+
+  /// Whether the user asked the system for less motion, as SwiftUI's `accessibilityReduceMotion`:
+  /// the environment's ([ReduceMotion]), else the OS's. nimbo's widgets then move nothing (a knob
+  /// jumps, a dialog fades in where it stands); fades stay.
+  pub fn accessibility_reduce_motion(&self) -> bool {
+    self.environment_value::<ReduceMotion>().0
   }
 
   /// What the last frame cost: view, layout and paint times and the frames built so far.

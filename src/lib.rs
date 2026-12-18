@@ -242,7 +242,7 @@ pub use ui::{
   ListRowConfiguration, ListRows, ListStyle, MenuItemConfiguration, MenuPickerStyle, MenuPlacement,
   MenuStyle, NativeMenu, OpenUrl, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
   PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle,
-  PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Press, Response,
+  PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Press, ReduceMotion, Response,
   RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior, ScrollerKnob, Section,
   SectionHeader, SegmentedPickerStyle, Selectable, Selection, Shadow, Sizes, Slider,
   SliderConfiguration, SliderStyle, Split, SplitBehavior, SplitConfiguration, SplitStyle,

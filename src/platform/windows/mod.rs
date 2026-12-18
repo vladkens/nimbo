@@ -704,7 +704,7 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
       def()
     }
-    m if settings::changed(m, lp) => {
+    m if settings::changed(m, wp, lp) => {
       with(|w| w.restyle());
       def()
     }
