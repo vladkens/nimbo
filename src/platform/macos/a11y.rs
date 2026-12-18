@@ -13,6 +13,10 @@
 //! answers nothing. Actions go through the view's event queue (deferred while it is busy), and
 //! those the node doesn't take answer NO.
 //!
+//! Input marked invalid ([State::Invalid]) answers `AXInvalid` "true", as WebKit's and
+//! Chromium's fields do (VoiceOver says "invalid data"), its error first in its help, and tells
+//! `AXInvalidStatusChanged` when either changes.
+//!
 //! Ported in part from AccessKit (MIT / Apache-2.0), `accesskit_macos` 0.27: `node.rs` (roles,
 //! attributes, allowed selectors), `adapter.rs` (the view's queries), `event.rs` and
 //! `context.rs` (the notifications).
@@ -97,6 +101,12 @@ fn ax_role_of(n: &A11yNode) -> (&'static str, Option<&'static str>) {
     true => ("AXMenuButton", None),
     false => ax_role(n.props.role),
   }
+}
+
+/// A node that answers `AXInvalid`: a field, or input marked invalid.
+fn checks(n: &A11yNode) -> bool {
+  matches!(n.props.role, Role::TextField | Role::SecureTextField | Role::TextArea)
+    || n.props.has(State::Invalid)
 }
 
 /// A container whose selected children a client reads: rows, tabs, a segmented control's.
@@ -196,6 +206,17 @@ impl Snapshot {
     [name, value].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ")
   }
 
+  /// A node's help: its error ([State::Invalid]), then its description.
+  fn help(&self, n: &A11yNode) -> String {
+    let (error, desc) = (self.tree.str(n.props.error), self.tree.str(n.props.description));
+    match (error.is_empty(), desc.is_empty()) {
+      (true, _) => desc.to_owned(),
+      (false, true) => error.to_owned(),
+      (false, false) if error.ends_with(['.', '!', '?']) => format!("{error} {desc}"),
+      (false, false) => format!("{error}. {desc}"),
+    }
+  }
+
   /// A node's value to compare: its text, else the value itself.
   fn val(&self, n: &A11yNode) -> (Value, &str) {
     match n.props.value {
@@ -220,6 +241,8 @@ enum Note {
   Focus(Key),
   /// The focused field's selection.
   Text(Key),
+  /// Its input turned invalid or valid, or its error changed.
+  Invalid(Key),
   /// A node read as it changes ([crate::a11y::AccessibilityTraits::UPDATES_FREQUENTLY]) shows
   /// or changed: its text announced.
   Live(Key),
@@ -258,6 +281,11 @@ fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Note> {
 
     if named {
       out.push(Note::Title(k));
+    }
+
+    let (was, now) = (old.tree.str(o.props.error), new.tree.str(n.props.error));
+    if o.props.has(State::Invalid) != n.props.has(State::Invalid) || was != now {
+      out.push(Note::Invalid(k));
     }
 
     if selects(n.props.role) && old.selected(j) != new.selected(i) {
@@ -320,6 +348,7 @@ fn post(el: &AnyObject, note: Note, text: &str) {
       Note::Value(_) => NSAccessibilityValueChangedNotification,
       Note::Focus(_) => NSAccessibilityFocusedUIElementChangedNotification,
       Note::Text(_) => NSAccessibilitySelectedTextChangedNotification,
+      Note::Invalid(_) => ns_string!("AXInvalidStatusChanged"),
       Note::Live(_) | Note::Announce(_) => return,
     };
 
@@ -410,9 +439,10 @@ define_class!(
       self.get(|s, n| ns(s.tree.str(n.props.name)).filter(|_| n.props.role != Role::StaticText))
     }
 
+    /// The error, if invalid, then the description.
     #[unsafe(method_id(accessibilityHelp))]
     fn help(&self) -> Option<Retained<NSString>> {
-      self.get(|s, n| ns(s.tree.str(n.props.description)))
+      self.get(|s, n| ns(&s.help(n)))
     }
 
     /// Text as a string; a number, a check state (0, 1, 2 mixed) or a tab's selection as a
@@ -536,15 +566,31 @@ define_class!(
       self.with(|_, s, i| Some(s.field(i)?.1 as NSInteger)).unwrap_or(0)
     }
 
-    /// A menu item's check mark: the pop-up's current item.
+    /// A menu item's check mark: the pop-up's current item; whether input is invalid.
     #[unsafe(method_id(accessibilityAttributeValue:))]
     fn attribute(&self, name: &NSString) -> Option<Retained<AnyObject>> {
-      if !name.isEqualToString(ns_string!("AXMenuItemMarkChar")) {
-        return unsafe { msg_send![super(self), accessibilityAttributeValue: name] };
-      }
-
       let mark = |n: &A11yNode| n.props.role == Role::MenuItem && n.props.has(State::Selected);
-      self.get(|_, n| mark(n).then(|| any(NSString::from_str("✓"))))
+      let invalid = |n: &A11yNode| checks(n).then(|| n.props.has(State::Invalid));
+      let yes = |b: bool| any(NSString::from_str(if b { "true" } else { "false" }));
+      if name.isEqualToString(ns_string!("AXMenuItemMarkChar")) {
+        self.get(|_, n| mark(n).then(|| any(NSString::from_str("✓"))))
+      } else if name.isEqualToString(ns_string!("AXInvalid")) && self.get(|_, n| invalid(n)).is_some() {
+        self.get(|_, n| invalid(n).map(yes))
+      } else {
+        unsafe { msg_send![super(self), accessibilityAttributeValue: name] }
+      }
+    }
+
+    /// AppKit's, and `AXInvalid` where it answers it.
+    #[unsafe(method_id(accessibilityAttributeNames))]
+    fn attribute_names(&self) -> Option<Retained<NSArray>> {
+      let names: Option<Retained<NSArray>> =
+        unsafe { msg_send![super(self), accessibilityAttributeNames] };
+      let add = |a: Retained<NSArray>| a.arrayByAddingObject(&any(NSString::from_str("AXInvalid")));
+      match self.get(|_, n| Some(checks(n))) {
+        Some(true) => names.map(add),
+        _ => names,
+      }
     }
 
     #[unsafe(method(isAccessibilitySelectorAllowed:))]
@@ -790,9 +836,12 @@ pub(super) fn sync(view: &View) {
     .filter_map(|(note, text)| match note {
       Note::Layout => Some((any(view.window()?), note, text)),
       Note::Destroyed(_) => None,
-      Note::Title(k) | Note::Selected(k) | Note::Value(k) | Note::Focus(k) | Note::Text(k) => {
-        Some((sh.element(k)?, note, text))
-      }
+      Note::Title(k)
+      | Note::Selected(k)
+      | Note::Value(k)
+      | Note::Focus(k)
+      | Note::Text(k)
+      | Note::Invalid(k) => Some((sh.element(k)?, note, text)),
       Note::Live(_) | Note::Announce(_) => Some((app.clone()?, note, text)),
     })
     .collect();
@@ -969,6 +1018,37 @@ mod tests {
       Note::Value(FIELD),
     ];
     assert_eq!(diff(&old, &new), want);
+  }
+
+  /// Input turning invalid, or its error changing, is told on its node; the help reads the
+  /// error before the description.
+  #[test]
+  fn an_invalid_field_is_told_and_helped() {
+    let error = |t: &mut A11yTree, s: &str, desc: &str| {
+      let f = at(t, FIELD);
+      let start = t.text.len() as u32;
+      t.text.push_str(s);
+      t.nodes[f].props.error = (start, t.text.len() as u32);
+      t.text.push_str(desc);
+      t.nodes[f].props.description = (start + s.len() as u32, t.text.len() as u32);
+      set(t, f as u32, State::Invalid);
+    };
+
+    let old = snap(window(|_| {}), 5..5);
+    let new = snap(window(|t| error(t, "Taken", "Your name")), 5..5);
+    assert_eq!(diff(&old, &new), [Note::Invalid(FIELD)]);
+    let other = snap(window(|t| error(t, "Too long.", "Your name")), 5..5);
+    assert_eq!(diff(&new, &other), [Note::Invalid(FIELD)]);
+    assert_eq!(diff(&other, &other), []);
+
+    let help = |s: &Snapshot| s.help(s.node(at(&s.tree, FIELD) as u32));
+    assert_eq!(
+      (help(&old), help(&new), help(&other)),
+      (String::new(), "Taken. Your name".to_owned(), "Too long. Your name".to_owned())
+    );
+    let (field, switch) =
+      (new.node(at(&new.tree, FIELD) as u32), new.node(at(&new.tree, SWITCH) as u32));
+    assert!(checks(field) && !checks(switch));
   }
 
   #[test]

@@ -897,7 +897,8 @@ impl Theme {
 
   /// A text field's look ([super::RoundedBorderTextFieldStyle]): [Sizes::control_h] high at
   /// least, the field's ground and edge in the control's corners, the faint placeholder, the
-  /// accent's caret and a selection of it. Focused, the ring.
+  /// accent's caret and a selection of it. Focused, the ring; invalid ([super::Ui::invalid]),
+  /// the danger's edge on a ground it tints.
   pub const fn field(&self) -> FieldStyle {
     let frame = Style::new()
       .w(grow())
@@ -915,6 +916,7 @@ impl Theme {
       .selection(sel)
       .caret(self.accent)
       .misspelling(self.danger)
+      .invalid(self.danger)
   }
 
   /// A search field ([super::Ui::search_field]): [Theme::field]'s, its magnifier and ⊗ in the

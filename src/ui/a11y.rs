@@ -7,7 +7,8 @@
 //! Every behaviour ([super::behavior]) records its control as it begins, with its role and
 //! disabled state; widgets refine the record by the same id ([Ui::a11y]). A node's name is the
 //! one [Ui::a11y_label] gave the next record, else the label of the labeled pair it is the
-//! content of ([Ui::a11y_labeled_pair]: a form row's, its caption the description), else, for
+//! content of ([Ui::a11y_labeled_pair]: a form row's, its caption the description, the message
+//! under it the error of input marked invalid, [State::Invalid]), else, for
 //! roles titled by their text (a button, a tab), the text inside it. A control with text of its
 //! own (a button's label) keeps it, or a name and a description set before or since, over the
 //! pair's, whose label and description are then read as they are; one whose text is its value
@@ -164,9 +165,11 @@ pub enum State {
   HasPopup,
   /// A list that selects several rows at a time: its rows take [Action::ToggleSelection].
   MultiSelectable,
+  /// Its input is invalid ([Ui::invalid]): its message, if any, is its error ([Access::invalid]).
+  Invalid,
 }
 
-const STATES: [State; 7] = [
+const STATES: [State; 8] = [
   State::Disabled,
   State::Focused,
   State::Selected,
@@ -174,6 +177,7 @@ const STATES: [State; 7] = [
   State::Modal,
   State::HasPopup,
   State::MultiSelectable,
+  State::Invalid,
 ];
 
 /// What assistive technology asks of a node, sent as [crate::Event::A11y]; the runtime takes it
@@ -232,6 +236,8 @@ pub(crate) struct Props {
   pub role: Role,
   pub name: Span,
   pub description: Span,
+  /// Why its input is invalid ([State::Invalid]), read after its description.
+  pub error: Span,
   pub value: Value,
   /// [State] bits.
   pub states: u8,
@@ -329,6 +335,14 @@ impl Access<'_> {
     if d.0 == d.1 { self.description(s) } else { self }
   }
 
+  /// Marks its input invalid ([State::Invalid]) with `message`, its error, read after its
+  /// description: why, what to type; empty for none. A message shown under it marks it as
+  /// well ([LabeledPairRole::Error]).
+  pub fn invalid(mut self, message: &str) -> Self {
+    self.props().error = put(&mut self.recs.text, message);
+    self.state(State::Invalid, true)
+  }
+
   /// A field's text as its value.
   pub fn text(mut self, s: &str) -> Self {
     self.props().value = Value::Text(TextSpan(put(&mut self.recs.text, s)));
@@ -371,16 +385,19 @@ pub enum LabeledPairRole {
   Description,
   /// The control the label names.
   Content,
+  /// The message that says why its input is invalid, shown under it: marks it invalid
+  /// ([Access::invalid]), as nimbo adds for a form row's and a dialog's field.
+  Error,
 }
 
-/// A labeled pair ([Ui::a11y_labeled_pair]): its id, the plain texts of its label and
-/// description as names, those text elements, the nodes each spans, and the record that took
+/// A labeled pair ([Ui::a11y_labeled_pair]): its id, the plain texts of its label, description
+/// and error as names, those text elements, the nodes each spans, and the record that took
 /// them, whose label's and description's other records are read after it.
 struct Pair {
   id: Id,
-  names: [Span; 2],
+  names: [Span; 3],
   texts: Vec<Id>,
-  parts: [Range<u32>; 2],
+  parts: [Range<u32>; 3],
   k: Option<usize>,
 }
 
@@ -390,8 +407,8 @@ impl Records {
     match self.pairs.iter().position(|p| p.id == id) {
       Some(i) => i,
       None => {
-        let parts = [0..0, 0..0];
-        self.pairs.push(Pair { id, names: [(0, 0); 2], texts: Vec::new(), parts, k: None });
+        let parts = [0..0, 0..0, 0..0];
+        self.pairs.push(Pair { id, names: [(0, 0); 3], texts: Vec::new(), parts, k: None });
         self.pairs.len() - 1
       }
     }
@@ -417,9 +434,13 @@ impl Ui<'_> {
       let pair = &mut recs.pairs[c];
       pair.k = Some(i);
       let p = &mut recs.list[i].1;
-      for (own, names) in [&mut p.name, &mut p.description].into_iter().zip(pair.names) {
+      for (own, names) in
+        [&mut p.name, &mut p.description, &mut p.error].into_iter().zip(pair.names)
+      {
         *own = if own.0 == own.1 { names } else { *own };
       }
+
+      p.states |= u8::from(p.error.0 != p.error.1) << State::Invalid as u8;
     }
 
     Access { recs, i }
@@ -485,15 +506,16 @@ impl Ui<'_> {
   }
 
   /// Builds a part of the labeled pair `id` in `part`, as SwiftUI's
-  /// `.accessibilityLabeledPair(role:id:in:)`: the plain texts of its label and description (in
-  /// no record and no element with [Ui::help], so a badge or a term with a tooltip is read on its
-  /// own), joined by spaces, name and describe its content, and are then not read; their other
+  /// `.accessibilityLabeledPair(role:id:in:)`: the plain texts of its label, description and
+  /// error (in no record and no element with [Ui::help], so a badge or a term with a tooltip is
+  /// read on its own), joined by spaces, name, describe and mark invalid its content
+  /// ([Access::invalid]), and are then not read; the label's and the description's other
   /// elements are read after it. The content is the element recorded with the pair's id, else the
   /// first control recorded in it with no name of its own ([Ui::a11y]); static text reads its
-  /// own. A control with text of its own (a button's label) keeps it, its label and description
-  /// then read as they are, and a name or a description given it on its own ([Ui::a11y_label],
-  /// [Access::name]) keeps over the pair's. The parts may come in any order; a pair with no
-  /// content leaves its texts read as they are.
+  /// own. A control with text of its own (a button's label) keeps it, its label, description and
+  /// error then read as they are, and a name, a description or an error given it on its own
+  /// ([Ui::a11y_label], [Access::name]) keeps over the pair's. The parts may come in any order; a
+  /// pair with no content leaves its texts read as they are.
   ///
   /// ```ignore
   /// ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| ui.text("Volume", s));
@@ -518,17 +540,28 @@ impl Ui<'_> {
     let nodes = at..self.st.tree.nodes.len() as u32;
     let (text, ids) = self.plain_text(nodes.clone());
     let recs = &mut self.st.tree.a11y;
-    let (j, span) = (usize::from(part == LabeledPairRole::Description), put(&mut recs.text, &text));
+    let j = match part {
+      LabeledPairRole::Label => 0,
+      LabeledPairRole::Description => 1,
+      _ => 2,
+    };
 
+    let span = put(&mut recs.text, &text);
     let pair = &mut recs.pairs[c];
     let was = std::mem::replace(&mut pair.names[j], span);
     pair.parts[j] = nodes;
     pair.texts.extend(ids);
-    // Content built before it takes it, unless named or described since on its own.
+    // Content built before it takes it, unless named, described or marked since on its own.
     if let Some(k) = pair.k {
       let p = &mut recs.list[k].1;
-      let own = if j == 0 { &mut p.name } else { &mut p.description };
+      let own = match j {
+        0 => &mut p.name,
+        1 => &mut p.description,
+        _ => &mut p.error,
+      };
+
       *own = if *own == was || own.0 == own.1 { span } else { *own };
+      p.states |= u8::from(p.error.0 != p.error.1) << State::Invalid as u8;
     }
 
     r
@@ -848,13 +881,13 @@ impl UiState {
       at[i as usize] = k;
     }
 
-    // A labeled pair's label and description name its content and are not read, unless it has
-    // text of its own (a button's label, not counting them: a row a click selects holds them):
-    // then they are read, and it is named by its text, or by what named it since (`own`, the
-    // names it drops). Named by them, content after them has the label's and description's other
-    // records (badges, a term's tip) read after it: name, then tags (`later`, the nodes to move
-    // and where to).
-    let mut own = vec![[(0, 0); 2]; recs.list.len()];
+    // A labeled pair's label, description and error name its content and are not read, unless
+    // it has text of its own (a button's label, not counting them: a row a click selects holds
+    // them): then they are read, and it is named by its text, or by what named it since (`own`,
+    // the names it drops). Named by them, content after them has the label's and description's
+    // other records (badges, a term's tip) read after it: name, then tags (`later`, the nodes to
+    // move and where to); an error's, under it, are read where they are.
+    let mut own = vec![[(0, 0); 3]; recs.list.len()];
     let mut later: Vec<(u32, u32)> = Vec::new();
     for (f, k) in recs.pairs.iter().filter_map(|f| Some((f, f.k?))) {
       let (id, p) = recs.list[k];
@@ -872,8 +905,8 @@ impl UiState {
         }
       }
 
-      let Some(c) = node.filter(|&c| f.parts.iter().all(|r| c >= r.end)) else { continue };
-      for r in &f.parts {
+      let Some(c) = node.filter(|&c| f.parts[..2].iter().all(|r| c >= r.end)) else { continue };
+      for r in &f.parts[..2] {
         let mut k = r.start;
         while k < r.end {
           let n = &t.nodes[k as usize];
@@ -978,9 +1011,12 @@ impl UiState {
         let copy =
           |out: &mut A11yTree, s: Span| put(&mut out.text, &recs.text[s.0 as usize..s.1 as usize]);
         let drop = |s: Span, k: usize| if s == own[at[i] as usize][k] { (0, 0) } else { s };
-        let (name, description) =
-          (copy(&mut out, drop(p.name, 0)), copy(&mut out, drop(p.description, 1)));
-        let mut props = Props { name, description, ..p };
+        let (name, description, error) = (
+          copy(&mut out, drop(p.name, 0)),
+          copy(&mut out, drop(p.description, 1)),
+          copy(&mut out, drop(p.error, 2)),
+        );
+        let mut props = Props { name, description, error, ..p };
         if let Value::Text(TextSpan(s)) = p.value {
           props.value = Value::Text(TextSpan(copy(&mut out, s)));
         }
@@ -1141,7 +1177,8 @@ impl Display for A11yTree {
       let states: String =
         STATES.iter().filter(|&&s| p.has(s)).map(|s| format!(" {}", words(s))).collect();
       let live = if p.live { " updates frequently" } else { "" };
-      write!(f, "{states}{live}{}", quoted("desc ", p.description))?;
+      write!(f, "{states}{live}{}", quoted("error ", p.error))?;
+      write!(f, "{}", quoted("desc ", p.description))?;
       if let Some(a) = p.active.and_then(|a| self.get(a)) {
         write!(f, "{}", quoted("active ", a.props.name))?;
       }
@@ -1311,6 +1348,41 @@ mod tests {
     });
     let want = "slider \"Explicit name\" desc \"Explicit description\"\nslider \"Explicit \
                 name\"\nslider \"Explicit name\"\n";
+    assert_eq!(s, want);
+  }
+
+  /// A pair's error marks its content invalid, after it or before, and is not read again; one
+  /// the control has of its own wins; a button, with text of its own, leaves it read as text.
+  #[test]
+  fn a_labeled_pairs_error_marks_its_content_invalid() {
+    let error = |ui: &mut Ui, id: Id, s: &str| {
+      ui.a11y_labeled_pair(LabeledPairRole::Error, id, |ui| ui.text(s, T));
+    };
+    let field = |ui: &mut Ui, id: Id| {
+      ui.a11y(id, Role::TextField);
+      ui.with_id(id).el(Style::new().w(px(30.0)).h(px(16.0)));
+    };
+    let s = dump(|ui| {
+      let (a, b, c, d) = (Id::of("a"), Id::of("b"), Id::of("c"), Id::of("d"));
+      ui.a11y_labeled_pair(LabeledPairRole::Label, a, |ui| ui.text("Name", T));
+      ui.a11y_labeled_pair(LabeledPairRole::Content, a, |ui| field(ui, a));
+      error(ui, a, "Taken");
+
+      error(ui, b, "Too long");
+      ui.a11y_labeled_pair(LabeledPairRole::Content, b, |ui| field(ui, b));
+
+      ui.a11y_labeled_pair(LabeledPairRole::Content, c, |ui| {
+        ui.a11y(c, Role::TextField).invalid("Its own");
+        ui.with_id(c).el(Style::new().w(px(30.0)).h(px(16.0)));
+      });
+      error(ui, c, "The pair's");
+
+      ui.a11y_labeled_pair(LabeledPairRole::Content, d, |ui| control(ui, "d", Role::Button, "Go"));
+      error(ui, d, "Not now");
+    });
+    let want = "text field \"Name\" invalid error \"Taken\"\ntext field invalid error \"Too \
+                long\"\ntext field invalid error \"Its own\"\nbutton \"Go\" invalid\nstatic text \
+                \"Not now\"\n";
     assert_eq!(s, want);
   }
 

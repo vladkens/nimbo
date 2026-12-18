@@ -4,9 +4,9 @@
 //! nimbo sits beside other toolkits on the same programs (task 1, the counter, is
 //! `examples/counter.rs`): a temperature converter, a flight booker, a timer, CRUD, a circle
 //! drawer and cells. Each task is a struct of its state and a view over it: fields bound to
-//! strings, a picker, date pickers in a range, `ui.disabled`, a dialog that tells and one of the
-//! app's own, time from the clock, a filtered list, a canvas with a context menu and undo, and a
-//! sheet that scrolls both ways with formulas.
+//! strings, marked `ui.invalid` when they hold no number, a picker, date pickers in a range,
+//! `ui.disabled`, a dialog that tells and one of the app's own, time from the clock, a filtered
+//! list, a canvas with a context menu and undo, and a sheet that scrolls both ways with formulas.
 //!
 //! `cargo run --release --example 7guis [-- <task>] [--shot <file.png>]`: a task's slug
 //! (`temperature`, `flight`, `timer`, `crud`, `circles`, `cells`) opens on its tab.
@@ -53,12 +53,21 @@ pub const TASKS: [Tag<Task>; 6] = [
 
 pub const TABS: &str = "tasks";
 
-/// A text field `w` wide that reads as `name`, ringed red while `invalid`; its answer out of the
-/// column that sizes it: a container drops what its closure returns.
-fn field(ui: &mut Ui, w: f32, name: &str, id: &str, text: &mut String, invalid: bool) -> Response {
+/// A text field `w` wide that reads as `name`, marked invalid with `error` (edged in red, read
+/// with it); its answer out of the column that sizes it: a container drops what its closure
+/// returns.
+fn field(
+  ui: &mut Ui,
+  w: f32,
+  name: &str,
+  id: &str,
+  text: &mut String,
+  error: Option<&str>,
+) -> Response {
   let mut r = Response::default();
-  let ui = if invalid { ui.text_field_style(&Invalid) } else { ui };
-  ui.col(Style::new().w(px(w)), |ui| r = ui.a11y_label(name).id(id).text_field(text, ""));
+  ui.col(Style::new().w(px(w)), |ui| {
+    r = ui.invalid(error).a11y_label(name).id(id).text_field(text, "")
+  });
   r
 }
 
@@ -90,21 +99,6 @@ fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) ->
     });
     _ = control(ui);
   });
-}
-
-/// A text field ringed and tinted red: text that is no number, no date. The theme's rounded
-/// field takes no tint, so its frame is written again here.
-struct Invalid;
-
-impl TextFieldStyle for Invalid {
-  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) {
-    let t = ui.theme();
-    let h = t.sizes().control_h();
-    let frame = Style::new().w(grow()).min_h(h).pad_xy((h / 3.0).round(), 4.0);
-    let frame = frame.align(Align::Start, Align::Center).radius(t.radius());
-    let frame = frame.border(1.0, t.danger()).bg(alpha(t.danger(), 0.18));
-    ui.row(frame.scroll(Axes::HORIZONTAL), |ui| c.text(ui, &t.field()));
-  }
 }
 
 // MARK: Temperature
@@ -140,7 +134,7 @@ impl Temperature {
   fn view(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let unit = t.label();
-    let bad = |s: &str| !s.trim().is_empty() && number(s).is_none();
+    let bad = |s: &str| (!s.trim().is_empty() && number(s).is_none()).then_some("Not a number");
     let (bad_c, bad_f) = (bad(&self.c), bad(&self.f));
     ui.row(line(6.0), |ui| {
       if field(ui, 100.0, "Celsius", "c", &mut self.c, bad_c).changed

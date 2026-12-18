@@ -37,7 +37,9 @@
 //! ```
 //!
 //! A disabled row ([Ui::disabled] on it) dims its label and disables every widget in it but its
-//! ⓘ or warning mark, dimmed with it, whose tooltip reads all the same. The toolbar is a pick
+//! ⓘ or warning mark, dimmed with it, whose tooltip reads all the same. A row marked invalid
+//! ([Ui::invalid] on it) shows the message under its controls, its field in the theme's invalid
+//! look, the controls and the label where they were, the row growing. The toolbar is a pick
 //! ([Ui::pick_behavior]): a click, or the arrows while it has focus (Tab), choose a tab.
 
 use std::cell::Cell;
@@ -49,8 +51,8 @@ use super::containers::popup::InFormRow;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
-  Align, Content, Cursor, Enabled, Response, Role, Shadow, State, Style, Tag, TextStyle,
-  Transition, Ui, grow, px, rigid,
+  Align, Content, Cursor, Enabled, Icon, Id, Invalid, Response, Role, Shadow, State, Style, Tag,
+  TextStyle, Transition, Ui, grow, px, rigid,
 };
 use crate::locale::Localized;
 use crate::scene::{Color, Frame, Point, Quad, Rect, alpha, mix, rgb};
@@ -495,6 +497,8 @@ struct Plate {
 
 const WHITE: Color = [1.0; 4];
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
+/// Between a form row's controls and its message ([Ui::invalid]).
+const ERROR_GAP: f32 = 4.0;
 
 impl FormStyle {
   /// macOS 26 System Settings' plates under toolbar tabs, as measured:
@@ -760,6 +764,32 @@ impl Ui<'_> {
     self.line_height(fs.head)
   }
 
+  /// Row `id`'s message ([Ui::error_message]) on a line under its controls, `pad` under it: as
+  /// wide as they were last frame (settled) or wider, ending at their right edge.
+  fn error_line(&mut self, id: Id, error: &str, pad: f32, style: TextStyle) {
+    let controls = id.key("controls");
+    self.settle(controls);
+    let w = self.rect(controls).map_or(0.0, |r| r.w);
+    let line =
+      Style::new().w(grow()).pads([ERROR_GAP, 0.0, pad, 0.0]).align(Align::End, Align::Start);
+    self.row(line, |ui| ui.error_message(id, error, Style::new().min_w(w), style));
+  }
+
+  /// A form row's or a dialog's message ([Ui::invalid]): a warning mark, then the text in `style`,
+  /// in a row styled `row`; pair `pair`'s error ([LabeledPairRole::Error]), `pair.key("error")`.
+  pub(super) fn error_message(&mut self, pair: Id, error: &str, row: Style, style: TextStyle) {
+    let (line_h, size, ink) = (self.line_height(style), style.font.size, style.color);
+    let mark = Style::new().h(px(line_h)).align(Align::Start, Align::Center);
+    // In the text's colour, dimmed with it, not again as a disabled image.
+    let paint = move |f: &mut Frame, r: Rect| Icon::WARNING.default_stroke(2.0).draw(f, r, ink);
+    self.row(row.gap(4.0).align(Align::Start, Align::Start), |ui| {
+      ui.row(mark, |ui| ui.canvas(Style::new().w(px(size)).h(px(size)), paint));
+      ui.a11y_labeled_pair(LabeledPairRole::Error, pair, |ui| {
+        ui.with_id(pair.key("error")).text(error, style)
+      });
+    });
+  }
+
   /// A row of the section being built, as SwiftUI's `LabeledContent` in a grouped form: the
   /// tile, the label and its description at the left ([FormRow]), what `control` builds at the
   /// right, 8 apart, the row's footer under them across its width, and a hairline above it unless
@@ -775,7 +805,11 @@ impl Ui<'_> {
   /// by its label's plain texts and described by its description's. Else the first control recorded
   /// in it with no name of its own takes them ([Ui::a11y_labeled_pair], the row's id); either way
   /// they are not read again, and the label's and description's other elements are read after the
-  /// one they name.
+  /// one they name. [Ui::invalid] on it marks its controls invalid and shows the message on a
+  /// line of its own under them, from their left edge, after a warning mark, in the description's
+  /// font in [super::Theme::danger], wrapping at the row's width: the controls keep their width
+  /// and place, the row grows. The text is `id.key("error")`, and the error of the control that
+  /// takes the label, not read again.
   pub fn form_row<R>(
     &mut self,
     fs: &FormStyle,
@@ -821,11 +855,18 @@ impl Ui<'_> {
 
     let (pad_x, shift) = (fs.row.pad[3], self.mark_shift(fs.label));
     let FormRow { label, caption, tile, footer, .. } = row;
+    let error = self.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
 
     // The line of the tile, the label and the controls, as high as the row's least height; the
     // footer under it. With a footer the line ends at the description, its padding under the
-    // footer, and the tile and controls keep their centre on the label and description.
-    let below = if footer.is_empty() { fs.pad_y } else { 0.0 };
+    // footer, the tile and controls centred on the label and description; with a message, right
+    // under a control of the theme's height, nothing on it moved.
+    let below = match (footer.is_empty(), &error) {
+      (false, _) => 0.0,
+      (true, Some(_)) => ((t.sizes().control_h() - line_h) / 2.0).clamp(0.0, fs.pad_y),
+      (true, None) => fs.pad_y,
+    };
+
     let over = top + fs.pad_y - below;
     let line = Style::new().w(grow()).min_h(style.min[1] - fs.pad_y + below).gap(style.gap);
     // Over a footer, a control taller than the label's line would leave the label above its
@@ -877,16 +918,24 @@ impl Ui<'_> {
           .pads([over, 0.0, 0.0, 0.0])
           .align(Align::End, Align::Center);
         ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+          // Named for its width ([Ui::invalid]'s message), a click on it the row's.
+          let ui = ui.with_id(id.key("controls")).allows_hit_testing(false);
           ui.col(slot, |ui| {
             ui.row(Style::new().gap(fs.gap).align(Align::Start, Align::Center), control)
           })
         });
       });
+      if let Some(e) = &error {
+        let pad = if footer.is_empty() { fs.pad_y } else { 0.0 };
+        ui.error_line(id, e, pad, dim(fs.caption.color(t.danger)));
+      }
+
       if !footer.is_empty() {
         // Right under the description, 2 apart as it is from the label, and under the controls.
+        // Keyed, so a message over it doesn't move its controls' ids.
         let pad = Style::new().w(grow()).pads([2.0, 0.0, fs.pad_y, 0.0]);
         ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-          ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
+          ui.key("below").col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
         });
       }
     });
@@ -1233,6 +1282,76 @@ mod tests {
         });
       });
     }
+  }
+
+  /// A row with a name field marked invalid by `.0` ([Ui::invalid]) under a valid one, and one
+  /// with a long message over a slider in its footer; the fields 120 wide.
+  struct Named(Option<&'static str>, String);
+
+  /// Long enough to wrap under the last field.
+  const LONG: &str = "A message long enough to wrap onto lines of its own under the field";
+
+  impl App for Named {
+    fn view(&mut self, ui: &mut Ui) {
+      let fs = FormStyle::plates(&ui.theme());
+      let field = |ui: &mut Ui, id: &str, text: &mut String| {
+        ui.col(Style::new().w(px(120.0)), |ui| _ = ui.id(id).text_field(text, ""));
+      };
+      let slider = |ui: &mut Ui, _: TextStyle| _ = ui.slider(&mut 0.5, 0.0..=1.0);
+      ui.col(fs.page, |ui| {
+        ui.form_section(&fs, "Section", |ui| {
+          ui.id("valid").form_row(&fs, FormRow::new("Valid"), |ui| field(ui, "v", &mut "".into()));
+          let row = FormRow::new("Name");
+          ui.invalid(self.0).id("named").form_row(&fs, row, |ui| field(ui, "f", &mut self.1));
+          let row = FormRow::new("Long").footer(slider);
+          ui.invalid(LONG).id("long").form_row(&fs, row, |ui| field(ui, "l", &mut "".into()));
+        });
+      });
+    }
+  }
+
+  /// A message goes on a line under the controls, from their left edge: the row grows, nothing
+  /// above moves, the field keeps the focus; a long one wraps in the row. The field reads it as
+  /// its error, the text not again; every element has an id of its own.
+  #[test]
+  fn a_rows_message_goes_under_its_controls() {
+    let mut h = Harness::new(Named(None, String::new()), Size::new(400.0, 400.0), 2.0);
+    h.frame();
+    let r = |h: &Harness<Named>, id: Id| h.rect(id).unwrap();
+    let (row, field) = (r(&h, Id::of("named")), r(&h, Id::of("f")));
+    let label = r(&h, Id::of("named").key("label"));
+    h.click_id(Id::of("f"));
+    h.app_mut().0 = Some("Taken");
+    h.frame();
+
+    let (grown, error) = (r(&h, Id::of("named")), r(&h, Id::of("named").key("error")));
+    assert_eq!(r(&h, Id::of("f")), field, "the field stays");
+    assert_eq!(r(&h, Id::of("named").key("label")), label, "the label stays");
+    assert_eq!(h.focus_id(), Some(Id::of("f")));
+    assert!(grown.h > row.h + error.h, "{row:?} {grown:?}");
+    assert!(error.y >= field.y + field.h && error.x > field.x && error.x < field.x + 20.0);
+    let fs = FormStyle::plates(&Theme::PLATES_DARK);
+    assert_eq!(grown.y + grown.h, error.y + error.h + fs.pad_y, "the padding under it");
+
+    // The long one wraps inside the row, the field and the footer's slider over and under it.
+    let (row, field, error) =
+      (r(&h, Id::of("long")), r(&h, Id::of("l")), r(&h, Id::of("long").key("error")));
+    assert_eq!(field.w, 120.0);
+    assert!(error.h > 20.0, "wrapped on lines of 14: {error:?}");
+    assert!(error.x >= row.x && error.x + error.w <= row.x + row.w, "{row:?} {error:?}");
+    assert!(error.y >= field.y + field.h);
+
+    let tree = h.a11y();
+    reads_line(&tree, r#"text field "Name" value "" focused invalid error "Taken""#);
+    reads_line(&tree, &format!("text field \"Long\" value \"\" invalid error {LONG:?}"));
+    assert!(!tree.contains("static text \"Taken\""), "read once:\n{tree}");
+    let nodes = &h.rt.ui.last.nodes;
+    let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
+    assert_eq!(ids.len(), nodes.len(), "one id each");
+  }
+
+  fn reads_line(tree: &str, line: &str) {
+    assert!(tree.lines().any(|l| l.trim() == line), "no {line:?} in\n{tree}");
   }
 
   #[test]

@@ -237,7 +237,7 @@ pub use ui::{
   DisclosureGroupStyle, Ease, EditMenu, Editing, Enabled, EnvironmentValue, FieldBehavior,
   FieldDatePickerStyle, FieldKind, FieldStyle, Float, Focus, FocusDirection, FocusRing, FormRow,
   FormStyle, FrameStats, Glass, HelpConfiguration, HelpStyle, Icon, IconPaint, Id, ImageSource,
-  InlinePickerStyle, InsetGroupedListStyle, InsetListStyle, IntoText, LinePattern,
+  InlinePickerStyle, InsetGroupedListStyle, InsetListStyle, IntoText, Invalid, LinePattern,
   LinearSliderStyle, List, ListBehavior, ListConfiguration, ListLayout, ListResponse,
   ListRowConfiguration, ListRows, ListStyle, MenuItemConfiguration, MenuPickerStyle, MenuPlacement,
   MenuStyle, NativeMenu, OpenUrl, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,

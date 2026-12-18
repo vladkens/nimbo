@@ -25,11 +25,12 @@
 //! It fades in, rising 8 points, over 120 ms of the runtime's clock. [Ui::modal] is the
 //! backdrop and the card alone, for a dialog of the app's own over the same behaviour.
 
+use super::a11y::LabeledPairRole;
 use super::icon::Icon;
 use super::widgets::{ButtonLook, Face, Variant, draw, look};
 use super::{
-  Button, ButtonConfiguration, ButtonStyle, ControlSize, Enabled, Float, Id, Role, State, Style,
-  TextStyle, Theme, Ui, grow, pct, px,
+  Button, ButtonConfiguration, ButtonStyle, ControlSize, Enabled, Float, Id, Invalid, Role, State,
+  Style, TextStyle, Theme, Ui, grow, pct, px,
 };
 use crate::menu::ButtonRole;
 use crate::scene::alpha;
@@ -87,7 +88,14 @@ impl<'s> Dialog<'s> {
   /// A text field editing `text` under the message, `prompt` shown while it is empty, as a
   /// `TextField(prompt, text:)` among SwiftUI's alert's actions: the dialog opens on it, its text
   /// selected, and Return in it chooses the default button, Escape Cancel. The app reads `text`
-  /// when the action answers ("Rename").
+  /// when the action answers ("Rename"). [Ui::invalid] on the dialog marks it invalid: its
+  /// message under it (`id.key("field").key("error")`), in red after a warning mark, read as its
+  /// error.
+  ///
+  /// ```ignore
+  /// let error = name.contains('/').then_some("A name can't contain a slash.");
+  /// Dialog::new("Rename").text_field(&mut name, "Name").show(ui.invalid(error), &mut open);
+  /// ```
   pub fn text_field(self, text: &'s mut String, prompt: &'s str) -> Self {
     Self { field: Some((text, prompt)), ..self }
   }
@@ -172,9 +180,17 @@ impl<'s> Dialog<'s> {
         }
       });
 
+      // Invalid ([Ui::invalid]), its message under it, its error.
       if let Some((text, prompt)) = self.field {
-        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]), |ui| {
-          ui.with_id(field).text_field(text, prompt)
+        let error = ui.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
+        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]).gap(6.0), |ui| {
+          ui.a11y_labeled_pair(LabeledPairRole::Content, field, |ui| {
+            ui.with_id(field).text_field(text, prompt)
+          });
+          if let Some(e) = &error {
+            let style = TextStyle::new(t.small, t.danger).line_h(14.0);
+            ui.error_message(field, e, Style::new().w(grow()).pad_xy(6.0, 0.0), style);
+          }
         });
       }
 
@@ -405,6 +421,51 @@ mod tests {
     assert!(h.act(dialog, Action::Cancel));
     h.frame();
     assert_eq!((h.app().open, h.app().answer), (false, Some(Answer::Cancel)));
+  }
+
+  /// A dialog naming a folder, marked invalid ([Ui::invalid]) while the name has a slash.
+  struct Folder {
+    open: bool,
+    name: String,
+    answer: Option<Answer>,
+  }
+
+  impl App for Folder {
+    fn view(&mut self, ui: &mut Ui) {
+      let error = self.name.contains('/').then_some("A name can't contain a slash.");
+      let d = Dialog::new("New Folder").text_field(&mut self.name, "Name");
+      let d = d.button("Create", ButtonRole::Confirm);
+      self.answer = d.show(ui.invalid(error).id("d"), &mut self.open).or(self.answer);
+    }
+  }
+
+  /// Invalid, the message shows under the field, which keeps its place, the buttons going down
+  /// for it; the field reads it as its error, the text not again.
+  #[test]
+  fn an_invalid_dialog_field_has_its_message_under_it() {
+    let app = Folder { open: true, name: "Untitled".into(), answer: None };
+    let mut h = Harness::new(app, Size::new(400.0, 300.0), 1.0);
+    h.frame();
+    h.frame();
+    let (d, field) = (Id::of("d"), Id::of("d").key("field"));
+    let error = field.key("error");
+    let (at, action) = (h.rect(field).unwrap(), h.rect(d.key("action")).unwrap());
+    assert!(h.rect(error).is_none());
+    h.type_text("a/b");
+    h.frame();
+
+    let (text, card) = (h.rect(error).unwrap(), h.rect(d.key("card")).unwrap());
+    let field_now = h.rect(field).unwrap();
+    assert_eq!((field_now.x, field_now.w), (at.x, at.w), "the field keeps its width");
+    assert!(text.y >= field_now.y + field_now.h && text.x > at.x, "{at:?} {text:?}");
+    assert!(text.x + text.w <= card.x + card.w, "inside the card");
+    let below = h.rect(d.key("action")).unwrap();
+    assert!(below.y >= text.y + text.h && below.y > action.y, "{action:?} {below:?}");
+    let tree = h.a11y();
+    let read =
+      r#"text field "Name" value "a/b" focused invalid error "A name can't contain a slash.""#;
+    assert!(tree.lines().any(|l| l.trim() == read), "{tree}");
+    assert!(!tree.contains("static text \"A name"), "read once:\n{tree}");
   }
 
   /// Labelled by role: Cancel's own label, a destructive action, Return keeping things.

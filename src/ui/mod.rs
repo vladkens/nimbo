@@ -62,7 +62,7 @@ pub use containers::{
 };
 pub use dialog::{Answer, Dialog};
 pub(crate) use drag::DragOut;
-pub use environment::{Enabled, EnvironmentValue, ReduceMotion};
+pub use environment::{Enabled, EnvironmentValue, Invalid, ReduceMotion};
 pub use form::{FormRow, FormStyle, Glass, Section};
 pub use icon::{Icon, IconPaint};
 pub use id::Id;
@@ -885,6 +885,25 @@ impl<'a> Ui<'a> {
   pub fn disabled(&mut self, yes: bool) -> &mut Self {
     if yes {
       self.environment(Enabled(false));
+    }
+
+    self
+  }
+
+  /// Marks the input of the next widget, or of every one in the next container, invalid with
+  /// `message`: a text field's look ([TextFieldConfiguration::is_invalid]), the message under a
+  /// form row's controls ([Ui::form_row]) or a dialog's field ([Dialog]), the control's error to
+  /// assistive technology ([crate::a11y::State::Invalid]); elsewhere (a list's row, which keeps
+  /// its height) the look and the error alone. `Some("")` has no message; `None` puts nothing,
+  /// as [Ui::disabled] only disables. Puts [Invalid].
+  ///
+  /// ```ignore
+  /// let error = name.is_empty().then_some("Type a name.");
+  /// ui.invalid(error).form_row(&fs, FormRow::new("Name"), |ui| ui.text_field(&mut name, ""));
+  /// ```
+  pub fn invalid<'m>(&mut self, message: impl Into<Option<&'m str>>) -> &mut Self {
+    if let Some(m) = message.into() {
+      self.environment(Invalid(Some(m.to_owned())));
     }
 
     self

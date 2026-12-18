@@ -125,6 +125,8 @@ fn infinity_is_no_number_and_turns_its_field_red() {
   assert_eq!(h.app().temperature.f, "", "the other field stays");
   let after = h.render().pixel(at.0, at.1);
   assert!(after[0] > after[2] + 20 && diff(before, after) > 20, "{before:?} -> {after:?}");
+  let read = r#"text field "Celsius" value "inf" focused invalid error "Not a number""#;
+  reads(&h.a11y(), &[read]);
 }
 
 // MARK: Flight

@@ -3,7 +3,7 @@
 //! The environment: values the view reads by type ([EnvironmentValue]), scoped to an element and
 //! what is built inside it ([Ui::environment]), put for the whole window ([Ui::set_environment]),
 //! the shell's default ([UiState::set_environment_default]: the styled looks), or the type's
-//! default; [ControlSize], [Enabled] and [ReduceMotion] among them.
+//! default; [ControlSize], [Enabled], [Invalid] and [ReduceMotion] among them.
 //!
 //! ```ignore
 //! ui.environment(ControlSize::Small).row(Style::new(), |ui| {
@@ -32,6 +32,17 @@ pub struct Enabled(pub bool);
 impl EnvironmentValue for Enabled {
   fn default_value(_: &Ui) -> Self {
     Self(true)
+  }
+}
+
+/// Why the input of the widgets built here is invalid ([Ui::invalid]), `None` (valid) by
+/// default; an empty message marks it invalid with none to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Invalid(pub Option<String>);
+
+impl EnvironmentValue for Invalid {
+  fn default_value(_: &Ui) -> Self {
+    Self(None)
   }
 }
 
@@ -296,6 +307,7 @@ mod tests {
       assert_eq!(ui.accessibility_reduce_motion(), a.reduce_motion);
       assert_eq!(ui.environment_value::<ControlSize>(), ControlSize::Regular);
       assert_eq!(ui.environment_value::<Enabled>(), Enabled(true));
+      assert_eq!(ui.environment_value::<Invalid>(), Invalid(None));
     }
   }
 
@@ -328,5 +340,17 @@ mod tests {
       assert!(!on(ui));
     });
     assert!(on(&ui));
+  }
+
+  /// `invalid` marks the next element and what it builds; `None` leaves what is around it.
+  #[test]
+  fn invalid_marks_a_container() {
+    let mut ui = ui(UiState::default());
+    let why = |ui: &Ui| ui.environment_value::<Invalid>().0;
+    ui.invalid("Taken").col(Style::new(), |ui| {
+      ui.invalid(None).row(Style::new(), |ui| assert_eq!(why(ui).as_deref(), Some("Taken")));
+      ui.invalid("Short").row(Style::new(), |ui| assert_eq!(why(ui).as_deref(), Some("Short")));
+    });
+    assert_eq!(why(&ui), None);
   }
 }

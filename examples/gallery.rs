@@ -104,6 +104,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Text field", "TextField(\"Name\", text: $name)", "ui.text_field(&mut self.name, \"Name\")"),
   b("Controls", "Multi-line field", "TextField(\"Notes\", text: $notes, axis: .vertical)", "TextField::new(&mut self.notes, \"Notes\").axis(Axis::Vertical).show(ui)"),
   b("Controls", "Spell checking", "TextEditor(text: $draft) (checks by default; SwiftUI has no spell checking modifier)", "ui.spell_checking(true).text_field(&mut self.subject, \"Subject\")"),
+  b("Controls", "Invalid field", "TextField(\"Port\", text: $port) (SwiftUI has no invalid state; an app draws its own)", "let error = port_error(&self.listen);\nui.invalid(error).text_field(&mut self.listen, \"Port\")"),
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
   b("Controls", "Keychain", "SecItemAdd(query, nil); SecItemCopyMatching(query, &item); SecItemDelete(query) (Security; SwiftUI has none)", "keychain::set(\"com.example.gallery\", \"ann\", &self.key)\nkeychain::get(\"com.example.gallery\", \"ann\")\nkeychain::delete(\"com.example.gallery\", \"ann\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
@@ -112,7 +113,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Date picker style", "DatePicker(…).datePickerStyle(.field)", "ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)"),
   b("Controls", "Character palette", "NSApp.orderFrontCharacterPalette(nil), Edit ▸ Emoji & Symbols (AppKit; SwiftUI has none)", "ui.character_palette()"),
   b("Controls", "Text field style", "VStack { TextField(\"Name\", text: $name); TextField(\"City\", text: $city) }.textFieldStyle(.plain)", "ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })"),
-  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
+  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … c.is_invalid() … f.get_invalid() … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
   b("Controls", "Progress", "ProgressView(value: 0.42)", "ui.progress(Some(0.42))"),
   b("Controls", "Activity", "ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: \"Playing a video\") (Foundation; SwiftUI has none)", "let display = ActivityOptions::IDLE_DISPLAY_SLEEP_DISABLED;\nself.awake = self.playing.then(|| activity::begin(display, \"Playing a video\"))"),
   b("Controls", "Spinner", "ProgressView()", "ui.spinner()"),
@@ -124,6 +125,7 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Form row", "LabeledContent { Toggle(isOn: $on) {} } label: { Text(title); Text(subtitle) }", "FormRow::new(\"Open at login\").caption(\"Starts with your Mac, in the menu bar.\")\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Composed label", "label: { Text(name); Text(\"New\").badge(…) }", "let label = |ui: &mut Ui, s: TextStyle| {\n  ui.text(\"gigaam-v3\", s.line_limit(1)); … ui.badge(\"Recommended\", Tone::Accent);\n};"),
   b("Form", "Row tile", "Label { Text(title) } icon: { Image(systemName: \"folder\") }", "let row = FormRow::new(\"Data folder\").caption(\"~/Library/Application Support\");\nui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button(\"Show\"))"),
+  b("Form", "Invalid row", "LabeledContent(\"Port\") { TextField(…) }; Text(error).foregroundStyle(.red) under it (System Settings' message; SwiftUI has no invalid state)", "let error = port_error(&self.listen);\nui.invalid(error).form_row(&fs, FormRow::new(\"Port\"), |ui| ui.text_field(&mut self.listen, \"\"))"),
   b("Form", "Row footer", "Section { VStack { Toggle(…); Slider(…) } }", "let footer = |ui: &mut Ui, _: TextStyle| { … };\nlet row = FormRow::new(&name).caption(\"Only on battery.\").footer(footer);\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
   b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
@@ -153,7 +155,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
-  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
+  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui.invalid(error), &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Popover", ".popover(isPresented: $naming) { TextField(\"Name\", text: $name) }", "let r = ui.button(\"Untitled\");\nui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.new_name, \"Name\"); })"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
@@ -719,6 +721,7 @@ mod pages {
       keychain, mix, px, t,
     };
 
+    use super::super::port_error;
     use super::{Gallery, SIZES, Shown};
 
     impl Gallery {
@@ -963,6 +966,15 @@ mod pages {
             });
           }),
 
+          // A port that is no number from 1 to 65535: the field edged in red, read with the
+          // message.
+          "Invalid field" => Self::variants(ui, Shown::Plain, |ui| {
+            let error = port_error(&self.listen);
+            ui.col(Style::new().w(px(200.0)), |ui| {
+              ui.invalid(error).text_field(&mut self.listen, "Port")
+            });
+          }),
+
           "Secure field" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(200.0)), |ui| ui.secure_field(&mut self.key, "Password"));
           }),
@@ -1053,25 +1065,34 @@ mod pages {
             ui.col(Style::new().w(px(160.0)), |ui| ui.text_field(&mut self.email, "E-mail"));
           }),
           "Custom text field style" => Self::variants(ui, Shown::Plain, |ui| {
-            /// The text over a line, the accent's while focused, which rings nothing else.
+            /// The theme field's text over a line, the accent's while focused, its invalid colour
+            /// while invalid, which rings nothing else.
             struct Underline;
 
             impl TextFieldStyle for Underline {
               fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) {
-                let t = ui.theme();
-                let line = if c.is_focused() { t.accent() } else { t.line() };
+                let (t, f) = (ui.theme(), ui.theme().field());
+                let line = match (c.is_invalid(), c.is_focused()) {
+                  (true, _) => f.get_invalid(),
+                  (false, true) => t.accent(),
+                  (false, false) => t.line(),
+                };
+
                 let s = Style::new().w(grow()).h(px(24.0)).pad_xy(2.0, 0.0);
                 let s = s.borders([0.0, 0.0, 1.0, 0.0], line).align(Align::Start, Align::Center);
                 let s = s.focusable_quiet().scroll(c.axis().into());
                 let s = if c.is_enabled() { s } else { s.opacity(t.disabled()) };
-                let text =
-                  FieldStyle::new(TextStyle::new(t.font(), t.text())).placeholder(t.faint());
+                let text = FieldStyle::new(f.get_text()).placeholder(f.get_placeholder());
                 ui.row(s, |ui| c.text(ui, &text.caret(t.accent())));
               }
             }
 
             ui.col(Style::new().w(px(200.0)), |ui| {
               ui.text_field_style(&Underline).text_field(&mut self.city, "City");
+            });
+            ui.col(Style::new().w(px(200.0)), |ui| {
+              let ui = ui.text_field_style(&Underline).invalid(port_error(&self.listen));
+              ui.text_field(&mut self.listen, "Port");
             });
             // A search in it too, told it is one: the field puts its magnifier and ⊗.
             ui.col(Style::new().w(px(200.0)), |ui| {
@@ -1156,9 +1177,10 @@ mod pages {
 
     use nimbo::{
       AppInfo, ControlSize, Credit, FormRow, FormStyle, Icon, LinePattern, Localized, Section,
-      Slider, Style, Tag, TextStyle, Tone, TruncationMode, Ui, grow, os, paths,
+      Slider, Style, Tag, TextStyle, Tone, TruncationMode, Ui, grow, os, paths, px,
     };
 
+    use super::super::port_error;
     use super::{Gallery, Shown};
 
     impl Gallery {
@@ -1222,6 +1244,21 @@ mod pages {
               ui.form_section(&fs, "", |ui| {
                 let row = FormRow::new("Data folder").caption("~/Library/Application Support");
                 ui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button("Show"))
+              });
+            });
+          }),
+
+          // The invalid field's port again: its message under the field, the row growing for it.
+          "Invalid row" => Self::variants(ui, Shown::Plain, |ui| {
+            let fs = FormStyle::plates(&ui.theme());
+            let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
+            let error = port_error(&self.listen);
+            ui.col(form, |ui| {
+              ui.form_section(&fs, "", |ui| {
+                let row = FormRow::new("Port").caption("Where the server listens.");
+                ui.invalid(error).form_row(&fs, row, |ui| {
+                  ui.col(Style::new().w(px(100.0)), |ui| ui.text_field(&mut self.listen, ""))
+                })
               });
             });
           }),
@@ -2379,9 +2416,11 @@ mod pages {
               })
             });
 
+            // A slash makes no file name: the field edged in red, the message under it.
+            let error = self.rename.contains('/').then_some("A name can't contain a slash.");
             let d = Dialog::new("Rename the document").text_field(&mut self.rename, "Name");
             let d = d.button("Rename", ButtonRole::Confirm);
-            if d.show(ui.id("rename"), &mut self.renaming) == Some(Answer::Action) {
+            if d.show(ui.invalid(error).id("rename"), &mut self.renaming) == Some(Answer::Action) {
               self.document = self.rename.trim().to_owned();
             }
           }),
@@ -3375,6 +3414,8 @@ pub struct Gallery {
   pub document: String,
   pub rename: String,
   pub renaming: bool,
+  /// The invalid field's and the invalid row's port, out of range at first.
+  pub listen: String,
   /// The file importer's last answer.
   pub picked: Vec<PathBuf>,
   pub copied: usize,
@@ -3430,6 +3471,12 @@ pub const SUNSET: &[u8] = include_bytes!("../tests/images/sunset.jpg");
 pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
 pub const COPIED_HTML: &str = "<p>A <b>sunset</b> from <i>nimbo</i></p>";
 pub const COPIED_TEXT: &str = "A sunset from nimbo";
+
+/// Why `s` is no port, a number from 1 to 65535; `None` when it is one.
+fn port_error(s: &str) -> Option<&'static str> {
+  let port = s.trim().parse::<u16>().ok().filter(|&p| p > 0);
+  port.is_none().then_some("Use a port from 1 to 65535.")
+}
 
 /// The list selection block's crew: their ids and names.
 pub const CREW: [(u32, &str); 5] =
@@ -3508,6 +3555,7 @@ impl Default for Gallery {
       document: "Untitled".into(),
       rename: String::new(),
       renaming: false,
+      listen: "80800".into(),
       picked: Vec::new(),
       copied: 0,
       new_name: String::new(),
