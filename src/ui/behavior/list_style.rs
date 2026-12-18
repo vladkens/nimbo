@@ -384,9 +384,10 @@ impl List<'_> {
 impl<'s, K> List<'s, K> {
   /// Row keys of the app's own type, its rows' ids, as SwiftUI's `ForEach(items, id: \.id)`:
   /// unique and stable while the row is the same thing; the index by default. Given before
-  /// [Self::selection], whose keys they are.
+  /// [Self::selection], whose keys they are: after it, it panics, as it would drop the app's
+  /// selection for one of another key type.
   pub fn key<J>(self, key: &'s dyn Fn(usize) -> J) -> List<'s, J> {
-    debug_assert!(self.sel.is_none(), "List::key comes before List::selection");
+    assert!(self.sel.is_none(), "List::key comes before List::selection");
     let List { n, h, multi, sections, style, row, clicked, .. } = self;
     List { n, h, key, sel: None, multi, sections, style, row, clicked }
   }

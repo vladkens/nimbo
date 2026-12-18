@@ -378,6 +378,7 @@ impl Access<'_> {
 /// What a part of a labeled pair is ([Ui::a11y_labeled_pair]), as SwiftUI's
 /// `AccessibilityLabeledPairRole`, with the description nimbo adds: a form row's caption.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LabeledPairRole {
   /// The text that names the content.
   Label,
