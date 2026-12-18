@@ -45,6 +45,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use super::a11y::LabeledPairRole;
+use super::containers::popup::InFormRow;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
@@ -831,64 +832,64 @@ impl Ui<'_> {
     // middle: the two centre on each other.
     let line = if footer.is_empty() { line } else { line.align(Align::Start, Align::Center) };
 
-    // Disabled as its own, it is the row's scope.
-    let r =
-      self.with_id(id).allows_hit_testing(style.hit).canvas_col(style.gap(0.0), hairline, |ui| {
-        ui.row(line, |ui| {
-          if !tile.is_empty() {
-            let x = (fs.tile_x - pad_x).max(0.0);
-            let slot =
-              Style::new().h(grow()).pads([over, x, 0.0, x]).align(Align::Start, Align::Center);
-            ui.row(slot, |ui| {
-              ui.row(fs.tile, |ui| tile.build(ui.with_id(id.key("tile")), tile_text))
-            });
-          }
-
-          let col = Style::new().w(grow()).gap(2.0).pads([top + fs.pad_y, 0.0, below, 0.0]);
-          ui.col(col, |ui| {
-            ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
-              // A mark on the line sits on the capitals' middle.
-              let outer = ui.set_slot(Some(MarkShift(shift)));
-              ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| {
-                label.build(ui.with_id(id.key("label")), dim(fs.label))
-              });
-              ui.set_slot(outer);
-            });
-
-            ui.a11y_labeled_pair(LabeledPairRole::Description, id, |ui| {
-              caption.build(ui.with_id(id.key("caption")), dim(fs.caption))
-            });
-          });
-
-          // A row a click selects takes them; else its first control, in the line or the footer.
-          if fs.row.hit {
-            ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-              ui.a11y(id, Role::Row).state(State::Disabled, off);
-            });
-          }
-
-          // A slot as high as the row, at least the label's first line and the padding around
-          // it, holding the controls centred: on the label and its description, as the tile.
-          let slot = Style::new()
-            .w(rigid())
-            .h(grow())
-            .min_h(top + fs.pad_y + below + line_h)
-            .pads([over, 0.0, 0.0, 0.0])
-            .align(Align::End, Align::Center);
-          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-            ui.col(slot, |ui| {
-              ui.row(Style::new().gap(fs.gap).align(Align::Start, Align::Center), control)
-            })
-          });
-        });
-        if !footer.is_empty() {
-          // Right under the description, 2 apart as it is from the label, and under the controls.
-          let pad = Style::new().w(grow()).pads([2.0, 0.0, fs.pad_y, 0.0]);
-          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-            ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
+    // Disabled as its own, it is the row's scope; a pop-up button in it is borderless.
+    let r = self.environment(InFormRow(true)).with_id(id).allows_hit_testing(style.hit);
+    let r = r.canvas_col(style.gap(0.0), hairline, |ui| {
+      ui.row(line, |ui| {
+        if !tile.is_empty() {
+          let x = (fs.tile_x - pad_x).max(0.0);
+          let slot =
+            Style::new().h(grow()).pads([over, x, 0.0, x]).align(Align::Start, Align::Center);
+          ui.row(slot, |ui| {
+            ui.row(fs.tile, |ui| tile.build(ui.with_id(id.key("tile")), tile_text))
           });
         }
+
+        let col = Style::new().w(grow()).gap(2.0).pads([top + fs.pad_y, 0.0, below, 0.0]);
+        ui.col(col, |ui| {
+          ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
+            // A mark on the line sits on the capitals' middle.
+            let outer = ui.set_slot(Some(MarkShift(shift)));
+            ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| {
+              label.build(ui.with_id(id.key("label")), dim(fs.label))
+            });
+            ui.set_slot(outer);
+          });
+
+          ui.a11y_labeled_pair(LabeledPairRole::Description, id, |ui| {
+            caption.build(ui.with_id(id.key("caption")), dim(fs.caption))
+          });
+        });
+
+        // A row a click selects takes them; else its first control, in the line or the footer.
+        if fs.row.hit {
+          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+            ui.a11y(id, Role::Row).state(State::Disabled, off);
+          });
+        }
+
+        // A slot as high as the row, at least the label's first line and the padding around
+        // it, holding the controls centred: on the label and its description, as the tile.
+        let slot = Style::new()
+          .w(rigid())
+          .h(grow())
+          .min_h(top + fs.pad_y + below + line_h)
+          .pads([over, 0.0, 0.0, 0.0])
+          .align(Align::End, Align::Center);
+        ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+          ui.col(slot, |ui| {
+            ui.row(Style::new().gap(fs.gap).align(Align::Start, Align::Center), control)
+          })
+        });
       });
+      if !footer.is_empty() {
+        // Right under the description, 2 apart as it is from the label, and under the controls.
+        let pad = Style::new().w(grow()).pads([2.0, 0.0, fs.pad_y, 0.0]);
+        ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+          ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
+        });
+      }
+    });
     // Held down, its place among the plate's rows, for the row under it and the section's end.
     let n = self.child_count();
     if let Some(p) = self.slot::<Plate>() {
