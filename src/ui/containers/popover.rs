@@ -109,7 +109,9 @@ impl Ui<'_> {
     // The arrow over the box's edge, its base hidden in the box: the edge's colour a hairline
     // out, the box's inside.
     if laid.is_some() {
-      let ax = mid.clamp(x + 12.0 + ARROW, x + w - 12.0 - ARROW) - ARROW;
+      // At the anchor's middle clear of the box's corners; a box too narrow for that, its middle.
+      let (lo, hi) = (x + 12.0 + ARROW, x + w - 12.0 - ARROW);
+      let ax = if lo <= hi { mid.clamp(lo, hi) } else { x + w / 2.0 } - ARROW;
       let edge = t.sizes.menu_edge;
       let (ay, icon) = if flip { (y + h - edge, DOWN) } else { (y - ARROW + edge, UP) };
       let (bg, line) = (t.menu, t.menu_line);
@@ -237,5 +239,26 @@ mod tests {
     h.frame();
     assert_eq!(h.app().saved.as_deref(), Some("Anna"));
     assert!(!h.app().shown);
+  }
+
+  /// A popover with one digit in it, narrower than the arrow's room between its corners.
+  struct Narrow;
+
+  impl App for Narrow {
+    fn view(&mut self, ui: &mut Ui) {
+      let b = ui.with_id(Id::of("count")).button("Count");
+      ui.popover(b.id, &mut true, |ui| ui.text("1", ui.theme().label()));
+    }
+  }
+
+  #[test]
+  fn a_narrow_one_has_its_arrow_in_its_middle() {
+    let mut h = Harness::new(Narrow, Size::new(320.0, 240.0), 1.0);
+    h.frame();
+    h.frame();
+    let card = Id::of("count").key("popover");
+    let (c, a) = (h.rect(card).unwrap(), h.rect(card.key("arrow")).unwrap());
+    assert!(c.w < 42.0, "{c:?}");
+    assert!((a.x + a.w / 2.0 - (c.x + c.w / 2.0)).abs() < 1.0, "{a:?} in {c:?}");
   }
 }

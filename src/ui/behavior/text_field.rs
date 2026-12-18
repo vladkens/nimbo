@@ -652,7 +652,10 @@ mod tests {
 
     let (field, count, clear) =
       (h.rect(s).unwrap(), h.rect(s.key("trailing")).unwrap(), h.rect(s.key("clear")).unwrap());
-    assert!(count.x > field.x + field.w / 3.0 && clear.x > count.x, "{count:?} {clear:?}");
+    // Past the magnifier, the ⊗ last in it, whatever the font's widths.
+    let mag = h.rect(s.key("leading")).unwrap();
+    assert!(count.x > mag.x + mag.w && clear.x > count.x, "{mag:?} {count:?} {clear:?}");
+    assert!((count.x + count.w - (clear.x + clear.w)).abs() < 0.5, "{count:?} {clear:?}");
     assert!(clear.x + clear.w <= field.x + field.w, "{clear:?} in {field:?}");
     assert!(h.a11y().contains("\"12 found\""), "{}", h.a11y());
   }

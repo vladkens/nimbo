@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use crate::Modifiers;
-use crate::app::MouseButton;
+use crate::app::{Event, MouseButton};
 use crate::keys::{Binding, CMD, Command, Delete, Extent, Move, Os, Shortcut};
 use crate::scene::Point;
 use crate::text::FxHasher;
@@ -360,8 +360,11 @@ impl<'a> Ui<'a> {
     }
 
     let mut st = std::mem::take(self.state::<ListState>(id));
-    // A row a secondary click targeted stays so while its menu is open, its answer included.
-    if !self.menu_open(id) {
+    // A row a secondary click targeted stays so while its menu is open, its answer included: a
+    // native menu's answer comes with the menu closed already.
+    let answer = self.st.input.deliver.as_ref();
+    let answer = answer.is_some_and(|d| d.target == id && matches!(d.ev, Event::Menu { .. }));
+    if !self.menu_open(id) && !answer {
       st.clicked = None;
     }
 

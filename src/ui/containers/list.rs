@@ -765,6 +765,24 @@ mod tests {
     assert!(h.menu_open(Id::of("list")));
   }
 
+  /// The platform's own menu answers with the menu closed already: the row is still the one the
+  /// answer is for.
+  #[test]
+  fn a_native_menus_answer_targets_the_clicked_row() {
+    use crate::Harness;
+    let mut h = Harness::new(Clicked::default(), Size::new(200.0, 200.0), 1.0);
+    h.set_native_menus(true);
+    h.frame();
+    let r = h.rect(Id::of("list").key(("row", 3))).unwrap();
+    h.right_click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.frame();
+    assert_eq!(h.app().on, Some(3));
+    assert!(h.context_menu(Some("Open")).is_some());
+    assert_eq!(h.app().answered, Some((3, "open")));
+    h.frame();
+    assert_eq!(h.app().on, None);
+  }
+
   /// A list looks focused under the drawn menu it opened, as under a native one, while the menu
   /// has the keys; closed, the focus is back.
   #[test]

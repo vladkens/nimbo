@@ -223,6 +223,8 @@ fn reopen(later: impl FnOnce(fn())) -> bool {
 /// AppKit's About panel with the app's version and credits ([bar::about]).
 pub fn show_about() {
   if let Some(info) = shell(|s| s.info) {
+    // In front, as an alert: an accessory app's would open behind the app in front.
+    activate(mtm());
     bar::about(mtm(), &info);
   }
 }

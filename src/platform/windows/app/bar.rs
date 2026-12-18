@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::super::{wide, with_window};
+use super::super::{modal, wide, with_window};
 use super::{menu, shell};
 use crate::commands::{Bar, Standard};
 use crate::keys::{Command, KeyEvent};
@@ -152,7 +152,10 @@ pub(super) fn about(hwnd: HWND) {
   }
 
   let (title, text) = (wide(&t!("About {name}", name)), wide(&text));
+  // A modal loop: the windows' frames follow it, as under an alert.
+  modal(1);
   unsafe { MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION) };
+  modal(-1);
 }
 
 /// Greys Edit's items in `popup`, about to open, where nobody in window `hwnd` runs their command

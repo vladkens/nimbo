@@ -600,7 +600,8 @@ impl Main {
   /// version line, an About button): the app's name, version and credits ([AppInfo::credits]) in
   /// AppKit's standard panel (macOS), GTK's about dialog (Linux), a message box (Windows).
   pub fn show_about(&mut self) {
-    imp::show_about();
+    // From the loop's own work, outside the caller's borrow: Windows' box runs a modal loop.
+    post(Duration::ZERO, Box::new(imp::show_about));
   }
 
   /// Where the app shows besides its windows ([Presence]).

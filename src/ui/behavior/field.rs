@@ -417,7 +417,8 @@ impl Ui<'_> {
     let mut st = std::mem::take(self.state::<FieldState>(id));
     (st.text_id, st.editing, st.ed.multiline) = (id, Editing::Selectable, true);
     st.area = self.environment_value::<SelectionArea>().0;
-    if let Some(area) = st.area {
+    // Disabled text takes no press: the area's go to the enabled text nearest.
+    if let Some(area) = st.area.filter(|_| !disabled) {
       self.state::<AreaTexts>(area).now.push(id);
     }
 

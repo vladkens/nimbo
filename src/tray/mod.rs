@@ -8,7 +8,7 @@
 //! | | macOS | Windows | Linux |
 //! |---|---|---|---|
 //! | icon | NSStatusItem, a template NSImage | `Shell_NotifyIconW`, tinted for the taskbar | StatusNotifierItem over D-Bus (GIO), an SVG the panel colours |
-//! | [TrayPath::rgb] | in its colour, the NSImage no template: its other paths in `labelColor` | in its colour, the rest tinted | in its colour, the rest in the panel's |
+//! | [TrayPath::rgb] | in its colour, the NSImage no template: its other paths in `labelColor` | in its colour, the rest tinted | in its colour on Plasma, the rest in the panel's; GTK and GNOME Shell fill every path of the symbolic icon with theirs |
 //! | title | the NSStatusItem's | none | `XAyatanaLabel`, where the panel shows it |
 //! | menu | NSMenu | `TrackPopupMenu` | `com.canonical.dbusmenu` |
 //! | opens on | a click | a left or right click | as the panel shows menus (KDE: a click) |
@@ -55,7 +55,8 @@ pub enum TrayIcon {
 pub struct TrayPath {
   pub d: String,
   pub even_odd: bool,
-  /// Its own colour (sRGB) on every OS and in the highlight (a recording's red dot), or `None`
+  /// Its own colour (sRGB) in the menu bar, the taskbar and Plasma's panel, and in the highlight
+  /// (a recording's red dot; GTK and GNOME Shell fill a symbolic icon's every path), or `None`
   /// for the OS's. On macOS an icon with one is no template: its other paths fill with the menu
   /// bar's tint of a template, `labelColor`, but don't dim with an inactive menu bar.
   pub rgb: Option<[u8; 3]>,
