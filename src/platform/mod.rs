@@ -70,6 +70,7 @@
 //!     window gets the new `Event::Appearance`, its title bar too, and what the OS draws for the
 //!     app follows where it can (macOS `NSApp.appearance`; Windows uxtheme's app mode for menus;
 //!     Linux GtkSettings' dark preference, else the portal's `color-scheme`);
+//!   - `show_about()` ([crate::Main::show_about]): the About the menu bar's item shows;
 //!   - `set_presence(Presence)`, `terminating() -> bool`, `quit()`; a second launch, where the OS
 //!     tells (macOS), runs `crate::shell::reopened`, and the OS's own reopen goes on (a minimized
 //!     window comes back when none is on screen); documents and links the OS opens the app with,

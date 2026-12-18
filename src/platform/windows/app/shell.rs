@@ -56,8 +56,8 @@ pub(super) const WM_TRAY: u32 = WM_APP + 3;
 
 #[derive(Default)]
 struct Shell {
-  /// The app's name, for the menu bar.
-  name: &'static str,
+  /// The app, for the menu bar and its About.
+  info: Option<AppInfo>,
   /// The windows by id.
   windows: Vec<(u64, HWND)>,
   next: u64,
@@ -88,7 +88,7 @@ pub fn is_main() -> bool {
 pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   MAIN.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
   unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-  shell(|s| *s = Shell { name: info.name, ..Shell::default() });
+  shell(|s| *s = Shell { info: Some(*info), ..Shell::default() });
   settings::menus_follow();
   let hwnd = make_host(info.name);
   super::HOST.store(hwnd as isize, Ordering::Release);
@@ -167,6 +167,13 @@ pub fn quit() {
 /// Windows has no Dock: the taskbar follows the windows (see the module docs).
 pub fn set_presence(_: Presence) {}
 
+/// Help's About ([bar::about]), over the window of the app's in front, else none.
+pub fn show_about() {
+  let (front, mut pid) = (unsafe { GetForegroundWindow() }, 0);
+  unsafe { GetWindowThreadProcessId(front, &mut pid) };
+  bar::about(if pid == std::process::id() { front } else { null_mut() });
+}
+
 /// The windows' taskbar buttons flash ([flash]); `None` while a window of the app's is in front,
 /// or with none to flash.
 pub fn request_attention(kind: UserAttentionType) -> Option<i64> {
@@ -212,13 +219,14 @@ pub fn set_badge(count: Option<u32>) {
 
 /// The app's menu bar from `make` for its name, on each window with a title bar ([bar]).
 pub fn set_commands(make: &dyn Fn(&str) -> Bar) {
-  let (name, windows): (_, Vec<_>) = shell(|s| (s.name, s.windows.iter().map(|w| w.1).collect()));
+  let windows: Vec<_> = shell(|s| s.windows.iter().map(|w| w.1).collect());
+  let name = info().name();
   bar::set(make(name), &windows);
 }
 
-/// The app's name.
-pub(super) fn name() -> &'static str {
-  shell(|s| s.name)
+/// The app running; outside it, one named after nimbo.
+pub(super) fn info() -> AppInfo {
+  shell(|s| s.info).unwrap_or(AppInfo::new("nimbo", "nimbo"))
 }
 
 pub fn terminating() -> bool {
@@ -373,7 +381,7 @@ fn query_end(lp: LPARAM) -> LRESULT {
     QuitReply::Later => {}
   }
 
-  let name = name();
+  let name = info().name();
   let why = t!("{name} is asking a question before it quits", name);
   unsafe { ShutdownBlockReasonCreate(hwnd, wide(&why).as_ptr()) };
   HELD.set(hwnd);

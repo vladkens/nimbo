@@ -20,7 +20,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::geom::Point;
-pub use crate::info::{AppInfo, Presence};
+pub use crate::info::{AppInfo, Credit, Presence};
 use crate::instance::{Instance, Message, OPEN, QUIT};
 use crate::keys::Shortcut;
 use crate::locale::{self, Locale, Localizations};
@@ -594,6 +594,14 @@ impl Main {
   /// from another thread.
   pub fn window<A: App + 'static>(&self, id: WindowId) -> Option<Window<A>> {
     (type_of(id.0)? == TypeId::of::<A>()).then(|| Window::new(id))
+  }
+
+  /// The About window, as the app menu's About opens it, from a click of the app's own (a
+  /// version line, an About button): the app's name, version and credits ([AppInfo::credits]) in
+  /// AppKit's standard panel (macOS), GTK's about dialog (Linux), a message box (Windows).
+  pub fn show_about(&mut self) {
+    // From the loop's own work, outside the caller's borrow: Windows' box runs a modal loop.
+    post(Duration::ZERO, Box::new(imp::show_about));
   }
 
   /// Where the app shows besides its windows ([Presence]).

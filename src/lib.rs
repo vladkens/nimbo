@@ -222,8 +222,8 @@ pub use menu::{ButtonRole, Item, Menu};
 pub use png::Png;
 pub use scene::{Color, Frame, ImageId, Images, Point, Quad, Rect, Size, alpha, mix, rgb};
 pub use shell::{
-  Anchor, AppInfo, AttentionRequest, Main, Presence, Proxy, UserAttentionType, Window, WindowId,
-  app, attach_console,
+  Anchor, AppInfo, AttentionRequest, Credit, Main, Presence, Proxy, UserAttentionType, Window,
+  WindowId, app, attach_console,
 };
 pub use text::{Design, Font, Metrics, Weight};
 pub use transfer::Transfer;

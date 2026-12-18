@@ -19,7 +19,7 @@ use super::{gtk_menu, shell};
 use crate::commands::{Bar, Standard};
 use crate::keys::{Command, KeyEvent};
 use crate::menu::Item;
-use crate::platform::menu_bar::{access_keys, chosen_by, marked};
+use crate::platform::menu_bar::{access_keys, chosen_by, credit_lines, marked};
 use crate::{Event, Icon, shell as app};
 
 /// The high bit of a menu's number in [gtk_menu::fill]'s data: the bar of the window in the rest.
@@ -253,16 +253,21 @@ fn run(win: u64, c: Command, data: P) {
   }
 }
 
-/// GTK's about dialog over `parent` with the app's name, which titles it "About {name}" in GTK's
-/// own language, and the window's icon, the theme's icon of a program for none (GTK's own is a
-/// missing image); its constructor is variadic: looked up apart from [Bars].
-fn about(parent: P) {
+/// GTK's about dialog over `parent`: the app's name (its title "About {name}" in GTK's language),
+/// version and credits as the comments, a line each, the window's icon or the theme's program icon
+/// (GTK's own is a missing image). Its constructor is variadic: looked up apart from [Bars].
+pub(super) fn about(parent: P) {
   type Show = unsafe extern "C" fn(P, *const c_char, ...);
   let Some(show) = lib().and_then(|l| unsafe { l.sym::<Show>("gtk_show_about_dialog\0") }) else {
     return;
   };
 
-  let name = CString::new(super::info().name()).unwrap_or_default();
+  let info = super::info();
+  let name = CString::new(info.name()).unwrap_or_default();
+  let version = info.get_version().and_then(|v| CString::new(v).ok());
+  let credits = Some(credit_lines(&info)).filter(|c| !c.is_empty());
+  let comments = credits.and_then(|c| CString::new(c).ok());
+  let ptr = |s: &Option<CString>| s.as_ref().map_or(null(), |s| s.as_ptr());
   let icon =
     if parent.is_null() { null_mut() } else { unsafe { (bars().gtk_window_get_icon)(parent) } };
   let (key, logo) = if icon.is_null() {
@@ -271,8 +276,20 @@ fn about(parent: P) {
     (c"logo", icon)
   };
 
-  // SAFETY: the dialog's properties as name, value pairs, ended by null.
+  // SAFETY: the dialog's properties as name, value pairs, ended by null; the strings outlive the
+  // call, which copies them.
   unsafe {
-    show(parent, c"program-name".as_ptr(), name.as_ptr(), key.as_ptr(), logo, null::<c_char>())
+    show(
+      parent,
+      c"program-name".as_ptr(),
+      name.as_ptr(),
+      c"version".as_ptr(),
+      ptr(&version),
+      c"comments".as_ptr(),
+      ptr(&comments),
+      key.as_ptr(),
+      logo,
+      null::<c_char>(),
+    )
   };
 }

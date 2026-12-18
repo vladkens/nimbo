@@ -81,9 +81,9 @@ struct Shell {
   held: bool,
   /// The system asked to quit and the app let it: the process ends once the app has finished.
   terminating: bool,
-  /// The app's name and delegate, the menu bar's target, and whether the app set the bar
-  /// ([set_commands]).
-  name: &'static str,
+  /// The app (its name for the menu bar, its version and credits for About) and its delegate,
+  /// the menu bar's target, and whether the app set the bar ([set_commands]).
+  info: Option<AppInfo>,
   delegate: Option<Retained<Delegate>>,
   commands: bool,
 }
@@ -180,6 +180,12 @@ define_class!(
       shell::quit_chosen(on, event.is_some());
     }
 
+    /// The app menu's About ([show_about]).
+    #[unsafe(method(about:))]
+    fn about(&self, _sender: Option<&AnyObject>) {
+      show_about();
+    }
+
     /// An item of the app's own in the menu bar ([set_commands]), by its action's number.
     #[unsafe(method(chosen:))]
     fn chosen(&self, sender: Option<&AnyObject>) {
@@ -214,12 +220,21 @@ fn reopen(later: impl FnOnce(fn())) -> bool {
   true
 }
 
+/// AppKit's About panel with the app's version and credits ([bar::about]).
+pub fn show_about() {
+  if let Some(info) = shell(|s| s.info) {
+    // In front, as an alert: an accessory app's would open behind the app in front.
+    activate(mtm());
+    bar::about(mtm(), &info);
+  }
+}
+
 /// The menu bar from `bar` for the app's name: the app's commands ([crate::Main::set_commands]),
 /// which replace the standard bar set after `start`.
 pub fn set_commands(bar: &dyn Fn(&str) -> Bar) {
   let set = shell(|s| {
     s.commands = true;
-    Some((s.name, s.delegate.clone()?))
+    Some((s.info?.name(), s.delegate.clone()?))
   });
   if let Some((name, delegate)) = set {
     let mtm = mtm();
@@ -259,7 +274,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
     )
   };
   let name = info.name;
-  shell(|s| *s = Shell { name, delegate: Some(delegate.clone()), ..Shell::default() });
+  shell(|s| *s = Shell { info: Some(*info), delegate: Some(delegate.clone()), ..Shell::default() });
   super::app::set_presence(info.get_presence());
   if info.get_presence() == Presence::Regular {
     activate(mtm);
