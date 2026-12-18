@@ -49,7 +49,8 @@
 //! but one on a control in it (a button) is the control's, as in SwiftUI; with [List::multi],
 //! Cmd-click (Ctrl-click on Windows and Linux) toggles a row and Shift-click selects from the
 //! anchor; a secondary click selects the row alone unless it is selected, for the app's context
-//! menu ([Ui::context_menu]), which one off the rows (the scrollbar, a header) doesn't open. A
+//! menu ([Ui::context_menu]), which one off the rows (the scrollbar, a header) doesn't open; with
+//! [List::clicked_row] it leaves the selection and targets the row, outlined while its menu is. A
 //! plain press on the list's ground (the padding, the room under the rows; not a control there
 //! nor a scrollbar) clears the selection, as a table view's on macOS; one on a header keeps it,
 //! as a source list's group row does. Keys,
@@ -178,7 +179,8 @@ impl<'a> ListConfiguration<'_, 'a> {
       let rid = id.key(("row", k));
       let selected = sel.contains(k);
       let hovered = !disabled && ui.hovered(rid);
-      let r = Row { index: i, key: k, id: rid, selected, hovered, focused };
+      let clicked = b.is_clicked(k);
+      let r = Row { index: i, key: k, id: rid, selected, hovered, focused, clicked };
       let (first, last) = (i == 0 || header.is_some(), i + 1 == *n || rows.header(i + 1).is_some());
       let before = !last && sel.contains(b.key(i + 1));
       let frame = rs.h(px(*height));
@@ -235,6 +237,12 @@ impl<'a> ListRowConfiguration<'_, 'a> {
     self.r.focused
   }
 
+  /// A secondary click targeted it, outside the selection, and its menu is open: a style
+  /// outlines it, as AppKit's clicked row ([List::clicked_row]).
+  pub fn is_clicked(&self) -> bool {
+    self.r.clicked
+  }
+
   /// The list is not disabled.
   pub fn is_enabled(&self) -> bool {
     self.enabled
@@ -284,6 +292,8 @@ pub struct Row {
   pub hovered: bool,
   /// The list has focus (selected rows are drawn in the accent then).
   pub focused: bool,
+  /// Its context menu is open on it alone, outside the selection ([List::clicked_row]).
+  pub clicked: bool,
 }
 
 /// What a list got this frame.
@@ -299,6 +309,10 @@ pub struct ListResponse {
   pub activated: Option<usize>,
   /// Delete or Backspace with rows selected: the app asks to delete them.
   pub delete: bool,
+  /// The row a secondary click targeted outside the selection, which stays as it was, while
+  /// its context menu is open, the frame of its answer included: the menu is that row's alone
+  /// ([List::clicked_row]).
+  pub clicked: Option<usize>,
   /// The rows built.
   pub shown: Range<usize>,
   pub focused: bool,
@@ -312,6 +326,8 @@ pub struct List<'s> {
   key: Option<&'s dyn Fn(usize) -> u64>,
   sel: Option<&'s mut Selection>,
   multi: bool,
+  /// A secondary click outside the selection targets its row and leaves the selection.
+  clicked: bool,
   /// Where each section starts, its header's height and what builds it.
   sections: Option<(&'s [usize], f32, Head<'s>)>,
   /// The box and the rows' as the app set them, else the style's.
@@ -328,6 +344,7 @@ impl<'s> List<'s> {
       key: None,
       sel: None,
       multi: false,
+      clicked: false,
       sections: None,
       style: None,
       row: None,
@@ -349,6 +366,14 @@ impl<'s> List<'s> {
   /// one built without it selects one row at a time.
   pub fn multi(self) -> Self {
     Self { multi: true, ..self }
+  }
+
+  /// A secondary click on a row outside the selection leaves the selection and targets that row
+  /// alone ([ListResponse::clicked]), outlined while its menu is open
+  /// ([ListRowConfiguration::is_clicked]), as AppKit's clicked row in Finder and Mail; without
+  /// it, the click selects the row alone first.
+  pub fn clicked_row(self) -> Self {
+    Self { clicked: true, ..self }
   }
 
   /// Rows in sections, as SwiftUI's `Section(header:)`: section `g` starts at row `starts[g]`
@@ -405,7 +430,7 @@ impl<'s> List<'s> {
       *sel = std::mem::take(sel).multiple(multi);
     }
 
-    let b = ui.list_behavior(id, rows, sel, &key);
+    let b = ui.list_behavior_in(id, rows, sel, &key, self.clicked);
     let mut shown = 0..0;
     let (frame, header_padding) = (b.style(frame.gap(0.0)), layout.header_padding);
     let content = &mut f;
@@ -429,12 +454,12 @@ impl<'s> List<'s> {
     );
 
     let (changed, pressed, activated, delete) = (b.changed, b.pressed, b.activated, b.delete);
-    let focused = b.focused;
+    let (focused, clicked) = (b.focused, b.clicked);
     if let Some(own) = own {
       ui.state::<Own>(id).0 = own;
     }
 
-    ListResponse { id, changed, pressed, activated, delete, shown, focused }
+    ListResponse { id, changed, pressed, activated, delete, clicked, shown, focused }
   }
 }
 
