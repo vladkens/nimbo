@@ -248,7 +248,13 @@ impl Stored for Vec<String> {
 /// a file of the app's choice ([UserDefaults::open]). Cheap to clone, each clone the same store,
 /// usable from any thread.
 #[derive(Clone)]
-pub struct UserDefaults(Arc<Shared>);
+pub struct UserDefaults(Arc<Handle>);
+
+/// What the app's handles on a store share; its writer holds the store alone, so a path opened
+/// again once every handle went is read again.
+struct Handle {
+  store: Arc<Shared>,
+}
 
 /// Woken when a value changes: a window that reads the store ([crate::Ui::app_storage]), held
 /// weakly, so a closed window's goes with it.
@@ -278,7 +284,14 @@ static STANDARD: OnceLock<PathBuf> = OnceLock::new();
 /// The running app's store, open from its first use to the process's end.
 static APP: OnceLock<UserDefaults> = OnceLock::new();
 /// The stores open in this process by path: one each, however often opened.
-static OPEN: Mutex<Vec<(PathBuf, Weak<Shared>)>> = Mutex::new(Vec::new());
+static OPEN: Mutex<Vec<Open>> = Mutex::new(Vec::new());
+
+/// A store in [OPEN]: its handles, and the store itself, alive while its writer works.
+struct Open {
+  path: PathBuf,
+  handle: Weak<Handle>,
+  store: Weak<Shared>,
+}
 
 thread_local! {
   /// [UserDefaults::standard] where no app runs: tests and the harness, each test its own.
@@ -306,14 +319,21 @@ impl UserDefaults {
   }
 
   /// The store in the file at `path`, read now (none or unreadable: empty, the reason on stderr),
-  /// as SwiftUI's `UserDefaults(suiteName:)`: settings shared with a helper, or kept apart. A
-  /// path opened again while a handle to it lives is that same store.
+  /// as SwiftUI's `UserDefaults(suiteName:)`. A path opened again while a handle to it lives is
+  /// that same store; once none does, the file is read again, after the last write.
   pub fn open(path: impl Into<PathBuf>) -> Self {
     let path = path.into();
     let mut open = lock(&OPEN);
-    open.retain(|(_, s)| s.strong_count() > 0);
-    if let Some(s) = open.iter().find(|(p, _)| *p == path).and_then(|(_, s)| s.upgrade()) {
-      return Self(s);
+    open.retain(|o| o.store.strong_count() > 0);
+    if let Some(i) = open.iter().position(|o| o.path == path) {
+      if let Some(h) = open[i].handle.upgrade() {
+        return Self(h);
+      }
+
+      // Its handles went while its writer works: read once that write is on disk.
+      if let Some(s) = open.swap_remove(i).store.upgrade() {
+        _ = s.flush();
+      }
     }
 
     let values = read(&path).unwrap_or_else(|e| {
@@ -321,23 +341,25 @@ impl UserDefaults {
       BTreeMap::new()
     });
     let state = Mutex::new(State { values, ..State::default() });
-    let shared = Arc::new(Shared { path: Some(path.clone()), state, wrote: Condvar::new() });
-    open.push((path, Arc::downgrade(&shared)));
-    Self(shared)
+    let store = Arc::new(Shared { path: Some(path.clone()), state, wrote: Condvar::new() });
+    let handle = Arc::new(Handle { store });
+    open.push(Open { path, handle: Arc::downgrade(&handle), store: Arc::downgrade(&handle.store) });
+    Self(handle)
   }
 
   fn memory() -> Self {
-    Self(Arc::new(Shared { path: None, state: Mutex::default(), wrote: Condvar::new() }))
+    let store = Arc::new(Shared { path: None, state: Mutex::default(), wrote: Condvar::new() });
+    Self(Arc::new(Handle { store }))
   }
 
   /// The file it keeps, `None` for one in memory.
   pub fn path(&self) -> Option<&Path> {
-    self.0.path.as_deref()
+    self.0.store.path.as_deref()
   }
 
   /// The value set for `key`, else its default ([AppStorage::default_value]).
   pub fn get<T: Stored>(&self, key: &AppStorage<T>) -> T {
-    let st = lock(&self.0.state);
+    let st = lock(&self.0.store.state);
     st.values.get(key.key).and_then(T::from_value).unwrap_or_else(|| key.default_value())
   }
 
@@ -355,7 +377,7 @@ impl UserDefaults {
   /// The value of the crate's own `key`, one made as the app runs (a window's frame:
   /// [crate::Config::frame_autosave_name]).
   pub(crate) fn value(&self, key: &str) -> Option<Value> {
-    lock(&self.0.state).values.get(key).cloned()
+    lock(&self.0.store.state).values.get(key).cloned()
   }
 
   /// Sets the crate's own `key` to `v`, written soon after; no view reads it, so none is told.
@@ -370,7 +392,7 @@ impl UserDefaults {
 
   /// [UserDefaults::put], the watchers told only when `tell`.
   fn store(&self, key: &str, v: Option<Value>, tell: bool) {
-    let mut st = lock(&self.0.state);
+    let mut st = lock(&self.0.store.state);
     if st.values.get(key) == v.as_ref() {
       return;
     }
@@ -382,11 +404,11 @@ impl UserDefaults {
 
     st.watchers.retain(|w| w.strong_count() > 0);
     let watchers: Vec<_> = st.watchers.iter().filter_map(Weak::upgrade).collect();
-    if self.0.path.is_some() {
+    if self.0.store.path.is_some() {
       st.dirty.insert(key.into(), v);
       if !st.writing {
         st.writing = true;
-        let shared = self.0.clone();
+        let shared = self.0.store.clone();
         std::thread::spawn(move || writer(&shared));
       }
     }
@@ -400,20 +422,12 @@ impl UserDefaults {
   /// Waits until what was set is on disk; the error of the last write when it failed (tried
   /// again at the next change).
   pub fn flush(&self) -> io::Result<()> {
-    let mut st = lock(&self.0.state);
-    while st.writing {
-      st = self.0.wrote.wait(st).unwrap_or_else(PoisonError::into_inner);
-    }
-
-    match &st.error {
-      Some((kind, why)) => Err(io::Error::new(*kind, why.clone())),
-      None => Ok(()),
-    }
+    self.0.store.flush()
   }
 
   /// Calls `w` when a value changes, while something else holds it.
   pub(crate) fn watch(&self, w: &Watcher) {
-    let mut st = lock(&self.0.state);
+    let mut st = lock(&self.0.store.state);
     if !st.watchers.iter().any(|x| x.as_ptr().cast::<()>() == Arc::as_ptr(w).cast::<()>()) {
       st.watchers.push(Arc::downgrade(w));
     }
@@ -422,7 +436,7 @@ impl UserDefaults {
 
 impl fmt::Debug for UserDefaults {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_tuple("UserDefaults").field(&self.0.path).finish()
+    f.debug_tuple("UserDefaults").field(&self.0.store.path).finish()
   }
 }
 
@@ -433,10 +447,25 @@ pub(crate) fn start(path: PathBuf) {
 
 /// The app ends: every store open waits for its last write, a failure on stderr.
 pub(crate) fn finish() {
-  let open: Vec<_> = lock(&OPEN).iter().filter_map(|(_, s)| s.upgrade()).collect();
+  let open: Vec<_> = lock(&OPEN).iter().filter_map(|o| o.store.upgrade()).collect();
   for s in open {
-    if let Err(e) = UserDefaults(s).flush() {
+    if let Err(e) = s.flush() {
       eprintln!("settings: {e}");
+    }
+  }
+}
+
+impl Shared {
+  /// [UserDefaults::flush].
+  fn flush(&self) -> io::Result<()> {
+    let mut st = lock(&self.state);
+    while st.writing {
+      st = self.wrote.wait(st).unwrap_or_else(PoisonError::into_inner);
+    }
+
+    match &st.error {
+      Some((kind, why)) => Err(io::Error::new(*kind, why.clone())),
+      None => Ok(()),
     }
   }
 }
@@ -619,7 +648,7 @@ mod tests {
       d.set(&NAME, "Zoë \"quoted\"".into());
       d.flush().unwrap();
 
-      assert_eq!(UserDefaults::open(&path).0.path, d.0.path, "the same store");
+      assert_eq!(UserDefaults::open(&path).path(), d.path(), "the same store");
       assert!(Arc::ptr_eq(&UserDefaults::open(&path).0, &d.0));
     }
 
@@ -725,7 +754,28 @@ mod tests {
     drop(w);
     d.set(&ON, false);
     assert_eq!(heard.load(Ordering::Relaxed), 1);
-    assert!(lock(&d.0.state).watchers.is_empty());
+    assert!(lock(&d.0.store.state).watchers.is_empty());
+  }
+
+  /// A path opened again once its every handle went reads the file again, though the writer that
+  /// wrote it may not have ended yet.
+  #[test]
+  fn reopened_reads_the_file_again() {
+    let dir = dir("reopen");
+    let path = dir.join("defaults.json");
+    for n in 0..100 {
+      let d = UserDefaults::open(&path);
+      d.set(&COUNT, n);
+      d.flush().unwrap();
+      drop(d);
+
+      std::fs::write(&path, format!("{{\"count\": {}}}", n + 1000)).unwrap();
+      assert_eq!(UserDefaults::open(&path).get(&COUNT), n + 1000);
+      UserDefaults::open(&path).set(&ON, n % 2 == 0);
+      assert_eq!(UserDefaults::open(&path).get(&ON), n % 2 == 0, "read after its write");
+    }
+
+    _ = std::fs::remove_dir_all(&dir);
   }
 
   /// Outside an app, the standard store is in memory, one per thread.
