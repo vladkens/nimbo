@@ -37,7 +37,7 @@ pub const fn pct(v: f32) -> Dim {
 
 /// [Dim::Grow] by a weight of 1, along the one axis it is given for, as SwiftUI's
 /// `.frame(maxWidth: .infinity)` names its axis: `Style::new().w(grow())` takes the width left,
-/// `.w(grow()).h(grow())` fills the parent both ways.
+/// `.w(grow()).h(grow())` fills the parent both ways. On a widget, `ui.frame(grow(), None)`.
 pub const fn grow() -> Dim {
   Dim::Grow(1.0)
 }
@@ -256,7 +256,7 @@ impl Style {
     Self { pad: [y, x, y, x], ..self }
   }
 
-  /// Top, right, bottom, left.
+  /// Top, right, bottom, left: clockwise from the top, as CSS, not SwiftUI's `EdgeInsets`.
   pub const fn pads(self, pad: [f32; 4]) -> Self {
     Self { pad, ..self }
   }
@@ -287,7 +287,7 @@ impl Style {
     Self { border: [w; 4], border_color: color, ..self }
   }
 
-  /// Top, right, bottom, left.
+  /// Top, right, bottom, left: clockwise from the top, as [Style::pads].
   pub const fn borders(self, border: [f32; 4], color: Color) -> Self {
     Self { border, border_color: color, ..self }
   }
@@ -296,6 +296,7 @@ impl Style {
     Self { radii: [r; 4], ..self }
   }
 
+  /// Top-left, top-right, bottom-right, bottom-left: clockwise from the top-left, as CSS.
   pub const fn radii(self, radii: [f32; 4]) -> Self {
     Self { radii, ..self }
   }

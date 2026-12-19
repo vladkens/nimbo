@@ -158,7 +158,9 @@ impl<'a> ListConfiguration<'_, 'a> {
     !self.disabled
   }
 
-  /// Focused in the key window: a style fills the selected rows in the accent then.
+  /// Focused in the key window: a style shows the selected rows as focused then (the shell's
+  /// [crate::InsetListStyle] in the theme's selection colour, a pale accent under the text as
+  /// it is).
   pub fn is_focused(&self) -> bool {
     self.focused
   }
@@ -246,7 +248,8 @@ impl<'a> ListRowConfiguration<'_, 'a> {
     self.r.hovered
   }
 
-  /// The list is focused in the key window: a selected row is filled in the accent then.
+  /// The list is focused in the key window: a selected row is shown as focused then
+  /// ([ListConfiguration::is_focused]).
   pub fn is_focused(&self) -> bool {
     self.r.focused
   }
@@ -305,7 +308,8 @@ pub struct Row<K = usize> {
   pub selected: bool,
   /// Under the pointer, the list enabled.
   pub hovered: bool,
-  /// The list has focus (selected rows are drawn in the accent then).
+  /// The list has focus in the key window ([ListConfiguration::is_focused]). Text on the shell's
+  /// pale selection keeps its colour; `on_accent` is for a style that fills in the accent.
   pub focused: bool,
   /// Its context menu is open on it alone, outside the selection ([List::clicked_row]).
   pub clicked: bool,
@@ -423,7 +427,9 @@ impl<'s, K> List<'s, K> {
     Self { sections: Some((starts, head_h, head)), ..self }
   }
 
-  /// The list's box (a scroll area): its size and padding; its gap is 0.
+  /// The list's box (a scroll area): its size and padding; its gap is 0. In place of the
+  /// layout's whole box, which grows both ways ([ListLayout::frame]): padding alone restates
+  /// `.w(grow()).h(grow())`.
   pub fn style(self, style: Style) -> Self {
     Self { style: Some(style), ..self }
   }

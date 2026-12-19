@@ -848,9 +848,9 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// The next element's most width and height in points, as SwiftUI's
-  /// `.frame(maxWidth:maxHeight:)`, in place of its own; `None` keeps its own: a field that grows
-  /// stops there, a longer label wraps or ends in "…". On a widget, its root, as [Ui::frame].
+  /// The next element's most width and height in points, as `.frame(maxWidth:maxHeight:)` (`None`
+  /// keeps its own): a growing field stops there, a longer label wraps or ends in "…"; on a
+  /// widget, its root. A limit only: SwiftUI's `.infinity` fill is `ui.frame(grow(), None)`.
   ///
   /// ```ignore
   /// ui.max_frame(220.0, None).text_field(&mut self.name, "");
