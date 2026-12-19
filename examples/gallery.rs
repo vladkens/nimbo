@@ -68,6 +68,7 @@ pub const BLOCKS: &[Block] = &[
   b("Layout", "Scroll to", "ScrollViewReader { proxy in Button(\"Top\") { proxy.scrollTo(42, anchor: .top) }; ScrollView { … } }", "if ui.button(\"Top\").clicked {\n  ui.reveal_item(rows, 41, Some(UnitPoint::TOP));\n}"),
   b("Layout", "Content margins", "ScrollView { … }.contentMargins(.top, 28).contentMargins(.bottom, 8)", "ui.content_margins([28.0, 0.0, 8.0, 0.0], ContentMarginPlacement::Automatic)\n  .scroll_area(area, |ui| { … })"),
   b("Layout", "Overlay", ".overlay(alignment: .topTrailing) { … }", "ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot)"),
+  b("Layout", "Box", "Text(\"Inbox\").padding(.horizontal, 12).frame(width: 180, height: 32, alignment: .leading).background(.quaternary, in: .rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).stroke(.separator) }", "let s = Style::new().w(px(180.0)).h(px(32.0)).pad_xy(12.0, 0.0).align(Align::Start, Align::Center);\nui.row(s.radius(8.0).border(1.0, t.line()).bg(t.raised()), |ui| ui.text(\"Inbox\", t.label()))"),
   b("Text", "Text", "Text(\"Title\").font(.headline).foregroundStyle(.secondary)", "ui.text(\"Title\", TextStyle::new(t.bold(), t.text()))"),
   b("Text", "Localized text", "Text(\"Keep the history\"); String(localized: \"\\(name) is not on disk\")", "ui.text(t!(\"Keep the history\"), …)\nui.text(t!(\"{name} is not on disk\", name), …)"),
   b("Text", "Time and relative date", "Text(now, format: .dateTime.hour().minute()); Text(then, format: .relative(presentation: .named))", "f.format_time(at, TimeStyle::Shortened)\nthen.relative(now, RelativePresentation::Named)"),
@@ -1567,6 +1568,13 @@ mod pages {
               let dot = Style::new().w(px(12.0)).h(px(12.0)).radius(6.0).bg(t.accent());
               ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot);
             });
+          }),
+          // A container's own box: its size by axis, padding, corners, border and fill.
+          "Box" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let s = Style::new().w(px(180.0)).h(px(32.0)).pad_xy(12.0, 0.0);
+            let s = s.align(Align::Start, Align::Center).radius(8.0);
+            ui.row(s.border(1.0, t.line()).bg(t.raised()), |ui| ui.text("Inbox", t.label()));
           }),
           _ => unreachable!("{name} is not a layout block"),
         }
