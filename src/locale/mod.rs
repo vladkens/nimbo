@@ -7,6 +7,7 @@
 //! How an app marks its strings and ships the file is in the crate's doc (`lib.rs`).
 
 mod catalog;
+mod check;
 mod plural;
 
 use std::cell::RefCell;
@@ -17,6 +18,7 @@ use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use catalog::{Catalog, Langs};
+pub use check::check_localizations;
 use plural::Rules;
 
 use crate::platform;
@@ -172,6 +174,11 @@ pub(crate) fn replace(file: Localizations) {
   if !same(s.file, file) {
     *s = State::new(s.locale, file);
   }
+}
+
+/// Whether `file` reads, else where and why not ([crate::Harness::set_locale]).
+pub(crate) fn reads(file: Localizations) -> Result<(), String> {
+  Catalog::read(file, None).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The harness's `locale` and `file` on this thread ([crate::Harness::set_locale]).
@@ -595,5 +602,13 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
     h.set_locale(Locale::Tag("ru"), "");
     assert!(h.frame());
     assert_eq!(h.text(Id::of("keep")), Some("Keep the history"));
+  }
+
+  /// A test catches a file that doesn't read, which an app shows as its keys.
+  #[test]
+  #[should_panic(expected = "locales.toml, line 2: a value is a \"string\" or an [array] of them")]
+  fn a_harness_panics_on_a_file_that_doesn_t_read() {
+    let mut h = Harness::new(Shows, Size::new(200.0, 60.0), 1.0);
+    h.set_locale(Locale::Tag("ru"), "[\"Keep the history\"]\nru = 0\n");
   }
 }

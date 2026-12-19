@@ -247,7 +247,7 @@ pub use keys::{
   Binding, CMD, CTRL, Code, Command, Hotkey, Key, KeyEvent, Modifiers, NamedKey, Os, Shortcut,
   ShortcutError,
 };
-pub use locale::{Locale, Localizations, Localized};
+pub use locale::{Locale, Localizations, Localized, check_localizations};
 pub use menu::{ButtonRole, Item, Menu};
 pub use png::Png;
 pub use scene::{Color, Frame, ImageId, Images, Point, Quad, Rect, Size, alpha, mix, rgb};

@@ -2,8 +2,8 @@
 
 //! One language's strings read from a `locales.toml`, where every language is side by side: the
 //! keys' language, `source`, then a `["…"]` table per key with a string per language, or an array
-//! of its plural forms. Only the TOML `scripts/i18n.py` writes is read: comments, `source`, those
-//! tables, bare keys, basic strings and arrays of them.
+//! of its plural forms. Only the TOML [crate::check_localizations] writes is read: comments,
+//! `source`, those tables, bare keys, basic strings and arrays of them.
 
 use std::collections::HashMap;
 use std::fmt::{self, Display};
@@ -39,66 +39,86 @@ impl Display for Error {
   }
 }
 
+/// Reads `file`: its languages, and each line of its tables whose language `keep` takes, to
+/// `each`: the table's key, the language, its forms and whether they are an array.
+pub(crate) fn parse<'a>(
+  file: &'a str,
+  keep: impl Fn(&str) -> bool,
+  mut each: impl FnMut(&str, &'a str, Vec<String>, bool),
+) -> Result<Langs<'a>, Error> {
+  let mut r = Reader { s: file, at: 0, line: 1 };
+  let mut langs = Langs { source: "en", tables: Vec::new() };
+  let (mut table, mut key) = (false, String::new());
+  r.space()?;
+  while r.peek().is_some() {
+    if r.eat(b'[') {
+      r.blank();
+      if r.peek() != Some(b'"') {
+        return r.err("a table's name is a [\"quoted key\"]");
+      }
+
+      key.clear();
+      r.string(Some(&mut key))?;
+      r.blank();
+      if !r.eat(b']') {
+        return r.err("a table's name ends with ]");
+      }
+
+      table = true;
+    } else {
+      let tag = r.word();
+      if tag.is_empty() {
+        return r.err("a line is a [table], a language = its value, or a # comment");
+      }
+
+      r.blank();
+      if !r.eat(b'=') {
+        return r.err("a language's value comes after =");
+      }
+
+      r.blank();
+      if !table {
+        let start = r.at;
+        if tag != "source" || r.value(None)? {
+          return r.err("before the tables is only source = \"its language\"");
+        }
+
+        langs.source = &file[start + 1..r.at - 1];
+      } else {
+        if !langs.tables.contains(&tag) {
+          langs.tables.push(tag);
+        }
+
+        let mut forms = Vec::new();
+        let kept = keep(tag);
+        let array = r.value(kept.then_some(&mut forms))?;
+        if kept {
+          each(&key, tag, forms, array);
+        }
+      }
+    }
+
+    r.end()?;
+    r.space()?;
+  }
+
+  Ok(langs)
+}
+
 impl Catalog {
   /// `file`'s languages and the strings of `lang` in it (none for `None`). Every line is read, the
   /// other languages' strings left out as they are; an empty translation is none.
   pub fn read<'a>(file: &'a str, lang: Option<&str>) -> Result<(Langs<'a>, Self), Error> {
-    let mut r = Reader { s: file, at: 0, line: 1 };
-    let mut langs = Langs { source: "en", tables: Vec::new() };
     let mut cat = Self { msgs: HashMap::new(), rules: lang.map(Rules::of) };
-    let (mut table, mut key) = (false, String::new());
-    r.space()?;
-    while r.peek().is_some() {
-      if r.eat(b'[') {
-        r.blank();
-        if r.peek() != Some(b'"') {
-          return r.err("a table's name is a [\"quoted key\"]");
+    let langs = parse(
+      file,
+      |tag| lang == Some(tag),
+      |key, _, forms, _| {
+        if !forms.contains(&String::new()) {
+          cat.msgs.insert(key.to_owned(), forms);
         }
-
-        key.clear();
-        r.string(Some(&mut key))?;
-        r.blank();
-        if !r.eat(b']') {
-          return r.err("a table's name ends with ]");
-        }
-
-        table = true;
-      } else {
-        let tag = r.word();
-        if tag.is_empty() {
-          return r.err("a line is a [table], a language = its value, or a # comment");
-        }
-
-        r.blank();
-        if !r.eat(b'=') {
-          return r.err("a language's value comes after =");
-        }
-
-        r.blank();
-        if !table {
-          let start = r.at;
-          if tag != "source" || r.value(None)? {
-            return r.err("before the tables is only source = \"its language\"");
-          }
-
-          langs.source = &file[start + 1..r.at - 1];
-        } else {
-          if !langs.tables.contains(&tag) {
-            langs.tables.push(tag);
-          }
-
-          let keep = lang == Some(tag);
-          let mut forms = Vec::new();
-          r.value(keep.then_some(&mut forms))?;
-          if keep && !forms.contains(&String::new()) {
-            cat.msgs.insert(key.clone(), forms);
-          }
-        }
-      }
-
-      r.end()?;
-      r.space()?;
-    }
+      },
+    )?;
 
     Ok((langs, cat))
   }

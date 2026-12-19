@@ -114,8 +114,10 @@ impl<A: App> Harness<A> {
 
   /// Shows the app's strings ([crate::t!]) in `locale` from `file` (an app's `locales.toml`, as
   /// [crate::Config::localizations] takes it) on this thread from now on, over the app's
-  /// language, so tests side by side each have their own; the next frame shows it.
+  /// language, so tests side by side each have their own; the next frame shows it. A file that
+  /// doesn't read panics with its line, where an app would show the keys.
   pub fn set_locale(&mut self, locale: Locale, file: Localizations) {
+    locale::reads(file).unwrap_or_else(|e| panic!("locales.toml, {e}"));
     locale::set_thread(locale, file);
     self.rt.redraw();
   }
