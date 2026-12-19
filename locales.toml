@@ -1,5 +1,5 @@
 # nimbo's own strings, by their English text, in each language as macOS names them; MIT
-# License, as nimbo. `make i18n` keeps this file (scripts/i18n.py).
+# License, as nimbo. `make i18n` writes it from the code.
 
 source = "en"
 # A plural's forms in each language, by CLDR's categories:
@@ -402,102 +402,109 @@ uk = "Ігнорувати правопис"
 zh-Hans = "忽略拼写"
 
 ["in {n} day"]
-de = ["in {n} Tag", "in {n} Tagen"]
-es = ["dentro de {n} día", "dentro de {n} días"]
-fr = ["dans {n} jour", "dans {n} jours"]
-it = ["tra {n} giorno", "tra {n} giorni"]
-ja = ["{n} 日後"]
-ko = ["{n}일 후"]
-pl = ["za {n} dzień", "za {n} dni", "za {n} dni"]
-pt-BR = ["em {n} dia", "em {n} dias"]
-ru = ["через {n} день", "через {n} дня", "через {n} дней"]
-tr = ["{n} gün sonra", "{n} gün sonra"]
-uk = ["через {n} день", "через {n} дні", "через {n} днів"]
-zh-Hans = ["{n}天后"]
+en = { one = "in {n} day", other = "in {n} days" }
+de = { one = "in {n} Tag", other = "in {n} Tagen" }
+es = { one = "dentro de {n} día", other = "dentro de {n} días" }
+fr = { one = "dans {n} jour", other = "dans {n} jours" }
+it = { one = "tra {n} giorno", other = "tra {n} giorni" }
+ja = "{n} 日後"
+ko = "{n}일 후"
+pl = { one = "za {n} dzień", few = "za {n} dni", many = "za {n} dni" }
+pt-BR = { one = "em {n} dia", other = "em {n} dias" }
+ru = { one = "через {n} день", few = "через {n} дня", many = "через {n} дней" }
+tr = { one = "{n} gün sonra", other = "{n} gün sonra" }
+uk = { one = "через {n} день", few = "через {n} дні", many = "через {n} днів" }
+zh-Hans = "{n}天后"
 
 ["in {n} hour"]
-de = ["in {n} Stunde", "in {n} Stunden"]
-es = ["dentro de {n} hora", "dentro de {n} horas"]
-fr = ["dans {n} heure", "dans {n} heures"]
-it = ["tra {n} ora", "tra {n} ore"]
-ja = ["{n} 時間後"]
-ko = ["{n}시간 후"]
-pl = ["za {n} godzinę", "za {n} godziny", "za {n} godzin"]
-pt-BR = ["em {n} hora", "em {n} horas"]
-ru = ["через {n} час", "через {n} часа", "через {n} часов"]
-tr = ["{n} saat sonra", "{n} saat sonra"]
-uk = ["через {n} годину", "через {n} години", "через {n} годин"]
-zh-Hans = ["{n}小时后"]
+en = { one = "in {n} hour", other = "in {n} hours" }
+de = { one = "in {n} Stunde", other = "in {n} Stunden" }
+es = { one = "dentro de {n} hora", other = "dentro de {n} horas" }
+fr = { one = "dans {n} heure", other = "dans {n} heures" }
+it = { one = "tra {n} ora", other = "tra {n} ore" }
+ja = "{n} 時間後"
+ko = "{n}시간 후"
+pl = { one = "za {n} godzinę", few = "za {n} godziny", many = "za {n} godzin" }
+pt-BR = { one = "em {n} hora", other = "em {n} horas" }
+ru = { one = "через {n} час", few = "через {n} часа", many = "через {n} часов" }
+tr = { one = "{n} saat sonra", other = "{n} saat sonra" }
+uk = { one = "через {n} годину", few = "через {n} години", many = "через {n} годин" }
+zh-Hans = "{n}小时后"
 
 ["in {n} minute"]
-de = ["in {n} Minute", "in {n} Minuten"]
-es = ["dentro de {n} minuto", "dentro de {n} minutos"]
-fr = ["dans {n} minute", "dans {n} minutes"]
-it = ["tra {n} minuto", "tra {n} minuti"]
-ja = ["{n} 分後"]
-ko = ["{n}분 후"]
-pl = ["za {n} minutę", "za {n} minuty", "za {n} minut"]
-pt-BR = ["em {n} minuto", "em {n} minutos"]
-ru = ["через {n} минуту", "через {n} минуты", "через {n} минут"]
-tr = ["{n} dakika sonra", "{n} dakika sonra"]
-uk = ["через {n} хвилину", "через {n} хвилини", "через {n} хвилин"]
-zh-Hans = ["{n}分钟后"]
+en = { one = "in {n} minute", other = "in {n} minutes" }
+de = { one = "in {n} Minute", other = "in {n} Minuten" }
+es = { one = "dentro de {n} minuto", other = "dentro de {n} minutos" }
+fr = { one = "dans {n} minute", other = "dans {n} minutes" }
+it = { one = "tra {n} minuto", other = "tra {n} minuti" }
+ja = "{n} 分後"
+ko = "{n}분 후"
+pl = { one = "za {n} minutę", few = "za {n} minuty", many = "za {n} minut" }
+pt-BR = { one = "em {n} minuto", other = "em {n} minutos" }
+ru = { one = "через {n} минуту", few = "через {n} минуты", many = "через {n} минут" }
+tr = { one = "{n} dakika sonra", other = "{n} dakika sonra" }
+uk = { one = "через {n} хвилину", few = "через {n} хвилини", many = "через {n} хвилин" }
+zh-Hans = "{n}分钟后"
 
 ["in {n} month"]
-de = ["in {n} Monat", "in {n} Monaten"]
-es = ["dentro de {n} mes", "dentro de {n} meses"]
-fr = ["dans {n} mois", "dans {n} mois"]
-it = ["tra {n} mese", "tra {n} mesi"]
-ja = ["{n} か月後"]
-ko = ["{n}개월 후"]
-pl = ["za {n} miesiąc", "za {n} miesiące", "za {n} miesięcy"]
-pt-BR = ["em {n} mês", "em {n} meses"]
-ru = ["через {n} месяц", "через {n} месяца", "через {n} месяцев"]
-tr = ["{n} ay sonra", "{n} ay sonra"]
-uk = ["через {n} місяць", "через {n} місяці", "через {n} місяців"]
-zh-Hans = ["{n}个月后"]
+en = { one = "in {n} month", other = "in {n} months" }
+de = { one = "in {n} Monat", other = "in {n} Monaten" }
+es = { one = "dentro de {n} mes", other = "dentro de {n} meses" }
+fr = { one = "dans {n} mois", other = "dans {n} mois" }
+it = { one = "tra {n} mese", other = "tra {n} mesi" }
+ja = "{n} か月後"
+ko = "{n}개월 후"
+pl = { one = "za {n} miesiąc", few = "za {n} miesiące", many = "za {n} miesięcy" }
+pt-BR = { one = "em {n} mês", other = "em {n} meses" }
+ru = { one = "через {n} месяц", few = "через {n} месяца", many = "через {n} месяцев" }
+tr = { one = "{n} ay sonra", other = "{n} ay sonra" }
+uk = { one = "через {n} місяць", few = "через {n} місяці", many = "через {n} місяців" }
+zh-Hans = "{n}个月后"
 
 ["in {n} second"]
-de = ["in {n} Sekunde", "in {n} Sekunden"]
-es = ["dentro de {n} segundo", "dentro de {n} segundos"]
-fr = ["dans {n} seconde", "dans {n} secondes"]
-it = ["tra {n} secondo", "tra {n} secondi"]
-ja = ["{n} 秒後"]
-ko = ["{n}초 후"]
-pl = ["za {n} sekundę", "za {n} sekundy", "za {n} sekund"]
-pt-BR = ["em {n} segundo", "em {n} segundos"]
-ru = ["через {n} секунду", "через {n} секунды", "через {n} секунд"]
-tr = ["{n} saniye sonra", "{n} saniye sonra"]
-uk = ["через {n} секунду", "через {n} секунди", "через {n} секунд"]
-zh-Hans = ["{n}秒钟后"]
+en = { one = "in {n} second", other = "in {n} seconds" }
+de = { one = "in {n} Sekunde", other = "in {n} Sekunden" }
+es = { one = "dentro de {n} segundo", other = "dentro de {n} segundos" }
+fr = { one = "dans {n} seconde", other = "dans {n} secondes" }
+it = { one = "tra {n} secondo", other = "tra {n} secondi" }
+ja = "{n} 秒後"
+ko = "{n}초 후"
+pl = { one = "za {n} sekundę", few = "za {n} sekundy", many = "za {n} sekund" }
+pt-BR = { one = "em {n} segundo", other = "em {n} segundos" }
+ru = { one = "через {n} секунду", few = "через {n} секунды", many = "через {n} секунд" }
+tr = { one = "{n} saniye sonra", other = "{n} saniye sonra" }
+uk = { one = "через {n} секунду", few = "через {n} секунди", many = "через {n} секунд" }
+zh-Hans = "{n}秒钟后"
 
 ["in {n} week"]
-de = ["in {n} Woche", "in {n} Wochen"]
-es = ["dentro de {n} semana", "dentro de {n} semanas"]
-fr = ["dans {n} semaine", "dans {n} semaines"]
-it = ["tra {n} settimana", "tra {n} settimane"]
-ja = ["{n} 週間後"]
-ko = ["{n}주 후"]
-pl = ["za {n} tydzień", "za {n} tygodnie", "za {n} tygodni"]
-pt-BR = ["em {n} semana", "em {n} semanas"]
-ru = ["через {n} неделю", "через {n} недели", "через {n} недель"]
-tr = ["{n} hafta sonra", "{n} hafta sonra"]
-uk = ["через {n} тиждень", "через {n} тижні", "через {n} тижнів"]
-zh-Hans = ["{n}周后"]
+en = { one = "in {n} week", other = "in {n} weeks" }
+de = { one = "in {n} Woche", other = "in {n} Wochen" }
+es = { one = "dentro de {n} semana", other = "dentro de {n} semanas" }
+fr = { one = "dans {n} semaine", other = "dans {n} semaines" }
+it = { one = "tra {n} settimana", other = "tra {n} settimane" }
+ja = "{n} 週間後"
+ko = "{n}주 후"
+pl = { one = "za {n} tydzień", few = "za {n} tygodnie", many = "za {n} tygodni" }
+pt-BR = { one = "em {n} semana", other = "em {n} semanas" }
+ru = { one = "через {n} неделю", few = "через {n} недели", many = "через {n} недель" }
+tr = { one = "{n} hafta sonra", other = "{n} hafta sonra" }
+uk = { one = "через {n} тиждень", few = "через {n} тижні", many = "через {n} тижнів" }
+zh-Hans = "{n}周后"
 
 ["in {n} year"]
-de = ["in {n} Jahr", "in {n} Jahren"]
-es = ["dentro de {n} año", "dentro de {n} años"]
-fr = ["dans {n} an", "dans {n} ans"]
-it = ["tra {n} anno", "tra {n} anni"]
-ja = ["{n} 年後"]
-ko = ["{n}년 후"]
-pl = ["za {n} rok", "za {n} lata", "za {n} lat"]
-pt-BR = ["em {n} ano", "em {n} anos"]
-ru = ["через {n} год", "через {n} года", "через {n} лет"]
-tr = ["{n} yıl sonra", "{n} yıl sonra"]
-uk = ["через {n} рік", "через {n} роки", "через {n} років"]
-zh-Hans = ["{n}年后"]
+en = { one = "in {n} year", other = "in {n} years" }
+de = { one = "in {n} Jahr", other = "in {n} Jahren" }
+es = { one = "dentro de {n} año", other = "dentro de {n} años" }
+fr = { one = "dans {n} an", other = "dans {n} ans" }
+it = { one = "tra {n} anno", other = "tra {n} anni" }
+ja = "{n} 年後"
+ko = "{n}년 후"
+pl = { one = "za {n} rok", few = "za {n} lata", many = "za {n} lat" }
+pt-BR = { one = "em {n} ano", other = "em {n} anos" }
+ru = { one = "через {n} год", few = "через {n} года", many = "через {n} лет" }
+tr = { one = "{n} yıl sonra", other = "{n} yıl sonra" }
+uk = { one = "через {n} рік", few = "через {n} роки", many = "через {n} років" }
+zh-Hans = "{n}年后"
 
 ["Info"]
 de = "Info"
@@ -1076,113 +1083,121 @@ uk = "{name} ставить запитання перед виходом"
 zh-Hans = "{name} 在退出前需要你回答一个问题"
 
 ["{n} day ago"]
-de = ["vor {n} Tag", "vor {n} Tagen"]
-es = ["hace {n} día", "hace {n} días"]
-fr = ["il y a {n} jour", "il y a {n} jours"]
-it = ["{n} giorno fa", "{n} giorni fa"]
-ja = ["{n} 日前"]
-ko = ["{n}일 전"]
-pl = ["{n} dzień temu", "{n} dni temu", "{n} dni temu"]
-pt-BR = ["há {n} dia", "há {n} dias"]
-ru = ["{n} день назад", "{n} дня назад", "{n} дней назад"]
-tr = ["{n} gün önce", "{n} gün önce"]
-uk = ["{n} день тому", "{n} дні тому", "{n} днів тому"]
-zh-Hans = ["{n}天前"]
+en = { one = "{n} day ago", other = "{n} days ago" }
+de = { one = "vor {n} Tag", other = "vor {n} Tagen" }
+es = { one = "hace {n} día", other = "hace {n} días" }
+fr = { one = "il y a {n} jour", other = "il y a {n} jours" }
+it = { one = "{n} giorno fa", other = "{n} giorni fa" }
+ja = "{n} 日前"
+ko = "{n}일 전"
+pl = { one = "{n} dzień temu", few = "{n} dni temu", many = "{n} dni temu" }
+pt-BR = { one = "há {n} dia", other = "há {n} dias" }
+ru = { one = "{n} день назад", few = "{n} дня назад", many = "{n} дней назад" }
+tr = { one = "{n} gün önce", other = "{n} gün önce" }
+uk = { one = "{n} день тому", few = "{n} дні тому", many = "{n} днів тому" }
+zh-Hans = "{n}天前"
 
 ["{n} hour ago"]
-de = ["vor {n} Stunde", "vor {n} Stunden"]
-es = ["hace {n} hora", "hace {n} horas"]
-fr = ["il y a {n} heure", "il y a {n} heures"]
-it = ["{n} ora fa", "{n} ore fa"]
-ja = ["{n} 時間前"]
-ko = ["{n}시간 전"]
-pl = ["{n} godzinę temu", "{n} godziny temu", "{n} godzin temu"]
-pt-BR = ["há {n} hora", "há {n} horas"]
-ru = ["{n} час назад", "{n} часа назад", "{n} часов назад"]
-tr = ["{n} saat önce", "{n} saat önce"]
-uk = ["{n} годину тому", "{n} години тому", "{n} годин тому"]
-zh-Hans = ["{n}小时前"]
+en = { one = "{n} hour ago", other = "{n} hours ago" }
+de = { one = "vor {n} Stunde", other = "vor {n} Stunden" }
+es = { one = "hace {n} hora", other = "hace {n} horas" }
+fr = { one = "il y a {n} heure", other = "il y a {n} heures" }
+it = { one = "{n} ora fa", other = "{n} ore fa" }
+ja = "{n} 時間前"
+ko = "{n}시간 전"
+pl = { one = "{n} godzinę temu", few = "{n} godziny temu", many = "{n} godzin temu" }
+pt-BR = { one = "há {n} hora", other = "há {n} horas" }
+ru = { one = "{n} час назад", few = "{n} часа назад", many = "{n} часов назад" }
+tr = { one = "{n} saat önce", other = "{n} saat önce" }
+uk = { one = "{n} годину тому", few = "{n} години тому", many = "{n} годин тому" }
+zh-Hans = "{n}小时前"
 
 ["{n} minute ago"]
-de = ["vor {n} Minute", "vor {n} Minuten"]
-es = ["hace {n} minuto", "hace {n} minutos"]
-fr = ["il y a {n} minute", "il y a {n} minutes"]
-it = ["{n} minuto fa", "{n} minuti fa"]
-ja = ["{n} 分前"]
-ko = ["{n}분 전"]
-pl = ["{n} minutę temu", "{n} minuty temu", "{n} minut temu"]
-pt-BR = ["há {n} minuto", "há {n} minutos"]
-ru = ["{n} минуту назад", "{n} минуты назад", "{n} минут назад"]
-tr = ["{n} dakika önce", "{n} dakika önce"]
-uk = ["{n} хвилину тому", "{n} хвилини тому", "{n} хвилин тому"]
-zh-Hans = ["{n}分钟前"]
+en = { one = "{n} minute ago", other = "{n} minutes ago" }
+de = { one = "vor {n} Minute", other = "vor {n} Minuten" }
+es = { one = "hace {n} minuto", other = "hace {n} minutos" }
+fr = { one = "il y a {n} minute", other = "il y a {n} minutes" }
+it = { one = "{n} minuto fa", other = "{n} minuti fa" }
+ja = "{n} 分前"
+ko = "{n}분 전"
+pl = { one = "{n} minutę temu", few = "{n} minuty temu", many = "{n} minut temu" }
+pt-BR = { one = "há {n} minuto", other = "há {n} minutos" }
+ru = { one = "{n} минуту назад", few = "{n} минуты назад", many = "{n} минут назад" }
+tr = { one = "{n} dakika önce", other = "{n} dakika önce" }
+uk = { one = "{n} хвилину тому", few = "{n} хвилини тому", many = "{n} хвилин тому" }
+zh-Hans = "{n}分钟前"
 
 ["{n} month ago"]
-de = ["vor {n} Monat", "vor {n} Monaten"]
-es = ["hace {n} mes", "hace {n} meses"]
-fr = ["il y a {n} mois", "il y a {n} mois"]
-it = ["{n} mese fa", "{n} mesi fa"]
-ja = ["{n} か月前"]
-ko = ["{n}개월 전"]
-pl = ["{n} miesiąc temu", "{n} miesiące temu", "{n} miesięcy temu"]
-pt-BR = ["há {n} mês", "há {n} meses"]
-ru = ["{n} месяц назад", "{n} месяца назад", "{n} месяцев назад"]
-tr = ["{n} ay önce", "{n} ay önce"]
-uk = ["{n} місяць тому", "{n} місяці тому", "{n} місяців тому"]
-zh-Hans = ["{n}个月前"]
+en = { one = "{n} month ago", other = "{n} months ago" }
+de = { one = "vor {n} Monat", other = "vor {n} Monaten" }
+es = { one = "hace {n} mes", other = "hace {n} meses" }
+fr = { one = "il y a {n} mois", other = "il y a {n} mois" }
+it = { one = "{n} mese fa", other = "{n} mesi fa" }
+ja = "{n} か月前"
+ko = "{n}개월 전"
+pl = { one = "{n} miesiąc temu", few = "{n} miesiące temu", many = "{n} miesięcy temu" }
+pt-BR = { one = "há {n} mês", other = "há {n} meses" }
+ru = { one = "{n} месяц назад", few = "{n} месяца назад", many = "{n} месяцев назад" }
+tr = { one = "{n} ay önce", other = "{n} ay önce" }
+uk = { one = "{n} місяць тому", few = "{n} місяці тому", many = "{n} місяців тому" }
+zh-Hans = "{n}个月前"
 
 ["{n} new notification"]
-de = ["{n} neue Benachrichtigung", "{n} neue Benachrichtigungen"]
-es = ["{n} notificación nueva", "{n} notificaciones nuevas"]
-fr = ["{n} nouvelle notification", "{n} nouvelles notifications"]
-it = ["{n} nuova notifica", "{n} nuove notifiche"]
-ja = ["{n} 件の新しい通知"]
-ko = ["새 알림 {n}개"]
-pl = ["{n} nowe powiadomienie", "{n} nowe powiadomienia", "{n} nowych powiadomień"]
-pt-BR = ["{n} nova notificação", "{n} novas notificações"]
-ru = ["{n} новое уведомление", "{n} новых уведомления", "{n} новых уведомлений"]
-tr = ["{n} yeni bildirim", "{n} yeni bildirim"]
-uk = ["{n} нове сповіщення", "{n} нові сповіщення", "{n} нових сповіщень"]
-zh-Hans = ["{n} 条新通知"]
+en = { one = "{n} new notification", other = "{n} new notifications" }
+de = { one = "{n} neue Benachrichtigung", other = "{n} neue Benachrichtigungen" }
+es = { one = "{n} notificación nueva", other = "{n} notificaciones nuevas" }
+fr = { one = "{n} nouvelle notification", other = "{n} nouvelles notifications" }
+it = { one = "{n} nuova notifica", other = "{n} nuove notifiche" }
+ja = "{n} 件の新しい通知"
+ko = "새 알림 {n}개"
+pl = { one = "{n} nowe powiadomienie", few = "{n} nowe powiadomienia", many = "{n} nowych powiadomień" }
+pt-BR = { one = "{n} nova notificação", other = "{n} novas notificações" }
+ru = { one = "{n} новое уведомление", few = "{n} новых уведомления", many = "{n} новых уведомлений" }
+tr = { one = "{n} yeni bildirim", other = "{n} yeni bildirim" }
+uk = { one = "{n} нове сповіщення", few = "{n} нові сповіщення", many = "{n} нових сповіщень" }
+zh-Hans = "{n} 条新通知"
 
 ["{n} second ago"]
-de = ["vor {n} Sekunde", "vor {n} Sekunden"]
-es = ["hace {n} segundo", "hace {n} segundos"]
-fr = ["il y a {n} seconde", "il y a {n} secondes"]
-it = ["{n} secondo fa", "{n} secondi fa"]
-ja = ["{n} 秒前"]
-ko = ["{n}초 전"]
-pl = ["{n} sekundę temu", "{n} sekundy temu", "{n} sekund temu"]
-pt-BR = ["há {n} segundo", "há {n} segundos"]
-ru = ["{n} секунду назад", "{n} секунды назад", "{n} секунд назад"]
-tr = ["{n} saniye önce", "{n} saniye önce"]
-uk = ["{n} секунду тому", "{n} секунди тому", "{n} секунд тому"]
-zh-Hans = ["{n}秒钟前"]
+en = { one = "{n} second ago", other = "{n} seconds ago" }
+de = { one = "vor {n} Sekunde", other = "vor {n} Sekunden" }
+es = { one = "hace {n} segundo", other = "hace {n} segundos" }
+fr = { one = "il y a {n} seconde", other = "il y a {n} secondes" }
+it = { one = "{n} secondo fa", other = "{n} secondi fa" }
+ja = "{n} 秒前"
+ko = "{n}초 전"
+pl = { one = "{n} sekundę temu", few = "{n} sekundy temu", many = "{n} sekund temu" }
+pt-BR = { one = "há {n} segundo", other = "há {n} segundos" }
+ru = { one = "{n} секунду назад", few = "{n} секунды назад", many = "{n} секунд назад" }
+tr = { one = "{n} saniye önce", other = "{n} saniye önce" }
+uk = { one = "{n} секунду тому", few = "{n} секунди тому", many = "{n} секунд тому" }
+zh-Hans = "{n}秒钟前"
 
 ["{n} week ago"]
-de = ["vor {n} Woche", "vor {n} Wochen"]
-es = ["hace {n} semana", "hace {n} semanas"]
-fr = ["il y a {n} semaine", "il y a {n} semaines"]
-it = ["{n} settimana fa", "{n} settimane fa"]
-ja = ["{n} 週間前"]
-ko = ["{n}주 전"]
-pl = ["{n} tydzień temu", "{n} tygodnie temu", "{n} tygodni temu"]
-pt-BR = ["há {n} semana", "há {n} semanas"]
-ru = ["{n} неделю назад", "{n} недели назад", "{n} недель назад"]
-tr = ["{n} hafta önce", "{n} hafta önce"]
-uk = ["{n} тиждень тому", "{n} тижні тому", "{n} тижнів тому"]
-zh-Hans = ["{n}周前"]
+en = { one = "{n} week ago", other = "{n} weeks ago" }
+de = { one = "vor {n} Woche", other = "vor {n} Wochen" }
+es = { one = "hace {n} semana", other = "hace {n} semanas" }
+fr = { one = "il y a {n} semaine", other = "il y a {n} semaines" }
+it = { one = "{n} settimana fa", other = "{n} settimane fa" }
+ja = "{n} 週間前"
+ko = "{n}주 전"
+pl = { one = "{n} tydzień temu", few = "{n} tygodnie temu", many = "{n} tygodni temu" }
+pt-BR = { one = "há {n} semana", other = "há {n} semanas" }
+ru = { one = "{n} неделю назад", few = "{n} недели назад", many = "{n} недель назад" }
+tr = { one = "{n} hafta önce", other = "{n} hafta önce" }
+uk = { one = "{n} тиждень тому", few = "{n} тижні тому", many = "{n} тижнів тому" }
+zh-Hans = "{n}周前"
 
 ["{n} year ago"]
-de = ["vor {n} Jahr", "vor {n} Jahren"]
-es = ["hace {n} año", "hace {n} años"]
-fr = ["il y a {n} an", "il y a {n} ans"]
-it = ["{n} anno fa", "{n} anni fa"]
-ja = ["{n} 年前"]
-ko = ["{n}년 전"]
-pl = ["{n} rok temu", "{n} lata temu", "{n} lat temu"]
-pt-BR = ["há {n} ano", "há {n} anos"]
-ru = ["{n} год назад", "{n} года назад", "{n} лет назад"]
-tr = ["{n} yıl önce", "{n} yıl önce"]
-uk = ["{n} рік тому", "{n} роки тому", "{n} років тому"]
-zh-Hans = ["{n}年前"]
+en = { one = "{n} year ago", other = "{n} years ago" }
+de = { one = "vor {n} Jahr", other = "vor {n} Jahren" }
+es = { one = "hace {n} año", other = "hace {n} años" }
+fr = { one = "il y a {n} an", other = "il y a {n} ans" }
+it = { one = "{n} anno fa", other = "{n} anni fa" }
+ja = "{n} 年前"
+ko = "{n}년 전"
+pl = { one = "{n} rok temu", few = "{n} lata temu", many = "{n} lat temu" }
+pt-BR = { one = "há {n} ano", other = "há {n} anos" }
+ru = { one = "{n} год назад", few = "{n} года назад", many = "{n} лет назад" }
+tr = { one = "{n} yıl önce", other = "{n} yıl önce" }
+uk = { one = "{n} рік тому", few = "{n} роки тому", many = "{n} років тому" }
+zh-Hans = "{n}年前"

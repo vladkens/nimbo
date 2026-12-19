@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # ///
 """plurals: each language's plural rules from CLDR (https://cldr.unicode.org), into
-src/locale/plural.rs and the FORMS of scripts/i18n.py; `make plurals` runs it.
+src/locale/plural.rs; `make plurals` runs it.
 
 A count is a whole number: of a rule's operands, n and i are the count, v, w, f, t, c and e are 0
 (https://unicode.org/reports/tr35/tr35-numbers.html#Operands), so the relations on those are
@@ -24,8 +24,6 @@ URL = "https://raw.githubusercontent.com/unicode-org/cldr-json/{}/cldr-json/cldr
 ROOT = Path(__file__).parent.parent
 ORDER = ["zero", "one", "two", "few", "many", "other"]
 RELATION = re.compile(r"([niwvftce])\s*(?:%\s*(\d+))?\s*(!?=)\s*([\d.,\s]+)")
-# A form fewer counts under 1000 take may leave out placeholders: English's one, "One file".
-OFTEN = 5
 
 HEAD = f"""\
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
@@ -44,6 +42,20 @@ pub(crate) enum Category {{
   Few,
   Many,
   Other,
+}}
+
+impl Category {{
+  /// Its name in CLDR and in a `locales.toml`: `one`, `few`.
+  pub fn name(self) -> &'static str {{
+    match self {{
+      Self::Zero => "zero",
+      Self::One => "one",
+      Self::Two => "two",
+      Self::Few => "few",
+      Self::Many => "many",
+      Self::Other => "other",
+    }}
+  }}
 }}
 
 /// A language's plural rules: the categories of its forms in their order, those counts under 1000
@@ -178,15 +190,13 @@ def main():
     with urllib.request.urlopen(URL.format(VERSION)) as rep:
         data = json.load(rep)["supplemental"]["plurals-type-cardinal"]
 
-    arms, forms = {}, {}
+    arms = {}
     for loc, rs in data.items():
         rs = {k.split("-")[-1]: v.split("@")[0].strip() for k, v in rs.items()}
         rules = {c: parse(rs.get(c, "")) for c in ORDER[:-1]}
         counts = Counter(category(rules, n) for n in range(1000))
         langs = [c for c in ORDER if c in counts]
-        tag = loc.replace("_", "-")
-        arms.setdefault(arm(rules, langs), []).append(tag)
-        forms.setdefault(" ".join(c + "?" * (counts[c] < OFTEN) for c in langs), []).append(tag)
+        arms.setdefault(arm(rules, langs), []).append(loc.replace("_", "-"))
 
     out = []
     for code, tags in sorted(arms.items(), key=lambda x: x[1][0]):
@@ -196,24 +206,7 @@ def main():
     rs.write_text(HEAD + "\n".join(out) + "\n" + TAIL)
     subprocess.run(["rustfmt", "+nightly", "--edition", "2024", str(rs)], check=True)
 
-    py = ROOT / "scripts/i18n.py"
-    text = py.read_text()
-    start = text.index("FORMS = {\n") + len("FORMS = {\n")
-    end = text.index("\n}\n", start - 1)
-    lines = []
-    for key, tags in sorted(forms.items(), key=lambda x: x[1][0]):
-        line = f'    "{key}": "'
-        for tag in tags:
-            if len(line) + len(tag) + 3 > 100:
-                lines.append(line.rstrip() + ' "')
-                line = '    "'
-
-            line += tag + " "
-
-        lines.append(line.rstrip() + '",')
-
-    py.write_text(text[:start] + "\n".join(lines) + text[end:])
-    print(f"{len(data)} languages: {len(arms)} rules, {len(forms)} sets of forms, CLDR {VERSION}")
+    print(f"{len(data)} languages: {len(arms)} rules, CLDR {VERSION}")
 
 
 if __name__ == "__main__":

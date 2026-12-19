@@ -16,6 +16,20 @@ pub(crate) enum Category {
   Other,
 }
 
+impl Category {
+  /// Its name in CLDR and in a `locales.toml`: `one`, `few`.
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Zero => "zero",
+      Self::One => "one",
+      Self::Two => "two",
+      Self::Few => "few",
+      Self::Many => "many",
+      Self::Other => "other",
+    }
+  }
+}
+
 /// A language's plural rules: the categories of its forms in their order, those counts under 1000
 /// take, and the category of a count.
 #[derive(Clone, Copy, Debug)]

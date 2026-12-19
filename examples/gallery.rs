@@ -3473,7 +3473,8 @@ ru = "Хранить историю"
 ru = "{name} нет на диске"
 
 ["{n} file"]
-ru = ["{n} файл", "{n} файла", "{n} файлов"]
+en = { one = "{n} file", other = "{n} files" }
+ru = { one = "{n} файл", few = "{n} файла", many = "{n} файлов" }
 "#;
 
 /// The date pickers' first date, and the time block's day in its picture.

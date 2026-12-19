@@ -1,29 +1,38 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! One language's strings read from a `locales.toml`, where every language is side by side: the
-//! keys' language, `source`, then a `["…"]` table per key with a string per language, or an array
-//! of its plural forms. Only the TOML [crate::check_localizations] writes is read: comments,
-//! `source`, those tables, bare keys, basic strings and arrays of them.
+//! keys' language, `source`, then a `["…"]` table per key (`["…"."context"]` with a context) with
+//! a string per language, or a one-line inline table of its plural forms by CLDR category. Only the
+//! TOML [crate::check_localizations] writes is read: comments, `source`, those tables, bare keys,
+//! basic strings and inline tables of them.
 
 use std::collections::HashMap;
 use std::fmt::{self, Display};
 
-use super::plural::Rules;
+use super::CONTEXT;
+use super::plural::{Category, Rules};
 
 /// The translations of one language: the forms of each string by its key (one form, or one per
-/// plural form), and the language's plural rules, which pick a form for a count.
+/// plural form of the language), and the language's plural rules, which pick a form for a count.
 #[derive(Debug, Default)]
 pub(crate) struct Catalog {
   msgs: HashMap<String, Vec<String>>,
   rules: Option<Rules>,
 }
 
-/// A file's languages: its keys' (`source`, English without it) and those of its tables, in the
-/// order they first come.
+/// A file's languages: its keys' (`source`, English without it) and those of its tables but the
+/// source's, in the order they first come.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Langs<'a> {
   pub source: &'a str,
   pub tables: Vec<&'a str>,
+}
+
+/// A language's value in a table: its string, or its plural forms by category name.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Value {
+  Text(String),
+  Forms(Vec<(String, String)>),
 }
 
 /// Why a `locales.toml` doesn't read, and on which line.
@@ -40,87 +49,46 @@ impl Display for Error {
 }
 
 /// Reads `file`: its languages, and each line of its tables whose language `keep` takes, to
-/// `each`: the table's key, the language, its forms and whether they are an array.
+/// `each`, with the table's key (`context`, [CONTEXT] and the text, with a context). The languages
+/// read before a line that doesn't read come with its error.
 pub(crate) fn parse<'a>(
   file: &'a str,
   keep: impl Fn(&str) -> bool,
-  mut each: impl FnMut(&str, &'a str, Vec<String>, bool),
-) -> Result<Langs<'a>, Error> {
+  mut each: impl FnMut(&str, &'a str, Value),
+) -> (Langs<'a>, Result<(), Error>) {
   let mut r = Reader { s: file, at: 0, line: 1 };
   let mut langs = Langs { source: "en", tables: Vec::new() };
-  let (mut table, mut key) = (false, String::new());
-  r.space()?;
-  while r.peek().is_some() {
-    if r.eat(b'[') {
-      r.blank();
-      if r.peek() != Some(b'"') {
-        return r.err("a table's name is a [\"quoted key\"]");
-      }
-
-      key.clear();
-      r.string(Some(&mut key))?;
-      r.blank();
-      if !r.eat(b']') {
-        return r.err("a table's name ends with ]");
-      }
-
-      table = true;
-    } else {
-      let tag = r.word();
-      if tag.is_empty() {
-        return r.err("a line is a [table], a language = its value, or a # comment");
-      }
-
-      r.blank();
-      if !r.eat(b'=') {
-        return r.err("a language's value comes after =");
-      }
-
-      r.blank();
-      if !table {
-        let start = r.at;
-        if tag != "source" || r.value(None)? {
-          return r.err("before the tables is only source = \"its language\"");
-        }
-
-        langs.source = &file[start + 1..r.at - 1];
-      } else {
-        if !langs.tables.contains(&tag) {
-          langs.tables.push(tag);
-        }
-
-        let mut forms = Vec::new();
-        let kept = keep(tag);
-        let array = r.value(kept.then_some(&mut forms))?;
-        if kept {
-          each(&key, tag, forms, array);
-        }
-      }
-    }
-
-    r.end()?;
-    r.space()?;
-  }
-
-  Ok(langs)
+  let read = r.lines(&mut langs, keep, &mut each);
+  (langs, read)
 }
 
 impl Catalog {
-  /// `file`'s languages and the strings of `lang` in it (none for `None`). Every line is read, the
-  /// other languages' strings left out as they are; an empty translation is none.
-  pub fn read<'a>(file: &'a str, lang: Option<&str>) -> Result<(Langs<'a>, Self), Error> {
-    let mut cat = Self { msgs: HashMap::new(), rules: lang.map(Rules::of) };
-    let langs = parse(
+  /// `file`'s languages and the strings of `lang` in it (none for `None`), and whether it reads:
+  /// a file that doesn't has no strings and only its `source`. An empty translation is none, and
+  /// so are plural forms the language's take no `other` for.
+  pub fn read<'a>(file: &'a str, lang: Option<&str>) -> (Langs<'a>, Self, Result<(), Error>) {
+    let rules = lang.map(Rules::of);
+    let mut cat = Self { msgs: HashMap::new(), rules };
+    let (mut langs, read) = parse(
       file,
       |tag| lang == Some(tag),
-      |key, _, forms, _| {
-        if !forms.contains(&String::new()) {
+      |key, _, value| {
+        let forms = match value {
+          Value::Text(s) => Some(vec![s]),
+          Value::Forms(f) => rules.and_then(|r| resolve(r, &f)),
+        };
+
+        if let Some(forms) = forms.filter(|f| !f.iter().any(String::is_empty)) {
           cat.msgs.insert(key.to_owned(), forms);
         }
       },
-    )?;
+    );
 
-    Ok((langs, cat))
+    if read.is_err() {
+      (cat.msgs, langs.tables) = (HashMap::new(), Vec::new());
+    }
+
+    (langs, cat, read)
   }
 
   /// The strings translated.
@@ -135,11 +103,18 @@ impl Catalog {
   }
 
   /// The form of plural string `key` for `n`, by the language's rules; `None` when there is no
-  /// translation or it has fewer forms than the rules.
+  /// translation with the language's forms.
   pub fn plural(&self, key: &str, n: u64) -> Option<&str> {
-    let forms = self.msgs.get(key)?;
-    forms.get(self.rules?.form(n)).map(String::as_str)
+    let (forms, rules) = (self.msgs.get(key)?, self.rules?);
+    (forms.len() == rules.forms.len()).then(|| forms[rules.form(n)].as_str())
   }
+}
+
+/// `forms` in the order of `rules`' categories, a missing one as `other`; `None` when that has
+/// none either.
+fn resolve(rules: Rules, forms: &[(String, String)]) -> Option<Vec<String>> {
+  let find = |c: Category| forms.iter().find(|f| f.0 == c.name()).map(|f| f.1.clone());
+  rules.forms.iter().map(|&c| find(c).or_else(|| find(Category::Other))).collect()
 }
 
 /// The text read so far: `at` a byte of it, on `line`.
@@ -191,7 +166,7 @@ impl<'a> Reader<'a> {
     }
   }
 
-  /// Blank lines and comments, as between the lines and inside an array.
+  /// Blank lines and comments, as between the lines.
   fn space(&mut self) -> Result<(), Error> {
     loop {
       self.blank();
@@ -202,7 +177,82 @@ impl<'a> Reader<'a> {
     }
   }
 
-  /// A bare key: a language's tag (`pt-BR`), or `plural`.
+  /// The file's lines, `langs` as they come and the kept values to `each`.
+  fn lines(
+    &mut self,
+    langs: &mut Langs<'a>,
+    keep: impl Fn(&str) -> bool,
+    each: &mut impl FnMut(&str, &'a str, Value),
+  ) -> Result<(), Error> {
+    let (mut table, mut key) = (false, String::new());
+    self.space()?;
+    while self.peek().is_some() {
+      if self.eat(b'[') {
+        key = self.header()?;
+        table = true;
+      } else {
+        let tag = self.word();
+        if tag.is_empty() {
+          return self.err("a line is a [table], a language = its value, or a # comment");
+        }
+
+        self.blank();
+        if !self.eat(b'=') {
+          return self.err("a language's value comes after =");
+        }
+
+        self.blank();
+        if !table {
+          let start = self.at;
+          if tag != "source" || self.value(false)?.is_some() || self.s[start..].starts_with('{') {
+            return self.err("before the tables is only source = \"its language\"");
+          }
+
+          langs.source = &self.s[start + 1..self.at - 1];
+        } else {
+          if tag != langs.source && !langs.tables.contains(&tag) {
+            langs.tables.push(tag);
+          }
+
+          if let Some(value) = self.value(keep(tag))? {
+            each(&key, tag, value);
+          }
+        }
+      }
+
+      self.end()?;
+      self.space()?;
+    }
+
+    Ok(())
+  }
+
+  /// A table's name after its `[`: its quoted key, then `.` and its context's, as one key.
+  fn header(&mut self) -> Result<String, Error> {
+    let mut key = String::new();
+    self.blank();
+    if self.peek() != Some(b'"') {
+      return self.err("a table's name is a [\"quoted key\"]");
+    }
+
+    self.string(Some(&mut key))?;
+    self.blank();
+    if self.eat(b'.') {
+      let mut context = String::new();
+      self.blank();
+      self.string(Some(&mut context))?;
+      key = format!("{context}{CONTEXT}{key}");
+      self.blank();
+    }
+
+    if !self.eat(b']') {
+      return self.err("a table's name ends with ]");
+    }
+
+    Ok(key)
+  }
+
+  /// A bare key: a language's tag (`pt-BR`), a plural category, or `source`.
   fn word(&mut self) -> &'a str {
     let start = self.at;
     while matches!(self.peek(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-')) {
@@ -212,35 +262,36 @@ impl<'a> Reader<'a> {
     &self.s[start..self.at]
   }
 
-  /// A string, or an array of them over any lines, into `forms` when given; whether it was an
-  /// array.
-  fn value(&mut self, mut forms: Option<&mut Vec<String>>) -> Result<bool, Error> {
-    let array = self.eat(b'[');
+  /// A string, or an inline table of plural forms on its line, read when `keep`.
+  fn value(&mut self, keep: bool) -> Result<Option<Value>, Error> {
+    let mut s = String::new();
+    if !self.eat(b'{') {
+      self.string(keep.then_some(&mut s))?;
+      return Ok(keep.then_some(Value::Text(s)));
+    }
+
+    let mut forms = Vec::new();
     loop {
-      if array {
-        self.space()?;
-        if self.eat(b']') {
-          return Ok(true);
-        }
+      self.blank();
+      let name = self.word();
+      self.blank();
+      if name.is_empty() || !self.eat(b'=') {
+        return self.err("a plural form is its category = its \"string\"");
       }
 
-      let mut s = String::new();
-      self.string(forms.is_some().then_some(&mut s))?;
-      if let Some(forms) = forms.as_deref_mut() {
-        forms.push(s);
+      self.blank();
+      self.string(keep.then_some(&mut s))?;
+      if keep {
+        forms.push((name.to_owned(), std::mem::take(&mut s)));
       }
 
-      if !array {
-        return Ok(false);
+      self.blank();
+      if self.eat(b'}') {
+        return Ok(keep.then_some(Value::Forms(forms)));
       }
 
-      self.space()?;
       if !self.eat(b',') {
-        return if self.eat(b']') {
-          Ok(true)
-        } else {
-          self.err("an array's strings go apart by ,")
-        };
+        return self.err("a plural's forms go apart by , and end with } on its line");
       }
     }
   }
@@ -248,7 +299,7 @@ impl<'a> Reader<'a> {
   /// A basic string, its escapes undone into `out` when given.
   fn string(&mut self, mut out: Option<&mut String>) -> Result<(), Error> {
     if !self.eat(b'"') {
-      return self.err("a value is a \"string\" or an [array] of them");
+      return self.err("a value is a \"string\" or a { plural = \"form\" }");
     }
 
     loop {
@@ -303,8 +354,6 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::locale::OWN;
-  use crate::locale::plural::Category;
 
   const FILE: &str = r#"# A header.
 
@@ -316,18 +365,21 @@ source = "en"   # English
 de = "Verlauf behalten"
 ru = "Хранить историю"
 
+["May"]
+ru = "май"
+
+["May"."short month"]
+ru = "мая"
+
 ["Two \"lines\""]
 ru	=	"Две\n\"строки\" \\ \t\u00e9\U0001F600 \b\f\r"
 
 ["{n} file"]
-de = ["{n} Datei", "{n} Dateien"]
-pt-BR = ["{n} arquivo", "{n} arquivos"]
-ru = [
-  "{n} файл",  # one
-  "{n} файла",
-
-  "{n} файлов",
-]
+en = { one = "{n} file", other = "{n} files" }
+de = { one = "{n} Datei", other = "{n} Dateien" }
+ja = "{n} 個のファイル"
+pt-BR = {one="{n} arquivo",other = "{n} arquivos"}
+ru = { one = "{n} файл", few = "{n} файла", many = "{n} файлов" }
 
 ["Only in German"]
 de = "Nur auf Deutsch"
@@ -338,38 +390,52 @@ de = "Nur auf Deutsch"
 ru = ""
 
 ["{n} blank"]
-ru = ["{n} пустой", "", "{n} пустых"]
+ru = { one = "{n} пустой", few = "", many = "{n} пустых" }
+
+["{n} short"]
+ru = { one = "{n} короткий", few = "{n} коротких" }
+
+["{n} other"]
+de = { other = "{n} andere" }
 "#;
+
+  fn read<'a>(file: &'a str, lang: Option<&str>) -> (Langs<'a>, Catalog) {
+    let (langs, cat, read) = Catalog::read(file, lang);
+    read.expect("reads");
+    (langs, cat)
+  }
 
   #[test]
   fn reads_a_language() {
-    let (langs, ru) = Catalog::read(FILE, Some("ru")).unwrap();
-    assert_eq!(langs, Langs { source: "en", tables: vec!["de", "ru", "pt-BR"] });
+    let (langs, ru) = read(FILE, Some("ru"));
+    assert_eq!(langs, Langs { source: "en", tables: vec!["de", "ru", "ja", "pt-BR"] });
     assert_eq!(ru.get("Keep the history"), Some("Хранить историю"));
+    assert_eq!([ru.get("May"), ru.get("short month\u{4}May")], [Some("май"), Some("мая")]);
     assert_eq!(ru.get("Two \"lines\""), Some("Две\n\"строки\" \\ \té😀 \u{8}\u{c}\r"));
     let forms = [1, 3, 5, 21, 0].map(|n| ru.plural("{n} file", n));
     assert_eq!(forms, ["{n} файл", "{n} файла", "{n} файлов", "{n} файл", "{n} файлов"].map(Some));
-    assert_eq!(ru.get("{n} file"), Some("{n} файл"));
-    assert_eq!(ru.len(), 3);
-    for key in ["Only in German", "Empty", "Missing", "Blank", "{n} blank"] {
+    assert_eq!(ru.len(), 5);
+    for key in ["Only in German", "Empty", "Missing", "Blank", "{n} blank", "{n} short"] {
       assert_eq!(ru.get(key), None, "{key}");
     }
 
-    let (_, de) = Catalog::read(FILE, Some("de")).unwrap();
+    let (_, de) = read(FILE, Some("de"));
     let forms = [0, 1, 2].map(|n| de.plural("{n} file", n));
     assert_eq!(forms, ["{n} Dateien", "{n} Datei", "{n} Dateien"].map(Some));
     assert_eq!(de.get("Only in German"), Some("Nur auf Deutsch"));
+    // A missing form is the other one.
+    assert_eq!([1, 2].map(|n| de.plural("{n} other", n)), [Some("{n} andere"); 2]);
 
     // Portuguese's one is 0 and 1; its many, for millions, shows its other.
-    let (_, pt) = Catalog::read(FILE, Some("pt-BR")).unwrap();
+    let (_, pt) = read(FILE, Some("pt-BR"));
     let forms = [0, 1, 2, 1_000_000].map(|n| pt.plural("{n} file", n));
     assert_eq!(forms, ["{n} arquivo", "{n} arquivo", "{n} arquivos", "{n} arquivos"].map(Some));
+    let (_, ja) = read(FILE, Some("ja"));
+    assert_eq!(ja.plural("{n} file", 1), Some("{n} 個のファイル"));
 
-    let (_, none) = Catalog::read(FILE, None).unwrap();
+    let (_, none) = read(FILE, None);
     assert_eq!(none.len(), 0);
-    let (langs, _) = Catalog::read("[\"a\"]\nja = \"x\"\n", None).unwrap();
-    assert_eq!(langs, Langs { source: "en", tables: vec!["ja"] });
-    let (langs, _) = Catalog::read("source = \"zh-Hans\"\n", None).unwrap();
+    let (langs, _) = read("source = \"zh-Hans\"\n", None);
     assert_eq!(langs, Langs { source: "zh-Hans", tables: vec![] });
   }
 
@@ -377,70 +443,63 @@ ru = ["{n} пустой", "", "{n} пустых"]
   #[test]
   fn reads_crlf() {
     let crlf = FILE.replace('\n', "\r\n");
-    let (langs, ru) = Catalog::read(&crlf, Some("ru")).unwrap();
-    assert_eq!(langs.tables.len(), 3);
+    let (langs, ru) = read(&crlf, Some("ru"));
+    assert_eq!(langs.tables.len(), 4);
     assert_eq!(ru.plural("{n} file", 5), Some("{n} файлов"));
   }
 
-  /// A language CLDR has no rules for has one form; a translation with fewer forms than its
-  /// language's has none for the rest.
+  /// A language CLDR has no rules for has one form; a plain string for a language with more
+  /// is none for counts.
   #[test]
   fn plurals_by_the_language() {
-    let (_, xx) = Catalog::read("[\"a\"]\nxx = [\"x\", \"y\"]\n", Some("xx")).unwrap();
+    let (_, xx) = read("[\"a\"]\nxx = \"x\"\n", Some("xx"));
     assert_eq!([0, 1, 2].map(|n| xx.plural("a", n)), [Some("x"); 3]);
     assert_eq!(xx.plural("b", 2), None);
-    let (_, ru) = Catalog::read("[\"a\"]\nru = [\"x\", \"y\"]\n", Some("ru")).unwrap();
-    assert_eq!([1, 2, 5].map(|n| ru.plural("a", n)), [Some("x"), Some("y"), None]);
+    let (_, ru) = read("[\"a\"]\nru = \"x\"\n", Some("ru"));
+    assert_eq!([1, 5].map(|n| ru.plural("a", n)), [None; 2]);
   }
 
-  /// What isn't the TOML the script writes stops the reading at its line.
+  /// A file that doesn't read keeps its `source` and has no strings.
+  #[test]
+  fn a_file_that_doesn_t_read() {
+    let (langs, cat, read) =
+      Catalog::read("source = \"ru\"\n\n[\"a\"]\nde = \"x\"\nde = 1\n", Some("de"));
+    assert_eq!((langs, cat.len()), (Langs { source: "ru", tables: vec![] }, 0));
+    assert_eq!(read.map_err(|e| e.line), Err(5));
+  }
+
+  /// What isn't the TOML the rewrite writes stops the reading at its line.
   #[test]
   fn errors_name_the_line() {
     let before = "before the tables is only source = \"its language\"";
+    let value = "a value is a \"string\" or a { plural = \"form\" }";
+    let forms = "a plural's forms go apart by , and end with } on its line";
     let cases = [
       ("de = \"x\"", 1, before),
-      ("source = [\"en\"]", 1, before),
+      ("source = { one = \"en\" }", 1, before),
       ("source = \"en\"\n\n[other]", 3, "a table's name is a [\"quoted key\"]"),
       ("[\"a\"\n", 1, "a table's name ends with ]"),
-      ("source = 'en'", 1, "a value is a \"string\" or an [array] of them"),
+      ("[\"a\".b]", 1, value),
+      ("source = 'en'", 1, value),
+      ("[\"a\"]\nde = [\"x\"]", 2, value),
       ("[\"a\"]\nde = \"x\" \"y\"", 2, "more on the line after its value"),
       ("[\"a\"]\nde = \"x\ny\"", 2, "a string ends on its line, with no control characters in it"),
       ("[\"a\"]\nde = \"\\x41\"", 2, "an escape TOML has not"),
       ("[\"a\"]\nde = \"\\uD800\"", 2, "a \\u escape of no character"),
       ("[\"a\"]\nde = \"\\u+041\"", 2, "a \\u escape of no character"),
-      ("[\"a\"]\nde = [\n  \"x\"\n  \"y\"\n]", 4, "an array's strings go apart by ,"),
-      ("[\"a\"]\nde = [\"x\",", 2, "a value is a \"string\" or an [array] of them"),
+      ("[\"a\"]\nde = { one = \"x\"\n}", 2, forms),
+      ("[\"a\"]\nde = { one = \"x\", }", 2, "a plural form is its category = its \"string\""),
+      ("[\"a\"]\nde = {}", 2, "a plural form is its category = its \"string\""),
+      ("[\"a\"]\nde = { one: \"x\" }", 2, "a plural form is its category = its \"string\""),
       ("[\"a\"]\n\"de\" = \"x\"", 2, "a line is a [table], a language = its value, or a # comment"),
       ("[\"a\"]\nde: \"x\"", 2, "a language's value comes after ="),
       ("[\"a\"]\nde = \"x\"\r\r\n", 2, "more on the line after its value"),
     ];
     for (file, line, what) in cases {
-      assert_eq!(Catalog::read(file, Some("de")).map(|_| ()), Err(Error { line, what }), "{file}");
+      assert_eq!(Catalog::read(file, Some("de")).2, Err(Error { line, what }), "{file}");
     }
 
     let e = Error { line: 3, what: "a table's name ends with ]" };
     assert_eq!(e.to_string(), "line 3: a table's name ends with ]");
-  }
-
-  /// nimbo's own file has every string in every language, a plural in as many forms as the
-  /// language has.
-  #[test]
-  fn own_strings_are_in_every_language() {
-    let (langs, _) = Catalog::read(OWN, None).expect("nimbo's locales.toml reads");
-    let tables = OWN.matches("\n[\"").count();
-    let cats = langs.tables.iter().map(|&l| (l, Catalog::read(OWN, Some(l)).expect("reads").1));
-    let cats: Vec<(&str, Catalog)> = cats.collect();
-    let plural = |key: &str| cats.iter().any(|c| c.1.msgs.get(key).is_some_and(|f| f.len() > 1));
-    assert_eq!((langs.source, langs.tables.len()), ("en", 12));
-
-    for (lang, cat) in &cats {
-      assert_eq!(cat.len(), tables, "{lang}: every string");
-      let forms = Rules::of(lang).forms;
-      assert!(forms.len() == 1 || forms.contains(&Category::One), "{lang}: CLDR's rules");
-      for (key, got) in &cat.msgs {
-        let want = if plural(key) { forms.len() } else { 1 };
-        assert_eq!(got.len(), want, "{lang}: {key}");
-      }
-    }
   }
 }

@@ -8,25 +8,24 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use super::catalog;
+use super::catalog::{self, Value};
 use super::plural::{Category, Rules};
+use super::{CONTEXT, text_of};
 
-/// An array longer than this on one line goes one form per line.
-const WIDTH: usize = 100;
 /// The comment that goes with the string right after it.
 const TAG: &str = "Translators:";
 /// Set, [check_localizations] writes the file from the code first.
 const WRITE: &str = "NIMBO_WRITE_LOCALES";
 
 /// Checks the app's `locales.toml` at `file` against the strings of [t!](crate::t) and
-/// [tn!](crate::tn) in the Rust files under `src`, as one test of the app: `#[test] fn
-/// localizations() { nimbo::check_localizations("locales.toml", "src"); }`. It panics with what is
-/// wrong: a string the code has and the file not, or the other way; a string missing a language
-/// of the file; a `tn!` or a plural with another count of forms than its language's; a translation
-/// whose `{placeholders}` aren't the code's, or empty; a file other than the rewrite's. With
-/// `NIMBO_WRITE_LOCALES=1` it first rewrites the file: an empty table for each new string, those
-/// the code no longer has out (both printed), sorted, each with the `// Translators: …` comment
-/// right before its string in the code. The code's tests (`#[cfg(test)]` items) are left out.
+/// [tn!](crate::tn) in the Rust files under `src` (their `#[cfg(test)]` items left out), as one
+/// test of the app: `#[test] fn localizations() { nimbo::check_localizations("locales.toml",
+/// "src"); }`. It panics with what is wrong: a string the code has and the file not, or the other
+/// way; a string missing a language of the file; a plural whose forms aren't its language's CLDR
+/// categories; a translation whose `{placeholders}` aren't the code's, or empty; a file other than
+/// the rewrite's. With `NIMBO_WRITE_LOCALES=1` it first rewrites the file from the code: an empty
+/// table for each new string, those it no longer has out (both printed), a plural's forms in the
+/// code's language as its row, each table with the `// Translators: …` comment above its string.
 pub fn check_localizations(file: impl AsRef<Path>, src: impl AsRef<Path>) {
   let (file, src) = (file.as_ref(), src.as_ref());
   let msgs = extract(src).unwrap_or_else(|e| panic!("{e}"));
@@ -42,12 +41,13 @@ pub fn check_localizations(file: impl AsRef<Path>, src: impl AsRef<Path>) {
       fs::write(file, &canon).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     }
 
-    added.iter().for_each(|k| println!("added {}", quote(k)));
-    removed.iter().for_each(|k| println!("removed {}", quote(k)));
+    added.iter().for_each(|k| println!("added {}", shown_key(k)));
+    removed.iter().for_each(|k| println!("removed {}", shown_key(k)));
   } else {
     problems
-      .extend(added.iter().map(|k| format!("{}: not in the file, but in the code", quote(k))));
-    problems.extend(removed.iter().map(|k| format!("{}: in the file, not in the code", quote(k))));
+      .extend(added.iter().map(|k| format!("{}: not in the file, but in the code", shown_key(k))));
+    problems
+      .extend(removed.iter().map(|k| format!("{}: in the file, not in the code", shown_key(k))));
     if added.is_empty() && removed.is_empty() && canon != text {
       problems.push(format!("not as {WRITE}=1 writes it (order, quotes, comments)"));
     }
@@ -57,20 +57,22 @@ pub fn check_localizations(file: impl AsRef<Path>, src: impl AsRef<Path>) {
   assert!(problems.is_empty(), "{}:\n{}", file.display(), problems.join("\n"));
 }
 
-/// A string of the code: its forms (`t!`'s text, or `tn!`'s), whether it is `tn!`'s, its
-/// `// Translators:` comment lines and where it is.
+/// A string of the code: its key (its context, [CONTEXT] and its text, with a context), its forms
+/// (`t!`'s text, or `tn!`'s), whether it is `tn!`'s, its `// Translators:` comment lines and where
+/// it is.
 #[derive(Debug, PartialEq)]
 struct Msg {
+  key: String,
   forms: Vec<String>,
   plural: bool,
   notes: Vec<String>,
   at: String,
 }
 
-/// `keys` sorted as the file has them: case aside, then as they are.
+/// `keys` sorted as the file has them: by text, case aside, then as it is, then by context.
 fn sorted<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<&'a String> {
   let mut keys: Vec<&String> = keys.into_iter().collect();
-  keys.sort_by_cached_key(|k| (k.to_lowercase(), *k));
+  keys.sort_by_cached_key(|k| (text_of(k).to_lowercase(), text_of(k), *k));
   keys
 }
 
@@ -348,6 +350,15 @@ fn scan(
     }
 
     let (mut forms, mut j) = (Vec::new(), i + 3);
+    let context = match toks.get(j + 2) {
+      Some((Tok::Str(c), _)) if is(j, "context") && is(j + 1, "=") && is(j + 3, ",") => {
+        j += 4;
+        Some(c.clone())
+      }
+      _ => None,
+    };
+
+    let first = j;
     while let Some((Tok::Str(s), _)) = toks.get(j) {
       forms.push(s.clone());
       if !is(j + 1, ",") || !plural {
@@ -359,8 +370,9 @@ fn scan(
 
     if !forms.is_empty() {
       let at = toks[i + 3].1;
-      let notes = notes.remove(&at).unwrap_or_default();
-      add(msgs, Msg { forms, plural, notes, at: format!("{path}:{at}") })?;
+      let notes = notes.remove(&at).or_else(|| notes.remove(&toks[first].1)).unwrap_or_default();
+      let key = context.map_or(forms[0].clone(), |c| format!("{c}{CONTEXT}{}", forms[0]));
+      add(msgs, Msg { key, forms, plural, notes, at: format!("{path}:{at}") })?;
     }
 
     i += 3;
@@ -369,10 +381,10 @@ fn scan(
   Ok(())
 }
 
-/// Adds `m` to `msgs` under its first form; the same key twice must have the same forms.
+/// Adds `m` to `msgs` under its key; the same key twice must have the same forms.
 fn add(msgs: &mut HashMap<String, Msg>, m: Msg) -> Result<(), String> {
-  let Some(had) = msgs.get_mut(&m.forms[0]) else {
-    msgs.insert(m.forms[0].clone(), m);
+  let Some(had) = msgs.get_mut(&m.key) else {
+    msgs.insert(m.key.clone(), m);
     return Ok(());
   };
 
@@ -392,32 +404,35 @@ fn add(msgs: &mut HashMap<String, Msg>, m: Msg) -> Result<(), String> {
 
 // MARK: File
 
-/// A `locales.toml` as read: its comment lines atop, the keys' language, and each table's
-/// languages with their forms and whether they are an array, in the file's order.
+/// A table's line: a language and its value.
+type Row = (String, Value);
+
+/// A `locales.toml` as read: its comment lines atop, the keys' language, each table's rows in the
+/// file's order, and the languages a table has twice.
 struct Doc {
   header: Vec<String>,
   source: String,
-  tables: HashMap<String, Vec<(String, Vec<String>, bool)>>,
+  tables: HashMap<String, Vec<Row>>,
   twice: Vec<String>,
 }
 
 impl Doc {
   fn read(text: &str) -> Result<Self, catalog::Error> {
-    let mut tables: HashMap<String, Vec<(String, Vec<String>, bool)>> = HashMap::new();
-    let mut twice = Vec::new();
-    let langs = catalog::parse(
+    let (mut tables, mut twice) = (HashMap::<String, Vec<Row>>::new(), Vec::new());
+    let (langs, read) = catalog::parse(
       text,
       |_| true,
-      |key, lang, forms, array| {
+      |key, lang, value| {
         let table = tables.entry(key.to_owned()).or_default();
         if table.iter().any(|t| t.0 == lang) {
-          twice.push(format!("{}: {lang} twice", quote(key)));
+          twice.push(format!("{}: {lang} twice", shown_key(key)));
         }
 
-        table.push((lang.to_owned(), forms, array));
+        table.push((lang.to_owned(), value));
       },
-    )?;
+    );
 
+    read?;
     let lines: Vec<&str> = text.lines().chain([""]).collect();
     let top = lines.iter().position(|l| !l.starts_with('#')).unwrap_or(0);
     let header = if lines[top].is_empty() { &lines[..top] } else { &[] };
@@ -425,16 +440,16 @@ impl Doc {
     Ok(Self { header, source: langs.source.to_owned(), tables, twice })
   }
 
-  /// The languages of the tables of `msgs`, sorted.
+  /// The languages of the tables of `msgs` but the source's, sorted.
   fn langs(&self, msgs: &HashMap<String, Msg>) -> Vec<&String> {
     let tables = msgs.keys().filter_map(|k| self.tables.get(k));
     let all: HashSet<&String> = tables.flat_map(|t| t.iter().map(|l| &l.0)).collect();
-    sorted(all)
+    sorted(all.into_iter().filter(|l| **l != self.source))
   }
 
   /// The file as the rewrite writes it: the header, `source` and the comment of each language's
-  /// forms, then a table per string of `msgs`, sorted, its comments the code's, its languages
-  /// sorted.
+  /// forms, then a table per string of `msgs`, sorted, its comments the code's, a plural's row in
+  /// the source language from the code, then the other languages, sorted.
   fn render(&self, msgs: &HashMap<String, Msg>) -> String {
     let langs = self.langs(msgs);
     let mut out: Vec<String> = self.header.clone();
@@ -445,26 +460,35 @@ impl Doc {
     out.push(format!("source = {}", quote(&self.source)));
     out.push("# A plural's forms in each language, by CLDR's categories:".into());
     let mut by: Vec<(String, Vec<&str>)> = Vec::new();
-    let mut all: Vec<&String> = langs.clone();
-    all.push(&self.source);
-    for lang in sorted(all.into_iter().collect::<HashSet<_>>()) {
-      let cats = forms(lang).iter().map(|f| name(f.0)).collect::<Vec<_>>().join(", ");
-      match by.iter_mut().find(|b| b.0 == cats) {
+    for lang in sorted(langs.iter().copied().chain([&self.source]).collect::<HashSet<_>>()) {
+      let cats: Vec<&str> = forms(lang).iter().map(|f| f.0.name()).collect();
+      match by.iter_mut().find(|b| b.0 == cats.join(", ")) {
         Some(b) => b.1.push(lang),
-        None => by.push((cats, vec![lang])),
+        None => by.push((cats.join(", "), vec![lang])),
       }
     }
 
     out.extend(by.iter().map(|(cats, tags)| format!("# {}: {cats}", tags.join(", "))));
     for key in sorted(msgs.keys()) {
+      let m = &msgs[key];
       out.push(String::new());
-      out.extend(msgs[key].notes.iter().map(|n| format!("# {n}").trim_end().to_owned()));
-      out.push(format!("[{}]", quote(key)));
-      let mut have: Vec<&(String, Vec<String>, bool)> =
-        self.tables.get(key).into_iter().flatten().collect();
-      have.sort_by_cached_key(|t| (t.0.to_lowercase(), t.0.clone()));
+      out.extend(m.notes.iter().map(|n| format!("# {n}").trim_end().to_owned()));
+      out.push(match key.split_once(CONTEXT) {
+        Some((context, text)) => format!("[{}.{}]", quote(text), quote(context)),
+        None => format!("[{}]", quote(key)),
+      });
+
+      if m.plural {
+        let cats = forms(&self.source);
+        let named = cats.iter().map(|c| c.0.name().to_owned()).zip(m.forms.iter().cloned());
+        out.push(row(&self.source, &Value::Forms(named.collect())));
+      }
+
+      let mut have: Vec<&Row> = self.tables.get(key).into_iter().flatten().collect();
+      have.retain(|r| r.0 != self.source);
+      have.sort_by_cached_key(|r| (r.0.to_lowercase(), r.0.clone()));
       have.dedup_by(|a, b| a.0 == b.0);
-      out.extend(have.iter().map(|(lang, forms, array)| entry(lang, forms, *array)));
+      out.extend(have.iter().map(|(lang, value)| row(lang, value)));
     }
 
     out.join("\n") + "\n"
@@ -474,15 +498,22 @@ impl Doc {
   fn check(&self, msgs: &HashMap<String, Msg>) -> Vec<String> {
     let (langs, mut out) = (self.langs(msgs), self.twice.clone());
     let names =
-      |cats: &[(Category, bool)]| cats.iter().map(|c| name(c.0)).collect::<Vec<_>>().join(", ");
+      |cats: &[(Category, bool)]| cats.iter().map(|c| c.0.name()).collect::<Vec<_>>().join(", ");
 
     for key in sorted(msgs.keys()) {
-      let (m, k) = (&msgs[key], quote(key));
+      let (m, k) = (&msgs[key], shown_key(key));
       let got: Option<Vec<HashSet<&str>>> = m.forms.iter().map(|s| placeholders(s)).collect();
       let Some(got) = got else {
         out.push(format!("{k}: the code's has an unbalanced {{ or }} ({})", m.at));
         continue;
       };
+
+      if key
+        .split_once(CONTEXT)
+        .is_some_and(|(c, _)| langs.iter().any(|l| *l == c) || c == self.source)
+      {
+        out.push(format!("{k}: a context named as a language"));
+      }
 
       let want: HashSet<&str> = got.iter().flatten().copied().collect();
       let cats = forms(&self.source);
@@ -509,22 +540,42 @@ impl Doc {
         out.push(format!("{k}: no {}", missing.join(", ")));
       }
 
-      for (lang, v, array) in have {
+      for (lang, value) in have.iter().filter(|r| r.0 != self.source) {
         let cats = forms(lang);
-        if !m.plural && *array {
-          out.push(format!("{k}: {lang} is an array, not t!'s string"));
-          continue;
-        }
 
-        if m.plural && (!array || v.len() != cats.len()) {
-          let count = if *array { format!("{} forms", v.len()) } else { "a string".into() };
-          out.push(format!("{k}: {lang} has {count}, not its {}: {}", cats.len(), names(&cats)));
-          continue;
-        }
+        let texts: Vec<(Option<Category>, &String)> = match value {
+          Value::Text(_) if m.plural && cats.len() > 1 => {
+            out.push(format!("{k}: {lang} has a string, not its forms {}", names(&cats)));
+            continue;
+          }
+          Value::Forms(_) if !m.plural => {
+            out.push(format!("{k}: {lang} has plural forms, not t!'s string"));
+            continue;
+          }
+          Value::Text(s) => vec![(cats.first().map(|c| c.0), s)],
+          Value::Forms(f) => {
+            let cat = |name: &str| cats.iter().find(|c| c.0.name() == name).map(|c| c.0);
+            let odd: Vec<&str> =
+              f.iter().filter(|f| cat(&f.0).is_none()).map(|f| f.0.as_str()).collect();
+            let lacks: Vec<&str> =
+              cats.iter().map(|c| c.0.name()).filter(|c| !f.iter().any(|f| f.0 == *c)).collect();
 
-        for (j, s) in v.iter().enumerate() {
-          let rare = m.plural && cats[j].1;
-          let at = if m.plural { format!("{lang}[{j}]") } else { lang.clone() };
+            if !odd.is_empty() || !lacks.is_empty() {
+              out.push(format!("{k}: {lang} has not its forms {}", names(&cats)));
+              continue;
+            }
+
+            f.iter().map(|f| (cat(&f.0), &f.1)).collect()
+          }
+        };
+
+        for (cat, s) in texts {
+          let rare = m.plural && cats.iter().any(|c| Some(c.0) == cat && c.1);
+          let at = match cat {
+            Some(c) if m.plural && cats.len() > 1 => format!("{lang}.{}", c.name()),
+            _ => lang.clone(),
+          };
+
           match placeholders(s) {
             _ if s.is_empty() => out.push(format!("{k}: {at} is empty")),
             None => out.push(format!("{k}: {at} has an unbalanced {{ or }}: {}", quote(s))),
@@ -549,24 +600,31 @@ fn forms(lang: &str) -> Vec<(Category, bool)> {
   rules.forms.iter().map(|&c| (c, count(c) < 5)).collect()
 }
 
-fn name(c: Category) -> String {
-  format!("{c:?}").to_lowercase()
+/// A table's line: a string, or the forms on one line in CLDR's order; a language with one form
+/// takes it as a string.
+fn row(lang: &str, value: &Value) -> String {
+  let forms = match value {
+    Value::Text(s) => return format!("{lang} = {}", quote(s)),
+    Value::Forms(f) if forms(lang).len() == 1 && f.len() == 1 && f[0].0 == "other" => {
+      return format!("{lang} = {}", quote(&f[0].1));
+    }
+    Value::Forms(f) => f,
+  };
+
+  let at =
+    |name: &str| ["zero", "one", "two", "few", "many", "other"].iter().position(|c| *c == name);
+  let mut forms: Vec<&(String, String)> = forms.iter().collect();
+  forms.sort_by_key(|f| at(&f.0).unwrap_or(6));
+  let forms: Vec<String> = forms.iter().map(|(c, s)| format!("{c} = {}", quote(s))).collect();
+  format!("{lang} = {{ {} }}", forms.join(", "))
 }
 
-/// A table's line: a string, or an array on one line or, longer than WIDTH, a form per line.
-fn entry(lang: &str, forms: &[String], array: bool) -> String {
-  let quoted: Vec<String> = forms.iter().map(|s| quote(s)).collect();
-  if !array {
-    return format!("{lang} = {}", quoted.first().map_or("\"\"", String::as_str));
+/// A key as the messages show it: its text quoted, then its context's.
+fn shown_key(key: &str) -> String {
+  match key.split_once(CONTEXT) {
+    Some((context, text)) => format!("{}.{}", quote(text), quote(context)),
+    None => quote(key),
   }
-
-  let line = format!("{lang} = [{}]", quoted.join(", "));
-  if line.chars().count() <= WIDTH {
-    return line;
-  }
-
-  let lines: Vec<String> = quoted.iter().map(|q| format!("  {q},")).collect();
-  format!("{lang} = [\n{}\n]", lines.join("\n"))
 }
 
 /// `s` as a TOML basic string.
@@ -642,6 +700,8 @@ let h = t!(
   // Translators: inside.
   "Inside",
 );
+// Translators: the month, short.
+let i = t!(context = "short month", "May");
 "##;
 
   fn msgs() -> HashMap<String, Msg> {
@@ -654,10 +714,14 @@ let h = t!(
   fn reads_the_code_s_strings() {
     let msgs = msgs();
     let keys: Vec<&str> = sorted(msgs.keys()).into_iter().map(String::as_str).collect();
-    assert_eq!(keys, ["C:\\path", "Hello", "Inside", "Wor\"ldé!!", "{n} day", "{n} file"]);
+    let may = "short month\u{4}May";
+    assert_eq!(keys, ["C:\\path", "Hello", "Inside", may, "Wor\"ldé!!", "{n} day", "{n} file"]);
+
     let notes = |k: &str| msgs[k].notes.clone();
     assert_eq!(notes("Hello"), ["Translators: a greeting,", "on two lines."]);
     assert_eq!(notes("Inside"), ["Translators: inside."]);
+    assert_eq!(notes(may), ["Translators: the month, short."]);
+    assert_eq!(msgs[may].forms, ["May"]);
     assert!(notes("Wor\"ldé!!").is_empty());
     assert_eq!(msgs["{n} file"].forms, ["{n} file", "{n} files"]);
     assert_eq!((msgs["{n} day"].forms.len(), msgs["{n} day"].plural), (2, true));
@@ -687,12 +751,14 @@ source = "en"
 # ru: one, few, many
 
 ["{n} day"]
-de = ["{n} Tag", "{n} Tage"]
-ru = ["{n} день", "{n} дня", "{n} дней"]
+en = { one = "{n} day", other = "{n} days" }
+de = { one = "{n} Tag", few = "{n} Tage", other = "{n} Tage" }
+ru = "{n} дней"
 
 ["{n} file"]
-de = ["Eine Datei", "{n} Dateien"]
-ru = ["{n} файл", "{n} файла"]
+en = { other = "{n} filez", one = "{n} file" }
+de = { one = "Eine Datei", other = "{n} Dateien" }
+ru = { one = "{n} файл", few = "{n} файла", other = "{n} файлов" }
 
 ["C:\\path"]
 de = "C:\\Pfad"
@@ -707,8 +773,12 @@ de = "Weg"
 de = "Hallo"
 ru = "Привет {name}"
 
+["May"."short month"]
+de = "Mai"
+ru = "мая"
+
 ["Wor\"ldé!!"]
-de = ["Welt"]
+de = { other = "Welt" }
 "#;
 
   #[test]
@@ -721,21 +791,27 @@ de = ["Welt"]
         "\"C:\\\\path\": ru is empty",
         "\"Hello\": ru has {name}, the code's none",
         "\"Wor\\\"ldé!!\": no ru",
-        "\"Wor\\\"ldé!!\": de is an array, not t!'s string",
-        "\"{n} file\": ru has 2 forms, not its 3: one, few, many",
+        "\"Wor\\\"ldé!!\": de has plural forms, not t!'s string",
+        "\"{n} day\": de has not its forms one, other",
+        "\"{n} day\": ru has a string, not its forms one, few, many",
+        "\"{n} file\": ru has not its forms one, few, many",
       ]
     );
 
     // A rare form may leave the placeholders out, a frequent one not.
-    let ru = "source = \"ru\"\n\n[\"{n} файл\"]\nen = [\"One file\", \"{n} files\"]\n";
+    let ru =
+      "source = \"ru\"\n\n[\"{n} файл\"]\nen = { one = \"One file\", other = \"{n} files\" }\n";
     let mut msgs = HashMap::new();
-    let code = "tn!(\"{n} файл\", \"{n} файла\", \"файлов\", n); tn!(\"a\", n);";
+    let code =
+      "tn!(\"{n} файл\", \"{n} файла\", \"файлов\", n); tn!(\"a\", n); t!(context = \"en\", \"b\")";
     scan(tokens(code).unwrap(), "c.rs", &mut msgs).unwrap();
     assert_eq!(
       Doc::read(ru).unwrap().check(&msgs),
       [
         "\"a\": tn! has 1 forms, ru 3: one, few, many",
         "\"a\": no en",
+        "\"b\".\"en\": a context named as a language",
+        "\"b\".\"en\": no en",
         "\"{n} файл\": tn!'s \"файлов\" has none, not {n}",
       ]
     );
@@ -747,11 +823,27 @@ de = ["Welt"]
     let mut msgs: HashMap<String, Msg> = msgs();
     msgs.remove("{n} day");
     let out = doc.render(&msgs);
-    assert!(out.starts_with("# A header.\n\nsource = \"en\"\n# A plural's forms"), "{out}");
+    let top = "# A header.\n\nsource = \"en\"\n# A plural's forms in each language, by CLDR's \
+      categories:\n# de, en: one, other\n# ru: one, few, many\n\n";
+    assert!(out.starts_with(top), "{out}");
     assert!(!out.contains("Gone") && !out.contains("{n} day"), "{out}");
     assert!(out.contains("\n# Translators: inside.\n[\"Inside\"]\n\n"), "{out}");
-    let long = entry("ru", &["x".repeat(50), "y".repeat(50)], true);
-    assert_eq!(long, format!("ru = [\n  \"{}\",\n  \"{}\",\n]", "x".repeat(50), "y".repeat(50)));
+
+    let may = "\n# Translators: the month, short.\n[\"May\".\"short month\"]\nde = \"Mai\"\n";
+    assert!(out.contains(may), "{out}");
+    // The source's forms are the code's.
+    let file = "[\"{n} file\"]\nen = { one = \"{n} file\", other = \"{n} files\" }\n\
+      de = { one = \"Eine Datei\", other = \"{n} Dateien\" }\n\
+      ru = { one = \"{n} файл\", few = \"{n} файла\", other = \"{n} файлов\" }\n";
+    assert!(out.contains(file), "{out}");
+    assert_eq!(Doc::read(&out).unwrap().render(&msgs), out);
+
+    let forms = |f: &[(&str, &str)]| {
+      Value::Forms(f.iter().map(|(c, s)| (c.to_string(), s.to_string())).collect())
+    };
+    assert_eq!(row("ja", &forms(&[("other", "x")])), "ja = \"x\"");
+    let ru = row("ru", &forms(&[("many", "c"), ("one", "a"), ("few", "b")]));
+    assert_eq!(ru, "ru = { one = \"a\", few = \"b\", many = \"c\" }");
     assert_eq!(quote("a\"\\\u{1}\u{7f}\n"), "\"a\\\"\\\\\\u0001\\u007F\\n\"");
     let twice = Doc::read("[\"a\"]\nde = \"x\"\nde = \"y\"\n").unwrap();
     assert_eq!(twice.twice, ["\"a\": de twice"]);
