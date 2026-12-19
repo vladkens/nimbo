@@ -2,21 +2,19 @@
 
 <img src="docs/brand/header-iris.png" alt="nimbo" width="600" />
 
-**A small, fast, custom-drawn desktop UI toolkit for Rust**
+**A desktop UI toolkit for Rust with almost no dependencies**
 
 [<img src="https://badges.ws/crates/v/nimbo" alt="version" />](https://crates.io/crates/nimbo)
 [<img src="https://badges.ws/crates/docs/nimbo" alt="docs" />](https://docs.rs/nimbo)
 [<img src="https://badges.ws/github/license/vladkens/nimbo" alt="license" />](https://github.com/vladkens/nimbo/blob/main/LICENSE)
-[<img src="https://badges.ws/badge/code-51k-blue" alt="lines of code" />](#-features)
-[<img src="https://badges.ws/badge/platform-25k-blue" alt="lines of platform code" />](#-features)
-[<img src="https://badges.ws/badge/tests-31k-blue" alt="lines of tests" />](#-features)
 [<img src="https://badges.ws/badge/follow-@uid127-black" alt="follow @uid127" />](https://x.com/uid127)
 
 </div>
 
-nimbo draws every widget itself, on the CPU, over a thin native layer for the window, the input
-and the text. The look follows macOS System Settings on all three systems. A settings window, a
-tray app or a HUD takes a few hundred lines and builds from scratch in about 11 seconds.
+nimbo depends on nothing but the system's own bindings: 14 crates on macOS, 2 on Windows and
+none on Linux, where other Rust toolkits pull 150 to 500. It draws every widget itself, on the
+CPU, over the system's window, input and text. A counter app builds from scratch in 11 seconds
+into a 1.8 MB binary.
 
 ```sh
 cargo add nimbo
@@ -29,6 +27,7 @@ cargo run --release --example gallery   # in a clone: every building block besid
 
 ## 🌟 Features
 
+- 📦 **No dependencies but the system's**: objc2 on macOS, windows-sys on Windows, none on Linux
 - 🖌️ **One look on three systems**, measured from macOS System Settings, light and dark
 - 🔤 **The system's text**: CoreText, DirectWrite, FreeType with HarfBuzz; emoji, input methods
 - 🖥️ **A CPU renderer**: no GPU, shaders or drivers; an idle window draws nothing
@@ -36,13 +35,10 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - ♿ Screen readers: VoiceOver on macOS, UI Automation (Narrator, NVDA) on Windows
 - 🛎️ Tray and HUD apps: a tray menu, global hotkeys, launch at login, a paste into other apps
 - 📂 Files, drag and drop, images on the clipboard, the keychain, alerts, a badge on the icon
-- 🌐 Translations with `t!` and `tn!` from one TOML file, every language side by side, plurals included
+- 🌐 Translations in one TOML file, plural forms for every language, checked by one test
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel
-- 📦 **14 crates on macOS, 2 on Windows, none on Linux**: GTK is loaded at run time
-- 📏 **51k lines of code**, 25k of them platform code (macOS 7k, Windows 8k, Linux 10k), and 31k
-  of tests, inline and in `tests/`; not counting blanks, comments and docs (`make size`)
 
-Requires macOS 11, Windows 10 or Linux with GTK 3, on Wayland or X11.
+Requires macOS 11, Windows 10 or Linux with GTK 3, on Wayland or X11; GTK loads at run time.
 
 ## 📥 Installation
 
@@ -66,7 +62,7 @@ cargo add nimbo
 An app builds its frame in `view` from its state, and reads clicks where it builds the buttons:
 
 ```rust
-use nimbo::{App, AppInfo, Config, Font, Main, Style, TextStyle, Ui};
+use nimbo::{App, AppInfo, Config, Font, Main, Style, TextStyle, Ui, grow};
 
 #[derive(Default)]
 struct Counter {
@@ -98,10 +94,11 @@ counterpart, with a picture, in [docs/api.md](docs/api.md); more in [examples](e
 
 ## ⚖️ Compared to other toolkits
 
-nimbo grew out of [wavo-app](https://github.com/vladkens/wavo-app), a dictation app that wanted
-little memory and one process, and takes the Sublime Text way: a small UI drawn by itself over
-the system's window, input and text. How it was built, by agents in a month:
-[Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
+Other Rust toolkits bring a windowing crate, a GPU or web stack and a text engine of their own,
+so even a counter pulls 150 to 500 crates. nimbo takes the Sublime Text way: a small UI drawn by
+itself over what the system already has. It grew out of
+[wavo-app](https://github.com/vladkens/wavo-app), a dictation app that wanted little memory and
+one process.
 
 The same counter in each, built and run on macOS:
 
@@ -116,8 +113,10 @@ The same counter in each, built and run on macOS:
 | GPUI | 268 / 251 / 310 | 61 | 7.8 | – | 61 |
 | GPUI Kit | 387 / 362 / 499 | 111 | 16.2 | 186 | 46 |
 
-Versions, the method, features and OS integration, Qt and SwiftUI:
-[docs/compare.md](docs/compare.md).
+All of nimbo is **52k lines of code** you can read, 25k of them the systems' layers (macOS 7k,
+Windows 8k, Linux 10k), with 32k of tests. Versions, the method, features and OS integration, Qt
+and SwiftUI: [docs/compare.md](docs/compare.md). How it was built, by agents in a month:
+[Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
 
 ## 🤝 Contributing
 
