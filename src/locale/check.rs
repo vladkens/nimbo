@@ -527,6 +527,9 @@ impl Doc {
       }
     }
 
+    // An unknown tag's strings aren't missing, once it is said.
+    let known: Vec<&String> = langs.iter().copied().filter(|l| Rules::find(l).is_some()).collect();
+
     for key in sorted(msgs.keys()) {
       let (m, k) = (&msgs[key], shown_key(key));
       let got: Option<Vec<HashSet<&str>>> = m.forms.iter().map(|s| placeholders(s)).collect();
@@ -562,7 +565,7 @@ impl Doc {
 
       let have = self.tables.get(key).map_or(&[][..], Vec::as_slice);
       let missing: Vec<&str> =
-        langs.iter().filter(|l| !have.iter().any(|h| h.0 == ***l)).map(|l| l.as_str()).collect();
+        known.iter().filter(|l| !have.iter().any(|h| h.0 == ***l)).map(|l| l.as_str()).collect();
       if !missing.is_empty() {
         out.push(format!("{k}: no {}", missing.join(", ")));
       }
@@ -859,9 +862,11 @@ de = { other = "Welt" }
     let twice = "[\"{n} file\"]\nde = { one = \"{n} a\", one = \"{n} b\", other = \"{n} c\" }\n\
       rus = \"{n} d\"\n";
     let mut msgs = HashMap::new();
-    scan(tokens("tn!(\"{n} file\", \"{n} files\", n)").unwrap(), "d.rs", &mut msgs).unwrap();
+    let code = "tn!(\"{n} file\", \"{n} files\", n); t!(\"b\")";
+    scan(tokens(code).unwrap(), "d.rs", &mut msgs).unwrap();
     let want = [
       "rus: not a language CLDR knows",
+      "\"b\": no de",
       "\"{n} file\": de has one twice: its forms are one, other",
     ];
     assert_eq!(Doc::read(twice).unwrap().check(&msgs), want);
