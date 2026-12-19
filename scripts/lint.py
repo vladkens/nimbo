@@ -1341,14 +1341,11 @@ def unseen(top: Path, warns: list[Hit]) -> list[Hit]:
 KINDS = ("code", "docs", "comm", "tests")
 SYSTEMS = ("macos", "windows", "linux")
 README = "readme.md"
-# Where readme.md shows the size, each figure as {name}: the header's badges, a line of features.
+# Where readme.md shows the size, each figure as {name}: a line under the comparison.
 SHOWN = (
-    "badge/code-{code}-",
-    "badge/platform-{platform}-",
-    "badge/tests-{tests}-",
     (
-        "**{code} lines of code**, {platform} of them platform code "
-        "(macOS {macos}, Windows {windows}, Linux {linux}), and {tests}"
+        "**{code} lines of code** you can read, {platform} of them the systems' layers (macOS "
+        "{macos},\nWindows {windows}, Linux {linux}), with {tests} of tests"
     ),
 )
 
