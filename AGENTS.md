@@ -36,7 +36,8 @@ A small custom-drawn desktop UI toolkit in Rust: its own CPU renderer draws ever
 ## API shape
 
 - Find SwiftUI's form of a piece first (developer.apple.com) and take it: a view built from ordinary children plus general modifiers (`ui.help`, `ui.disabled`, `ui.control_size`); no modes, `_with` or `_sized` variants, or tuple lists for one caller.
-- One name per concept: a text or a closure goes through one method (`impl Into<Content>`), not a pair.
+- One name per concept: a text or a closure goes through one method (`impl Into<Content>`), not a pair. No second way to say what a call or a chain already says (`Style::size(w, h)` beside `.w(w).h(h)` was one) unless SwiftUI has that very shortcut; existing shortcuts stay.
+- A plausible guess never compiles into something else (`docs/review.md`): a size names its axis (`.w(grow())`, never one word for both), a setter that replaces a default rather than adding to it says so, a positional array's order is written at its method. Where this and SwiftUI's form disagree, SwiftUI's form wins.
 - Behaviour goes on the element as it is built (`ui.help(tip).icon_button(..)`), never attached later by index or a derived id.
 - A choice of more than two states, or two exclusive flags, is an enum named as SwiftUI names it; no sentinel values (0 for the default) and no stringly-typed choices (a menu's actions are the app's own type).
 - Every new API goes into the gallery's table (`examples/gallery.rs`); `make api-shots` writes `docs/api.md` from it, and its pictures, made only that way, into the `assets` branch (its worktree at `.worktrees/assets`), which a person pushes after looking at them; it compresses them with `pngquant` and `oxipng` (`brew install pngquant oxipng`).

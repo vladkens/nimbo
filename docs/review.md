@@ -20,6 +20,16 @@ An app that starts something on a press (a held recording) stops it on the relea
 
 A system call that takes a list of settings may take it as the whole list, not as changes to its defaults. DirectWrite's `SetTypography` with `tnum` alone, for monospaced digits, replaced the default features of the text it covered: kerning went with them, and `Wave` measured 0.5 pt wider in a font with monospaced digits than without (caught only when the unit test ran on Windows 11). Find out whether a setting adds to the system's defaults or replaces them, and test what the defaults did (kerning, ligatures) with the setting on.
 
+## A guess that compiles into something else
+
+An API where a plausible guess compiles and draws or does something else is a bug no compiler or test asking the right thing catches; only a picture or a user does.
+
+- `Style::new().grow()` grew both ways where `.w(grow())` was meant: the column filled the row's height and pinned a progress bar to its top, away from its label (7GUIs). 0.2 removed it: an axis is named.
+- `if ui.form_row(.., |ui| ui.toggle(..)).changed` read the row's own response, never changed, so "Open at login" flipped its state and never set autostart, for three weeks (messenger, #123). 0.2's `InnerResponse` names `.response` and `.inner` apart, with no `Deref`.
+- `List::style(Style::new().pad_xy(0.0, 8.0))` replaces the list's whole box, so the list no longer grows (said at the method now); and `ui.max_frame(f32::INFINITY, None)`, SwiftUI's `maxWidth: .infinity`, only lifts a limit and stretches nothing (`ui.frame(grow(), None)` does).
+
+Ask of every new API: what would an author who knows SwiftUI or CSS write here, and does that compile into something else? Name the axis, say where a setter replaces a default rather than adds to it, and keep a word's meaning the same in every container.
+
 ## Changes applied one by one
 
 Applying a list of changes in order can collide with itself (all #90):
