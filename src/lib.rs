@@ -130,8 +130,8 @@
 //! - `t!("Keep the history")` is a [Localized], `const` and `Copy`, translated where it shows: a
 //!   text ([Ui::text]), a [Content], `format!("{KEEP}")`, a label as `&t!("Cancel")` (a `&str`). A
 //!   string not marked never is (SwiftUI's `Text(verbatim:)`): names, paths, what the user typed.
-//! - `t!("{chosen} is not on disk", chosen, size = f.size)` is a `String` translated now, its
-//!   `{name}`s filled (`{{` and `}}` for braces), in the order the translation puts them.
+//! - `t!("{chosen} is {size}", chosen, size = f.size)` is a `String` translated now, its `{name}`s
+//!   filled (`{{` and `}}` for braces), in the order the translation puts them.
 //! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the language takes for `count`
 //!   by [CLDR's plural rules](https://cldr.unicode.org/index/cldr-spec/plural-rules), `{n}` the
 //!   count, an integer (a negative one by its absolute value); more `{name}`s follow as in `t!`.

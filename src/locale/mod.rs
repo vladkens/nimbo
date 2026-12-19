@@ -374,7 +374,7 @@ fn pseudo(s: &str) -> String {
 // MARK: Macros
 
 /// A string of the app's to translate (the crate's doc has how): `t!("Keep the history")` is a
-/// [Localized], translated where it shows; with arguments, `t!("{name} is gone", name, size =
+/// [Localized], translated where it shows; with arguments, `t!("{name} is {size}", name, size =
 /// f.size)` is a `String` translated now, each `{name}` filled by its `Display`, a `{name}` without
 /// its argument or an argument without its `{name}` an error at compile time. A string that means
 /// another thing elsewhere takes a context first: `t!(context = "short month", "May")`.

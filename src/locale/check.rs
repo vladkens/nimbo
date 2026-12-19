@@ -29,7 +29,11 @@ const WRITE: &str = "NIMBO_WRITE_LOCALES";
 pub fn check_localizations(file: impl AsRef<Path>, src: impl AsRef<Path>) {
   let (file, src) = (file.as_ref(), src.as_ref());
   let msgs = extract(src).unwrap_or_else(|e| panic!("{e}"));
-  let text = fs::read_to_string(file).unwrap_or_default();
+  let text = match fs::read_to_string(file) {
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    read => read.unwrap_or_else(|e| panic!("{}: {e}", file.display())),
+  };
+
   let doc = Doc::read(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
   let canon = doc.render(&msgs);
   let keys = sorted(msgs.keys());
@@ -560,7 +564,7 @@ impl Doc {
             let lacks: Vec<&str> =
               cats.iter().map(|c| c.0.name()).filter(|c| !f.iter().any(|f| f.0 == *c)).collect();
 
-            if !odd.is_empty() || !lacks.is_empty() {
+            if !odd.is_empty() || !lacks.is_empty() || f.len() != cats.len() {
               out.push(format!("{k}: {lang} has not its forms {}", names(&cats)));
               continue;
             }
@@ -815,6 +819,13 @@ de = { other = "Welt" }
         "\"{n} файл\": tn!'s \"файлов\" has none, not {n}",
       ]
     );
+
+    // A category twice is no form of the language.
+    let twice = "[\"{n} file\"]\nde = { one = \"{n} a\", one = \"{n} b\", other = \"{n} c\" }\n";
+    let mut msgs = HashMap::new();
+    scan(tokens("tn!(\"{n} file\", \"{n} files\", n)").unwrap(), "d.rs", &mut msgs).unwrap();
+    let want = ["\"{n} file\": de has not its forms one, other"];
+    assert_eq!(Doc::read(twice).unwrap().check(&msgs), want);
   }
 
   #[test]
