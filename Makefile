@@ -1,8 +1,6 @@
 .PHONY: prepare check test build update clean
 
 LINT := uv run scripts/lint.py
-# nimbo's own strings, in locales.toml.
-I18N := uv run scripts/i18n.py locales.toml src
 
 prepare:
 	cargo +nightly fmt
@@ -12,7 +10,6 @@ prepare:
 check: check-targets
 	cargo +nightly fmt --check
 	uv run --no-project python -m doctest scripts/pace.py scripts/macos-min.py
-	$(I18N) --check
 	$(LINT) size --check
 	uv run scripts/macos-min.py
 	cargo clippy --all-targets -- -D warnings
@@ -50,7 +47,7 @@ api-shots: # docs/api.md and its pictures (into the assets branch's worktree), f
 	uv run scripts/api-shots.py
 
 i18n: # locales.toml from the code: new strings in, gone ones out, sorted, then checked
-	$(I18N)
+	NIMBO_WRITE_LOCALES=1 cargo test --lib own_localizations
 
-plurals: # src/locale/plural.rs and scripts/i18n.py's FORMS from CLDR's plural rules, the version in scripts/plurals.py
+plurals: # src/locale/plural.rs from CLDR's plural rules, the version in scripts/plurals.py
 	uv run scripts/plurals.py
