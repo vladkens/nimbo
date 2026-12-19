@@ -2,6 +2,7 @@
 
 ### Breaking Changes
 
+- Translations come from one `locales.toml`, every language side by side, in place of a gettext `.po` file per language: `Config::localizations` takes its text, and `tn!` takes an integer count (#196)
 - Containers return `InnerResponse { response, inner }`: the container's own response and what its closure returned, named apart; disclosure groups, tabs and menus put the content's result in `inner` (#195)
 - Removed `Style::grow()`, which grew both ways: a style names its axes, `.w(grow()).h(grow())` (#195)
 - Removed `Picker::width` and `Picker::max_width`: `ui.frame` and `ui.max_frame` size a picker (#195)
@@ -13,6 +14,9 @@
 
 ### Features
 
+- Added `check_localizations`, one test of the app that fails on a string with no translation or a broken file, and rewrites the file with `NIMBO_WRITE_LOCALES=1` (#196)
+- Added plural forms for every language by CLDR's rules, and keys in any language, named by `source` in the file (#196)
+- Added contexts for one text in two places: `t!(context = "short month", "May")` (#196)
 - Added a navigation stack: pages pushed inside a view over a path the app keeps, a bar with a back button, a title and actions, and the pages under the top one kept as they were, with their scroll and focus (#175)
 - Added popovers with an arrow at their anchor, kept in the window, with Tab and Escape inside (#194)
 - Added a text field in the in-window dialog, for a name: it opens with its text selected, Return chooses the default button and Escape cancels (#175)
@@ -43,8 +47,13 @@
 
 ### Improvements
 
+- A placeholder that differs between a translated text and its arguments fails the build (#196)
 - Improved text wrapping: a line also breaks after a hyphen, a slash or a dash before a letter, as macOS does, so a long URL wraps instead of moving to the next line whole (#173)
 - Improved the pop-up picker: bordered outside a form and borderless inside one (#195)
+
+### Docs
+
+- Added [a guide from `.po` files to `locales.toml`](docs/migrate-po.md) (#196)
 
 **Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.1.1...v0.2.0
 

@@ -35,7 +35,7 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - ♿ Screen readers: VoiceOver on macOS, UI Automation (Narrator, NVDA) on Windows
 - 🛎️ Tray and HUD apps: a tray menu, global hotkeys, launch at login, a paste into other apps
 - 📂 Files, drag and drop, images on the clipboard, the keychain, alerts, a badge on the icon
-- 🌐 Translations with `t!` and `tn!` from one TOML file, every language side by side, plurals included
+- 🌐 Translations in one TOML file, plural forms for every language, checked by one test
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel
 
 Requires macOS 11, Windows 10 or Linux with GTK 3, on Wayland or X11; GTK loads at run time.
@@ -113,7 +113,7 @@ The same counter in each, built and run on macOS:
 | GPUI | 268 / 251 / 310 | 61 | 7.8 | – | 61 |
 | GPUI Kit | 387 / 362 / 499 | 111 | 16.2 | 186 | 46 |
 
-All of nimbo is **51k lines of code** you can read, 25k of them the systems' layers (macOS 7k,
+All of nimbo is **52k lines of code** you can read, 25k of them the systems' layers (macOS 7k,
 Windows 8k, Linux 10k), with 32k of tests. Versions, the method, features and OS integration, Qt
 and SwiftUI: [docs/compare.md](docs/compare.md). How it was built, by agents in a month:
 [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
