@@ -201,11 +201,15 @@ def skip(toks: list, i: int) -> int:
 
 def scan(toks: list, path: str, msgs: dict[str, Msg]):
     """Adds the strings of `t!` and `tn!` in `toks` to `msgs`, with their comments."""
-    notes, note, end = {}, [], 0
+    notes, note, end, code = {}, [], 0, 0
     for kind, text, line in toks:
-        if kind == "//" and text.startswith(TAG):
+        if kind != "//" or line == code:
+            code = line if kind != "//" else code
+            continue
+
+        if text.startswith(TAG):
             note, end = [text], line
-        elif kind == "//" and note and line == end + 1:
+        elif note and line == end + 1:
             del notes[end + 1]
             note, end = note + [text], line
         else:
