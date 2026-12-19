@@ -210,7 +210,7 @@ mod tests {
   /// actions' numbers + 1.
   #[test]
   fn titles_have_access_keys() {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let (bar, _) = Commands::<()>::new().bar("Wavo");
     let menu = build(&bar.0.items, 1.0, &mut Vec::new());
     let text = |m: HMENU, i: u32| {

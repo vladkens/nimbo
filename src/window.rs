@@ -118,7 +118,7 @@ pub struct Config {
   pub(crate) icon: Option<(u32, &'static [u8])>,
   #[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
   pub(crate) png_icon: Option<Png>,
-  /// The app's catalogs ([Config::localizations]).
+  /// The app's translations ([Config::localizations]).
   pub(crate) localizations: Localizations,
   /// A tray window and its icon's frame ([Config::tray_window]); `None` for any other.
   pub(crate) tray: Option<Rect>,
@@ -149,7 +149,7 @@ impl Config {
       unified,
       icon,
       png_icon: None,
-      localizations: &[],
+      localizations: "",
       tray: None,
       autosave: None,
       position: None,
@@ -157,12 +157,11 @@ impl Config {
     }
   }
 
-  /// The app's translations ([crate::t!]), a gettext `.po` file's text per language tag:
-  /// `&[("ru", include_str!("../locales/ru.po"))]`. Only the language in use is read, as a
-  /// string first shows. Every window shares them: the last window opened with any gives them, or
-  /// [Main::set_localizations], which needs no window.
-  pub const fn localizations(self, catalogs: Localizations) -> Self {
-    Self { localizations: catalogs, ..self }
+  /// The app's translations ([crate::t!]): `include_str!("../locales.toml")`, every language in
+  /// one file (the crate's doc has it), read for the language in use as a string first shows. The
+  /// last window opened with any gives every window them, or [Main::set_localizations].
+  pub const fn localizations(self, file: Localizations) -> Self {
+    Self { localizations: file, ..self }
   }
 
   pub const fn title(&self) -> &'static str {

@@ -105,7 +105,7 @@ impl DateTime {
 mod tests {
   use super::*;
   use crate::Locale;
-  use crate::locale::{OWN, set_thread};
+  use crate::locale::{OWN, languages, set_thread};
 
   const H: i64 = 3600;
   const DAY: i64 = 86_400;
@@ -170,7 +170,7 @@ mod tests {
   #[test]
   fn relative_dates_in_english_and_russian() {
     use RelativePresentation::*;
-    set_thread(Locale::Tag("en"), &[]);
+    set_thread(Locale::Tag("en"), "");
     let say = |secs, p| from_now(secs).relative(now(), p);
     assert_eq!(say(0, Named), "now");
     assert_eq!(say(-5 * 60, Numeric), "5 minutes ago");
@@ -204,9 +204,9 @@ mod tests {
       numeric.chain(named).collect::<Vec<_>>()
     };
 
-    set_thread(Locale::Tag("en"), &[]);
+    set_thread(Locale::Tag("en"), "");
     let english = all();
-    for (tag, _) in OWN {
+    for tag in languages(OWN) {
       set_thread(Locale::Tag(tag), OWN);
       for (s, en) in all().iter().zip(&english) {
         assert_ne!(s, en, "{tag}");

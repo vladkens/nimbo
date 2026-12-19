@@ -9,7 +9,7 @@
 //! shapes, images and text through a [Frame]; the runtime drives it, fed by the window
 //! (`platform`) or by the headless [Harness], both drawing with nimbo's CPU renderer. The scene,
 //! the renderer and the laid-out tree are the crate's own, so they can change without breaking an
-//! app. Its strings show in the user's language from the app's gettext catalogs ([t!], below).
+//! app. Its strings show in the user's language from the app's `locales.toml` ([t!], below).
 //! The examples (`examples/`) open a window, or with `--shot <file.png>` render it in the harness
 //! instead (in the dark appearance unless `--appearance light`, in English unless `--locale
 //! <tag>`).
@@ -123,40 +123,80 @@
 //!
 //! # Strings in the user's language
 //!
-//! An app marks its strings with [t!] and [tn!]; they are looked up in gettext catalogs the app
-//! ships, keyed by the English text itself, as SwiftUI's `Text("…")` and gettext key them.
+//! An app marks its strings with [t!] and [tn!]; they are looked up in the translations the app
+//! ships, keyed by the text itself in the code's language, English unless the file names another,
+//! as SwiftUI's `Text("…")` keys them.
 //!
 //! - `t!("Keep the history")` is a [Localized], `const` and `Copy`, translated where it shows: a
 //!   text ([Ui::text]), a [Content], `format!("{KEEP}")`, a label as `&t!("Cancel")` (a `&str`). A
 //!   string not marked never is (SwiftUI's `Text(verbatim:)`): names, paths, what the user typed.
-//! - `t!("{chosen} is not on disk", chosen, size = f.size)` is a `String` translated now, its
-//!   `{name}`s filled (`{{` and `}}` for braces), in the order the translation puts them.
-//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the catalog's `Plural-Forms`
-//!   picks for `count` (English's without one: 1, else the other), `{n}` the count; more `{name}`s
-//!   follow as in `t!`.
+//! - `t!("{chosen} is {size}", chosen, size = f.size)` is a `String` translated now, its `{name}`s
+//!   filled (`{{` and `}}` for braces), in the order the translation puts them.
+//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the language takes for `count`
+//!   by [CLDR's plural rules](https://cldr.unicode.org/index/cldr-spec/plural-rules), `{n}` the
+//!   count, an integer (a negative one by its absolute value); more `{name}`s follow as in `t!`.
+//!   Its forms are the code's language's, in the order of its categories: English's one and other,
+//!   Russian's one, few and many (`tn!("{n} файл", "{n} файла", "{n} файлов", count)`).
+//! - `t!(context = "short month", "May")` (and `tn!`'s) is another string than `t!("May")`, for a
+//!   text that translates two ways.
 //!
-//! The catalogs, one `.po` file per language, come with the window's [Config]
-//! ([Config::localizations]), or before any window, for a tray
-//! menu, from [Main::set_localizations]; only the one in use is read. The
-//! language is the system's ([Locale::System]) or the app's choice ([Main::set_locale]),
-//! found as the tag (`pt-BR`), then its language (`pt`); a language alone also finds its first
-//! longer tag (`pt` finds `pt-BR`, as Apple's bundles); with no catalog, the English text.
-//! nimbo's own strings (OK and Cancel, the text menu, an icon button's name) come in its own
-//! catalogs (`locales/`, `make i18n`), in the language the app's give.
-//! `pseudo` is a pseudo language (`--locale pseudo` in an example): every marked string accented
-//! and a third longer, so unmarked and cut strings show. GNU gettext (0.24 or later, for Rust)
-//! keeps the catalogs; a comment `// Translators: …` before a string goes to its translator:
+//! With arguments, a `{name}` none fills, or an argument no `{name}` takes, doesn't compile.
 //!
-//! ```sh
-//! xgettext --language=Rust --keyword='t!:1' --keyword='tn!:1,2' --add-comments=Translators \
-//!   --from-code=UTF-8 -o locales/messages.pot src/*.rs
-//! msginit -l ru_RU.UTF-8 -i locales/messages.pot -o locales/ru.po  # a new language
-//! msgmerge --update locales/ru.po locales/messages.pot              # the code changed
-//! msgfmt -c --statistics -o /dev/null locales/ru.po                 # forms, {placeholders}
+//! The translations are one file, `locales.toml`, every language side by side. `source` names the
+//! keys' language (`en` without it); then a table per key (`tn!`'s first form, `["May"."short
+//! month"]` with a context) holds a string per language, or for `tn!` the language's forms by
+//! category, which the comment under `source` lists. A language missing from a table shows that
+//! string as the code has it:
+//!
+//! ```toml
+//! source = "en"
+//! # A plural's forms in each language, by CLDR's categories:
+//! # de, en: one, other
+//! # ja: other
+//! # ru: one, few, many
+//!
+//! # Translators: the comment right before the string in the code.
+//! ["Keep the history"]
+//! de = "Verlauf behalten"
+//! ru = "Хранить историю"
+//!
+//! ["{n} file"]
+//! en = { one = "{n} file", other = "{n} files" }
+//! de = { one = "{n} Datei", other = "{n} Dateien" }
+//! ja = "{n} 個のファイル"
+//! ru = { one = "{n} файл", few = "{n} файла", many = "{n} файлов" }
 //! ```
 //!
-//! An English string changed becomes fuzzy in the catalogs and shows in English until a
-//! translator confirms it; one removed becomes obsolete (`#~`).
+//! The file comes with the window's [Config] (`.localizations(include_str!("../locales.toml"))`,
+//! [Config::localizations]), or before any window, for a tray menu, from
+//! [Main::set_localizations]; only the language in use is read. The language is the system's
+//! ([Locale::System]) or the app's choice ([Main::set_locale]), found as the tag (`pt-BR`), then
+//! its language (`pt`); a language alone also finds its first longer tag (`pt` finds `pt-BR`, as
+//! Apple's bundles); the keys' language, or none of them, shows the keys. nimbo's own strings (OK
+//! and Cancel, the text menu, an icon button's name) come in its own `locales.toml` (`make i18n`),
+//! in the language the app's gives. `pseudo` is a pseudo language (`--locale pseudo` in an
+//! example): every marked string accented and a third longer, so unmarked and cut strings show.
+//!
+//! One test of the app keeps the file ([check_localizations]). To start:
+//!
+//! 1. Create an empty `locales.toml` beside `Cargo.toml`, for `include_str!`.
+//! 2. Add the test: `#[test] fn localizations() { nimbo::check_localizations("locales.toml",
+//!    "src"); }`.
+//! 3. Run `NIMBO_WRITE_LOCALES=1 cargo test localizations`: a table for each string.
+//! 4. Add a row per language to each table: a language one table has, the test wants in all.
+//!
+//! From then on the test fails on a string the code has and the file not or the other way, a
+//! missing language, a plural without its language's forms, other `{placeholders}` than the
+//! code's, or a line other than the rewrite's. Step 3 again, after the code or a hand edit, is the
+//! rewrite: a table for each new string, those the code no longer has out, sorted, each with the
+//! `// Translators: …` comment right before its string in the code, and a plural's forms in the
+//! keys' language from the code.
+//!
+//! Only the TOML the rewrite writes is read; a file that doesn't read shows the keys in every
+//! language and says why on stderr, and [Harness::set_locale] panics on it. A key changed is a new
+//! string, and an empty translation is none: both show as the code has them until translated. A
+//! plural form missing at run time is the language's `other`; with no `other`, the whole string
+//! shows as the code has it, for every count.
 
 pub mod activity;
 mod alert;
@@ -219,7 +259,7 @@ pub use keys::{
   Binding, CMD, CTRL, Code, Command, Hotkey, Key, KeyEvent, Modifiers, NamedKey, Os, Shortcut,
   ShortcutError,
 };
-pub use locale::{Locale, Localizations, Localized};
+pub use locale::{Locale, Localizations, Localized, check_localizations};
 pub use menu::{ButtonRole, Item, Menu};
 pub use png::Png;
 pub use scene::{Color, Frame, ImageId, Images, Point, Quad, Rect, Size, alpha, mix, rgb};
@@ -267,7 +307,7 @@ pub mod a11y {
 /// What [t!] and [tn!] expand to.
 #[doc(hidden)]
 pub mod __private {
-  pub use crate::locale::{format, plural};
+  pub use crate::locale::{check_args, count, format, plural};
 }
 
 #[cfg(test)]

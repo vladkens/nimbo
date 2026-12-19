@@ -56,7 +56,7 @@ impl<A: App> Harness<A> {
   /// machine's language, its first frame built as a window shows one before any input: ready to
   /// be clicked; what a test sets on it then shows in the next ([Self::frame]).
   pub fn new(app: A, size: Size, scale: f32) -> Self {
-    locale::set_thread(Locale::Tag("en"), &[]);
+    locale::set_thread(Locale::Tag("en"), "");
     let clock = Clock::Virtual(Duration::ZERO);
     let mut rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
     // Centred on the screen, as a window opens.
@@ -112,11 +112,14 @@ impl<A: App> Harness<A> {
     self.rt.drags_window(Point::new(x, y))
   }
 
-  /// Shows the app's strings ([crate::t!]) in `locale` from `catalogs` (an app's
-  /// [crate::Config::localizations]) on this thread from now on, over the app's language, so
-  /// tests side by side each have their own; the next frame shows it.
-  pub fn set_locale(&mut self, locale: Locale, catalogs: Localizations) {
-    locale::set_thread(locale, catalogs);
+  /// Shows the app's strings ([crate::t!]) in `locale` from `file` (an app's `locales.toml`, as
+  /// [crate::Config::localizations] takes it) on this thread from now on, over the app's
+  /// language, so tests side by side each have their own; the window shows it from the next
+  /// [Harness::frame]. A file that doesn't read panics with its line, where an app would show the
+  /// keys.
+  pub fn set_locale(&mut self, locale: Locale, file: Localizations) {
+    locale::reads(file).unwrap_or_else(|e| panic!("locales.toml, {e}"));
+    locale::set_thread(locale, file);
     self.rt.redraw();
   }
 

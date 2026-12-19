@@ -291,7 +291,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   }
 
   start(&mut Main::here());
-  // After `start`: in the language it chose, from the catalogs its windows gave.
+  // After `start`: in the language it chose, from the translations its windows gave.
   if !shell(|s| s.commands) {
     let (standard, _) = Commands::<()>::new().bar(name);
     ns_app.setMainMenu(Some(&bar::menu(mtm, standard, &delegate)));

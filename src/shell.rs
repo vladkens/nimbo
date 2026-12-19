@@ -666,11 +666,11 @@ impl Main {
     redraw(windows());
   }
 
-  /// The app's catalogs ([crate::t!]) from now on, as a window's [Config::localizations]
-  /// gives them: for strings shown before any window opens, a menu-bar app's tray menu. Empty,
-  /// the English texts again.
-  pub fn set_localizations(&mut self, catalogs: Localizations) {
-    locale::replace(catalogs);
+  /// The app's translations ([crate::t!]) from now on, its `locales.toml`'s text as a window's
+  /// [Config::localizations] gives it: for strings shown before any window opens, a menu-bar
+  /// app's tray menu. Empty, the keys again.
+  pub fn set_localizations(&mut self, file: Localizations) {
+    locale::replace(file);
     redraw(windows());
   }
 
@@ -735,11 +735,11 @@ impl Main {
   }
 
   /// The menu bar: the standard menus with `commands` in place, `f` running with the action of an
-  /// item of theirs chosen (both replace those set before), labels in the language of the catalogs
-  /// given by then. macOS shows it as the app's menu bar, the standard one until then; Windows
-  /// and Linux as the menu bar of each window with a title bar, under it, from then on, in their
-  /// conventions ([Commands]), its shortcuts working in the window as on macOS: a key the window
-  /// didn't use chooses the item it is the shortcut of. Alt and F10 open it.
+  /// item of theirs chosen (both replace those set before), labels in the language of the
+  /// translations given by then. macOS shows it as the app's menu bar, the standard one until then;
+  /// Windows and Linux as the menu bar of each window with a title bar, under it, from then on, in
+  /// their conventions ([Commands]), its shortcuts working in the window as on macOS: a key the
+  /// window didn't use chooses the item it is the shortcut of. Alt and F10 open it.
   pub fn set_commands<A: Clone + 'static>(
     &mut self,
     commands: &Commands<A>,

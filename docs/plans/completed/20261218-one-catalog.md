@@ -1,0 +1,33 @@
+# One translations file for every language
+
+Done: 2026-12-19
+
+Goal: nimbo's and an app's translations in one file where each string has all its languages side by side, as GPUI-kit's rust-i18n `locales/ui.yml`, instead of a gettext `.po` file per language: a new string was 12 files to edit and a msgmerge/msgattrib toolchain to run. One format only: `.po` support goes.
+
+## Decisions
+
+- `locales.toml` at the root: `source = "en"`, the keys' language, first; then a `["…"]` table per key (`t!`'s text, `tn!`'s first form; `["May"."short month"]` for `t!(context = "short month", "May")`), a string per language, or for `tn!` a one-line inline table of the language's forms by CLDR category (`ru = { one = "…", few = "…", many = "…" }`), a language with one form a string; the source language's forms are a row of their own, written from the code. The file's languages are its tables' keys, sorted. Plenum 4 (`~/Code/notes/nimbo/2026-12-19-plenum-4-i18n-format.md`) kept this format over Fluent, .po, XLIFF and rust-i18n's YAML and named the forms instead of positional arrays. A language missing from a table shows the key; no fuzzy state (a changed key is a new string); no source locations; tables sorted (casefold, then as is); plain TOML (Python's `tomllib` reads it).
+- Plural rules are the language's, not the file's: CLDR's (49) for whole counts, generated into `src/locale/plural.rs` by `scripts/plurals.py` (`make plurals`), no crate. A language's forms are the categories counts under 1000 take (the rewrite lists them in a comment under `source`), exactly those, no more, in the file; a category only millions take (French's, Spanish's, Italian's, Portuguese's, Catalan's, Breton's `many`) shows `other`, as gettext's formulas had it. The count is an integer, a negative one by its absolute value. At run time a missing form is the table's `other`, and with none the whole string is the source language's, never mixed. Checked against `icu_plurals` on the 160 languages it has, 0..20000 and millions: equal.
+- `source` makes the keys another language than English: `tn!` takes that language's forms (`tn!("{n} файл", "{n} файла", "{n} файлов", n)`, one for Chinese), so with no catalog the app still shows the right form; the lookup ends at it, with nimbo's own strings in it.
+- `Localizations` is the file's text, `&'static str`: `.localizations(include_str!("../locales.toml"))`, `""` for none. `OWN` is nimbo's own file.
+- A hand-written reader of exactly what the rewrite writes (`src/locale/catalog.rs`): comments, blank lines, `source`, `["…"]` and `["…"."…"]`, bare language keys, basic strings with TOML's escapes, one-line inline tables of them, CRLF; anything else is an error naming its line. Only the language in use is kept. No `toml` crate.
+- A file that doesn't read is said on stderr (`nimbo: locales.toml, line 3: …`) and shows the keys, keeping its `source` and nimbo's own strings, as nimbo reports a duplicate id; it is the app's own, built in, and its test and `Harness::set_locale` (which panics) catch it first. No recovery per table: strict reading. An empty translation is none, as `po.rs` had it.
+- The catalog, the lookup (tag, shorter tags, a language alone's first longer tag, the keys' language ends the search) and `pseudo` are as they were.
+- `nimbo::check_localizations(file, src)`, one test of the app, replaces xgettext, msgmerge and msgfmt (and the first version's `scripts/i18n.py`): the same in debug and release builds, a Rust lexer extracts `t!` / `tn!` (comments, doc comments, `#[cfg(test)]` / `#[cfg(all(test, …))]` items skipped, as wavo-app's `i18n-sources.py` skips them; a `// Translators:` comment on the lines right before the string kept, also inside the macro's parentheses), checks the file, and with `NIMBO_WRITE_LOCALES=1` rewrites it canonically first. It also fails when the file isn't what the rewrite writes, so CI's `make test` catches a forgotten `make i18n`. A context may not be named as a language.
+- Placeholders: `t!` and `tn!` with arguments check theirs as they compile (a `const` block): a `{name}` with no argument, or an argument with no `{name}`, is an error. The file's, as `msgfmt -c` checked them: each form is compared with all of `tn!`'s forms (or `t!`'s text); a form fewer than 5 counts of 0..1000 take (English's one) may leave some out, any other keeps exactly the source's; an empty string or an unbalanced `{` / `}` fails. A `tn!` with another count of forms than the source language's fails too.
+- nimbo's extraction is all of `src`: the locale module's own `t!` calls are all in its tests now, so the Makefile's `find` exclusion went.
+
+## Tasks
+
+- [x] 1. `scripts/i18n.py`: lexer, extraction, rewrite, checks, `--check`; checked against the old `nimbo.pot` (the same 84 strings, plurals and comments) and wavo-app's catalogs (the same 635).
+- [x] 2. `locales.toml` converted once from the 12 `.po` files by a throwaway script; another compared them: 1008 msgid/msgstr pairs, 0 differ, the 12 formulas equal over 0..10000. `locales/` deleted.
+- [x] 3. `catalog.rs` (reader + catalog), `plural.rs` (moved from `po.rs`), `mod.rs` on the file; `Cargo.toml`'s `include`.
+- [x] 4. Tests: the locale tests ported; the reader's escapes, multi-line arrays, CRLF, errors by line, English for a language missing from a table, plurals; nimbo's own file has every string in every language with its formula's count of forms.
+- [x] 5. Docs: the crate doc's section, `Config::localizations`, `Main::set_localizations`, `Harness::set_locale`, `Locale`, `tn!`, the readme and `docs/compare.md`; the gallery's and the messenger's Russian as TOML.
+- [x] 6. `make i18n` (rewrite + check), `make check` (`--check`).
+- [x] 7. CLDR's plural rules instead of `[plural]`'s formulas, and `source`: `scripts/plurals.py`, `tn!` variadic, the reader, the lookup, the script's checks; the 12 languages' forms equal the old formulas' over 0..100000 and millions, in nimbo's file and wavo-app's.
+- [x] 8. Plenum 4: named forms, the source row, contexts (wavo-app's short May), integer counts, the macros' placeholder check, `check_localizations` instead of `scripts/i18n.py`, `docs/migrate-po.md` with a converter from 0.1's `.po` files (it reproduces nimbo's 1008 translations and wavo-app's 7620).
+
+## Result
+
+One `locales.toml` of 1203 lines holds what the 12 `.po` files and the `.pot` held in 4180, and a new string is one table in one file. The tooling is one test: no GNU gettext, no Python. An app changes `LOCALES` from 12 `include_str!` pairs to one `include_str!("../locales.toml")`, adds the test and converts its `.po` files once (`docs/migrate-po.md`).

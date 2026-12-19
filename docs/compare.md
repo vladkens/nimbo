@@ -74,7 +74,7 @@ Tauri's text is its webview's: WebKit on macOS and Linux, Chromium on Windows.
 | Input methods, three OSes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Right-to-left text / mirrored layout | partial: not on Linux / ✗ | partial / ✗ | ✗ / ✗ | partial / ✗ | partial / ✗ | partial / Kit ✓ |
 | Spell checking | ✓ the OS's checker | ✗ | ✗ | ✗ | ✗ | Kit partial: a hook, no checker |
-| Translations | ✓ gettext `.po`, plural forms | ✗ | ✗ | ✗ | ✓ gettext, plural forms | Kit partial: its own strings |
+| Translations | ✓ one TOML file of every language, plural forms | ✗ | ✗ | ✗ | ✓ gettext, plural forms | Kit partial: its own strings |
 | Focus, Tab order, shortcuts | ✓ | partial: Tab by hand | ✓ | partial: no shortcuts | ✓ | ✓ actions, keymaps |
 
 ## OS integration

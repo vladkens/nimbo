@@ -42,9 +42,10 @@ use nimbo::{
   Align, App, AppInfo, Axes, Axis, Binding, Bitmap, Button, ButtonConfiguration, ButtonRole,
   ButtonStyle, Color, Command, Commands, Config, ContentMode, ControlSize, Cx, Dialog, Event,
   FileDialog, Float, FormRow, FormStyle, Hotkey, Icon, Id, Item, Key, List, ListConfiguration,
-  ListStyle, Locale, Localized, Main, Menu, NamedKey, Picker, Point, Proxy, Row, Selection, Shadow,
-  Shortcut, Split, Style, Tag, TextField, TextStyle, ToolbarItemPlacement, Transition, Ui,
-  UnitPoint, Weight, Window, alpha, autostart, character_palette, grow, mix, pct, px, rgb, t, tn,
+  ListStyle, Locale, Localizations, Localized, Main, Menu, NamedKey, Picker, Point, Proxy, Row,
+  Selection, Shadow, Shortcut, Split, Style, Tag, TextField, TextStyle, ToolbarItemPlacement,
+  Transition, Ui, UnitPoint, Weight, Window, alpha, autostart, character_palette, grow, mix, pct,
+  px, rgb, t, tn,
 };
 
 pub const INFO: AppInfo = AppInfo::new("com.example.nimbo-messenger", "Messenger");
@@ -118,196 +119,189 @@ pub const MUTED: Icon = Icon::new(
 pub const BUBBLE_ICON: &str =
   "M3 4h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H8l-4 3v-3H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z";
 
-/// The Russian catalog (`--locale ru`).
-pub const RU: &str = r#"
-msgid ""
-msgstr "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+/// The translations: Russian (`--locale ru`).
+pub const LOCALES: Localizations = r#"
+["Search"]
+ru = "Поиск"
 
-msgid "Search"
-msgstr "Поиск"
+["Message"]
+ru = "Сообщение"
 
-msgid "Message"
-msgstr "Сообщение"
+["typing…"]
+ru = "печатает…"
 
-msgid "typing…"
-msgstr "печатает…"
+["Chats"]
+ru = "Чаты"
 
-msgid "Chats"
-msgstr "Чаты"
+["Found"]
+ru = "Найдено"
 
-msgid "Found"
-msgstr "Найдено"
+["bot"]
+ru = "бот"
 
-msgid "bot"
-msgstr "бот"
+["You"]
+ru = "Вы"
 
-msgid "You"
-msgstr "Вы"
+["Attach Files"]
+ru = "Прикрепить файлы"
 
-msgid "Attach Files"
-msgstr "Прикрепить файлы"
+["Send"]
+ru = "Отправить"
 
-msgid "Send"
-msgstr "Отправить"
+["Emoji"]
+ru = "Эмодзи"
 
-msgid "Emoji"
-msgstr "Эмодзи"
+["Profile"]
+ru = "Профиль"
 
-msgid "Profile"
-msgstr "Профиль"
+["Hide Sidebar"]
+ru = "Скрыть боковую панель"
 
-msgid "Hide Sidebar"
-msgstr "Скрыть боковую панель"
+["Show Sidebar"]
+ru = "Показать боковую панель"
 
-msgid "Show Sidebar"
-msgstr "Показать боковую панель"
+["Copy"]
+ru = "Скопировать"
 
-msgid "Copy"
-msgstr "Скопировать"
+["Delete"]
+ru = "Удалить"
 
-msgid "Delete"
-msgstr "Удалить"
+["Mute"]
+ru = "Без звука"
 
-msgid "Mute"
-msgstr "Без звука"
+["Export Chat…"]
+ru = "Экспорт чата…"
 
-msgid "Export Chat…"
-msgstr "Экспорт чата…"
+["Clear History…"]
+ru = "Очистить историю…"
 
-msgid "Clear History…"
-msgstr "Очистить историю…"
+["Clear the history?"]
+ru = "Очистить историю?"
 
-msgid "Clear the history?"
-msgstr "Очистить историю?"
+["Every message in this chat goes, for good."]
+ru = "Все сообщения этого чата удалятся насовсем."
 
-msgid "Every message in this chat goes, for good."
-msgstr "Все сообщения этого чата удалятся насовсем."
+["Clear"]
+ru = "Очистить"
 
-msgid "Clear"
-msgstr "Очистить"
+["Drop files to send them"]
+ru = "Отпустите файлы, чтобы отправить"
 
-msgid "Drop files to send them"
-msgstr "Отпустите файлы, чтобы отправить"
+["No messages found"]
+ru = "Сообщений не найдено"
 
-msgid "No messages found"
-msgstr "Сообщений не найдено"
+["Repeats what you say, backwards."]
+ru = "Повторяет сказанное задом наперёд."
 
-msgid "Repeats what you say, backwards."
-msgstr "Повторяет сказанное задом наперёд."
+["Tells your fortune, one line at a time."]
+ru = "Предсказывает судьбу, по строчке за раз."
 
-msgid "Tells your fortune, one line at a time."
-msgstr "Предсказывает судьбу, по строчке за раз."
+["Adds, subtracts, multiplies and divides."]
+ru = "Складывает, вычитает, умножает и делит."
 
-msgid "Adds, subtracts, multiplies and divides."
-msgstr "Складывает, вычитает, умножает и делит."
+["Keeps everything, thousands of messages."]
+ru = "Хранит всё, тысячи сообщений."
 
-msgid "Keeps everything, thousands of messages."
-msgstr "Хранит всё, тысячи сообщений."
+["{n} message"]
+en = { one = "{n} message", other = "{n} messages" }
+ru = { one = "{n} сообщение", few = "{n} сообщения", many = "{n} сообщений" }
 
-msgid "{n} message"
-msgid_plural "{n} messages"
-msgstr[0] "{n} сообщение"
-msgstr[1] "{n} сообщения"
-msgstr[2] "{n} сообщений"
+["{n} unread"]
+en = { one = "{n} unread", other = "{n} unread" }
+ru = { one = "{n} непрочитанное", few = "{n} непрочитанных", many = "{n} непрочитанных" }
 
-msgid "{n} unread"
-msgid_plural "{n} unread"
-msgstr[0] "{n} непрочитанное"
-msgstr[1] "{n} непрочитанных"
-msgstr[2] "{n} непрочитанных"
+["Open Messenger"]
+ru = "Открыть Messenger"
 
-msgid "Open Messenger"
-msgstr "Открыть Messenger"
+["Settings…"]
+ru = "Настройки…"
 
-msgid "Settings…"
-msgstr "Настройки…"
+["Quit"]
+ru = "Выйти"
 
-msgid "Quit"
-msgstr "Выйти"
+["Chat"]
+ru = "Чат"
 
-msgid "Chat"
-msgstr "Чат"
+["Find"]
+ru = "Найти"
 
-msgid "Find"
-msgstr "Найти"
+["Next Chat"]
+ru = "Следующий чат"
 
-msgid "Next Chat"
-msgstr "Следующий чат"
+["Previous Chat"]
+ru = "Предыдущий чат"
 
-msgid "Previous Chat"
-msgstr "Предыдущий чат"
+["General"]
+ru = "Основные"
 
-msgid "General"
-msgstr "Основные"
+["About"]
+ru = "О программе"
 
-msgid "About"
-msgstr "О программе"
+["Startup"]
+ru = "Запуск"
 
-msgid "Startup"
-msgstr "Запуск"
+["Open at login"]
+ru = "Открывать при входе"
 
-msgid "Open at login"
-msgstr "Открывать при входе"
+["Language"]
+ru = "Язык"
 
-msgid "Language"
-msgstr "Язык"
+["System Default"]
+ru = "Как в системе"
 
-msgid "System Default"
-msgstr "Как в системе"
+["Applies at once to every window."]
+ru = "Сразу для всех окон."
 
-msgid "Applies at once to every window."
-msgstr "Сразу для всех окон."
+["Shortcut"]
+ru = "Сочетание клавиш"
 
-msgid "Shortcut"
-msgstr "Сочетание клавиш"
+["Show Messenger"]
+ru = "Показать Messenger"
 
-msgid "Show Messenger"
-msgstr "Показать Messenger"
+["Works in every app, while this one runs."]
+ru = "Работает в любом приложении, пока это запущено."
 
-msgid "Works in every app, while this one runs."
-msgstr "Работает в любом приложении, пока это запущено."
+["Back to the default shortcut"]
+ru = "Вернуть сочетание по умолчанию"
 
-msgid "Back to the default shortcut"
-msgstr "Вернуть сочетание по умолчанию"
+["Reset"]
+ru = "Сбросить"
 
-msgid "Reset"
-msgstr "Сбросить"
+["Chats with bots, made with nimbo."]
+ru = "Чаты с ботами, сделано на nimbo."
 
-msgid "Chats with bots, made with nimbo."
-msgstr "Чаты с ботами, сделано на nimbo."
+["online"]
+ru = "в сети"
 
-msgid "online"
-msgstr "в сети"
+["last seen recently"]
+ru = "был(а) недавно"
 
-msgid "last seen recently"
-msgstr "был(а) недавно"
+["Bio"]
+ru = "О себе"
 
-msgid "Bio"
-msgstr "О себе"
+["Description"]
+ru = "Описание"
 
-msgid "Description"
-msgstr "Описание"
+["Username"]
+ru = "Имя пользователя"
 
-msgid "Username"
-msgstr "Имя пользователя"
+["Messages"]
+ru = "Сообщения"
 
-msgid "Messages"
-msgstr "Сообщения"
+["Emoji & Symbols"]
+ru = "Эмодзи и символы"
 
-msgid "Emoji & Symbols"
-msgstr "Эмодзи и символы"
+["No messages here yet"]
+ru = "Здесь пока нет сообщений"
 
-msgid "No messages here yet"
-msgstr "Здесь пока нет сообщений"
+["Designs the windows you look at."]
+ru = "Рисует окна, на которые вы смотрите."
 
-msgid "Designs the windows you look at."
-msgstr "Рисует окна, на которые вы смотрите."
+["Ports it all to Windows, one key at a time."]
+ru = "Переносит всё на Windows, клавишу за клавишей."
 
-msgid "Ports it all to Windows, one key at a time."
-msgstr "Переносит всё на Windows, клавишу за клавишей."
-
-msgid "Posts the build's news now and then."
-msgstr "Время от времени пишет новости сборки."
+["Posts the build's news now and then."]
+ru = "Время от времени пишет новости сборки."
 "#;
 
 // MARK: Data
@@ -1980,7 +1974,7 @@ fn settings(main: &mut Main) {
 
   let login = autostart::state(&INFO).ok().map(|s| s.wanted());
   let app = settings_app(login, Some(main.proxy()));
-  let cfg = Config::new("Settings", 560.0, 360.0).fixed().unified().localizations(&[("ru", RU)]);
+  let cfg = Config::new("Settings", 560.0, 360.0).fixed().unified().localizations(LOCALES);
   let w = main.open(&cfg, app);
   // Closed while recording, the hotkeys work again.
   w.on_close(|_| pause_hotkeys(false));
@@ -1988,10 +1982,7 @@ fn settings(main: &mut Main) {
 }
 
 pub fn config() -> Config {
-  Config::new("Messenger", 900.0, 600.0)
-    .min_size(560.0, 380.0)
-    .unified()
-    .localizations(&[("ru", RU)])
+  Config::new("Messenger", 900.0, 600.0).min_size(560.0, 380.0).unified().localizations(LOCALES)
 }
 
 fn start(main: &mut Main, instance: Option<Instance>) {
@@ -1999,8 +1990,8 @@ fn start(main: &mut Main, instance: Option<Instance>) {
   // The chats live as long as the app: a window is a view over them.
   let m = Messenger { proxy: Some(main.proxy()), ..Messenger::default() };
   STATE.with(|s| s.borrow_mut().messenger = Some(Rc::new(RefCell::new(m))));
-  // The catalogs before any window: the menus are built in the user's language.
-  main.set_localizations(&[("ru", RU)]);
+  // The translations before any window: the menus are built in the user's language.
+  main.set_localizations(LOCALES);
   let tray = Tray::new(TrayIcon::path(18.0, BUBBLE_ICON), "Messenger");
   tray.on_item(|main, _, a| match a {
     TrayAction::Open => show(main),
@@ -2037,7 +2028,7 @@ fn main() {
   let mut args: Vec<String> = std::env::args().skip(1).collect();
   if args.first().is_some_and(|a| a == "settings") {
     args.remove(0);
-    let cfg = Config::new("Settings", 560.0, 360.0).fixed().unified().localizations(&[("ru", RU)]);
+    let cfg = Config::new("Settings", 560.0, 360.0).fixed().unified().localizations(LOCALES);
     return example::run(cfg, Settings::default(), &args, |h| _ = h.frame());
   }
 

@@ -945,12 +945,12 @@ fn it_reads_to_assistive_technology() {
 #[test]
 fn in_russian() {
   let mut h = messenger();
-  h.set_locale(Locale::Tag("ru"), &[("ru", RU)]);
+  h.set_locale(Locale::Tag("ru"), LOCALES);
   h.frame();
   reads(&h.a11y(), &["text field \"Поиск\" value \"\"", "button \"Отправить\" disabled"]);
   assert_eq!(tray_menu(5).items()[0].label(), "5 непрочитанных");
   assert_eq!(chat_menu().items()[0].label(), "Найти");
-  h.set_locale(Locale::Tag("en"), &[("ru", RU)]);
+  h.set_locale(Locale::Tag("en"), LOCALES);
 }
 
 // MARK: Settings
