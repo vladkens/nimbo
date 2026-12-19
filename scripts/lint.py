@@ -32,6 +32,8 @@ checks its last commit.
   cycle         a new use between the top modules that closes a cycle; with --all every cycle
                 (warning, as long-comment)
   new-use       the first use of a top module by another (note)
+  new-api       a new or changed method on Style, TextStyle or Ui: a second way to say what a
+                call or a chain already says? (note; AGENTS.md, API shape)
 
 The layer rules look at the whole crate on every run (errors):
 
@@ -113,6 +115,12 @@ BRACKETS = {"[": 1, "(": 1, "{": 1, "]": -1, ")": -1, "}": -1}
 REASON = re.compile(r"\breason\s*=")
 UNWRAP = re.compile(r"\.\s*unwrap\s*\(\s*\)|\b(?:Option|Result)\s*::\s*unwrap\b")
 DEAD = re.compile(r"#!?\[.*\b(?:allow|expect)\s*\(.*\b(?:dead_code|unused\w*)\b")
+# The builders an app writes most: a method there is weighed against the calls already there.
+API_FILES = ("src/ui/style.rs", "src/ui/mod.rs")
+API_TYPES = {"Style", "TextStyle", "Ui"}
+API_IMPL = re.compile(r"^impl(?:<[^>]*>)?\s+(\w+)")
+METHOD = re.compile(r"^\s*pub\s+(?:const\s+)?fn\s+(\w+)\s*(?:<[^(]*>)?\(\s*(.*)")
+SELF = re.compile(r"^(?:&\s*(?:mut\s+)?)?self\b")
 PUB = re.compile(
     r"^\s*pub\s+(?:(?:const|async|unsafe|extern\s*(?:\"\")?)\s+)*"
     r"(?:fn|struct|enum|trait|type|const|static|union)\s+(\w+)"
@@ -441,6 +449,22 @@ def hits(path: str, sc: Scan, lines: set[int] | None) -> list[Hit]:
 
     if testing(path):
         return out
+
+    if Path(path).as_posix() in API_FILES:
+        of = None
+        for i, code in enumerate(sc.codes):
+            if impl := API_IMPL.match(code):
+                of = impl[1]
+
+            m = METHOD.match(code)
+            if not m or of not in API_TYPES or sc.test[i] or not near(i, i):
+                continue
+
+            # The receiver on the line, or on the next one when the parameters go one a line.
+            after = m[2] or next((c.strip() for c in sc.codes[i + 1 : i + 3] if c.strip()), "")
+            if SELF.match(after):
+                msg = f"`{m[1]}`: does a call or a chain already say this? (AGENTS.md, API shape)"
+                out.append(Hit(path, i + 1, "new-api", msg, "note"))
 
     msg = 'an unwrap panics without saying why: `?` if the function can fail, else `expect("why")`'
     for i, code in enumerate(sc.codes):
