@@ -219,26 +219,26 @@ impl Lang {
     Self::first(wanted.iter().map(String::as_str), file)
   }
 
-  /// The first of `wanted` that `file` has ([Lang::find]).
+  /// The first of `wanted` that `file` has, else the keys' language ([Lang::find]).
   fn first<'a>(wanted: impl IntoIterator<Item = &'a str>, file: Localizations) -> Self {
     let (langs, own) = (read(file, None).0, read(OWN, None).0.tables);
     let mut lang = Self { app: None, own: None, pseudo: None, source: Rules::of(langs.source) };
+    let has = |want| tag_of(&langs.tables, want).or_else(|| tag_of(&[langs.source], want));
+    let mut found = langs.source;
     for want in wanted {
       if want == "pseudo" {
         lang.pseudo = Some(Mutex::default());
+        return lang;
+      }
+
+      if has(want).is_some() {
+        found = want;
         break;
       }
-
-      let tag = tag_of(&langs.tables, want);
-      if tag.is_none() && tag_of(&[langs.source], want).is_none() {
-        continue;
-      }
-
-      lang.app = tag.map(|tag| read(file, Some(tag)).1);
-      lang.own = tag_of(&own, want).map(|tag| read(OWN, Some(tag)).1);
-      break;
     }
 
+    lang.app = tag_of(&langs.tables, found).map(|tag| read(file, Some(tag)).1);
+    lang.own = tag_of(&own, found).map(|tag| read(OWN, Some(tag)).1);
     lang
   }
 
@@ -539,8 +539,11 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
     assert_eq!(t!("Cancel").as_str(), "Отменить");
     set_thread(Locale::Tag("de"), file);
     assert_eq!([1, 2].map(files), ["1 Datei", "2 Dateien"]);
-    let lang: &'static Lang = Box::leak(Box::new(Lang::first(["ru-RU", "de"], file)));
-    assert_eq!((lang.app.is_none(), lang.text("Cancel")), (true, "Отменить"));
+    for wanted in [["ru-RU", "de"], ["fr", "ja"]] {
+      let lang: &'static Lang = Box::leak(Box::new(Lang::first(wanted, file)));
+      assert_eq!((lang.app.is_none(), lang.text("Cancel")), (true, "Отменить"), "{wanted:?}");
+    }
+
     assert_eq!(tn!("{n} 个文件", 1), "1 个文件");
   }
 
