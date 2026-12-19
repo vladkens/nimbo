@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The app's strings in the user's language: marked with [t!](crate::t) and [tn!](crate::tn),
-//! looked up in the `locales.toml` the app ships, every language side by side, keyed by the
-//! English text itself, as SwiftUI's `Text("…")` keys them.
+//! looked up in the `locales.toml` the app ships, every language side by side, keyed by the text
+//! itself in the code's language, as SwiftUI's `Text("…")` keys them.
 //!
 //! How an app marks its strings and ships the file is in the crate's doc (`lib.rs`).
 
@@ -16,7 +16,8 @@ use std::iter;
 use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use catalog::Catalog;
+use catalog::{Catalog, Langs};
+use plural::Rules;
 
 use crate::platform;
 
@@ -31,12 +32,12 @@ pub(crate) const OWN: Localizations = include_str!("../../locales.toml");
 /// The language the app's strings show in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
-  /// The first of the user's preferred languages the app's file has, stopping at English (macOS:
+  /// The first of the user's preferred languages the app's file has, stopping at its source (macOS:
   /// `NSLocale.preferredLanguages`, the app's own from System Settings first; Windows:
   /// `GetUserPreferredUILanguages`; Linux: `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`).
   #[default]
   System,
-  /// A language tag the app picked (`ru`, `pt-BR`; `en` for the English texts).
+  /// A language tag the app picked (`ru`, `pt-BR`; the source language's for the keys).
   Tag(&'static str),
 }
 
@@ -48,7 +49,7 @@ impl Locale {
   }
 }
 
-/// A string to translate where it shows, made by [t!](crate::t): its English text is the key.
+/// A string to translate where it shows, made by [t!](crate::t): its text is the key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Localized(&'static str);
 
@@ -64,12 +65,12 @@ impl Localized {
     Self(key)
   }
 
-  /// The English text, untranslated.
+  /// The text, untranslated.
   pub const fn key(self) -> &'static str {
     self.0
   }
 
-  /// The translation in the language chosen now, the English text without one, kept as long
+  /// The translation in the language chosen now, the key without one, kept as long
   /// as the program: where a `&'static str` is wanted (a field's hint); `&t!("…")` is a `&str`
   /// for the statement, as a label takes it.
   pub fn as_str(self) -> &'static str {
@@ -98,18 +99,20 @@ pub fn format(key: &'static str, args: &[(&str, &dyn Display)]) -> String {
   fill(lang().text(key), args)
 }
 
-/// [tn!](crate::tn): the form of `one` / `other` for `n`, its `{name}`s filled from `args`.
+/// [tn!](crate::tn): the form for `n` of the source's `forms`, the first the key, translated, its
+/// `{name}`s filled from `args`.
 #[doc(hidden)]
-pub fn plural(one: &str, other: &str, n: u64, args: &[(&str, &dyn Display)]) -> String {
+pub fn plural(forms: &[&str], n: u64, args: &[(&str, &dyn Display)]) -> String {
   let lang = lang();
-  let english = if n == 1 { one } else { other };
+  let source = forms.get(lang.source.form(n)).or(forms.last()).copied().unwrap_or_default();
   if lang.pseudo.is_some() {
-    return fill(&pseudo(english), args);
+    return fill(&pseudo(source), args);
   }
 
-  let form = lang.app.as_ref().and_then(|c| c.plural(one, n));
-  let form = form.or_else(|| lang.own.as_ref()?.plural(one, n));
-  fill(form.unwrap_or(english), args)
+  let key = forms.first().copied().unwrap_or_default();
+  let form = lang.app.as_ref().and_then(|c| c.plural(key, n));
+  let form = form.or_else(|| lang.own.as_ref()?.plural(key, n));
+  fill(form.unwrap_or(source), args)
 }
 
 // MARK: State
@@ -122,13 +125,13 @@ struct State {
 }
 
 /// A language as it translates: the app's strings in it and nimbo's own, the pseudo language's
-/// made so far, or none (English). Made the first time a string asks after a language is chosen
-/// and kept as long as the program, so that its strings are `&'static str`.
-#[derive(Default)]
+/// made so far, or none (the keys), and the keys' plural rules. Made once a string asks after a
+/// language is chosen, kept as long as the program so that its strings are `&'static str`.
 struct Lang {
   app: Option<Catalog>,
   own: Option<Catalog>,
   pseudo: Option<Mutex<HashMap<&'static str, &'static str>>>,
+  source: Rules,
 }
 
 static STATE: Mutex<State> = Mutex::new(State::new(Locale::System, ""));
@@ -206,7 +209,7 @@ fn same(a: Localizations, b: Localizations) -> bool {
 
 impl Lang {
   /// The first of the languages `locale` wants that `file` has, with nimbo's own strings in it;
-  /// English, the keys' language, ends the search.
+  /// the keys' language ends the search.
   fn find(locale: Locale, file: Localizations) -> Self {
     let wanted = match locale {
       Locale::System => platform::languages(),
@@ -218,23 +221,25 @@ impl Lang {
 
   /// The first of `wanted` that `file` has ([Lang::find]).
   fn first<'a>(wanted: impl IntoIterator<Item = &'a str>, file: Localizations) -> Self {
-    let (langs, own) = (read(file, None).0, read(OWN, None).0);
+    let (langs, own) = (read(file, None).0, read(OWN, None).0.tables);
+    let mut lang = Self { app: None, own: None, pseudo: None, source: Rules::of(langs.source) };
     for want in wanted {
       if want == "pseudo" {
-        return Self { pseudo: Some(Mutex::default()), ..Self::default() };
-      }
-
-      if let Some(tag) = tag_of(&langs, want) {
-        let own = tag_of(&own, want).map(|tag| read(OWN, Some(tag)).1);
-        return Self { app: Some(read(file, Some(tag)).1), own, pseudo: None };
-      }
-
-      if want.split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("en")) {
+        lang.pseudo = Some(Mutex::default());
         break;
       }
+
+      let tag = tag_of(&langs.tables, want);
+      if tag.is_none() && tag_of(&[langs.source], want).is_none() {
+        continue;
+      }
+
+      lang.app = tag.map(|tag| read(file, Some(tag)).1);
+      lang.own = tag_of(&own, want).map(|tag| read(OWN, Some(tag)).1);
+      break;
     }
 
-    Self::default()
+    lang
   }
 
   /// `key` in this language: the app's, else nimbo's translation, else the key.
@@ -250,14 +255,14 @@ impl Lang {
 }
 
 /// `file`'s languages and its strings in `lang`; a file that doesn't read is said once on stderr
-/// and has none, its strings in English.
-fn read<'a>(file: &'a str, lang: Option<&str>) -> (Vec<&'a str>, Catalog) {
+/// and has none, its strings the keys.
+fn read<'a>(file: &'a str, lang: Option<&str>) -> (Langs<'a>, Catalog) {
   Catalog::read(file, lang).unwrap_or_else(|e| {
     if lang.is_none() {
       eprintln!("nimbo: locales.toml, {e}");
     }
 
-    Default::default()
+    (Langs { source: "en", tables: Vec::new() }, Catalog::default())
   })
 }
 
@@ -289,7 +294,7 @@ fn tag_of<'a>(langs: &[&'a str], want: &str) -> Option<&'a str> {
 /// The languages of `file` (`OWN`'s in the tests of other modules).
 #[cfg(test)]
 pub(crate) fn languages(file: Localizations) -> Vec<&'static str> {
-  read(file, None).0
+  read(file, None).0.tables
 }
 
 // MARK: Text
@@ -368,15 +373,37 @@ macro_rules! t {
 }
 
 /// A string with a count, translated now ([t!](crate::t)): `tn!("{n} file", "{n} files", count)`,
-/// the English singular and plural, the form the language's `[plural]` formula picks for `count`
-/// (any integer), `{n}` filled with it; more arguments as [t!](crate::t) takes them.
+/// the code language's forms in its CLDR categories' order, the first the key, then the count,
+/// `{n}`; more arguments as [t!](crate::t) takes them, after a numeral count as `name = value`.
 #[macro_export]
 macro_rules! tn {
-  ($one:literal, $other:literal, $n:expr $(, $($args:tt)*)?) => {{
+  ($($t:tt)+) => {
+    $crate::__tn!([] $($t)+)
+  };
+}
+
+/// [tn!](crate::tn)'s forms, its leading literals, and its count, the expression after them, or
+/// their last when only the end or `name = value`s follow it.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __tn {
+  (@ [$($form:literal,)+] $n:expr, $($args:tt)*) => {{
     let n = $n;
-    let args = $crate::__t_args!([("n", &n as &dyn ::core::fmt::Display),] $($($args)*)?);
-    $crate::__private::plural($one, $other, n as u64, &args)
+    let args = $crate::__t_args!([("n", &n as &dyn ::core::fmt::Display),] $($args)*);
+    $crate::__private::plural(&[$($form),+], n as u64, &args)
   }};
+  ([$($form:literal,)*] $n:literal $(,)?) => {
+    $crate::__tn!(@ [$($form,)*] $n,)
+  };
+  ([$($form:literal,)*] $n:literal, $name:ident = $($args:tt)*) => {
+    $crate::__tn!(@ [$($form,)*] $n, $name = $($args)*)
+  };
+  ([$($form:literal,)*] $next:literal, $($rest:tt)+) => {
+    $crate::__tn!([$($form,)* $next,] $($rest)+)
+  };
+  ([$($form:literal,)*] $n:expr $(, $($args:tt)*)?) => {
+    $crate::__tn!(@ [$($form,)*] $n, $($($args)*)?)
+  };
 }
 
 /// The arguments of [t!](crate::t) and [tn!](crate::tn) as `(name, &dyn Display)` pairs:
@@ -405,9 +432,7 @@ mod tests {
   use crate::{App, Harness, Id, Size, Ui};
 
   const FILE: Localizations = r#"
-[plural]
-de = "n != 1"
-ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+source = "en"
 
 ["Keep the history"]
 de = "Verlauf"
@@ -433,6 +458,7 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
       t!("{chosen} is not on disk: {fallback} transcribes instead.", chosen, fallback = model.0);
     assert_eq!(s, "parakeet нет на диске: вместо него распознаёт whisper.");
     let forms = [1, 2, 5, 11, 21, 111].map(|n| tn!("{n} dictation", "{n} dictations", n));
+    assert_eq!(tn!("{n} dictation", "{n} dictations", 3), "3 диктовки");
     let want =
       ["1 диктовка", "2 диктовки", "5 диктовок", "11 диктовок", "21 диктовка", "111 диктовок"];
     assert_eq!(forms, want);
@@ -448,12 +474,12 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
   fn own_strings_follow_the_app() {
     set_thread(Locale::Tag("ru-RU"), FILE);
     assert_eq!([t!("Cancel"), t!("Copy")].map(Localized::as_str), ["Отменить", "Скопировать"]);
-    let de = "[plural]\nde = \"n != 1\"\n";
+    let de = "[\"Keep the history\"]\nde = \"Verlauf\"\n";
     set_thread(Locale::Tag("ru"), de);
     assert_eq!(t!("Cancel").as_str(), "Cancel");
     set_thread(Locale::Tag("de-AT"), de);
     assert_eq!(t!("Cancel").as_str(), "Abbrechen");
-    set_thread(Locale::Tag("zh-Hans-CN"), "[plural]\nzh-Hans = \"0\"");
+    set_thread(Locale::Tag("zh-Hans-CN"), "[\"Copy\"]\nzh-Hans = \"\"");
     assert_eq!(t!("Copy").as_str(), "拷贝");
     assert_eq!(languages(OWN).len(), 12);
   }
@@ -463,7 +489,7 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
   /// the next language the user wants.
   #[test]
   fn a_language_alone_takes_a_longer_one() {
-    let file = "[plural]\nzh-Hans = \"0\"\nja = \"0\"\npt-BR = \"n > 1\"\n";
+    let file = "[\"a\"]\nzh-Hans = \"a\"\nja = \"a\"\npt-BR = \"a\"\n";
     let cases: [(&[&str], &str); 4] = [
       (&["zh-Hant-TW", "ja"], "キャンセル"),
       (&["zh"], "取消"),
@@ -476,7 +502,7 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
     }
   }
 
-  /// The tag, then shorter ones, then the English key.
+  /// The tag, then shorter ones, then the key.
   #[test]
   fn falls_back_to_the_language_then_english() {
     for (tag, want) in [("ru-RU", "Хранить историю"), ("DE", "Verlauf"), ("fr", "Keep the history")]
@@ -497,9 +523,25 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
     assert_eq!(KEEP.to_string(), "Keep the history");
     assert_eq!(tn!("{n} dictation", "{n} dictations", 1usize), "1 dictation");
     assert_eq!(tn!("{n} dictation", "{n} dictations", 0), "0 dictations");
-    // A file that doesn't read shows English.
-    set_thread(Locale::Tag("ru"), "[plural]\nru = 0\n");
+    // A file that doesn't read shows the keys.
+    set_thread(Locale::Tag("ru"), "[\"Keep the history\"]\nru = 0\n");
     assert_eq!(KEEP.to_string(), "Keep the history");
+  }
+
+  /// Keys in another language: its plural rules pick their forms, and it ends the search, nimbo's
+  /// own strings in it.
+  #[test]
+  fn keys_in_another_language() {
+    let file = "source = \"ru\"\n\n[\"{n} файл\"]\nde = [\"{n} Datei\", \"{n} Dateien\"]\n";
+    let files = |n: u64| tn!("{n} файл", "{n} файла", "{n} файлов", n);
+    set_thread(Locale::Tag("ru"), file);
+    assert_eq!([1, 2, 5, 21].map(files), ["1 файл", "2 файла", "5 файлов", "21 файл"]);
+    assert_eq!(t!("Cancel").as_str(), "Отменить");
+    set_thread(Locale::Tag("de"), file);
+    assert_eq!([1, 2].map(files), ["1 Datei", "2 Dateien"]);
+    let lang: &'static Lang = Box::leak(Box::new(Lang::first(["ru-RU", "de"], file)));
+    assert_eq!((lang.app.is_none(), lang.text("Cancel")), (true, "Отменить"));
+    assert_eq!(tn!("{n} 个文件", 1), "1 个文件");
   }
 
   #[test]
@@ -539,7 +581,7 @@ ru = ["{n} диктовка", "{n} диктовки", "{n} диктовок"]
     }
   }
 
-  /// A window shows the file's string in its language, the English key without one, and the
+  /// A window shows the file's string in its language, the key without one, and the
   /// next language set redraws it.
   #[test]
   fn a_window_shows_its_language() {

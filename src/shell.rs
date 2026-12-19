@@ -668,7 +668,7 @@ impl Main {
 
   /// The app's translations ([crate::t!]) from now on, its `locales.toml`'s text as a window's
   /// [Config::localizations] gives it: for strings shown before any window opens, a menu-bar
-  /// app's tray menu. Empty, the English texts again.
+  /// app's tray menu. Empty, the keys again.
   pub fn set_localizations(&mut self, file: Localizations) {
     locale::replace(file);
     redraw(windows());

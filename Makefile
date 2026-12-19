@@ -31,7 +31,7 @@ update:
 clean:
 	cargo clean
 
-.PHONY: check-targets size pace api-shots i18n
+.PHONY: check-targets size pace api-shots i18n plurals
 
 # The library, its examples and tests build for these too; needs `rustup target add` of each.
 TARGETS := x86_64-pc-windows-msvc x86_64-unknown-linux-gnu
@@ -51,3 +51,6 @@ api-shots: # docs/api.md and its pictures (into the assets branch's worktree), f
 
 i18n: # locales.toml from the code: new strings in, gone ones out, sorted, then checked
 	$(I18N)
+
+plurals: # src/locale/plural.rs and scripts/i18n.py's FORMS from CLDR's plural rules, the version in scripts/plurals.py
+	uv run scripts/plurals.py

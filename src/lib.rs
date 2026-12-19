@@ -124,27 +124,31 @@
 //! # Strings in the user's language
 //!
 //! An app marks its strings with [t!] and [tn!]; they are looked up in the translations the app
-//! ships, keyed by the English text itself, as SwiftUI's `Text("…")` keys them.
+//! ships, keyed by the text itself in the code's language, English unless the file names another,
+//! as SwiftUI's `Text("…")` keys them.
 //!
 //! - `t!("Keep the history")` is a [Localized], `const` and `Copy`, translated where it shows: a
 //!   text ([Ui::text]), a [Content], `format!("{KEEP}")`, a label as `&t!("Cancel")` (a `&str`). A
 //!   string not marked never is (SwiftUI's `Text(verbatim:)`): names, paths, what the user typed.
 //! - `t!("{chosen} is not on disk", chosen, size = f.size)` is a `String` translated now, its
 //!   `{name}`s filled (`{{` and `}}` for braces), in the order the translation puts them.
-//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the language's plural formula
-//!   picks for `count` (English's without one: 1, else the other), `{n}` the count; more `{name}`s
-//!   follow as in `t!`.
+//! - `tn!("{n} file", "{n} files", count)` is a `String` in the form the language takes for `count`
+//!   by [CLDR's plural rules](https://cldr.unicode.org/index/cldr-spec/plural-rules), `{n}` the
+//!   count; more `{name}`s follow as in `t!`. Its forms are the code's language's, in the order of
+//!   its categories: English's one and other, Russian's one, few and many (`tn!("{n} файл", "{n}
+//!   файла", "{n} файлов", count)`), Chinese's other alone.
 //!
-//! The translations are one file, `locales.toml`, every language side by side. `[plural]` comes
-//! first, each language's plural formula in C (gettext's `Plural-Forms` after `plural=`), its keys
-//! the file's languages; then a table per English string (`tn!`'s singular) holds a string per
-//! language, or for `tn!` an array of as many forms as the formula picks from. A language missing
-//! from a table shows that string in English:
+//! The translations are one file, `locales.toml`, every language side by side. `source` names the
+//! keys' language (`en` without it); then a table per key (`tn!`'s first form) holds a string per
+//! language, or for `tn!` an array of the language's forms in its categories' order, which the
+//! comment under `source` lists. A language missing from a table shows that string as the code
+//! has it:
 //!
 //! ```toml
-//! [plural]
-//! de = "n != 1"
-//! ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+//! source = "en"
+//! # A plural's forms in each language, by CLDR's categories:
+//! # de, en: one, other
+//! # ru: one, few, many
 //!
 //! # Translators: the comment right before the string in the code.
 //! ["Keep the history"]
@@ -161,23 +165,26 @@
 //! [Main::set_localizations]; only the language in use is read. The language is the system's
 //! ([Locale::System]) or the app's choice ([Main::set_locale]), found as the tag (`pt-BR`), then
 //! its language (`pt`); a language alone also finds its first longer tag (`pt` finds `pt-BR`, as
-//! Apple's bundles); with none, the English text. nimbo's own strings (OK and Cancel, the text
-//! menu, an icon button's name) come in its own `locales.toml` (`make i18n`), in the language the
-//! app's gives. `pseudo` is a pseudo language (`--locale pseudo` in an example): every marked
-//! string accented and a third longer, so unmarked and cut strings show.
+//! Apple's bundles); the keys' language, or none of them, shows the keys. nimbo's own strings (OK
+//! and Cancel, the text menu, an icon button's name) come in its own `locales.toml` (`make i18n`),
+//! in the language the app's gives. `pseudo` is a pseudo language (`--locale pseudo` in an
+//! example): every marked string accented and a third longer, so unmarked and cut strings show.
 //!
 //! nimbo's [`scripts/i18n.py`](https://github.com/vladkens/nimbo/blob/main/scripts/i18n.py), copied
 //! into the app, keeps the file (Python through [uv](https://docs.astral.sh/uv/)): it adds a table
 //! for each new string and removes those the code no longer has, sorted, each with the comment
 //! `// Translators: …` right before its string in the code; then it checks every language of
-//! every string, the count of each plural's forms and the `{placeholders}`:
+//! every string, the count of each plural's forms, in the code too, and the `{placeholders}`:
 //!
 //! ```sh
 //! uv run scripts/i18n.py locales.toml src          # the code's strings in, then checked
 //! uv run scripts/i18n.py --check locales.toml src  # checked only, for CI
 //! ```
 //!
-//! An English string changed is a new one, shown in English until it is translated.
+//! Only the TOML the script writes is read, so a file another tool changed goes through the script
+//! again; a file that doesn't read shows the keys in every language and says why on stderr. A key
+//! changed is a new string, and an empty translation is none: both show as the code has them until
+//! translated.
 
 pub mod activity;
 mod alert;

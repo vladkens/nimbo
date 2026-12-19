@@ -1,137 +1,371 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
+// Made by scripts/plurals.py from CLDR 49's plural rules, Unicode License v3:
+// https://www.unicode.org/license.txt
 
-//! A language's plural formula evaluated for a count as C evaluates it: the expression gettext's
-//! `Plural-Forms` has after `plural=`, which `locales.toml`'s `[plural]` holds
-//! ([Plural forms](https://www.gnu.org/software/gettext/manual/html_node/Plural-forms.html)).
+//! Each language's plural rules, by CLDR's for whole numbers: which of a string's forms a count
+//! takes.
 
-/// The form `formula` (`n%10==1 && n%100!=11 ? 0 : 1`) picks for `n`; `None` when it doesn't read
-/// as C. Both sides of `?:`, `&&` and `||` are evaluated, so a division by zero is 0 rather than
-/// an error: `n == 0 ? 0 : 1 / n` reads at 0.
-pub(crate) fn plural_form(formula: &str, n: u64) -> Option<usize> {
-  let mut e = Eval { s: formula.as_bytes(), at: 0, n: n as i64 };
-  let v = e.ternary()?;
-  e.skip();
-  if e.at < e.s.len() {
-    return None;
-  }
-
-  usize::try_from(v).ok()
+/// A CLDR plural category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Category {
+  Zero,
+  One,
+  Two,
+  Few,
+  Many,
+  Other,
 }
 
-/// C's binary operators by precedence, the loosest first; a longer one before its prefix.
-const LEVELS: [&[&str]; 6] =
-  [&["||"], &["&&"], &["==", "!="], &["<=", ">=", "<", ">"], &["+", "-"], &["*", "/", "%"]];
-
-/// A formula evaluated as it is read, by recursive descent.
-struct Eval<'a> {
-  s: &'a [u8],
-  at: usize,
-  n: i64,
+/// A language's plural rules: the categories of its forms in their order, those counts under 1000
+/// take, and the category of a count.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rules {
+  pub forms: &'static [Category],
+  pub category: fn(u64) -> Category,
 }
 
-impl Eval<'_> {
-  fn skip(&mut self) {
-    while self.s.get(self.at).is_some_and(u8::is_ascii_whitespace) {
-      self.at += 1;
+impl Rules {
+  /// `lang`'s (`ru`, `pt-PT`, `zh-Hans`), by its tag as CLDR writes it or a shorter one; one form
+  /// in a language CLDR has no rules for.
+  pub fn of(lang: &str) -> Self {
+    let mut tag = lang;
+    loop {
+      if let Some(r) = rules(tag) {
+        return r;
+      }
+
+      let Some((shorter, _)) = tag.rsplit_once('-') else { break };
+      tag = shorter;
     }
+
+    Self { forms: &[Category::Other], category: |_| Category::Other }
   }
 
-  /// Takes `tok` if it is next.
-  fn eat(&mut self, tok: &str) -> bool {
-    self.skip();
-    let next = self.s[self.at..].starts_with(tok.as_bytes());
-    self.at += if next { tok.len() } else { 0 };
-    next
-  }
-
-  fn ternary(&mut self) -> Option<i64> {
-    let cond = self.binary(0)?;
-    if !self.eat("?") {
-      return Some(cond);
-    }
-
-    let yes = self.ternary()?;
-    self.eat(":").then_some(())?;
-    let no = self.ternary()?;
-    Some(if cond != 0 { yes } else { no })
-  }
-
-  /// Operators of `LEVELS[level]` and tighter, left to right.
-  fn binary(&mut self, level: usize) -> Option<i64> {
-    let Some(ops) = LEVELS.get(level) else { return self.unary() };
-    let mut a = self.binary(level + 1)?;
-    while let Some(op) = ops.iter().copied().find(|op| self.eat(op)) {
-      let b = self.binary(level + 1)?;
-      a = match op {
-        "||" => (a != 0 || b != 0) as i64,
-        "&&" => (a != 0 && b != 0) as i64,
-        "==" => (a == b) as i64,
-        "!=" => (a != b) as i64,
-        "<=" => (a <= b) as i64,
-        ">=" => (a >= b) as i64,
-        "<" => (a < b) as i64,
-        ">" => (a > b) as i64,
-        "+" => a.wrapping_add(b),
-        "-" => a.wrapping_sub(b),
-        "*" => a.wrapping_mul(b),
-        "/" => a.checked_div(b).unwrap_or(0),
-        _ => a.checked_rem(b).unwrap_or(0),
-      };
-    }
-
-    Some(a)
-  }
-
-  fn unary(&mut self) -> Option<i64> {
-    if self.eat("!") {
-      return Some((self.unary()? == 0) as i64);
-    }
-
-    if self.eat("(") {
-      let v = self.ternary()?;
-      return self.eat(")").then_some(v);
-    }
-
-    if self.eat("n") {
-      return Some(self.n);
-    }
-
-    let start = self.at;
-    while self.s.get(self.at).is_some_and(u8::is_ascii_digit) {
-      self.at += 1;
-    }
-
-    std::str::from_utf8(&self.s[start..self.at]).ok()?.parse().ok()
+  /// The form `n` takes: its category's, else `Other`'s (French's `many`, for millions).
+  pub fn form(self, n: u64) -> usize {
+    let at = |c| self.forms.iter().position(|&f| f == c);
+    at((self.category)(n)).or_else(|| at(Category::Other)).unwrap_or(0)
   }
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
+fn rules(tag: &str) -> Option<Rules> {
+  use Category::*;
+  let (forms, category): (&[Category], fn(u64) -> Category) =
+    match tag {
+      "af" | "an" | "asa" | "ast" | "az" | "bal" | "bem" | "bez" | "bg" | "brx" | "ce" | "cgg"
+      | "chr" | "ckb" | "da" | "de" | "dv" | "ee" | "el" | "en" | "eo" | "et" | "eu" | "fi"
+      | "fo" | "fur" | "fy" | "gsw" | "ha" | "haw" | "hu" | "ia" | "ie" | "io" | "jgo" | "jmc"
+      | "ka" | "kaj" | "kcg" | "kk" | "kkj" | "kl" | "ks" | "ksb" | "ku" | "ky" | "lb" | "lg"
+      | "lij" | "mas" | "mgo" | "ml" | "mn" | "mr" | "nah" | "nb" | "nd" | "ne" | "nl" | "nn"
+      | "nnh" | "no" | "nr" | "ny" | "nyn" | "om" | "or" | "os" | "pap" | "ps" | "rm" | "rof"
+      | "rwk" | "saq" | "sc" | "sd" | "sdh" | "seh" | "sn" | "so" | "sq" | "ss" | "ssy" | "st"
+      | "sv" | "sw" | "syr" | "ta" | "te" | "teo" | "tig" | "tk" | "tn" | "tr" | "ts" | "ug"
+      | "ur" | "uz" | "ve" | "vo" | "vun" | "wae" | "xh" | "xog" | "yi" => {
+        (&[One, Other], |n| if n == 1 { One } else { Other })
+      }
 
-  const RU: &str =
-    "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2";
+      "ak" | "bho" | "csw" | "ff" | "guw" | "hy" | "kab" | "ln" | "mg" | "nso" | "pa" | "si"
+      | "ti" | "wa" => (&[One, Other], |n| if matches!(n, 0..=1) { One } else { Other }),
 
-  #[test]
-  fn russian_plurals() {
-    let forms = [1, 2, 5, 11, 21, 111, 0, 14, 22].map(|n| plural_form(RU, n));
-    assert_eq!(forms, [0, 1, 2, 2, 0, 2, 2, 2, 1].map(Some));
-  }
+      "am" | "as" | "bn" | "doi" | "fa" | "gu" | "hi" | "kn" | "kok" | "kok-Latn" | "pcm"
+      | "tg" | "vi" | "zu" => (&[One, Other], |n| if n == 0 || n == 1 { One } else { Other }),
 
-  #[test]
-  fn formulas() {
-    assert_eq!(plural_form("(n != 1)", 1), Some(0));
-    assert_eq!(plural_form("n != 1", 3), Some(1));
-    assert_eq!(plural_form("0", 7), Some(0));
-    assert_eq!(plural_form("n>1", 0), Some(0));
-    // Arabic's six, 3..10 and 11..99 by the hundreds.
-    let ar = "n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5";
-    let forms = [0, 1, 2, 3, 11, 100, 102].map(|n| plural_form(ar, n));
-    assert_eq!(forms, [0, 1, 2, 3, 4, 5, 5].map(Some));
-    assert_eq!(plural_form("!(n - 1) + 2 * 3 / 2 - 1", 1), Some(3));
-    assert_eq!(plural_form("n == 0 ? 0 : 1 / n", 0), Some(0));
-    for bad in ["n %", "(n", "n ? 1", "", "n x", "nplurals=2; plural=n != 1;"] {
-      assert_eq!(plural_form(bad, 1), None, "{bad}");
-    }
-  }
+      "ar" | "ars" => (&[Zero, One, Two, Few, Many, Other], |n| {
+        if n == 0 {
+          Zero
+        } else if n == 1 {
+          One
+        } else if n == 2 {
+          Two
+        } else if matches!(n % 100, 3..=10) {
+          Few
+        } else if matches!(n % 100, 11..=99) {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "be" | "ru" | "uk" => (&[One, Few, Many], |n| {
+        if n % 10 == 1 && n % 100 != 11 {
+          One
+        } else if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
+          Few
+        } else if n % 10 == 0 || matches!(n % 10, 5..=9) || matches!(n % 100, 11..=14) {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "blo" | "cv" | "ksh" => (&[Zero, One, Other], |n| {
+        if n == 0 {
+          Zero
+        } else if n == 1 {
+          One
+        } else {
+          Other
+        }
+      }),
+
+      "bm" | "bo" | "dz" | "hnj" | "id" | "ig" | "ii" | "ja" | "jbo" | "jv" | "jw" | "kde"
+      | "kea" | "km" | "ko" | "lkt" | "lo" | "ms" | "my" | "nqo" | "osa" | "sah" | "ses" | "sg"
+      | "su" | "th" | "to" | "tpi" | "und" | "wo" | "yo" | "yue" | "zh" => (&[Other], |_| Other),
+
+      "br" => (&[One, Two, Few, Other], |n| {
+        if n % 10 == 1 && !matches!(n % 100, 11 | 71 | 91) {
+          One
+        } else if n % 10 == 2 && !matches!(n % 100, 12 | 72 | 92) {
+          Two
+        } else if matches!(n % 10, 3..=4 | 9) && !matches!(n % 100, 10..=19 | 70..=79 | 90..=99) {
+          Few
+        } else if n != 0 && n % 1000000 == 0 {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "bs" | "hr" | "sh" | "sr" => (&[One, Few, Other], |n| {
+        if n % 10 == 1 && n % 100 != 11 {
+          One
+        } else if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "ca" | "es" | "gl" | "it" | "lld" | "pt-PT" | "scn" | "vec" => (&[One, Other], |n| {
+        if n == 1 {
+          One
+        } else if n != 0 && n % 1000000 == 0 {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "ceb" | "fil" | "tl" => (&[One, Other], |n| {
+        if matches!(n, 1..=3) || !matches!(n % 10, 4 | 6 | 9) { One } else { Other }
+      }),
+
+      "cs" | "sk" => (&[One, Few, Other], |n| {
+        if n == 1 {
+          One
+        } else if matches!(n, 2..=4) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "cy" => (&[Zero, One, Two, Few, Many, Other], |n| {
+        if n == 0 {
+          Zero
+        } else if n == 1 {
+          One
+        } else if n == 2 {
+          Two
+        } else if n == 3 {
+          Few
+        } else if n == 6 {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "dsb" | "hsb" | "sl" => (&[One, Two, Few, Other], |n| {
+        if n % 100 == 1 {
+          One
+        } else if n % 100 == 2 {
+          Two
+        } else if matches!(n % 100, 3..=4) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "fr" | "pt" => (&[One, Other], |n| {
+        if matches!(n, 0..=1) {
+          One
+        } else if n != 0 && n % 1000000 == 0 {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "ga" => (&[One, Two, Few, Many, Other], |n| {
+        if n == 1 {
+          One
+        } else if n == 2 {
+          Two
+        } else if matches!(n, 3..=6) {
+          Few
+        } else if matches!(n, 7..=10) {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "gd" => (&[One, Two, Few, Other], |n| {
+        if matches!(n, 1 | 11) {
+          One
+        } else if matches!(n, 2 | 12) {
+          Two
+        } else if matches!(n, 3..=10 | 13..=19) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "gv" => (&[One, Two, Few, Other], |n| {
+        if n % 10 == 1 {
+          One
+        } else if n % 10 == 2 {
+          Two
+        } else if matches!(n % 100, 0 | 20 | 40 | 60 | 80) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "he" | "iu" | "naq" | "sat" | "se" | "sma" | "smi" | "smj" | "smn" | "sms" => {
+        (&[One, Two, Other], |n| {
+          if n == 1 {
+            One
+          } else if n == 2 {
+            Two
+          } else {
+            Other
+          }
+        })
+      }
+
+      "is" | "mk" => (&[One, Other], |n| if n % 10 == 1 && n % 100 != 11 { One } else { Other }),
+
+      "kw" => (&[Zero, One, Two, Few, Many, Other], |n| {
+        if n == 0 {
+          Zero
+        } else if n == 1 {
+          One
+        } else if matches!(n % 100, 2 | 22 | 42 | 62 | 82)
+          || n % 1000 == 0 && matches!(n % 100000, 1000..=20000 | 40000 | 60000 | 80000)
+          || n != 0 && n % 1000000 == 100000
+        {
+          Two
+        } else if matches!(n % 100, 3 | 23 | 43 | 63 | 83) {
+          Few
+        } else if n != 1 && matches!(n % 100, 1 | 21 | 41 | 61 | 81) {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "lag" => (&[Zero, One, Other], |n| {
+        if n == 0 {
+          Zero
+        } else if matches!(n, 0..=1) && n != 0 {
+          One
+        } else {
+          Other
+        }
+      }),
+
+      "lt" => (&[One, Few, Other], |n| {
+        if n % 10 == 1 && !matches!(n % 100, 11..=19) {
+          One
+        } else if matches!(n % 10, 2..=9) && !matches!(n % 100, 11..=19) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "lv" | "prg" => (&[Zero, One, Other], |n| {
+        if n % 10 == 0 || matches!(n % 100, 11..=19) {
+          Zero
+        } else if n % 10 == 1 && n % 100 != 11 {
+          One
+        } else {
+          Other
+        }
+      }),
+
+      "mo" | "ro" => (&[One, Few, Other], |n| {
+        if n == 1 {
+          One
+        } else if n == 0 || n != 1 && matches!(n % 100, 1..=19) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "mt" => (&[One, Two, Few, Many, Other], |n| {
+        if n == 1 {
+          One
+        } else if n == 2 {
+          Two
+        } else if n == 0 || matches!(n % 100, 3..=10) {
+          Few
+        } else if matches!(n % 100, 11..=19) {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "pl" => (&[One, Few, Many], |n| {
+        if n == 1 {
+          One
+        } else if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
+          Few
+        } else if n != 1 && matches!(n % 10, 0..=1)
+          || matches!(n % 10, 5..=9)
+          || matches!(n % 100, 12..=14)
+        {
+          Many
+        } else {
+          Other
+        }
+      }),
+
+      "sgs" => (&[One, Two, Few, Other], |n| {
+        if n % 10 == 1 && n % 100 != 11 {
+          One
+        } else if n == 2 {
+          Two
+        } else if n != 2 && matches!(n % 10, 2..=9) && !matches!(n % 100, 11..=19) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "shi" => (&[One, Few, Other], |n| {
+        if n == 0 || n == 1 {
+          One
+        } else if matches!(n, 2..=10) {
+          Few
+        } else {
+          Other
+        }
+      }),
+
+      "tzm" => {
+        (&[One, Other], |n| if matches!(n, 0..=1) || matches!(n, 11..=99) { One } else { Other })
+      }
+
+      _ => return None,
+    };
+
+  Some(Rules { forms, category })
 }
