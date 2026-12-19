@@ -48,13 +48,13 @@ impl Display for Error {
   }
 }
 
-/// Reads `file`: its languages, and each line of its tables whose language `keep` takes, to
-/// `each`, with the table's key (`context`, [CONTEXT] and the text, with a context). The languages
-/// read before a line that doesn't read come with its error.
+/// Reads `file`: its languages, and to `each` each table's key (`context`, [CONTEXT] and the
+/// text, with a context) with no row, then with each of its rows whose language `keep` takes. The
+/// languages read before a line that doesn't read come with its error.
 pub(crate) fn parse<'a>(
   file: &'a str,
   keep: impl Fn(&str) -> bool,
-  mut each: impl FnMut(&str, &'a str, Value),
+  mut each: impl FnMut(&str, Option<(&'a str, Value)>),
 ) -> (Langs<'a>, Result<(), Error>) {
   let mut r = Reader { s: file, at: 0, line: 1 };
   let mut langs = Langs { source: "en", tables: Vec::new() };
@@ -72,7 +72,8 @@ impl Catalog {
     let (mut langs, read) = parse(
       file,
       |tag| lang == Some(tag),
-      |key, _, value| {
+      |key, row| {
+        let Some((_, value)) = row else { return };
         let forms = match value {
           Value::Text(s) => Some(vec![s]),
           Value::Forms(f) => rules.and_then(|r| resolve(r, &f)),
@@ -182,7 +183,7 @@ impl<'a> Reader<'a> {
     &mut self,
     langs: &mut Langs<'a>,
     keep: impl Fn(&str) -> bool,
-    each: &mut impl FnMut(&str, &'a str, Value),
+    each: &mut impl FnMut(&str, Option<(&'a str, Value)>),
   ) -> Result<(), Error> {
     let (mut table, mut key) = (false, String::new());
     self.space()?;
@@ -190,6 +191,7 @@ impl<'a> Reader<'a> {
       if self.eat(b'[') {
         key = self.header()?;
         table = true;
+        each(&key, None);
       } else {
         let tag = self.word();
         if tag.is_empty() {
@@ -215,7 +217,7 @@ impl<'a> Reader<'a> {
           }
 
           if let Some(value) = self.value(keep(tag))? {
-            each(&key, tag, value);
+            each(&key, Some((tag, value)));
           }
         }
       }
@@ -317,7 +319,11 @@ impl<'a> Reader<'a> {
           return Ok(());
         }
         Some(b'\\') => self.escape()?,
-        _ => return self.err("a string ends on its line, with no control characters in it"),
+        None | Some(b'\n') => return self.err("a string with no closing \" on its line"),
+        Some(b'\r') if self.s[self.at..].starts_with("\r\n") => {
+          return self.err("a string with no closing \" on its line");
+        }
+        _ => return self.err("a control character in a string, not as its escape"),
       };
 
       if let Some(out) = out.as_deref_mut() {
@@ -483,7 +489,10 @@ de = { other = "{n} andere" }
       ("source = 'en'", 1, value),
       ("[\"a\"]\nde = [\"x\"]", 2, value),
       ("[\"a\"]\nde = \"x\" \"y\"", 2, "more on the line after its value"),
-      ("[\"a\"]\nde = \"x\ny\"", 2, "a string ends on its line, with no control characters in it"),
+      ("[\"a\"]\nde = \"x\ny\"", 2, "a string with no closing \" on its line"),
+      ("[\"a\"]\nde = \"x\r\n", 2, "a string with no closing \" on its line"),
+      ("[\"a\"]\nde = \"x", 2, "a string with no closing \" on its line"),
+      ("[\"a\"]\nde = \"x\u{1}\"", 2, "a control character in a string, not as its escape"),
       ("[\"a\"]\nde = \"\\x41\"", 2, "an escape TOML has not"),
       ("[\"a\"]\nde = \"\\uD800\"", 2, "a \\u escape of no character"),
       ("[\"a\"]\nde = \"\\u+041\"", 2, "a \\u escape of no character"),

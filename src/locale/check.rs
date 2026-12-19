@@ -53,7 +53,7 @@ pub fn check_localizations(file: impl AsRef<Path>, src: impl AsRef<Path>) {
     problems
       .extend(removed.iter().map(|k| format!("{}: in the file, not in the code", shown_key(k))));
     if added.is_empty() && removed.is_empty() && canon != text {
-      problems.push(format!("not as {WRITE}=1 writes it (order, quotes, comments)"));
+      problems.push(unlike(&text, &canon));
     }
   }
 
@@ -71,6 +71,23 @@ struct Msg {
   plural: bool,
   notes: Vec<String>,
   at: String,
+}
+
+/// Where `text` first differs from the rewrite's `canon`, and how to have it rewritten.
+fn unlike(text: &str, canon: &str) -> String {
+  let lines = |s: &str| s.split('\n').map(|l| l.replace('\r', "\\r")).collect::<Vec<_>>();
+  let (had, want) = (lines(text), lines(canon));
+  let at = (0..).find(|&i| had.get(i) != want.get(i)).unwrap_or(0);
+  let shown = |l: Option<&String>| match l {
+    None => "the end of the file".into(),
+    Some(l) if l.is_empty() => "a blank line".into(),
+    Some(l) => format!("`{l}`"),
+  };
+  let (a, b) = (shown(had.get(at)), shown(want.get(at)));
+  let n = at + 1;
+  format!(
+    "line {n} is {a}, where the rewrite writes {b}: run the test with {WRITE}=1 to rewrite it"
+  )
 }
 
 /// `keys` sorted as the file has them: by text, case aside, then as it is, then by context.
@@ -426,8 +443,9 @@ impl Doc {
     let (langs, read) = catalog::parse(
       text,
       |_| true,
-      |key, lang, value| {
+      |key, row| {
         let table = tables.entry(key.to_owned()).or_default();
+        let Some((lang, value)) = row else { return };
         if table.iter().any(|t| t.0 == lang) {
           twice.push(format!("{}: {lang} twice", shown_key(key)));
         }
@@ -503,6 +521,11 @@ impl Doc {
     let (langs, mut out) = (self.langs(msgs), self.twice.clone());
     let names =
       |cats: &[(Category, bool)]| cats.iter().map(|c| c.0.name()).collect::<Vec<_>>().join(", ");
+    for lang in [&self.source].into_iter().chain(langs.iter().copied()) {
+      if Rules::find(lang).is_none() {
+        out.push(format!("{lang}: not a language CLDR knows"));
+      }
+    }
 
     for key in sorted(msgs.keys()) {
       let (m, k) = (&msgs[key], shown_key(key));
@@ -558,17 +581,12 @@ impl Doc {
           }
           Value::Text(s) => vec![(cats.first().map(|c| c.0), s)],
           Value::Forms(f) => {
-            let cat = |name: &str| cats.iter().find(|c| c.0.name() == name).map(|c| c.0);
-            let odd: Vec<&str> =
-              f.iter().filter(|f| cat(&f.0).is_none()).map(|f| f.0.as_str()).collect();
-            let lacks: Vec<&str> =
-              cats.iter().map(|c| c.0.name()).filter(|c| !f.iter().any(|f| f.0 == *c)).collect();
-
-            if !odd.is_empty() || !lacks.is_empty() || f.len() != cats.len() {
-              out.push(format!("{k}: {lang} has not its forms {}", names(&cats)));
+            if let Some(odd) = odd_forms(f, &cats) {
+              out.push(format!("{k}: {lang} {odd}: its forms are {}", names(&cats)));
               continue;
             }
 
+            let cat = |name: &str| cats.iter().find(|c| c.0.name() == name).map(|c| c.0);
             f.iter().map(|f| (cat(&f.0), &f.1)).collect()
           }
         };
@@ -602,6 +620,23 @@ fn forms(lang: &str) -> Vec<(Category, bool)> {
   let rules = Rules::of(lang);
   let count = |c| (0..1000).filter(|&n| (rules.category)(n) == c).count();
   rules.forms.iter().map(|&c| (c, count(c) < 5)).collect()
+}
+
+/// What plural `forms` have besides a language's `cats`, twice, or lack of them: `has meny and
+/// lacks many`; `None` when they are its forms.
+fn odd_forms(forms: &[(String, String)], cats: &[(Category, bool)]) -> Option<String> {
+  let all: Vec<&str> = cats.iter().map(|c| c.0.name()).collect();
+  let times = |c: &&str| forms.iter().filter(|f| f.0 == *c).count();
+  let odd: Vec<&str> = forms.iter().map(|f| f.0.as_str()).filter(|f| !all.contains(f)).collect();
+  let twice: Vec<&str> = all.iter().copied().filter(|c| times(c) > 1).collect();
+  let lacks: Vec<&str> = all.iter().copied().filter(|c| times(c) == 0).collect();
+  let parts = [(odd, "has ", ""), (twice, "has ", " twice"), (lacks, "lacks ", "")];
+  let parts: Vec<String> = parts
+    .into_iter()
+    .filter(|p| !p.0.is_empty())
+    .map(|(names, has, end)| format!("{has}{}{end}", names.join(", ")))
+    .collect();
+  (!parts.is_empty()).then(|| parts.join(" and "))
 }
 
 /// A table's line: a string, or the forms on one line in CLDR's order; a language with one form
@@ -796,9 +831,9 @@ de = { other = "Welt" }
         "\"Hello\": ru has {name}, the code's none",
         "\"Wor\\\"ldé!!\": no ru",
         "\"Wor\\\"ldé!!\": de has plural forms, not t!'s string",
-        "\"{n} day\": de has not its forms one, other",
+        "\"{n} day\": de has few: its forms are one, other",
         "\"{n} day\": ru has a string, not its forms one, few, many",
-        "\"{n} file\": ru has not its forms one, few, many",
+        "\"{n} file\": ru has other and lacks many: its forms are one, few, many",
       ]
     );
 
@@ -821,10 +856,14 @@ de = { other = "Welt" }
     );
 
     // A category twice is no form of the language.
-    let twice = "[\"{n} file\"]\nde = { one = \"{n} a\", one = \"{n} b\", other = \"{n} c\" }\n";
+    let twice = "[\"{n} file\"]\nde = { one = \"{n} a\", one = \"{n} b\", other = \"{n} c\" }\n\
+      rus = \"{n} d\"\n";
     let mut msgs = HashMap::new();
     scan(tokens("tn!(\"{n} file\", \"{n} files\", n)").unwrap(), "d.rs", &mut msgs).unwrap();
-    let want = ["\"{n} file\": de has not its forms one, other"];
+    let want = [
+      "rus: not a language CLDR knows",
+      "\"{n} file\": de has one twice: its forms are one, other",
+    ];
     assert_eq!(Doc::read(twice).unwrap().check(&msgs), want);
   }
 
@@ -858,6 +897,18 @@ de = { other = "Welt" }
     assert_eq!(quote("a\"\\\u{1}\u{7f}\n"), "\"a\\\"\\\\\\u0001\\u007F\\n\"");
     let twice = Doc::read("[\"a\"]\nde = \"x\"\nde = \"y\"\n").unwrap();
     assert_eq!(twice.twice, ["\"a\": de twice"]);
+    // An empty table is the string's, in the file.
+    assert_eq!(Doc::read("[\"a\"]\n").unwrap().tables["a"], []);
+
+    let run = "run the test with NIMBO_WRITE_LOCALES=1 to rewrite it";
+    let cases = [
+      ("a\nde=\"b\"\n", "line 2 is `de=\"b\"`, where the rewrite writes `de = \"b\"`"),
+      ("a\r\nb\n", "line 1 is `a\\r`, where the rewrite writes `a`"),
+      ("a\nde = \"b\"\n\n", "line 4 is a blank line, where the rewrite writes the end of the file"),
+    ];
+    for (text, want) in cases {
+      assert_eq!(unlike(text, "a\nde = \"b\"\n"), format!("{want}: {run}"), "{text}");
+    }
   }
 
   #[test]

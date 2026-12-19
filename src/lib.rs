@@ -177,19 +177,26 @@
 //! in the language the app's gives. `pseudo` is a pseudo language (`--locale pseudo` in an
 //! example): every marked string accented and a third longer, so unmarked and cut strings show.
 //!
-//! One test of the app keeps the file: `#[test] fn localizations() {
-//! nimbo::check_localizations("locales.toml", "src"); }` ([check_localizations]) fails on a string
-//! the code has and the file not or the other way, a missing language, a plural without its
-//! language's forms, other `{placeholders}` than the code's, and a file other than its rewrite.
-//! `NIMBO_WRITE_LOCALES=1 cargo test localizations` rewrites it first: a table for each new
-//! string, those the code no longer has out, sorted, each with the `// Translators: …` comment
-//! right before its string in the code, a plural's forms in the keys' language from the code.
+//! One test of the app keeps the file ([check_localizations]). To start:
+//!
+//! 1. Create an empty `locales.toml` beside `Cargo.toml`, for `include_str!`.
+//! 2. Add the test: `#[test] fn localizations() { nimbo::check_localizations("locales.toml",
+//!    "src"); }`.
+//! 3. Run `NIMBO_WRITE_LOCALES=1 cargo test localizations`: a table for each string.
+//! 4. Add a row per language to each table: a language one table has, the test wants in all.
+//!
+//! From then on the test fails on a string the code has and the file not or the other way, a
+//! missing language, a plural without its language's forms, other `{placeholders}` than the
+//! code's, or a line other than the rewrite's. Step 3 again, after the code or a hand edit, is the
+//! rewrite: a table for each new string, those the code no longer has out, sorted, each with the
+//! `// Translators: …` comment right before its string in the code, and a plural's forms in the
+//! keys' language from the code.
 //!
 //! Only the TOML the rewrite writes is read; a file that doesn't read shows the keys in every
 //! language and says why on stderr, and [Harness::set_locale] panics on it. A key changed is a new
 //! string, and an empty translation is none: both show as the code has them until translated. A
-//! plural form missing at run time is the language's `other`, and with no `other` the string
-//! shows as the code has it.
+//! plural form missing at run time is the language's `other`; with no `other`, the whole string
+//! shows as the code has it, for every count.
 
 pub mod activity;
 mod alert;

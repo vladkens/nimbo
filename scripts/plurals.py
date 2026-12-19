@@ -70,17 +70,20 @@ impl Rules {{
   /// `lang`'s (`ru`, `pt-PT`, `zh-Hans`), by its tag as CLDR writes it or a shorter one; one form
   /// in a language CLDR has no rules for.
   pub fn of(lang: &str) -> Self {{
+    Self::find(lang).unwrap_or(Self {{ forms: &[Category::Other], category: |_| Category::Other }})
+  }}
+
+  /// `lang`'s, by its tag or a shorter one; `None` for a language CLDR has no rules for.
+  pub fn find(lang: &str) -> Option<Self> {{
     let mut tag = lang;
     loop {{
       if let Some(r) = rules(tag) {{
-        return r;
+        return Some(r);
       }}
 
-      let Some((shorter, _)) = tag.rsplit_once('-') else {{ break }};
+      let (shorter, _) = tag.rsplit_once('-')?;
       tag = shorter;
     }}
-
-    Self {{ forms: &[Category::Other], category: |_| Category::Other }}
   }}
 
   /// The form `n` takes: its category's, else `Other`'s (French's `many`, for millions).
