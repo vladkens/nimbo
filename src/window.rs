@@ -1,9 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! A window as an app asks for it ([Config]): its title, size, icon, an overlay's place
-//! ([Anchor]), the content under the title bar, and that title bar as the platform reports it
-//! ([TitleBar]); and the window as the app controls it from inside ([WindowControl]) and the OS
-//! tells it ([WindowState]).
+//! A window as an app asks for it ([Config]): its title, size, icon, level ([WindowLevel]), an
+//! overlay's place ([Anchor]), the content under the title bar, and that title bar as the platform
+//! reports it ([TitleBar]); and the window as the app controls it from inside ([WindowControl])
+//! and the OS tells it ([WindowState]).
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -77,6 +77,23 @@ pub enum WindowToolbarStyle {
   Unified,
 }
 
+/// Where a window sits among the windows on screen, as SwiftUI's `WindowLevel`
+/// ([Config::window_level], [WindowControl::set_level]). SwiftUI's `.desktop`, under every
+/// window, has no counterpart on Windows and is left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WindowLevel {
+  /// The window's own: a window's is [WindowLevel::Normal]; an overlay ([Config::overlay]) and a
+  /// tray window ([Config::tray_window]) keep theirs, over every window, whatever the level.
+  #[default]
+  Automatic,
+  /// Among the other apps' windows, the one in front on top.
+  Normal,
+  /// Above every app's normal windows, as a note or a timer kept in view, active or not. Not on
+  /// Wayland ([WindowLevel::available]).
+  Floating,
+}
+
 /// A window's title and initial content size in points; the harness renders at this size.
 pub struct Config {
   pub(crate) title: &'static str,
@@ -109,6 +126,8 @@ pub struct Config {
   pub(crate) autosave: Option<&'static str>,
   /// Where it opens with no frame kept ([Config::default_position]); `None` centres it.
   pub(crate) position: Option<UnitPoint>,
+  /// Its level among the windows ([Config::window_level]).
+  pub(crate) level: WindowLevel,
 }
 
 impl Config {
@@ -134,6 +153,7 @@ impl Config {
       tray: None,
       autosave: None,
       position: None,
+      level: WindowLevel::Automatic,
     }
   }
 
@@ -234,6 +254,13 @@ impl Config {
   /// A window of a fixed size: a calculator, a dialog.
   pub const fn fixed(self) -> Self {
     Self { resizable: false, ..self }
+  }
+
+  /// The window's level as it opens, as SwiftUI's `.windowLevel(_:)`; [WindowControl::set_level]
+  /// changes it later. None for an overlay or a tray window, above all already. macOS
+  /// `NSWindow.level`, Windows topmost, GTK keep-above, none on Wayland ([WindowLevel::available]).
+  pub const fn window_level(self, level: WindowLevel) -> Self {
+    Self { level, ..self }
   }
 
   /// The icon in the window's title bar and taskbar entry on Windows and X11: `side` × `side`
@@ -362,6 +389,7 @@ pub(crate) enum Control {
   Minimize,
   Zoom,
   FullScreen,
+  Level(WindowLevel),
   Close,
   /// The frame a window opens with ([Config::frame_autosave_name]): its top-left, content size,
   /// zoom and its display's scale, asked as the app would ask them; then its frame kept under the
@@ -382,6 +410,8 @@ pub struct WindowControl {
   pub(crate) asked: Vec<Control>,
   /// The title asked last: asking it again is nothing new, so a view may ask every frame.
   title: Option<String>,
+  /// The level asked last, the same.
+  level: Option<WindowLevel>,
   pub(crate) state: WindowState,
   /// The view read the state since the last frame: a change redraws it.
   pub(crate) read: Cell<bool>,
@@ -438,6 +468,15 @@ impl WindowControl {
     self.asked.push(Control::FullScreen);
   }
 
+  /// The window's level from now on ([Config::window_level]), as AppKit's `NSWindow.level`.
+  /// Asking the level asked last is nothing new, so a view may ask every frame.
+  pub fn set_level(&mut self, level: WindowLevel) {
+    if self.level != Some(level) {
+      self.level = Some(level);
+      self.asked.push(Control::Level(level));
+    }
+  }
+
   /// Closes the window once this event or frame is done, without asking, as AppKit's `close()`:
   /// its app drops and its close callback runs ([Window::on_close]). The answer to a close the
   /// app held ([Event::CloseRequest]).
@@ -449,6 +488,7 @@ impl WindowControl {
   pub(crate) fn ask(&mut self, c: Control) {
     match c {
       Control::Title(t) => self.set_title(t),
+      Control::Level(l) => self.set_level(l),
       c => self.asked.push(c),
     }
   }
@@ -504,5 +544,21 @@ mod tests {
     assert!(!w.read.get());
     w.state();
     assert!(w.read.get());
+  }
+
+  /// A level asked again, from the view or from outside, is nothing new.
+  #[test]
+  fn a_level_asked_again_is_nothing_new() {
+    let mut w = WindowControl::default();
+    w.set_level(WindowLevel::Floating);
+    w.ask(Control::Level(WindowLevel::Floating));
+    w.set_level(WindowLevel::Automatic);
+    w.ask(Control::Level(WindowLevel::Floating));
+    let l = Control::Level;
+    let want = [l(WindowLevel::Floating), l(WindowLevel::Automatic), l(WindowLevel::Floating)];
+    assert_eq!(w.asked, want);
+    let cfg = Config::new("", 200.0, 100.0);
+    assert_eq!(cfg.level, WindowLevel::Automatic);
+    assert_eq!(cfg.window_level(WindowLevel::Floating).level, WindowLevel::Floating);
   }
 }

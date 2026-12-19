@@ -25,7 +25,7 @@ impl Ui<'_> {
     let hot = self.ctl_hot(id, b.hovered);
     let text = style.color(mix(style.color, t.text, hot));
     let s = self.dim_style(Style::new().radius(3.0), b.disabled);
-    let mut r = self.control(&b).row(s, |ui| ui.text(label, text));
+    let mut r = self.control(&b).row(s, |ui| ui.text(label, text)).response;
     r.clicked = b.clicked;
     r
   }

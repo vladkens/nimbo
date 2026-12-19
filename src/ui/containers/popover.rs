@@ -110,8 +110,7 @@ impl Ui<'_> {
 
     let s = t.popup().pad(14.0).gap(10.0).hit().focusable_quiet().max_w(size.w - 2.0 * EDGE);
     let r = self.with_id(card).keymap(KEYS).float(fl);
-    let mut out = None;
-    r.col(s, |ui| out = Some(content(ui)));
+    let out = r.col(s, content).inner;
     self.a11y(card, Role::Group);
 
     // The arrow over the box's edge, its base hidden in the box: the edge's colour a hairline
@@ -144,7 +143,7 @@ impl Ui<'_> {
     }
 
     *self.state::<Open>(card) = st;
-    out
+    Some(out)
   }
 }
 

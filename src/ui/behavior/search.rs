@@ -111,7 +111,7 @@ mod tests {
 
       let ground = if self.red { [1.0, 0.0, 0.0, 1.0] } else { [1.0; 4] };
       let left = if self.narrow { 40.0 } else { 0.0 };
-      ui.row(Style::new().grow().pads([0.0, 0.0, 0.0, left]).bg(ground), |ui| {
+      ui.row(Style::new().w(grow()).h(grow()).pads([0.0, 0.0, 0.0, left]).bg(ground), |ui| {
         ui.col(column, |ui| {
           let r = ui.disabled(self.off).id("s").search_field(&mut self.text, prompt);
           self.changes += r.changed as u32;
@@ -153,8 +153,6 @@ mod tests {
     h.rt.clipboard().write("moon".into());
     let r = h.rect(Id::of("s")).unwrap();
     h.right_click(r.x + 40.0, r.y + 10.0);
-    h.frame();
-    h.frame();
     h.click_menu_item("Paste");
     h.frame();
     assert_eq!((h.app().text.as_str(), h.app().changes), ("moon", 1));
@@ -492,8 +490,7 @@ mod tests {
       }
     }
 
-    let mut h = Harness::new(Fields(String::new()), Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Fields(String::new()), Size::new(300.0, 200.0), 1.0);
     let height = |name: &str| h.rect(Id::of(name)).unwrap().h;
     assert_eq!(height("search"), height("text"));
     assert_eq!(height("large"), height("text") + 4.0);

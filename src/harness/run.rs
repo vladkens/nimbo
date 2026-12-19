@@ -53,7 +53,8 @@ pub struct Harness<A> {
 
 impl<A: App> Harness<A> {
   /// The app at `size` and `scale`, its strings in English ([Harness::set_locale]) whatever the
-  /// machine's language.
+  /// machine's language, its first frame built as a window shows one before any input: ready to
+  /// be clicked; what a test sets on it then shows in the next ([Self::frame]).
   pub fn new(app: A, size: Size, scale: f32) -> Self {
     locale::set_thread(Locale::Tag("en"), &[]);
     let clock = Clock::Virtual(Duration::ZERO);
@@ -63,7 +64,9 @@ impl<A: App> Harness<A> {
     let cpu = cpu::Renderer::new();
     let (title, before, closed) = (String::new(), None, false);
     let next = (1, Modifiers::empty());
-    Self { rt, cpu, alerts: VecDeque::new(), title, before, closed, next }
+    let mut h = Self { rt, cpu, alerts: VecDeque::new(), title, before, closed, next };
+    h.frame();
+    h
   }
 
   /// The app, to read its state.
@@ -93,10 +96,12 @@ impl<A: App> Harness<A> {
     self.rt.set_hide_pointer_while_typing(on);
   }
 
-  /// Plays the window's title bar over the content ([crate::Config::unified]), which
-  /// [crate::Ui::titlebar] reports; the next frame shows it. One played as macOS's
-  /// ([mac_titlebar]) gets a toolbar's height as the view builds one, as a window does.
+  /// Plays the window's title bar over the content ([crate::Config::unified]), titled as the app
+  /// asked last if it did, which [crate::Ui::titlebar] reports from the next frame; one played as
+  /// macOS's ([mac_titlebar]) gets a toolbar's height as the view builds one, as a window does.
   pub fn set_titlebar(&mut self, bar: Option<TitleBar>) {
+    let asked = (!self.title.is_empty()).then(|| self.title.clone());
+    let bar = bar.map(|b| TitleBar::new(b.height, asked.unwrap_or(b.title), b.buttons));
     self.rt.set_titlebar(bar);
     self.rt.redraw();
   }
@@ -314,10 +319,12 @@ impl<A: App> Harness<A> {
     self.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
   }
 
-  /// Clicks the item labelled `label` of the drawn menu open in the last frame, as
-  /// [Self::context_menu] chooses one the platform shows; panics when none or several (a
-  /// submenu's, a picker's option) have that label, so a test never takes the wrong one.
+  /// Clicks the item labelled `label` of the drawn menu open, shown and placed first, as a window
+  /// draws it before the person chooses; panics when none or several (a submenu's, a picker's
+  /// option) have that label, so a test never takes the wrong one.
   pub fn click_menu_item(&mut self, label: &str) -> bool {
+    self.frame();
+    self.frame();
     let mut found = self.find_all(Role::MenuItem).into_iter().filter(|e| e.name == label);
     let item = found.next().unwrap_or_else(|| panic!("no menu item {label:?}"));
     assert!(found.next().is_none(), "more than one menu item {label:?}");

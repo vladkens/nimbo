@@ -1,14 +1,15 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! A virtualized list's behaviour: its selection by row key ([Selection]), its keys and presses
-//! ([Ui::list_behavior]), and its rows in view built between two spacers that give its scroll
-//! area the whole content's height ([Ui::list_rows]); `List` draws one, and its docs say
+//! A virtualized list's behaviour: its selection by the app's own row keys ([Selection]), its keys
+//! and presses ([Ui::list_behavior]), and its rows in view built between two spacers that give its
+//! scroll area the whole content's height ([Ui::list_rows]); `List` draws one, and its docs say
 //! what each key and press does.
 
 use std::collections::HashSet;
 use std::fmt;
-use std::hash::BuildHasherDefault;
+use std::hash::{BuildHasherDefault, Hash};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::Modifiers;
@@ -25,33 +26,45 @@ const OVERSCAN: usize = 2;
 /// Cmd-A selects every row of a multi-select list.
 const MULTI_KEYS: &[Binding] = &[Binding::new(Shortcut::char('a').cmd(), Command::SelectAll)];
 
-type KeySet = HashSet<u64, BuildHasherDefault<FxHasher>>;
+type KeySet<K> = HashSet<K, BuildHasherDefault<FxHasher>>;
+
+/// The revision a selection took last, any selection ([Selection::revision]).
+static REVISION: AtomicU64 = AtomicU64::new(0);
 
 // MARK: Selection
 
-/// The selected rows of a list, by row key: one at a time, or several ([Self::multiple]), as
-/// SwiftUI's `List(selection:)` takes an optional value or a set. The cursor is the row keys
-/// move from (the last one pressed or moved to), the anchor where Shift extends from. Each keeps
-/// the index it was last seen at as a hint, so finding it again is one lookup unless rows moved,
-/// then a scan.
-#[derive(Clone, Debug, Default)]
-pub struct Selection {
-  keys: KeySet,
-  cursor: Option<(u64, usize)>,
-  anchor: Option<(u64, usize)>,
+/// The selected rows of a list by the app's own row keys (the index by default): one, or several
+/// ([Self::multiple]), as SwiftUI's `List(selection:)` takes any `Hashable` id. The cursor is the
+/// row keys move from (the last one pressed or moved to), the anchor where Shift extends from.
+/// Each keeps the index it was last seen at as a hint, so finding it again is one lookup unless
+/// rows moved, then a scan.
+#[derive(Clone, Debug)]
+pub struct Selection<K = usize> {
+  keys: KeySet<K>,
+  cursor: Option<(K, usize)>,
+  anchor: Option<(K, usize)>,
   multiple: bool,
+  /// Taken anew from a counter all selections share at each change of the keys or the cursor:
+  /// two selections with the same one are the same, so a list tells a change by it alone.
+  revision: u64,
 }
 
-/// Row `at`'s index among `n` rows keyed by `key`: its hint, else a scan.
-fn find(at: (u64, usize), n: usize, key: &dyn Fn(usize) -> u64) -> Option<usize> {
-  if at.1 < n && key(at.1) == at.0 {
-    return Some(at.1);
+impl<K> Default for Selection<K> {
+  fn default() -> Self {
+    Self { keys: KeySet::default(), cursor: None, anchor: None, multiple: false, revision: 0 }
+  }
+}
+
+/// The index among `n` rows whose `f(i)` is `want`: `hint` when it is, else a scan.
+fn find<T: PartialEq>(want: &T, hint: usize, n: usize, f: impl Fn(usize) -> T) -> Option<usize> {
+  if hint < n && f(hint) == *want {
+    return Some(hint);
   }
 
-  (0..n).find(|&i| key(i) == at.0)
+  (0..n).find(|&i| f(i) == *want)
 }
 
-impl Selection {
+impl<K: Hash + Eq + Clone> Selection<K> {
   /// Several rows at a time in a list over it when `yes`: Cmd-click toggles, Shift-click and
   /// Shift-arrows extend, Cmd-A selects all; else one at a time, as by default.
   pub fn multiple(self, yes: bool) -> Self {
@@ -63,8 +76,8 @@ impl Selection {
     self.multiple
   }
 
-  pub fn contains(&self, key: u64) -> bool {
-    self.keys.contains(&key)
+  pub fn contains(&self, key: &K) -> bool {
+    self.keys.contains(key)
   }
 
   pub fn len(&self) -> usize {
@@ -76,81 +89,158 @@ impl Selection {
   }
 
   /// The selected keys, in no order.
-  pub fn keys(&self) -> impl Iterator<Item = u64> + '_ {
-    self.keys.iter().copied()
+  pub fn keys(&self) -> impl Iterator<Item = &K> {
+    self.keys.iter()
   }
 
-  /// The cursor row's key.
-  pub fn cursor(&self) -> Option<u64> {
-    self.cursor.map(|c| c.0)
+  /// The selected row's key while exactly one is selected, as SwiftUI's `List(selection:)` of an
+  /// optional value reads it: what a detail view shows; none with none or several.
+  pub fn selected(&self) -> Option<&K> {
+    self.keys.iter().next().filter(|_| self.keys.len() == 1)
+  }
+
+  /// The cursor row's key: the row the keys move from, selected or not (a Cmd-click may have
+  /// taken it out).
+  pub fn cursor(&self) -> Option<&K> {
+    self.cursor.as_ref().map(|c| &c.0)
   }
 
   /// The cursor row's index among `n` rows keyed by `key`, if it is still there.
-  pub fn cursor_index(&self, n: usize, key: &dyn Fn(usize) -> u64) -> Option<usize> {
-    find(self.cursor?, n, key)
+  pub fn cursor_index(&self, n: usize, key: &dyn Fn(usize) -> K) -> Option<usize> {
+    let (k, hint) = self.cursor.as_ref()?;
+    find(k, *hint, n, key)
   }
 
   pub fn clear(&mut self) {
+    if !self.keys.is_empty() || self.cursor.is_some() {
+      self.touch();
+    }
+
     self.keys.clear();
     (self.cursor, self.anchor) = (None, None);
   }
 
   /// Keeps the keys `f` keeps (rows still there after a delete or a reload), the cursor and the
   /// anchor too while theirs is kept; `f` is asked once per key.
-  pub fn retain(&mut self, mut f: impl FnMut(u64) -> bool) {
+  pub fn retain(&mut self, mut f: impl FnMut(&K) -> bool) {
     // A cursor or an anchor off the selection (Cmd-click took its row out) is asked about here;
     // one on a selected row goes with its key.
-    let off = |at: Option<(u64, usize)>| at.map(|a| a.0).filter(|k| !self.keys.contains(k));
-    let (c, a) = (off(self.cursor), off(self.anchor));
+    let keys = &self.keys;
+    let c = self.cursor.as_ref().map(|c| &c.0).filter(|k| !keys.contains(*k));
+    let a = self.anchor.as_ref().map(|a| &a.0).filter(|k| !keys.contains(*k));
     let keep_c = c.map(&mut f);
     let keep_a = if a == c { keep_c } else { a.map(&mut f) };
-    self.keys.retain(|&k| f(k));
-    self.cursor = self.cursor.filter(|c| keep_c.unwrap_or_else(|| self.keys.contains(&c.0)));
-    self.anchor = self.anchor.filter(|a| keep_a.unwrap_or_else(|| self.keys.contains(&a.0)));
+    let (n, had) = (self.keys.len(), self.cursor.is_some());
+    self.keys.retain(|k| f(k));
+    let kept =
+      |at: &(K, usize), keep: Option<bool>| keep.unwrap_or_else(|| self.keys.contains(&at.0));
+    self.cursor = self.cursor.take().filter(|c| kept(c, keep_c));
+    self.anchor = self.anchor.take().filter(|a| kept(a, keep_a));
+    if self.keys.len() != n || self.cursor.is_some() != had {
+      self.touch();
+    }
   }
 
-  /// Selects only row `i`, keyed `key`, with the cursor and the anchor on it.
-  pub fn select(&mut self, key: u64, i: usize) {
-    self.keys.clear();
-    self.keys.insert(key);
-    (self.cursor, self.anchor) = (Some((key, i)), Some((key, i)));
+  /// Selects only the row keyed `key`, the cursor and the anchor on it, as an app sets SwiftUI's
+  /// selection.
+  pub fn select(&mut self, key: K) {
+    let i = self.hint(&key);
+    self.put(key, i);
   }
 
-  /// Adds row `i` or takes it out (Cmd-click); the cursor and the anchor go to it.
-  pub fn toggle(&mut self, key: u64, i: usize) {
-    if !self.keys.remove(&key) {
-      self.keys.insert(key);
+  /// Adds the row keyed `key` to the selection or takes it out, as Cmd-click does; the cursor and
+  /// the anchor go to it.
+  pub fn toggle(&mut self, key: K) {
+    let i = self.hint(&key);
+    self.flip(key, i);
+  }
+
+  /// Selects the rows from the anchor to row `i` of `n` keyed by `key` (Shift-click,
+  /// Shift-arrows), in place of what was selected; the cursor goes to `i`, the anchor stays (or
+  /// starts at `i`).
+  pub fn extend(&mut self, i: usize, n: usize, key: &dyn Fn(usize) -> K) {
+    let a = self.anchor.as_ref().and_then(|(k, hint)| find(k, *hint, n, key)).unwrap_or(i);
+    let keys: KeySet<K> = (a.min(i)..=a.max(i)).map(key).collect();
+    let cur = key(i);
+    if keys != self.keys || self.cursor() != Some(&cur) {
+      self.touch();
     }
 
-    (self.cursor, self.anchor) = (Some((key, i)), Some((key, i)));
-  }
-
-  /// Selects the rows from the anchor to row `i` (Shift-click, Shift-arrows), in place of what
-  /// was selected; the cursor goes to `i`, the anchor stays (or starts at `i`).
-  pub fn extend(&mut self, i: usize, n: usize, key: &dyn Fn(usize) -> u64) {
-    let a = self.anchor.and_then(|a| find(a, n, key)).unwrap_or(i);
-    self.keys.clear();
-    self.keys.extend((a.min(i)..=a.max(i)).map(key));
-    self.cursor = Some((key(i), i));
-    self.anchor = Some((key(a), a));
+    (self.keys, self.cursor, self.anchor) = (keys, Some((cur, i)), Some((key(a), a)));
   }
 
   /// What a click on row `i` of `n` rows keyed by `key` does in a multi-select `List`: Cmd
   /// toggles it ([Self::toggle]), else Shift extends to it ([Self::extend]), else it is selected
   /// alone ([Self::select]). A list's rows do it already; an app calls it for rows it lays out
   /// itself, such as rows grouped under headings.
-  pub fn click(&mut self, i: usize, mods: Modifiers, n: usize, key: &dyn Fn(usize) -> u64) {
+  pub fn click(&mut self, i: usize, mods: Modifiers, n: usize, key: &dyn Fn(usize) -> K) {
     match (mods.contains(CMD), mods.shift()) {
-      (true, _) => self.toggle(key(i), i),
+      (true, _) => self.flip(key(i), i),
       (_, true) => self.extend(i, n, key),
-      _ => self.select(key(i), i),
+      _ => self.put(key(i), i),
     }
   }
 
-  /// Selects all `n` rows, the cursor staying.
-  pub fn select_all(&mut self, n: usize, key: &dyn Fn(usize) -> u64) {
-    self.keys.clear();
-    self.keys.extend((0..n).map(key));
+  /// Selects all `n` rows keyed by `key`, the cursor staying.
+  pub fn select_all(&mut self, n: usize, key: &dyn Fn(usize) -> K) {
+    let keys: KeySet<K> = (0..n).map(key).collect();
+    if keys != self.keys {
+      self.touch();
+    }
+
+    self.keys = keys;
+  }
+
+  /// Selects only row `i`, keyed `key`, the cursor and the anchor on it.
+  fn put(&mut self, key: K, i: usize) {
+    if self.selected() != Some(&key) || self.cursor() != Some(&key) {
+      self.keys.clear();
+      self.keys.insert(key.clone());
+      self.touch();
+    }
+
+    (self.cursor, self.anchor) = (Some((key.clone(), i)), Some((key, i)));
+  }
+
+  /// Adds row `i`, keyed `key`, or takes it out; the cursor and the anchor go to it.
+  fn flip(&mut self, key: K, i: usize) {
+    if !self.keys.remove(&key) {
+      self.keys.insert(key.clone());
+    }
+
+    (self.cursor, self.anchor) = (Some((key.clone(), i)), Some((key, i)));
+    self.touch();
+  }
+
+  /// Where the row keyed `key` was seen last, as far as the cursor and the anchor know: a hint.
+  fn hint(&self, key: &K) -> usize {
+    let at = [&self.cursor, &self.anchor].into_iter().flatten().find(|(k, _)| k == key);
+    at.map_or(0, |(_, i)| *i)
+  }
+
+  /// Brings the cursor's and the anchor's hints to their rows' indices among `n` rows keyed by
+  /// `key`, as a list does at each build: a key the app set alone ([Self::select]) is scanned
+  /// for once, then found at its hint. Neither a change nor a revision.
+  fn rehint(&mut self, n: usize, key: &dyn Fn(usize) -> K) {
+    if let Some(c) = &mut self.cursor
+      && let Some(i) = find(&c.0, c.1, n, key)
+    {
+      c.1 = i;
+    }
+
+    // On the cursor's row, as after a select or a click, it takes the index found for it.
+    let found = self.cursor.as_ref().map(|c| (&c.0, c.1));
+    if let Some(a) = &mut self.anchor {
+      match found {
+        Some((k, i)) if *k == a.0 => a.1 = i,
+        _ => a.1 = find(&a.0, a.1, n, key).unwrap_or(a.1),
+      }
+    }
+  }
+
+  /// A change of the keys or the cursor: a revision none had.
+  fn touch(&mut self) {
+    self.revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
   }
 }
 
@@ -247,26 +337,30 @@ struct ListState {
   reveal: Option<(usize, Option<UnitPoint>)>,
   /// The press a pass saw last ([crate::ui::Press::seq]).
   pressed: Option<u32>,
-  /// The rows built last time, keyed as then, from index `from`: what a press can be on.
-  shown: Vec<u64>,
+  /// The rows built last time, by their elements' ids, from index `from`: what a press can be on.
+  shown: Vec<Id>,
   from: usize,
-  /// The row a secondary click targeted outside the selection, by key and index as then, while
-  /// its menu is open ([ListBehavior::clicked]).
-  clicked: Option<(u64, usize)>,
+  /// The row a secondary click targeted outside the selection, by its element's id and index as
+  /// then, while its menu is open ([ListBehavior::clicked]).
+  clicked: Option<(Id, usize)>,
+  /// The selection's revision as the list was built last: another one is a change.
+  seen: Option<u64>,
 }
 
 // MARK: Behaviour
 
 /// What a list got this frame ([Ui::list_behavior]), read before its rows are built, which it
 /// builds ([Ui::list_rows]).
-#[derive(Clone, Copy, Debug)]
-pub struct ListBehavior<'s> {
+#[derive(Debug)]
+pub struct ListBehavior<'s, K = usize> {
   pub id: Id,
   /// Disabled by [Ui::disabled]: no input was read, and it gave its focus up.
   pub disabled: bool,
   /// Focused in the key window: when to draw the selected rows in the accent.
   pub focused: bool,
-  /// The selection changed.
+  /// The selection is not the one the list showed last (SwiftUI's `onChange(of: selection)`):
+  /// changed by the input this pass, or since the last build by the app or another list; not on
+  /// a first build, nor by a press that leaves it as it was.
   pub changed: bool,
   /// A row was pressed (and selected as the press asked).
   pub pressed: Option<usize>,
@@ -278,43 +372,71 @@ pub struct ListBehavior<'s> {
   /// context menu is that row's alone, while it is open ([crate::List::clicked_row]).
   pub clicked: Option<usize>,
   rows: ListRows<'s>,
-  sel: &'s Selection,
-  key: RowKeys<'s>,
+  sel: &'s Selection<K>,
+  key: RowKeys<'s, K>,
 }
 
-/// A list's row keys ([Ui::list_behavior]), shown by name alone.
-#[derive(Clone, Copy)]
-struct RowKeys<'s>(&'s dyn Fn(usize) -> u64);
+impl<K> Clone for ListBehavior<'_, K> {
+  fn clone(&self) -> Self {
+    *self
+  }
+}
 
-impl fmt::Debug for RowKeys<'_> {
+impl<K> Copy for ListBehavior<'_, K> {}
+
+/// A list's row keys ([Ui::list_behavior]), shown by name alone.
+struct RowKeys<'s, K>(&'s dyn Fn(usize) -> K);
+
+impl<K> Clone for RowKeys<'_, K> {
+  fn clone(&self) -> Self {
+    *self
+  }
+}
+
+impl<K> Copy for RowKeys<'_, K> {}
+
+impl<K> fmt::Debug for RowKeys<'_, K> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("RowKeys")
   }
 }
 
-/// What the input did to a list ([ListBehavior]'s events).
+/// Row `i` of a list as its build sees it, whatever its key type ([ListBehavior::row]): its
+/// element's id, its section header's, whether it is selected and whether a secondary click
+/// targeted it ([ListBehavior::clicked]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RowAt {
+  pub id: Id,
+  pub head: Id,
+  pub selected: bool,
+  pub clicked: bool,
+}
+
+/// What the input did to a list ([ListBehavior]'s events); a change is the selection's own.
 #[derive(Default)]
 struct Events {
-  changed: bool,
   pressed: Option<usize>,
   activated: Option<usize>,
   delete: bool,
 }
 
-impl<'s> ListBehavior<'s> {
+impl<'s, K: Hash + Eq + Clone> ListBehavior<'s, K> {
   /// The selection after the input, as the rows are to show it.
-  pub fn selection(&self) -> &'s Selection {
+  pub fn selection(&self) -> &'s Selection<K> {
     self.sel
   }
 
   /// Row `i`'s key.
-  pub(super) fn key(&self, i: usize) -> u64 {
+  fn key(&self, i: usize) -> K {
     (self.key.0)(i)
   }
 
-  /// Whether row `k` (a key) is the one a secondary click targeted ([ListBehavior::clicked]).
-  pub(super) fn is_clicked(&self, k: u64) -> bool {
-    self.clicked.is_some_and(|i| i < self.rows.n && self.key(i) == k)
+  /// Row `i`: its element's id (`id.key(("row", key))`), its header's (`id.key(("head", key))`),
+  /// whether it is selected and whether a secondary click targeted it.
+  pub(super) fn row(&self, i: usize) -> RowAt {
+    let k = self.key(i);
+    let (id, head) = (self.id.key(("row", &k)), self.id.key(("head", &k)));
+    RowAt { id, head, selected: self.sel.contains(&k), clicked: self.clicked == Some(i) }
   }
 
   /// The list's box: takes focus by a press, with no ring of its own (its selection shows it);
@@ -334,31 +456,33 @@ impl<'a> Ui<'a> {
   /// cursor's row the active one. Build the list right after as a scroll area under `id` with
   /// [ListBehavior::style], its rows with [Ui::list_rows]; [Ui::disabled] before the call disables
   /// it.
-  pub fn list_behavior<'s>(
+  pub fn list_behavior<'s, K: Hash + Eq + Clone>(
     &mut self,
     id: Id,
     rows: ListRows<'s>,
-    sel: &'s mut Selection,
-    key: &'s dyn Fn(usize) -> u64,
-  ) -> ListBehavior<'s> {
+    sel: &'s mut Selection<K>,
+    key: &'s dyn Fn(usize) -> K,
+  ) -> ListBehavior<'s, K> {
     self.list_behavior_in(id, rows, sel, key, false)
   }
 
   /// [Ui::list_behavior]; a secondary click on a row outside the selection leaves it and
   /// targets that row when `clicked` ([crate::List::clicked_row]).
-  pub(crate) fn list_behavior_in<'s>(
+  pub(crate) fn list_behavior_in<'s, K: Hash + Eq + Clone>(
     &mut self,
     id: Id,
     rows: ListRows<'s>,
-    sel: &'s mut Selection,
-    key: &'s dyn Fn(usize) -> u64,
+    sel: &'s mut Selection<K>,
+    key: &'s dyn Fn(usize) -> K,
     clicked: bool,
-  ) -> ListBehavior<'s> {
+  ) -> ListBehavior<'s, K> {
     let disabled = !self.environment_value::<Enabled>().0;
     if disabled && self.focused(id) {
       self.focus(None);
     }
 
+    // The app's own selects found at their rows once, not scanned for at every read.
+    sel.rehint(rows.n, key);
     let mut st = std::mem::take(self.state::<ListState>(id));
     // A row a secondary click targeted stays so while its menu is open, its answer included: a
     // native menu's answer comes with the menu closed already.
@@ -382,7 +506,8 @@ impl<'a> Ui<'a> {
       self.list_press(id, &mut st, sel, &mut out, rows, (multi, clicked), key);
     }
 
-    st.clicked = st.clicked.and_then(|(k, i)| Some((k, find((k, i), rows.n, key)?)));
+    let row = |j: usize| id.key(("row", &key(j)));
+    st.clicked = st.clicked.and_then(|(r, i)| Some((r, find(&r, i, rows.n, row)?)));
     let clicked = st.clicked.map(|(_, i)| i);
 
     // Scroll a row into view, by the last frame's viewport; the first and the last with the
@@ -408,11 +533,14 @@ impl<'a> Ui<'a> {
     }
 
     // A list of rows, the cursor's the active one; selecting several or one.
-    let active = sel.cursor.map(|c| id.key(("row", c.0)));
+    let active = sel.cursor().map(|k| id.key(("row", k)));
     let list = self.a11y(id, Role::List).state(State::Disabled, disabled);
     list.state(State::MultiSelectable, multi).active(active);
+    // Whatever changed it since the last build, this one's input or the app.
+    let changed = st.seen.is_some_and(|r| r != sel.revision);
+    st.seen = Some(sel.revision);
     *self.state::<ListState>(id) = st;
-    let Events { changed, pressed, activated, delete } = out;
+    let Events { pressed, activated, delete } = out;
     // What the view built before the list from the selection shows the change in the next
     // frame, at once rather than at the next input.
     if changed {
@@ -442,21 +570,34 @@ impl<'a> Ui<'a> {
   /// come from the scroll offset as of the last frame and the input since, clamped to the content
   /// as it is now; when the layout shows more than was built, the view runs again at once, so a
   /// frame never shows a gap.
-  pub fn list_rows(
+  pub fn list_rows<K: Hash + Eq + Clone>(
     &mut self,
-    b: &ListBehavior,
-    row: impl FnMut(&mut Ui<'a>, usize, u64),
+    b: &ListBehavior<'_, K>,
+    mut row: impl FnMut(&mut Ui<'a>, usize, K),
+  ) -> Range<usize> {
+    self.rows_of(b.id, b.rows, &|i| b.row(i), &mut |ui, i, _| row(ui, i, b.key(i)))
+  }
+
+  /// [Ui::list_rows] of list `id` whatever its key type: row `i` as `at(i)` says, built with
+  /// `row(ui, i, at(i))`.
+  pub(super) fn rows_of(
+    &mut self,
+    id: Id,
+    rows: ListRows,
+    at: &dyn Fn(usize) -> RowAt,
+    row: &mut dyn FnMut(&mut Ui<'a>, usize, RowAt),
   ) -> Range<usize> {
     // The values put for them reach every row past the spacer above.
-    self.group(|ui| ui.rows_in_view(b, row))
+    self.group(|ui| ui.rows_in_view(id, rows, at, row))
   }
 
   fn rows_in_view(
     &mut self,
-    b: &ListBehavior,
-    mut row: impl FnMut(&mut Ui<'a>, usize, u64),
+    id: Id,
+    rows: ListRows,
+    at: &dyn Fn(usize) -> RowAt,
+    row: &mut dyn FnMut(&mut Ui<'a>, usize, RowAt),
   ) -> Range<usize> {
-    let (id, rows, sel, key) = (b.id, b.rows, b.sel, b.key.0);
     let mut st = std::mem::take(self.state::<ListState>(id));
     let view_h = self.scroll(id).map_or(self.size().h, |s| s.viewport.h);
     // The offset after the input and the scroll area's own (a thumb drag), clamped to the
@@ -465,19 +606,20 @@ impl<'a> Ui<'a> {
     let total = rows.top(n);
     let max = (pad_t + total + pad_b - view_h).max(0.0);
     let off = self.scroll_raw(id).y.clamp(0.0, max);
-    let at = |y: f32| rows.at(y - pad_t);
+    let row_at = |y: f32| rows.at(y - pad_t);
     let shown = match n {
       0 => 0..0,
-      _ => at(off).saturating_sub(OVERSCAN)..(at(off + view_h) + 1 + OVERSCAN).min(n),
+      _ => row_at(off).saturating_sub(OVERSCAN)..(row_at(off + view_h) + 1 + OVERSCAN).min(n),
     };
 
     self.el(Style::new().h(px(rows.top(shown.start))));
     st.shown.clear();
-    st.shown.extend(shown.clone().map(key));
     st.from = shown.start;
-    for (i, &k) in shown.clone().zip(&st.shown) {
-      self.a11y(id.key(("row", k)), Role::Row).state(State::Selected, sel.contains(k));
-      row(self, i, k);
+    for i in shown.clone() {
+      let r = at(i);
+      st.shown.push(r.id);
+      self.a11y(r.id, Role::Row).state(State::Selected, r.selected);
+      row(self, i, r);
     }
 
     self.el(Style::new().h(px(total - rows.top(shown.end))));
@@ -509,14 +651,14 @@ impl<'a> Ui<'a> {
   /// The list's keys, as commands: the cursor moves (Shift extends a multi-select), Enter
   /// activates, Cmd-A selects all, Delete asks to delete the selection, Escape clears it; `geo` is
   /// where the rows lie, the viewport's height and whether several rows can be selected.
-  fn list_keys(
+  fn list_keys<K: Hash + Eq + Clone>(
     &mut self,
     id: Id,
     st: &mut ListState,
-    sel: &mut Selection,
+    sel: &mut Selection<K>,
     out: &mut Events,
     geo: (ListRows, f32, bool),
-    key: &dyn Fn(usize) -> u64,
+    key: &dyn Fn(usize) -> K,
   ) {
     let (sp, view_h, multi) = geo;
     let n = sp.n;
@@ -573,7 +715,6 @@ impl<'a> Ui<'a> {
       }
       Command::SelectAll if multi => {
         sel.select_all(n, key);
-        out.changed = true;
         return;
       }
 
@@ -583,7 +724,6 @@ impl<'a> Ui<'a> {
       }
       Command::Cancel if !sel.is_empty() => {
         sel.clear();
-        out.changed = true;
         return;
       }
       _ => {
@@ -594,10 +734,10 @@ impl<'a> Ui<'a> {
 
     match shift == Extent::Selection && multi {
       true => sel.extend(to, n, key),
-      false => sel.select(key(to), to),
+      false => sel.put(key(to), to),
     }
 
-    (st.reveal, out.changed) = (Some((to, None)), true);
+    st.reveal = Some((to, None));
   }
 
   /// A press on a row selects it (a click when no frame saw its press: a quick one), as the
@@ -605,15 +745,15 @@ impl<'a> Ui<'a> {
   /// the list and selects the row alone unless it is selected, for the app's menu; `clicked`,
   /// it leaves the selection and targets the row ([ListState::clicked]).
   #[expect(clippy::too_many_arguments, reason = "the list's state, its response and the rows")]
-  fn list_press(
+  fn list_press<K: Hash + Eq + Clone>(
     &mut self,
     id: Id,
     st: &mut ListState,
-    sel: &mut Selection,
+    sel: &mut Selection<K>,
     out: &mut Events,
     rows: ListRows,
     (multi, clicked): (bool, bool),
-    key: &dyn Fn(usize) -> u64,
+    key: &dyn Fn(usize) -> K,
   ) {
     let n = rows.n;
     // The secondary button's press, on Windows its release (a Control-click is the Mac's).
@@ -643,7 +783,7 @@ impl<'a> Ui<'a> {
     // Its index as built, a hint that saves a scan unless the rows moved since; a press on an
     // element in a row is the row's (text with a tooltip), unless that element is a control
     // (focusable: a button) or, for a secondary one, has a menu of its own, as in SwiftUI.
-    let row = |on: Id| st.shown.iter().position(|&k| id.key(("row", k)) == on);
+    let row = |on: Id| st.shown.iter().position(|&r| r == on);
     let (t, mut own) = (&self.st.last, false);
     let mut up = t.find(on);
     let at = row(on).or_else(|| {
@@ -665,9 +805,8 @@ impl<'a> Ui<'a> {
       return;
     }
 
-    let Some((k, i)) =
-      at.and_then(|at| Some((st.shown[at], find((st.shown[at], st.from + at), n, key)?)))
-    else {
+    let row_id = |i: usize| id.key(("row", key(i)));
+    let Some(i) = at.and_then(|at| find(&st.shown[at], st.from + at, n, row_id)) else {
       // Off the rows (the scrollbar, the padding) the list's menu, a row's, opens none; with
       // none of its own, its parent's does.
       if right && self.st.last.menus.contains(&id) && self.st.last.within(on, id) {
@@ -679,12 +818,11 @@ impl<'a> Ui<'a> {
       let plain = !mods.contains(CMD) && !mods.shift();
       // Its depth from a row as the layout it hit put it: scrolled (a wheel may have moved it
       // on since), aligned at a scroll anchor.
-      let row = st.shown.first().and_then(|&k| self.st.last.rect(id.key(("row", k))));
+      let row = st.shown.first().and_then(|&r| self.st.last.rect(r));
       let own = |i: usize| i as f32 * rows.h + rows.above(rows.heads(i + 1));
       let head = row.is_some_and(|r| rows.on_header(own(st.from) + pos.y - r.y));
       if !right && plain && !head && !sel.is_empty() && self.list_ground(on, id) {
         sel.clear();
-        out.changed = true;
       }
 
       return;
@@ -693,22 +831,23 @@ impl<'a> Ui<'a> {
       (true, _) => {
         self.focus(Some(id));
         st.clicked = None;
-        if sel.contains(k) {
+        let k = key(i);
+        if sel.contains(&k) {
           return;
         }
 
         if clicked {
-          st.clicked = Some((k, i));
+          st.clicked = Some((id.key(("row", &k)), i));
           return;
         }
 
-        sel.select(k, i);
+        sel.put(k, i);
       }
       (_, true) => sel.click(i, mods, n, key),
-      _ => sel.select(k, i),
+      _ => sel.put(key(i), i),
     }
 
-    (out.pressed, out.changed) = (Some(i), true);
+    out.pressed = Some(i);
     if clicks == 2 && !right {
       out.activated = Some(i);
     }
@@ -742,15 +881,36 @@ impl<'a> Ui<'a> {
 
 #[cfg(test)]
 mod tests {
+  use std::cell::Cell;
+
   use super::*;
+
+  /// A key the app selected alone is scanned for once, at the list's next build, then read at
+  /// its row in one lookup; the selection is no other for it.
+  #[test]
+  fn a_build_finds_the_apps_select_once() {
+    let asked = Cell::new(0);
+    let key = |i: usize| {
+      asked.set(asked.get() + 1);
+      i * 10
+    };
+    let mut s = Selection::default();
+    s.select(9_000);
+    let revision = s.revision;
+    s.rehint(1000, &key);
+    assert_eq!((asked.get(), s.revision), (902, revision), "its hint, then rows 0 to 900");
+    asked.set(0);
+    assert_eq!(s.cursor_index(1000, &key), Some(900));
+    assert_eq!(asked.get(), 1);
+  }
 
   #[test]
   fn selection_by_key_survives_moves() {
     let rows = |v: &'static [u64]| move |i: usize| v[i];
     let mut s = Selection::default();
     let key = rows(&[10, 11, 12, 13, 14]);
-    s.select(12, 2);
-    assert_eq!((s.cursor(), s.cursor_index(5, &key)), (Some(12), Some(2)));
+    s.select(12);
+    assert_eq!((s.cursor(), s.cursor_index(5, &key)), (Some(&12), Some(2)));
 
     // Shift extends from the anchor, both ways, replacing the range.
     s.extend(4, 5, &key);
@@ -759,7 +919,7 @@ mod tests {
     assert_eq!(sorted(&s), [10, 11, 12]);
 
     // Cmd toggles and moves the anchor.
-    s.toggle(11, 1);
+    s.toggle(11);
     assert_eq!(sorted(&s), [10, 12]);
     s.extend(3, 5, &key);
     assert_eq!(sorted(&s), [11, 12, 13]);
@@ -767,48 +927,114 @@ mod tests {
     // Rows inserted above: found again by key.
     let moved = rows(&[1, 2, 10, 11, 12, 13, 14]);
     assert_eq!(s.cursor_index(7, &moved), Some(5));
-    assert!(s.contains(13) && !s.contains(1));
+    assert!(s.contains(&13) && !s.contains(&1));
     s.select_all(7, &moved);
     assert_eq!(s.len(), 7);
 
     // Rows gone: their keys go, the cursor with its row; the rest stays.
-    s.retain(|k| k != 13 && k != 2);
+    s.retain(|&k| k != 13 && k != 2);
     assert_eq!((s.len(), s.cursor()), (5, None));
-    s.select(12, 4);
-    s.retain(|k| k != 2);
-    assert_eq!((sorted(&s), s.cursor()), (vec![12], Some(12)));
+    s.select(12);
+    s.retain(|&k| k != 2);
+    assert_eq!((sorted(&s), s.cursor()), (vec![12], Some(&12)));
 
     // Each key is asked once: a predicate that drops 12 and would keep it when asked again
     // leaves no cursor on it.
     s.select_all(7, &moved);
     let mut asked = Vec::new();
-    s.retain(|k| {
+    s.retain(|&k| {
       asked.push(k);
       k != 12 || asked.iter().filter(|&&a| a == 12).count() > 1
     });
     asked.sort_unstable();
     assert_eq!(asked, [1, 2, 10, 11, 12, 13, 14]);
-    assert!(!s.contains(12) && s.cursor().is_none());
+    assert!(!s.contains(&12) && s.cursor().is_none());
 
     // A row Cmd-click took out keeps the cursor and the anchor while `f` keeps it, asked once.
     s.select_all(7, &moved);
-    s.toggle(13, 5);
+    s.toggle(13);
     asked.clear();
-    s.retain(|k| {
+    s.retain(|&k| {
       asked.push(k);
       k != 2
     });
     asked.sort_unstable();
     assert_eq!(asked, [1, 2, 10, 11, 12, 13, 14]);
-    assert_eq!((s.contains(13), s.cursor()), (false, Some(13)));
+    assert_eq!((s.contains(&13), s.cursor()), (false, Some(&13)));
 
     s.extend(6, 7, &moved);
     assert_eq!(sorted(&s), [13, 14]);
-    s.toggle(13, 5);
-    s.retain(|k| k != 13);
+    s.toggle(13);
+    s.retain(|&k| k != 13);
     assert_eq!((sorted(&s), s.cursor()), (vec![14], None));
     s.clear();
     assert!(s.is_empty() && s.cursor().is_none());
+  }
+
+  /// The app's own keys, text here: the one selected read as it is, none for several.
+  #[test]
+  fn selected_is_the_one_row_selected() {
+    let names = ["Ada", "Grace", "Linus"];
+    let key = |i: usize| names[i].to_string();
+    let mut s: Selection<String> = Selection::default().multiple(true);
+    let name = |k: Option<&String>| k.cloned();
+    assert_eq!(s.selected(), None);
+    s.select("Grace".into());
+    assert_eq!(
+      (name(s.selected()), name(s.cursor())),
+      (Some("Grace".into()), Some("Grace".into()))
+    );
+    s.click(2, CMD, 3, &key);
+    assert_eq!((name(s.selected()), s.len(), name(s.cursor())), (None, 2, Some("Linus".into())));
+    assert_eq!(s.cursor_index(3, &key), Some(2));
+    s.toggle("Grace".into());
+    assert_eq!(
+      (name(s.selected()), name(s.cursor())),
+      (Some("Linus".into()), Some("Grace".into()))
+    );
+  }
+
+  /// A change of the keys or the cursor takes a revision no selection had; the same selection
+  /// set again, or a clone, keeps it.
+  #[test]
+  fn a_selection_takes_a_revision_when_it_changes() {
+    let key = |i: usize| i as u64 * 10;
+    let mut s = Selection::default().multiple(true);
+    let rev = |s: &Selection<u64>| s.revision;
+    let r0 = rev(&s);
+    s.clear();
+    s.retain(|_| true);
+    assert_eq!(rev(&s), r0, "nothing to clear or drop");
+
+    s.select(20);
+    let r1 = rev(&s);
+    assert_ne!(r1, r0);
+    s.select(20);
+    s.click(2, Modifiers::empty(), 5, &key);
+    s.extend(2, 5, &key);
+    assert_eq!(rev(&s), r1, "the same row again");
+    let copy = s.clone();
+
+    // Each way it changes.
+    let mut seen = vec![r1];
+    let mut step = |s: &mut Selection<u64>, f: &dyn Fn(&mut Selection<u64>)| {
+      f(s);
+      assert!(!seen.contains(&s.revision), "{s:?}");
+      seen.push(s.revision);
+    };
+    step(&mut s, &|s| s.extend(4, 5, &key));
+    step(&mut s, &|s| s.toggle(30));
+    step(&mut s, &|s| s.select_all(5, &key));
+    step(&mut s, &|s| s.retain(|&k| k != 0));
+    step(&mut s, &|s| s.click(1, CMD, 5, &key));
+    step(&mut s, &|s| s.clear());
+    assert_eq!(rev(&copy), r1, "a clone keeps its own");
+
+    // All selected already, a select all is no change.
+    s.select_all(5, &key);
+    let all = rev(&s);
+    s.select_all(5, &key);
+    assert_eq!(rev(&s), all);
   }
 
   #[test]
@@ -846,7 +1072,7 @@ mod tests {
 
   #[test]
   fn selection_click_follows_modifiers() {
-    let key = |i: usize| [10, 11, 12, 13, 14][i];
+    let key = |i: usize| [10u64, 11, 12, 13, 14][i];
     let (none, shift) = (Modifiers::empty(), Modifiers::SHIFT);
     let mut s = Selection::default();
 
@@ -857,13 +1083,13 @@ mod tests {
     // A plain click selects the row alone.
     s.select_all(5, &key);
     s.click(2, none, 5, &key);
-    assert_eq!((sorted(&s), s.cursor()), (vec![12], Some(12)));
+    assert_eq!((sorted(&s), s.cursor()), (vec![12], Some(&12)));
 
     // Shift extends from the anchor, both ways, replacing the range.
     s.click(4, shift, 5, &key);
     assert_eq!(sorted(&s), [12, 13, 14]);
     s.click(0, shift, 5, &key);
-    assert_eq!((sorted(&s), s.cursor()), (vec![10, 11, 12], Some(10)));
+    assert_eq!((sorted(&s), s.cursor()), (vec![10, 11, 12], Some(&10)));
 
     // Cmd toggles, out and back in, and wins over Shift.
     s.click(1, CMD, 5, &key);
@@ -878,8 +1104,8 @@ mod tests {
     assert_eq!(sorted(&s), [12, 13, 14]);
   }
 
-  fn sorted(s: &Selection) -> Vec<u64> {
-    let mut v: Vec<_> = s.keys().collect();
+  fn sorted(s: &Selection<u64>) -> Vec<u64> {
+    let mut v: Vec<_> = s.keys().copied().collect();
     v.sort();
     v
   }

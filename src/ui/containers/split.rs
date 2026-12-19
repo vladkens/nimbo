@@ -35,7 +35,7 @@ impl SplitStyle for ThinSplitStyle {
       Axis::Vertical => Style::new().h(px(7.0)).w(grow()),
     };
 
-    ui.row(Style::new().grow().bg(line), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(line), |ui| {
       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
       c.grip(ui).float(at).el(grip);
     });
@@ -124,12 +124,12 @@ impl<'s> Split<'s> {
     let (first, second, place) = match ax {
       0 => (
         Style::new().w(p).min_w(min[0]).h(grow()),
-        Style::new().grow().min_w(min[1]),
+        Style::new().w(grow()).h(grow()).min_w(min[1]),
         Style::new().w(px(1.0)).h(grow()),
       ),
       _ => (
         Style::new().h(p).min_h(min[0]).w(grow()),
-        Style::new().grow().min_h(min[1]),
+        Style::new().w(grow()).h(grow()).min_h(min[1]),
         Style::new().h(px(1.0)).w(grow()),
       ),
     };
@@ -151,8 +151,8 @@ impl<'s> Split<'s> {
       ui.row(place, |ui| style.make_body(ui, config));
       column(ui, 1, second);
     };
-    let (ui, fill) = (ui.with_id(id), Style::new().grow().clip());
-    let mut resp = if ax == 0 { ui.row(fill, panes) } else { ui.col(fill, panes) };
+    let (ui, fill) = (ui.with_id(id), Style::new().w(grow()).h(grow()).clip());
+    let mut resp = if ax == 0 { ui.row(fill, panes) } else { ui.col(fill, panes) }.response;
     resp.changed = b.handle.changed;
     resp
   }
@@ -198,7 +198,7 @@ mod tests {
 
   impl App for Styled {
     fn view(&mut self, ui: &mut Ui) {
-      let white = |ui: &mut Ui, _| _ = ui.el(Style::new().grow().bg([1.0; 4]));
+      let white = |ui: &mut Ui, _| _ = ui.el(Style::new().w(grow()).h(grow()).bg([1.0; 4]));
       let s = Style::new().w(grow()).h(px(100.0));
       let ui = ui.disabled(self.2);
       let ui = if self.1 { ui.split_style(&Bar) } else { ui };
@@ -210,7 +210,6 @@ mod tests {
   #[test]
   fn a_style_draws_over_the_behaviour() {
     let mut h = Harness::new(Styled(0.5, true, false), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     let rgb = |c: Color| c.map(|v| (v * 255.0).round() as u8);
     let px = |h: &mut Harness<Styled>| h.render().pixel(100.0, 50.0);
     assert_eq!(px(&mut h), rgb(REST));
@@ -252,7 +251,6 @@ mod tests {
   fn a_containers_style_reaches_its_splits_only() {
     for styled in [true, false] {
       let mut h = Harness::new(Styled(0.5, styled, false), Size::new(200.0, 200.0), 1.0);
-      h.frame();
       let line = Theme::system(h.rt.ui.appearance()).line;
       let theirs = h.render().pixel(100.0, 50.0);
       let ours = [REST, line].map(|c| c.map(|v| (v * 255.0).round() as u8));
@@ -278,7 +276,7 @@ mod tests {
   impl App for Narrow {
     fn view(&mut self, ui: &mut Ui) {
       Split::new(Axis::Horizontal).min(100.0, 100.0).show(ui.id("split"), |ui, _| {
-        ui.el(Style::new().grow());
+        ui.el(Style::new().w(grow()).h(grow()));
       });
     }
   }
@@ -303,7 +301,7 @@ mod tests {
       Split::new(Axis::Horizontal).ratio(&mut self.0).min(200.0, 100.0).show(
         ui.id("split"),
         |ui, _| {
-          ui.el(Style::new().grow());
+          ui.el(Style::new().w(grow()).h(grow()));
         },
       );
     }
@@ -312,7 +310,6 @@ mod tests {
   #[test]
   fn a_drag_starts_from_the_divider_where_it_shows() {
     let mut h = Harness::new(Held(0.1), Size::new(500.0, 200.0), 1.0);
-    h.frame();
     h.frame();
     let handle = h.rect(Id::of("split").key("handle")).unwrap();
     let (x, y) = (handle.x + handle.w / 2.0, handle.y + 20.0);
@@ -345,7 +342,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let split =
         Split::navigation().ratio(&mut self.0).min(100.0, 150.0).max(200.0, f32::INFINITY);
-      split.show(ui.id("split"), |ui, _| _ = ui.el(Style::new().grow()));
+      split.show(ui.id("split"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -354,7 +351,6 @@ mod tests {
   #[test]
   fn a_drag_stops_at_the_panes_bounds() {
     let mut h = Harness::new(Bounded(0.3), Size::new(500.0, 200.0), 1.0);
-    h.frame();
     let first = |h: &Harness<Bounded>| h.rect(Id::of("split").key("handle")).unwrap().x + 3.0;
     assert_eq!(first(&h), 150.0);
 
@@ -388,7 +384,7 @@ mod tests {
         Split::new(Axis::Horizontal).initial(0.1).min(200.0, 100.0).show(
           ui.id("split"),
           |ui, _| {
-            ui.el(Style::new().grow());
+            ui.el(Style::new().w(grow()).h(grow()));
           },
         );
       });
@@ -398,7 +394,6 @@ mod tests {
   #[test]
   fn a_split_refits_in_the_frame_its_box_grows() {
     let mut h = Harness::new(Boxed(500.0), Size::new(1000.0, 200.0), 1.0);
-    h.frame();
     let at = |h: &Harness<Boxed>| h.rect(Id::of("split").key("handle")).unwrap().x + 3.5;
     assert!((at(&h) - 200.5).abs() < 1.0, "{}", at(&h));
     // Twice as wide: the first pane keeps its 200, not 40% of the new width.

@@ -268,17 +268,16 @@ impl Ui<'_> {
     // On a form label's line: in a box as high as the mark, moved onto the capitals' middle. The
     // box comes first, keyed apart from the mark, which has the id.
     let help = self.take_help();
-    let mut r = Response::default();
     let boxed = self.with_id(id.key("box")).allows_hit_testing(false);
-    boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
+    let mut r = boxed.row(Style::new().w(px(size)).h(px(size)), |ui| {
       if let Some(tip) = &help {
         ui.help(tip);
       }
 
-      r = ui.control(&b).float(Float::parent().offset(0.0, dy).clip()).canvas(s, paint);
+      ui.control(&b).float(Float::parent().offset(0.0, dy).clip()).canvas(s, paint)
     });
-    r.clicked = b.clicked;
-    r
+    r.inner.clicked = b.clicked;
+    r.inner
   }
 
   /// The round "?" at the bottom of a settings page: opens its help. As high as a push button
@@ -294,7 +293,7 @@ impl Ui<'_> {
     let s = Style::new().w(px(d)).h(px(d)).center().radius(d / 2.0).bg(bg);
     let s = self.dim_style(s, b.disabled);
     let text = TextStyle::new(t.bold, t.text).nowrap();
-    let mut r = self.control(&b).row(s, |ui| ui.text("?", text));
+    let mut r = self.control(&b).row(s, |ui| ui.text("?", text)).response;
     r.clicked = b.clicked;
     r
   }
@@ -309,7 +308,7 @@ mod tests {
   use crate::text::Font;
   use crate::ui::{
     BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonStyle, ControlSize, Cursor, Icon,
-    Id, PlainButtonStyle, Response, Style, TextStyle, Theme, Ui, px,
+    Id, PlainButtonStyle, Response, Style, TextStyle, Theme, Ui, grow, px,
   };
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -344,7 +343,6 @@ mod tests {
   #[test]
   fn the_shell_puts_the_bordered_style() {
     let mut h = Harness::new(Window(None), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let push = Theme::system(h.rt.ui.appearance()).sizes.control_h;
     let height = |h: &mut Harness<Window>, s| {
       h.app_mut().0 = s;
@@ -370,7 +368,6 @@ mod tests {
   #[test]
   fn a_prominent_icon_takes_the_label_colour() {
     let mut h = Harness::new(Cross, Size::new(100.0, 100.0), 2.0);
-    h.frame();
     let r = h.rt.ui.last.rect(Id::of("b")).unwrap();
     let t = Theme::system(h.rt.ui.appearance());
     let img = h.render();
@@ -418,7 +415,6 @@ mod tests {
   #[test]
   fn a_disabled_button_is_never_hovered_or_pressed() {
     let mut h = Harness::new(Off::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rt.ui.last.rect(Id::of("off")).unwrap();
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     h.move_to(x, y);
@@ -443,8 +439,7 @@ mod tests {
   #[test]
   fn a_button_keeps_its_width_beside_a_note() {
     let width = |row: f32| {
-      let mut h = Harness::new(Beside(row), Size::new(400.0, 200.0), 1.0);
-      h.frame();
+      let h = Harness::new(Beside(row), Size::new(400.0, 200.0), 1.0);
       h.rt.ui.last.rect(Id::of("b")).unwrap().w
     };
     // The note wraps down to its widest letter; the button stays (its edges on whole points, so
@@ -478,7 +473,6 @@ mod tests {
   #[test]
   fn sizes_and_disabled_scope_a_container() {
     let mut h = Harness::new(Scoped::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     let z = Theme::system(h.rt.ui.appearance()).sizes;
     let height = |n: &str| h.rect(Id::of(n)).unwrap().h;
     let large = z.control_h + 8.0;
@@ -496,7 +490,7 @@ mod tests {
   impl App for Strokes {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().grow().bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
         ui.id("own").icon_button(Icon::GEAR);
         ui.id("app").icon_button(Icon::GEAR.stroke(3.0));
       });
@@ -507,7 +501,6 @@ mod tests {
   #[test]
   fn an_icons_own_stroke_stays() {
     let mut h = Harness::new(Strokes, Size::new(100.0, 100.0), 2.0);
-    h.frame();
     let img = h.render();
     let ink = |r: Rect| {
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
@@ -523,7 +516,7 @@ mod tests {
   impl App for Reset {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      ui.col(Style::new().grow().bg(ui.theme().bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg), |ui| {
         ui.disabled(self.0).id("r").icon_button(Icon::RESET);
       });
     }
@@ -533,7 +526,6 @@ mod tests {
   fn a_disabled_icon_button_dims_its_icon() {
     let darkest = |off: bool| {
       let mut h = Harness::new(Reset(off), Size::new(100.0, 60.0), 2.0);
-      h.frame();
       let r = h.rect(Id::of("r")).unwrap();
       let img = h.render();
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
@@ -568,7 +560,6 @@ mod tests {
   #[test]
   fn the_apps_focus_and_pointer_win_over_the_controls() {
     let mut h = Harness::new(Own::default(), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     assert_eq!(h.focus_id(), None, "the field doesn't autofocus");
     let r = h.rect(Id::of("own")).unwrap();
     h.move_to(r.x + 4.0, r.y + 4.0);

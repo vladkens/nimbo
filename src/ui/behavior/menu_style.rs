@@ -1,10 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Menus over their behaviour, drawn by the environment's [MenuStyle], as SwiftUI's `Menu` and
-//! `.menuStyle`: a button that opens a menu of items ([Ui::menu], [Ui::menu_item]), and the
-//! context menu of any element from a [Menu] ([Ui::context_menu]), the platform's own in a window
-//! and drawn in the harness. The style builds a menu's box and each item from a
-//! [MenuItemConfiguration]; [PlainMenuStyle] unless the shell put its own (the theme's).
+//! `.menuStyle`: a button with a chevron after its label that opens a menu of items ([Ui::menu],
+//! [Ui::menu_item], [Ui::menu_indicator]), and the context menu of any element from a [Menu]
+//! ([Ui::context_menu]), the platform's own in a window and drawn in the harness. The style
+//! builds a menu's box and each item from a [MenuItemConfiguration]; [PlainMenuStyle] unless the
+//! shell put its own (the theme's).
 //!
 //! ```ignore
 //! ui.id("view").menu("View", |ui| {
@@ -33,14 +34,15 @@
 //! [Ui::menu_item_behavior] (an item's place, highlight and run); the menus the OS shows (a
 //! window's context menus, the menu bar) are its own, not styled.
 
-use super::button::plain_text;
+use super::Content;
+use super::button::{build_label, plain_text};
 use crate::icon::Icon;
 use crate::menu::{ButtonRole, Item, Menu};
 use crate::scene::{Point, alpha};
 use crate::ui::behavior::MenuPlacement;
 use crate::ui::{
-  Align, Behavior, Button, Cursor, Enabled, EnvironmentValue, Id, NativeMenu, Response, Role,
-  State, Style, Ui, grow, px,
+  Align, Behavior, Button, Cursor, Enabled, EnvironmentValue, Id, InnerResponse, NativeMenu,
+  Response, Role, State, Style, TextStyle, Ui, Visibility, grow, px,
 };
 
 /// How a drawn menu looks: its box ([MenuStyle::panel]) and its items ([MenuStyle::make_item]),
@@ -212,11 +214,29 @@ impl EnvironmentValue for &'static dyn MenuStyle {
   }
 }
 
+/// Whether a menu's button shows its indicator ([Ui::menu_indicator]).
+#[derive(Clone, Copy)]
+struct MenuIndicator(Visibility);
+
+/// [Visibility::Automatic] outside a [Ui::menu_indicator].
+impl EnvironmentValue for MenuIndicator {
+  fn default_value(_: &Ui) -> Self {
+    Self(Visibility::Automatic)
+  }
+}
+
 impl Ui<'_> {
   /// Draws the menus of the next control, or of every control built in the next container, in
   /// `style`, as SwiftUI's `.menuStyle`: `ui.menu_style(&Slate).menu("More", |ui| …)`.
   pub fn menu_style(&mut self, style: &'static dyn MenuStyle) -> &mut Self {
     self.environment(style)
+  }
+
+  /// Shows or hides the chevron after the label of the next menu, or of every menu in the next
+  /// container, as SwiftUI's `.menuIndicator`: [Visibility::Automatic] shows it, as macOS does,
+  /// in a toolbar too; [Visibility::Hidden] leaves the plain button (an overflow `⋯`).
+  pub fn menu_indicator(&mut self, visibility: Visibility) -> &mut Self {
+    self.environment(MenuIndicator(visibility))
   }
 
   /// Item `c` in the environment's [MenuStyle]: its root under its id, the pointing hand on it
@@ -228,30 +248,44 @@ impl Ui<'_> {
       self.pointer_style(Cursor::Pointer);
     }
 
-    let root = self.st.tree.nodes.len();
-    style.make_item(self.with_id(id), c);
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a menu style builds the item's root first"
-    );
+    self.root_first(id, |ui| style.make_item(ui.with_id(id), c));
   }
 }
 
 impl Ui<'_> {
-  /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: the
-  /// button in the environment's [crate::ButtonStyle], [Ui::menu_popup] in the environment's
-  /// [MenuStyle] ([Ui::menu_style]).
-  pub fn menu<R>(&mut self, label: &str, items: impl FnOnce(&mut Self) -> R) -> Response {
+  /// A button that opens a menu of `items` ([Ui::menu_item]) under it, as SwiftUI's `Menu`: in
+  /// the environment's [crate::ButtonStyle], a chevron after its label ([Ui::menu_indicator]),
+  /// the menu in its [MenuStyle]. Its response, and what `items` returned while the menu is open.
+  pub fn menu<'s, R>(
+    &mut self,
+    label: impl Into<Content<'s>>,
+    items: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<Option<R>> {
+    let label = label.into();
     // The values put for it reach its items too.
     self.group(|ui| {
       let id = ui.take_id();
       let off = !ui.environment_value::<Enabled>().0;
-      let r = Button::new(label).show(ui.with_id(id));
+      let r = match ui.environment_value::<MenuIndicator>().0 {
+        Visibility::Hidden => Button::new(label).show(ui.with_id(id)),
+        Visibility::Automatic | Visibility::Visible => {
+          // An icon alone names it, as it names a button.
+          let name = if let Content::Icon(i) = label { i.name() } else { None };
+          let r = Button::new(move |ui: &mut Ui, s| indicated(ui, label, s)).show(ui.with_id(id));
+          if let Some((a, n)) = ui.a11y_of(id).zip(name) {
+            a.name_or(n);
+          }
+
+          r
+        }
+      };
+
       // Disabled while open, it closes.
       let toggle = r.clicked || off && ui.menu_open(id);
       let panel = ui.environment_value::<&dyn MenuStyle>().panel(ui).min_w(160.0);
-      ui.menu_popup(id, toggle, MenuPlacement::Below, panel, items);
-      r
+      let mut inner = None;
+      ui.menu_popup(id, toggle, MenuPlacement::Below, panel, |ui| inner = Some(items(ui)));
+      InnerResponse { response: r, inner }
     })
   }
 
@@ -266,6 +300,20 @@ impl Ui<'_> {
     r.clicked = b.clicked;
     r
   }
+}
+
+/// `label` then a chevron pointing down in `s`, macOS 27's at 13 points: ink 7.5 by 4.5 stroked
+/// 1.4, half a point under the middle, at the end of a room 19 wide (SwiftUI's `Menu("Actions")`
+/// is 24 wider than its `Button`); AppKit's ends 10.5 from the button's end, this one 12.
+fn indicated(ui: &mut Ui, label: Content, s: TextStyle) {
+  build_label(ui, None, label, s);
+  let (k, c) = (s.font.size / 13.0, s.color);
+  let size = Style::new().w(px((19.0 * k).round())).h(px((6.0 * k).round()));
+  ui.canvas(size, move |f, r| {
+    let (cx, cy) = (r.x + r.w - 3.7 * k, r.y + r.h / 2.0 + 0.5 * k);
+    let p = |x: f32, y: f32| Point::new(cx + x * k, cy + y * k);
+    f.polyline(&[p(-3.0, -1.5), p(0.0, 1.5), p(3.0, -1.5)], 1.4 * k, c);
+  });
 }
 
 impl Ui<'_> {
@@ -385,7 +433,8 @@ mod tests {
 
   use super::*;
   use crate::app::{App, Event, MouseButton, Phase};
-  use crate::scene::{Color, Size};
+  use crate::harness::Image;
+  use crate::scene::{Color, Rect, Size};
   use crate::ui::{ControlSize, Cursor, Style, Tag, TextStyle, px};
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -404,7 +453,7 @@ mod tests {
 
   impl App for Menus {
     fn view(&mut self, ui: &mut Ui) {
-      ui.id("area").scroll_area(Style::new().grow(), |ui| {
+      ui.id("area").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
         ui.el(Style::new().w(px(10.0)).h(px(150.0)));
         ui.disabled(self.off).id("menu").menu("Menu", |ui| {
           for (i, name) in ["one", "two", "three"].into_iter().enumerate() {
@@ -421,7 +470,6 @@ mod tests {
   #[test]
   fn the_wheel_scrolls_nothing_under_an_open_menu() {
     let mut h = Harness::new(Menus::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
     let (menu, area) = (Id::of("menu"), Id::of("area"));
     let wheel = |h: &mut Harness<Menus>, x: f32, y: f32| {
       let (pos, delta, mods) = (Point::new(x, y), Point::new(0.0, -100.0), Modifiers::empty());
@@ -486,12 +534,100 @@ mod tests {
   #[test]
   fn a_menu_is_no_wider_than_its_window() {
     let mut h = Harness::new(Wide, Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.click_id(Id::of("m"));
     h.frame();
     h.frame();
     let m = h.rect(Id::of("m").key("menu")).unwrap();
     assert!(m.x >= 0.0 && m.x + m.w <= 200.0, "{m:?}");
+  }
+
+  /// Menus named by a text, by a gear and by what a closure builds, their indicators hidden
+  /// while `hidden`; the gear's item counts its runs.
+  #[derive(Default)]
+  struct Labels {
+    hidden: bool,
+    runs: usize,
+  }
+
+  impl App for Labels {
+    fn view(&mut self, ui: &mut Ui) {
+      let shown = if self.hidden { Visibility::Hidden } else { Visibility::Automatic };
+      ui.menu_indicator(shown).row(Style::new().gap(20.0).pad(10.0), |ui| {
+        ui.id("text").menu("Actions", |ui| _ = ui.menu_item("Copy"));
+        ui.id("gear").menu(Icon::GEAR, |ui| {
+          if ui.id("copy").menu_item("Copy").clicked {
+            self.runs += 1;
+          }
+        });
+        let sort = |ui: &mut Ui, s: TextStyle| ui.text("Sort", s);
+        ui.id("built").menu(sort, |ui| _ = ui.menu_item("Name"));
+      });
+      // Outside the container: its own.
+      ui.id("after").menu("After", |ui| _ = ui.menu_item("Copy"));
+    }
+  }
+
+  /// The ink around `x` points into `r`, from 6 over its middle to 6 under: far from its fill.
+  fn band(img: &Image, r: Rect, x: f32) -> bool {
+    let at = |x: f32, dy: f32| img.pixel(r.x + x, r.y + r.h / 2.0 + dy)[0];
+    (-12..12).any(|dy| at(x, dy as f32 / 2.0).abs_diff(at(4.0, 0.0)) > 60)
+  }
+
+  /// Whether `r` ends in the indicator: a chevron pointing down, its middle 15.7 from the end
+  /// (the style's 12, then half its ink), and nothing after it.
+  fn chevron_ends(img: &Image, r: Rect) -> bool {
+    let ink = |x: f32, dy: f32| {
+      let at = |x: f32, dy: f32| img.pixel(r.x + x, r.y + r.h / 2.0 + dy)[0];
+      at(x, dy).abs_diff(at(4.0, 0.0)) > 60
+    };
+    let cx = r.w - 15.7;
+    let down = ink(cx, 2.0) && !ink(cx, -1.5) && ink(cx - 3.0, -1.0) && ink(cx + 3.0, -1.0);
+    down && !band(img, r, r.w - 11.0)
+  }
+
+  /// Each menu's label, a text, an icon or a closure's, then the chevron of macOS's pull-down,
+  /// 24 points wider than the plain button the hidden indicator leaves; named by its label
+  /// either way. The gear's: the icon, nothing, then the chevron, 63 wide; it opens on a click.
+  #[test]
+  fn every_menu_label_shows_the_indicator_unless_hidden() {
+    let mut h = Harness::new(Labels::default(), Size::new(400.0, 200.0), 2.0);
+    h.frame();
+    let ids = ["text", "gear", "built"].map(Id::of);
+    let names = |h: &Harness<Labels>| {
+      ["Actions", "Settings", "Sort"].map(|n| h.find(Role::Button, n).map(|e| e.id))
+    };
+    let shown = ids.map(|id| h.rect(id).unwrap());
+    let img = h.render();
+    assert!(shown.iter().all(|&r| chevron_ends(&img, r)), "{shown:?}");
+    assert!(chevron_ends(&img, h.rect(Id::of("after")).unwrap()), "outside the container too");
+    assert_eq!(names(&h), ids.map(Some), "{}", h.a11y());
+
+    // The gear's: its icon, the gap and the room, then the chevron.
+    let g = shown[1];
+    assert_eq!((g.h, g.w), (shown[0].h, 63.0));
+    assert!((15..27).any(|x| band(&img, g, x as f32)), "the icon");
+    assert!(!(28..42).any(|x| band(&img, g, x as f32)), "nothing between");
+
+    h.app_mut().hidden = true;
+    h.frame();
+    let hidden = ids.map(|id| h.rect(id).unwrap());
+    let img = h.render();
+    for i in [0, 2] {
+      let r = hidden[i];
+      assert!(!(1..12).any(|x| band(&img, r, r.w - x as f32)), "no chevron: {r:?}");
+      assert_eq!(shown[i].w - r.w, 24.0);
+    }
+
+    assert_eq!(hidden[1].w, hidden[1].h, "an icon alone, a square button");
+    assert_eq!(names(&h), ids.map(Some), "{}", h.a11y());
+    assert!(chevron_ends(&img, h.rect(Id::of("after")).unwrap()), "hidden in the container only");
+
+    h.click_id(Id::of("gear"));
+    h.frame();
+    h.frame();
+    h.click_id(Id::of("copy"));
+    h.frame();
+    assert_eq!(h.app().runs, 1);
   }
 
   /// An element whose context menu has a disabled submenu, its items "a" and "b".
@@ -514,7 +650,6 @@ mod tests {
   #[test]
   fn a_disabled_submenus_items_are_disabled_when_drawn() {
     let mut h = Harness::new(Sub::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     h.right_click(50.0, 20.0);
     h.frame();
     h.frame();
@@ -539,7 +674,7 @@ mod tests {
           self.clicks += 1;
         }
       });
-      ui.context_menu(r.id, || Menu::new(vec![Item::button("x", "X")]));
+      ui.context_menu(r.response.id, || Menu::new(vec![Item::button("x", "X")]));
     }
   }
 
@@ -615,8 +750,8 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let b = ui.id("b").button(|ui: &mut Ui, _: TextStyle| {
         let row = ui.help("Tip").row(Style::new().w(px(80.0)).h(px(20.0)), |_| {});
-        ui.context_menu(row.id, || Menu::new(vec![Item::button("in", "In")]));
-        self.0 = Some(row.id);
+        ui.context_menu(row.response.id, || Menu::new(vec![Item::button("in", "In")]));
+        self.0 = Some(row.response.id);
       });
       ui.context_menu(b.id, || Menu::new(vec![Item::button("out", "Out")]));
     }
@@ -657,7 +792,6 @@ mod tests {
   #[test]
   fn a_menus_values_reach_its_items() {
     let mut h = Harness::new(Given::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     assert!(h.click_id(Id::of("menu")));
     h.frame();
     h.frame();
@@ -723,9 +857,7 @@ mod tests {
   }
 
   fn styled() -> Harness<Styled> {
-    let mut h = Harness::new(Styled::default(), Size::new(500.0, 300.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Styled::default(), Size::new(500.0, 300.0), 1.0)
   }
 
   fn open(h: &mut Harness<Styled>, id: &str) {

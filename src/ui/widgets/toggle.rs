@@ -33,7 +33,8 @@ impl ToggleStyle for SwitchToggleStyle {
     let id = c.id();
     // The check box with the switch subrole.
     ui.a11y(id, Role::Switch);
-    let k = ui.animate(id.key("knob"), c.is_on() as u8 as f32, SLIDE);
+    let slide = if ui.accessibility_reduce_motion() { Transition::linear(0.0) } else { SLIDE };
+    let k = ui.animate(id.key("knob"), c.is_on() as u8 as f32, slide);
     let hot = ui.ctl_hot(id, c.is_hovered());
     let rest = mix(t.track, t.track_hover, hot);
 
@@ -73,12 +74,12 @@ impl ToggleStyle for ButtonToggleStyle {
 mod tests {
   use std::time::Duration;
 
-  use crate::app::App;
+  use crate::app::{App, Appearance, Event};
   use crate::keys::Key;
   use crate::scene::Size;
   use crate::ui::{
     ButtonToggleStyle, CheckboxToggleStyle, ControlSize, Icon, Id, PlainToggleStyle, Sizes, Style,
-    Theme, ToggleStyle, Ui,
+    Theme, ToggleStyle, Ui, grow,
   };
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -99,7 +100,6 @@ mod tests {
   #[test]
   fn a_switch_flips_by_click_and_space_and_slides() {
     let mut h = Harness::new(Switch::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     assert!(h.click_id(Id::of("s")));
     assert_eq!((h.app().on, h.app().flips), (true, 1));
     // The knob slides there in under 170 ms.
@@ -112,6 +112,24 @@ mod tests {
     h.key(NamedKey::Tab, Modifiers::empty());
     h.key(Key::Char(' '), Modifiers::empty());
     assert_eq!((h.app().on, h.app().flips), (false, 2));
+  }
+
+  /// With motion reduced the knob is at its end in the frame after the click; else it slides
+  /// there.
+  #[test]
+  fn reduce_motion_puts_the_knob_at_its_end() {
+    let ([w, h], [kw, kh]) = (Sizes::PLATES.switch().track, Sizes::PLATES.switch().knob);
+    for reduce in [false, true] {
+      let mut app = Harness::new(Switch::default(), Size::new(200.0, 100.0), 1.0);
+      app.event(Event::Appearance(Appearance::LIGHT.with_reduce_motion(reduce)));
+      app.frame();
+      assert!(app.click_id(Id::of("s")));
+      let r = app.rect(Id::of("s")).unwrap();
+      let (x, y) = (r.x + w - (h - kh) / 2.0 - kw / 2.0, r.y + r.h / 2.0);
+      let next = app.render().pixel(x, y);
+      app.wait(Duration::from_millis(300));
+      assert_eq!(app.render().pixel(x, y) == next, reduce, "reduce motion {reduce}: {next:?}");
+    }
   }
 
   /// A toggle in the window's style the view put, else in the shell's.
@@ -145,7 +163,7 @@ mod tests {
   impl App for Picked {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().grow().bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).bg(ui.theme().bg);
       ui.toggle_style(&ButtonToggleStyle).row(ground, |ui| {
         ui.id("on").toggle(&mut true, "On");
         ui.id("off").toggle(&mut false, "Off");
@@ -157,7 +175,6 @@ mod tests {
   #[test]
   fn a_button_toggle_on_takes_the_accent() {
     let mut h = Harness::new(Picked, Size::new(200.0, 60.0), 1.0);
-    h.frame();
     let img = h.render();
     let fill = |h: &Harness<Picked>, n: &str| {
       let r = h.rect(Id::of(n)).unwrap();
@@ -181,8 +198,7 @@ mod tests {
   #[test]
   fn a_switch_takes_the_control_size() {
     let track = |c: ControlSize| {
-      let mut h = Harness::new(AtSize(c), Size::new(200.0, 100.0), 1.0);
-      h.frame();
+      let h = Harness::new(AtSize(c), Size::new(200.0, 100.0), 1.0);
       let r = h.rect(Id::of("s")).unwrap();
       [r.w, r.h]
     };
@@ -200,7 +216,7 @@ mod tests {
   impl App for Icons {
     fn view(&mut self, ui: &mut Ui) {
       ui.set_theme(Theme::PLATES_LIGHT);
-      let ground = Style::new().grow().gap(20.0).bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).gap(20.0).bg(ui.theme().bg);
       ui.disabled(self.0).col(ground, |ui| {
         ui.id("s").toggle(&mut true, Icon::GEAR);
         ui.toggle_style(&CheckboxToggleStyle).id("c").toggle(&mut true, Icon::GEAR);
@@ -212,7 +228,6 @@ mod tests {
   #[test]
   fn a_disabled_toggle_dims_its_icon() {
     let mut h = Harness::new(Icons(false), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     // The icon's box, the row's end.
     let ink = |h: &mut Harness<Icons>, n: &str| {
       let (r, img) = (h.rect(Id::of(n)).unwrap(), h.render());

@@ -30,7 +30,7 @@ impl Ui<'_> {
   /// it was, `on` its value after. A check box on or off to assistive technology; a switch's look
   /// refines it.
   pub fn toggle_behavior(&mut self, id: Id, on: &mut bool) -> Behavior {
-    let mut b = self.button_behavior(id);
+    let mut b = self.press_behavior(id, false);
     if b.clicked {
       *on = !*on;
     }
@@ -142,21 +142,9 @@ impl Ui<'_> {
     }
 
     let icon_only = matches!(label, Content::Icon(_));
-    let root = self.st.tree.nodes.len();
-    style.make_body(self.control(&b), ToggleConfiguration { b, label, icon_only });
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a toggle style builds the toggle's root first"
-    );
-
-    let mut r = self.st.response(id);
-    (r.clicked, r.changed) = (b.clicked, b.changed);
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    let config = ToggleConfiguration { b, label, icon_only };
+    self.root_first(id, |ui| style.make_body(ui.control(&b), config));
+    self.control_response(&b)
   }
 
   /// Draws the next toggle, or every toggle built in the next container, in `style`, as
@@ -262,8 +250,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_toggles_only() {
-    let mut h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((40.0, 40.0), (40.0, 40.0)));
     assert_ne!(side("c"), (40.0, 40.0));
@@ -291,8 +278,7 @@ mod tests {
 
   #[test]
   fn an_icon_alone_names_its_toggle() {
-    let mut h = Harness::new(Bell, Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Bell, Size::new(200.0, 100.0), 1.0);
     let a = h.a11y();
     assert!(a.lines().any(|l| l.trim() == "switch \"Settings\" on"), "{a}");
   }

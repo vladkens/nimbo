@@ -5,7 +5,8 @@
 //! accent, `AccentColorMenu` (0xAABBGGRR): the Settings colour, where `DwmGetColorizationColor`
 //! is the title bar's blend (0x006FC4 for the default 0x0078D4, measured on Windows 11 24H2).
 //! Both change with `WM_SETTINGCHANGE` "ImmersiveColorSet" (the accent also with
-//! `WM_DWMCOLORIZATIONCOLORCHANGED`); the window re-reads them then. The
+//! `WM_DWMCOLORIZATIONCOLORCHANGED`); the window re-reads them then, and reduce motion on
+//! `WM_SETTINGCHANGE` for `SPI_SETCLIENTAREAANIMATION`. The
 //! title bar is drawn dark by DWM on request (`DWMWA_USE_IMMERSIVE_DARK_MODE`), as a Win32 app
 //! gets a light one otherwise:
 //! [Support Dark and Light themes in Win32 apps](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-windows-themes),
@@ -24,7 +25,7 @@ use std::mem::{transmute, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Globalization::{
   GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE,
   LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT, MUI_LANGUAGE_NAME,
@@ -40,7 +41,8 @@ use windows_sys::Win32::System::Time::{
   SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx, TIME_ZONE_ID_INVALID,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-  SPI_GETMOUSEVANISH, SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
+  SPI_GETCLIENTAREAANIMATION, SPI_GETMOUSEVANISH, SPI_SETCLIENTAREAANIMATION,
+  SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE,
 };
 use windows_sys::core::{BOOL, PCSTR};
 
@@ -61,11 +63,11 @@ thread_local! {
   static SCHEME: Cell<Option<ColorScheme>> = const { Cell::new(None) };
 }
 
-/// The OS's light or dark app mode, the app's in its place once it chose one, and the accent
-/// colour now.
+/// The OS's light or dark app mode, the app's in its place once it chose one, the accent colour
+/// and reduce motion now.
 pub fn appearance() -> Appearance {
   let os = read(dword(PERSONALIZE, "AppsUseLightTheme"), dword(ACCENT, "AccentColorMenu"));
-  Appearance { scheme: SCHEME.get().unwrap_or(os.scheme), ..os }
+  Appearance { scheme: SCHEME.get().unwrap_or(os.scheme), reduce_motion: !animates(), ..os }
 }
 
 /// The app's light or dark from now on ([crate::Main::set_color_scheme]): the menus' mode, then
@@ -262,7 +264,7 @@ fn locale_info(kind: u32) -> Option<String> {
 /// `AccentColorMenu` (0xAABBGGRR; none: no accent).
 fn read(apps_light: Option<u32>, accent: Option<u32>) -> Appearance {
   let accent = accent.map(|c| rgb((c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff)));
-  Appearance { scheme: ColorScheme::of(apps_light == Some(0)), accent }
+  Appearance { scheme: ColorScheme::of(apps_light == Some(0)), accent, ..Appearance::LIGHT }
 }
 
 /// A DWORD value under HKCU; `None` when it or its key is missing.
@@ -285,11 +287,13 @@ pub(super) fn dword(key: &str, name: &str) -> Option<u32> {
   (err == 0).then_some(v)
 }
 
-/// Whether a message says the app mode or accent may have changed: `WM_SETTINGCHANGE` whose
-/// `lParam` names "ImmersiveColorSet", or `WM_DWMCOLORIZATIONCOLORCHANGED`.
-pub(super) fn changed(msg: u32, lp: LPARAM) -> bool {
+/// Whether a message says the app mode, accent or animations may have changed:
+/// `WM_SETTINGCHANGE` whose `lParam` names "ImmersiveColorSet" or whose `wParam` is
+/// `SPI_SETCLIENTAREAANIMATION`, or `WM_DWMCOLORIZATIONCOLORCHANGED`.
+pub(super) fn changed(msg: u32, wp: WPARAM, lp: LPARAM) -> bool {
   match msg {
     WM_DWMCOLORIZATIONCOLORCHANGED => true,
+    WM_SETTINGCHANGE if wp == SPI_SETCLIENTAREAANIMATION as WPARAM => true,
     WM_SETTINGCHANGE if lp != 0 => {
       let p = lp as *const u16;
       // SAFETY: lParam is a NUL-terminated string, read up to the first unit that differs, so
@@ -305,6 +309,14 @@ pub(super) fn changed(msg: u32, lp: LPARAM) -> bool {
 pub(super) fn mouse_vanish() -> bool {
   let mut on: BOOL = 1;
   unsafe { SystemParametersInfoW(SPI_GETMOUSEVANISH, 0, (&raw mut on).cast(), 0) };
+  on != 0
+}
+
+/// Whether windows animate: Settings › Accessibility › Visual effects' "Animation effects"
+/// (`SPI_GETCLIENTAREAANIMATION`, off for reduce motion); on when it can't be read, as by default.
+fn animates() -> bool {
+  let mut on: BOOL = 1;
+  unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
   on != 0
 }
 
@@ -358,19 +370,20 @@ mod tests {
   #[test]
   fn the_accent_reads_as_rgb() {
     let a = read(Some(0), Some(0xff_d4_78_00));
-    assert_eq!(a, Appearance { scheme: ColorScheme::Dark, accent: Some(rgb(0x0078d4)) });
+    assert_eq!(a, Appearance { accent: Some(rgb(0x0078d4)), ..Appearance::DARK });
   }
 
   #[test]
-  fn only_the_color_set_change_counts() {
+  fn only_a_look_change_counts() {
     let set = wide("ImmersiveColorSet");
     let other = wide("ImmersiveColorSetX");
     let short = wide("Immersive");
-    assert!(changed(WM_SETTINGCHANGE, set.as_ptr() as LPARAM));
-    assert!(!changed(WM_SETTINGCHANGE, other.as_ptr() as LPARAM));
-    assert!(!changed(WM_SETTINGCHANGE, short.as_ptr() as LPARAM));
-    assert!(!changed(WM_SETTINGCHANGE, 0));
-    assert!(changed(WM_DWMCOLORIZATIONCOLORCHANGED, 0));
+    assert!(changed(WM_SETTINGCHANGE, 0, set.as_ptr() as LPARAM));
+    assert!(!changed(WM_SETTINGCHANGE, 0, other.as_ptr() as LPARAM));
+    assert!(!changed(WM_SETTINGCHANGE, 0, short.as_ptr() as LPARAM));
+    assert!(!changed(WM_SETTINGCHANGE, 0, 0));
+    assert!(changed(WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0));
+    assert!(changed(WM_SETTINGCHANGE, SPI_SETCLIENTAREAANIMATION as WPARAM, 0), "animations");
   }
 
   /// A DWORD reads back from a key of the test's own, deleted after; a missing value or key

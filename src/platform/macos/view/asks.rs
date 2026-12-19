@@ -4,16 +4,16 @@
 //! runtime's borrow: the file panel ([crate::Ui::file_dialog]), system alerts
 //! ([crate::Alert::show]), the emoji picker
 //! ([crate::Ui::character_palette]), a context menu ([crate::Ui::context_menu]), a new content
-//! size ([crate::Ui::set_window_size]) and the window's title, place, zoom and full screen
+//! size ([crate::Ui::set_window_size]) and the window's title, place, zoom, full screen and level
 //! ([crate::WindowControl]), whose state goes back to the app as AppKit changes it.
 
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSApplication, NSEvent, NSPanel, NSScreen, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::super::app::menu::popup;
 use super::super::input::{button, flags_mods};
-use super::super::shell::id_of;
+use super::super::shell::{id_of, level};
 use super::super::{alert, files, overlay, panel};
 use super::View;
 use crate::app::Event;
@@ -39,7 +39,8 @@ impl View {
   }
 
   /// Does what the app asked of its window ([crate::Runtime::take_controls]); an overlay only
-  /// takes a title. A new title shows in a unified window's title bar at the next frame.
+  /// takes a title, and the level is a window's, not a panel's (an overlay's, a tray window's). A
+  /// new title shows in a unified window's title bar at the next frame.
   fn apply_controls(&self) {
     let Some(window) = self.window() else { return };
     let asked = match self.ivars().state.try_borrow_mut().as_deref_mut() {
@@ -55,6 +56,7 @@ impl View {
     }
 
     let overlay = self.ivars().overlay.get().is_some();
+    let panel = window.downcast_ref::<NSPanel>().is_some();
     for c in asked {
       let s = state(&window);
       let placed = !(overlay || s.minimized || s.zoomed || s.full_screen);
@@ -71,6 +73,7 @@ impl View {
         Control::Minimize if !overlay => window.miniaturize(None),
         Control::Zoom if !fixed && !s.full_screen => window.zoom(None),
         Control::FullScreen if !fixed => window.toggleFullScreen(None),
+        Control::Level(l) if !panel => window.setLevel(level(l)),
         _ => {}
       }
     }

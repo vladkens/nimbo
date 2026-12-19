@@ -2,10 +2,10 @@
 
 //! Widgets drawn from the theme ([Ui::theme]): label, link, button styles (an [Icon] too), ⓘ and
 //! "?" buttons, text field, search field and selectable text, check box, switch, slider style,
-//! segmented picker style, date picker styles, progress bar and spinner, badge, tooltip, the hotkey
-//! recorder, and images from pixels; each at the control size ([Ui::control_size]). Each control is
-//! its behaviour (`*_behavior`, as [super::behavior] lists) plus drawing from the theme: an app
-//! that wants its own look draws over the same behaviour.
+//! segmented and radio group picker styles, date picker styles, progress bar and spinner, badge,
+//! tooltip, the hotkey recorder, and images from pixels; each at the control size
+//! ([Ui::control_size]). Each control is its behaviour (`*_behavior`, as [super::behavior] lists)
+//! plus drawing from the theme: an app that wants its own look draws over the same behaviour.
 //!
 //! ```ignore
 //! if ui.button("Refresh").clicked { self.refresh() }
@@ -29,8 +29,10 @@
 //! prominent button, a progress bar), dimmed with the rest, and loses it where it only marks a
 //! value (a check box's box, a slider's fill), which goes grey, as AppKit's controls do on macOS
 //! 27; a look of the app's own follows the same rule. Controls take focus by Tab only, as
-//! AppKit's do; a focused one is ringed ([super::Theme::focus_ring]), Space activates it, and
-//! the arrows step a segmented control or a slider (by its step, else a twentieth).
+//! AppKit's do; a focused one is ringed ([super::Theme::focus_ring]), Space activates it (a push
+//! button Enter too on Windows and Linux), and
+//! the arrows step a segmented control or a slider (by its step, else a twentieth; Page Up and
+//! Page Down a tenth, Home and End to its ends).
 
 mod badge;
 mod button;
@@ -42,6 +44,7 @@ pub(crate) mod hotkey_recorder;
 mod label;
 mod link;
 mod progress;
+mod radio;
 mod segmented;
 mod slider;
 mod toggle;
@@ -50,8 +53,10 @@ mod tooltip;
 pub use button::{BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle};
 pub(crate) use button::{ButtonLook, Face, MarkShift, Variant, draw, look};
 pub use checkbox::CheckboxToggleStyle;
+pub(crate) use checkbox::check;
 pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};
 pub use field::RoundedBorderTextFieldStyle;
+pub use radio::RadioGroupPickerStyle;
 pub use segmented::SegmentedPickerStyle;
 pub(crate) use segmented::{segmented_frame, segments};
 pub use slider::LinearSliderStyle;
@@ -101,7 +106,7 @@ mod tests {
   use crate::app::{App, Appearance, Event};
   use crate::scene::{Color, Size};
   use crate::ui::{
-    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, px,
+    CheckboxToggleStyle, Id, SegmentedPickerStyle, Style, Tag, Theme, Ui, UiState, grow, px,
   };
 
   /// The controls that show the accent, on, at full and selected, disabled with the window.
@@ -111,13 +116,13 @@ mod tests {
 
   impl App for Controls {
     fn view(&mut self, ui: &mut Ui) {
-      let ground = Style::new().grow().pad(10.0).gap(10.0).bg(ui.theme().bg);
+      let ground = Style::new().w(grow()).h(grow()).pad(10.0).gap(10.0).bg(ui.theme().bg);
       ui.disabled(self.off).col(ground, |ui| {
         let views = [Tag::new(0, "List"), Tag::new(1, "Grid")];
         ui.picker_style(&SegmentedPickerStyle).id("seg").picker(&mut 1, &views);
         ui.id("switch").toggle(&mut true, "Live");
         ui.toggle_style(&CheckboxToggleStyle).id("check").toggle(&mut true, "Wrap");
-        ui.col(Style::new().w(px(200.0)), |ui| _ = ui.id("slider").slider(&mut 1.0, 0.0..=1.0));
+        ui.frame(px(200.0), None).id("slider").slider(&mut 1.0, 0.0..=1.0);
       });
     }
   }
@@ -176,5 +181,115 @@ mod tests {
 
       assert_eq!(ui.dim(t.track, false), t.track);
     }
+  }
+
+  /// A field, a search field and a disabled slider framed, the slider under its least width; the
+  /// same unframed after them; a row framed high around a field.
+  #[derive(Default)]
+  struct Framed {
+    text: String,
+    level: f32,
+  }
+
+  impl App for Framed {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(px(300.0)).gap(10.0), |ui| {
+        ui.frame(px(90.0), None).id("field").text_field(&mut self.text, "");
+        ui.frame(px(120.0), None).id("search").search_field(&mut self.text, "");
+        let slider = ui.disabled(true).frame(px(90.0), px(30.0)).id("slider");
+        slider.slider(&mut self.level, 0.0..=1.0);
+
+        ui.id("after").text_field(&mut self.text, "");
+        ui.id("after_slider").slider(&mut self.level, 0.0..=1.0);
+        ui.frame(None, px(40.0)).id("row").row(Style::new(), |ui| {
+          ui.id("inside").text_field(&mut self.text, "");
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn a_text_field_and_a_slider_take_the_frame() {
+    let mut h = Harness::new(Framed::default(), Size::new(400.0, 400.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (field, after) = (rect("field"), rect("after"));
+    assert_eq!((field.w, field.h), (90.0, after.h), "the width, its own height");
+    assert_eq!(rect("search").w, 120.0);
+    let slider = rect("slider");
+    assert_eq!((slider.w, slider.h), (90.0, 30.0), "under its least width, disabled");
+  }
+
+  #[test]
+  fn a_frame_is_used_once() {
+    let mut h = Harness::new(Framed::default(), Size::new(400.0, 400.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (after, slider) = (rect("after"), rect("after_slider"));
+    assert_eq!((after.w, slider.w), (300.0, 300.0), "the elements after keep their own");
+    assert!(slider.h < 30.0, "{slider:?}");
+    let (row, inside) = (rect("row"), rect("inside"));
+    assert_eq!((row.h, inside.h), (40.0, after.h), "the row's, not its child's");
+  }
+
+  const LONG: &str = "A label far longer than its most width";
+
+  /// A button and a field given their least sizes, a field and a label their most, a field
+  /// framed past its most, a disabled button at its least; the same unlimited after them; a row
+  /// given its least height around a button.
+  #[derive(Default)]
+  struct Limited {
+    text: String,
+  }
+
+  impl App for Limited {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(px(300.0)).gap(10.0), |ui| {
+        ui.min_frame(120.0, None).id("button").button("OK");
+        ui.min_frame(None, 40.0).id("tall").text_field(&mut self.text, "");
+        ui.max_frame(150.0, None).id("field").text_field(&mut self.text, "");
+        ui.max_frame(60.0, None).id("label").label(LONG);
+        let both = ui.max_frame(100.0, None).frame(px(150.0), None).id("both");
+        both.text_field(&mut self.text, "");
+        ui.disabled(true).min_frame(120.0, None).id("off").button("OK");
+
+        ui.id("after_button").button("OK");
+        ui.id("after_field").text_field(&mut self.text, "");
+        ui.id("after_label").label(LONG);
+        ui.min_frame(None, 60.0).id("row").row(Style::new(), |ui| {
+          ui.id("inside").button("OK");
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn each_limit_takes_effect() {
+    let mut h = Harness::new(Limited::default(), Size::new(400.0, 600.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (button, plain) = (rect("button"), rect("after_button"));
+    assert!(plain.w < 120.0, "{plain:?}");
+    assert_eq!((button.w, button.h), (120.0, plain.h), "the least width, its own height");
+    assert_eq!(rect("tall").h, 40.0, "the least height");
+
+    assert_eq!(rect("field").w, 150.0, "a growing field up to its most");
+    let (label, plain) = (rect("label"), rect("after_label"));
+    assert!(plain.w > 60.0, "{plain:?}");
+    assert_eq!((label.w, label.h), (60.0, plain.h), "a label cut at its most");
+    assert_eq!(rect("both").w, 100.0, "the most over the frame set after it");
+    assert_eq!(rect("off").w, 120.0, "disabled");
+  }
+
+  #[test]
+  fn limits_are_used_once() {
+    let mut h = Harness::new(Limited::default(), Size::new(400.0, 600.0), 1.0);
+    h.frame();
+    let rect = |id: &str| h.rect(Id::of(id)).unwrap();
+    let (button, field) = (rect("after_button"), rect("after_field"));
+    assert!(button.w < 120.0, "{button:?}");
+    assert_eq!((field.w, field.h), (300.0, rect("field").h), "the elements after keep their own");
+    let (row, inside) = (rect("row"), rect("inside"));
+    assert_eq!((row.h, inside.h), (60.0, button.h), "the row's, not its child's");
   }
 }

@@ -897,7 +897,8 @@ impl Theme {
 
   /// A text field's look ([super::RoundedBorderTextFieldStyle]): [Sizes::control_h] high at
   /// least, the field's ground and edge in the control's corners, the faint placeholder, the
-  /// accent's caret and a selection of it. Focused, the ring.
+  /// accent's caret and a selection of it. Focused, the ring; invalid ([super::Ui::invalid]),
+  /// the danger's edge on a ground it tints.
   pub const fn field(&self) -> FieldStyle {
     let frame = Style::new()
       .w(grow())
@@ -915,6 +916,7 @@ impl Theme {
       .selection(sel)
       .caret(self.accent)
       .misspelling(self.danger)
+      .invalid(self.danger)
   }
 
   /// A search field ([super::Ui::search_field]): [Theme::field]'s, its magnifier and ⊗ in the
@@ -988,14 +990,14 @@ mod tests {
   fn the_system_theme_follows_the_os_accent() {
     assert_eq!(Theme::system(Appearance::LIGHT), Theme::PLATES_LIGHT);
     assert_eq!(Theme::system(Appearance::DARK), Theme::PLATES_DARK);
-    let purple = Appearance { scheme: ColorScheme::Light, accent: Some(rgb(0x953d96)) };
+    let purple = Appearance { accent: Some(rgb(0x953d96)), ..Appearance::LIGHT };
     let t = Theme::system(purple);
     assert_eq!((t.bg, t.accent, t.sizes), (WHITE, rgb(0x953d96), Sizes::PLATES));
 
     // The focus ring follows another accent.
     assert_eq!(t.focus, alpha(rgb(0x953d96), 0.45));
     // The OS's own blue is the theme's: its measured focus ring stays.
-    let blue = Appearance { scheme: ColorScheme::Dark, accent: Some(rgb(0x0a84ff)) };
+    let blue = Appearance { accent: Some(rgb(0x0a84ff)), ..Appearance::DARK };
     assert_eq!(Theme::system(blue), Theme::PLATES_DARK);
     let px = |c: Color| c.map(|v| (v * 255.0).round() as u8);
     assert_eq!(px(Theme::PLATES_LIGHT.accent_hover()), [0, 107, 224, 255]);

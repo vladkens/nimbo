@@ -138,6 +138,7 @@ impl Ui<'_> {
         ui.set_slot(was);
       }
     })
+    .response
   }
 
   /// The room `slot` between a toolbar's leading and trailing items, `band` wide as of the last
@@ -162,7 +163,7 @@ impl Ui<'_> {
     // Laid out elsewhere (the window resized), the view runs again on where it is now.
     self.settle(slot);
     self.settle(slot.key(0));
-    let room = Style::new().grow().min_w(0.0).clip().pads([0.0, 0.0, 0.0, off]);
+    let room = Style::new().w(grow()).h(grow()).min_w(0.0).clip().pads([0.0, 0.0, 0.0, off]);
     self.with_id(slot).allows_hit_testing(false).row(
       room.align(Align::Start, Align::Center),
       |ui| {
@@ -321,7 +322,7 @@ mod tests {
 
   impl Columns {
     fn content(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().grow(), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()), |ui| {
         ui.row(Style::new().h(px(52.0)).pad(12.0).gap(8.0), |ui| {
           ui.id("capsule").el(Style::new().w(px(120.0)).h(px(28.0)).radius(14.0).bg([0.9; 4]));
           if ui.id("info").button("Info").clicked {
@@ -362,7 +363,7 @@ mod tests {
           return self.content(ui);
         }
 
-        ui.col(Style::new().grow().bg([0.5, 0.5, 0.5, 1.0]), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()).bg([0.5, 0.5, 0.5, 1.0]), |ui| {
           ui.toolbar(|ui| {
             ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
               if ui.id("toggle").icon_button(Icon::SIDEBAR).clicked {
@@ -371,9 +372,11 @@ mod tests {
             });
           });
           ui.el(Style::new().h(px(52.0)));
-          List::new(200, 24.0).style(Style::new().grow()).show(ui.id("list"), |ui, row| {
-            ui.text(format_args!("Row {}", row.index), ui.theme().label())
-          });
+          List::new(200, 24.0)
+            .style(Style::new().w(grow()).h(grow()))
+            .show(ui.id("list"), |ui, row| {
+              ui.text(format_args!("Row {}", row.index), ui.theme().label())
+            });
         });
       });
     }
@@ -410,7 +413,7 @@ mod tests {
 
   impl App for Padded {
     fn view(&mut self, ui: &mut Ui) {
-      ui.col(Style::new().grow().pads([0.0, 40.0, 0.0, 0.0]), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pads([0.0, 40.0, 0.0, 0.0]), |ui| {
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
             _ = ui.id("back").icon_button(Icon::RESET)
@@ -423,7 +426,6 @@ mod tests {
   #[test]
   fn only_a_sidebar_column_puts_its_items_at_its_end() {
     let mut h = Harness::new(Padded, Size::new(640.0, 400.0), 2.0);
-    h.frame();
     h.frame();
     assert_eq!(h.rect(Id::of("back")).unwrap().x, LEAD);
   }
@@ -575,12 +577,15 @@ mod tests {
       if self.0 {
         // Its rows scrolled under the bar.
         ui.scroll_to(Id::of("list"), Point::new(0.0, 100.0));
-        let list = List::new(100, 24.0).style(Style::new().grow().pads([52.0, 0.0, 0.0, 0.0]));
+        let list =
+          List::new(100, 24.0).style(Style::new().w(grow()).h(grow()).pads([52.0, 0.0, 0.0, 0.0]));
         list.show(ui.id("list"), |ui, row| {
           ui.text(format_args!("Row {}", row.index), ui.theme().label())
         });
       } else {
-        ui.col(Style::new().grow(), |ui| ui.el(Style::new().w(grow()).h(px(52.0)).bg([0.9; 4])));
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
+          ui.el(Style::new().w(grow()).h(px(52.0)).bg([0.9; 4]))
+        });
       }
 
       ui.toolbar(|ui| {
@@ -617,7 +622,8 @@ mod tests {
 
   impl App for Wheel {
     fn view(&mut self, ui: &mut Ui) {
-      let list = List::new(100, 24.0).style(Style::new().grow().pads([52.0, 0.0, 0.0, 0.0]));
+      let list =
+        List::new(100, 24.0).style(Style::new().w(grow()).h(grow()).pads([52.0, 0.0, 0.0, 0.0]));
       list.show(ui.id("list"), |ui, row| {
         ui.text(format_args!("Row {}", row.index), ui.theme().label())
       });
@@ -686,7 +692,7 @@ mod tests {
   impl App for Lower {
     fn view(&mut self, ui: &mut Ui) {
       ui.el(Style::new().w(grow()).h(px(100.0)));
-      ui.col(Style::new().grow(), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()), |ui| {
         ui.toolbar(|ui| {
           ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
             _ = ui.id("back").icon_button(Icon::RESET)
@@ -724,7 +730,7 @@ mod tests {
 
         Split::new(Axis::Vertical).show(ui, |ui, pane| {
           if pane == 0 {
-            ui.col(Style::new().grow(), |ui| {
+            ui.col(Style::new().w(grow()).h(grow()), |ui| {
               ui.toolbar(|ui| {
                 ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
                   _ = ui.id("back").icon_button(Icon::RESET)
@@ -742,12 +748,10 @@ mod tests {
     // A navigation split's sidebar, through a vertical split in it: at its end.
     let mut h = Harness::new(Panes(true), Size::new(640.0, 400.0), 2.0);
     h.frame();
-    h.frame();
     let back = h.rect(Id::of("back")).unwrap();
     assert!(back.x > 200.0, "{back:?}");
     // An HSplitView's leading pane is no sidebar: at its start.
     let mut h = Harness::new(Panes(false), Size::new(640.0, 400.0), 2.0);
-    h.frame();
     h.frame();
     assert_eq!(h.rect(Id::of("back")).unwrap().x, LEAD);
   }

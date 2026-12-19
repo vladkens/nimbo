@@ -43,8 +43,8 @@ use crate::text::edit::{
 use crate::ui::input::ScrollState;
 use crate::ui::textlayout::{Edit, Hit};
 use crate::ui::{
-  Align, Cursor, EnvironmentValue, Focus, Id, NativeMenu, OpenUrl, Response, Role, Run, Selectable,
-  Style, TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
+  Align, Cursor, EnvironmentValue, Focus, Id, InnerResponse, NativeMenu, OpenUrl, Role, Run,
+  Selectable, Style, TextInput, TextLayout, TextStyle, Tree, Ui, UiState, grow,
 };
 use crate::{character_palette, t};
 
@@ -469,7 +469,11 @@ impl Ui<'_> {
   /// press anywhere in it (past a line's end, under the last line, in the padding) is the press
   /// of its selectable text nearest to it, at the nearest character, the I-beam over all of it.
   /// Its id from [Ui::id], else its place.
-  pub fn selection_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  pub fn selection_area<R>(
+    &mut self,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let id = self.take_id();
     let texts = self.state::<AreaTexts>(id);
     texts.last = std::mem::take(&mut texts.now);
@@ -1074,7 +1078,7 @@ impl UiState {
 
 /// How a field's text looks ([Ui::field_text]): the text, the prompt's colour, the selection's
 /// and the caret's; and the box a look draws around it (the theme's: [crate::ui::Theme::field]).
-/// `const` builders, like [Style].
+/// `const` builders, like [Style], and getters for a look built on the theme's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldStyle {
   /// The box: size, padding, background, border, radius.
@@ -1090,6 +1094,8 @@ pub struct FieldStyle {
   pub(crate) accessory: Color,
   /// The dots under a misspelled word ([Ui::spell_checking]).
   pub(crate) misspelling: Color,
+  /// The border while the input is invalid ([Ui::invalid]), and the tint of its background.
+  pub(crate) invalid: Color,
 }
 
 impl FieldStyle {
@@ -1105,6 +1111,7 @@ impl FieldStyle {
       focus_border: [0.0; 4],
       accessory: alpha(text.color, 0.5),
       misspelling: MISSPELLING,
+      invalid: MISSPELLING,
     }
   }
 
@@ -1137,6 +1144,48 @@ impl FieldStyle {
   /// The colour of the dots under a misspelled word, macOS's red by default.
   pub const fn misspelling(self, misspelling: Color) -> Self {
     Self { misspelling, ..self }
+  }
+
+  /// The colour of the border while the input is invalid ([Ui::invalid]), which tints the
+  /// background as well; macOS's red by default.
+  pub const fn invalid(self, invalid: Color) -> Self {
+    Self { invalid, ..self }
+  }
+
+  pub const fn get_frame(&self) -> Style {
+    self.frame
+  }
+
+  pub const fn get_text(&self) -> TextStyle {
+    self.text
+  }
+
+  pub const fn get_placeholder(&self) -> Color {
+    self.placeholder
+  }
+
+  pub const fn get_selection(&self) -> Color {
+    self.selection
+  }
+
+  pub const fn get_caret(&self) -> Color {
+    self.caret
+  }
+
+  pub const fn get_focus_border(&self) -> Color {
+    self.focus_border
+  }
+
+  pub const fn get_accessory(&self) -> Color {
+    self.accessory
+  }
+
+  pub const fn get_misspelling(&self) -> Color {
+    self.misspelling
+  }
+
+  pub const fn get_invalid(&self) -> Color {
+    self.invalid
   }
 }
 
@@ -1200,7 +1249,6 @@ mod tests {
     let mut s = AttributedString::new();
     s.push("a", bold).push("b", plain);
     let mut h = Harness::new(Turns(s, None), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().1 = Some("é".into());
     h.frame();
     assert_eq!(h.text(Id::of("t")), Some("é"));
@@ -1217,7 +1265,6 @@ mod tests {
       s
     };
     let mut h = Harness::new(Styled(text("abc", "de")), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().0 = text("a\r\n", "é");
     assert_eq!(h.app().0.runs().iter().map(|r| r.end).collect::<Vec<_>>(), [3, 5]);
     h.frame();
@@ -1230,7 +1277,6 @@ mod tests {
   #[test]
   fn typing_hides_the_pointer_until_the_mouse_moves() {
     let mut h = Harness::new(Own::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.click(10.0, 10.0);
     h.type_text("hi");
     assert_eq!(h.cursor(), Cursor::Hidden);
@@ -1263,7 +1309,6 @@ mod tests {
   #[test]
   fn a_custom_drawn_field_on_the_behaviour() {
     let mut h = Harness::new(Own::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     h.click(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Text);
     h.type_text("hi");
@@ -1344,5 +1389,24 @@ mod tests {
     st.ed.commit("Y", None);
     assert!(write_back(&mut st, &mut text));
     assert_eq!(text, "appY");
+  }
+
+  /// Each builder sets what its getter reads; the theme's invalid colour is its danger.
+  #[test]
+  fn every_builder_is_read_back() {
+    let (c, t) = ([0.1, 0.2, 0.3, 1.0], Theme::PLATES_LIGHT);
+    let s = FieldStyle::new(t.field().get_text());
+    let frame = Style::new().w(px(10.0));
+    assert_eq!(s.frame(frame).get_frame(), frame);
+    assert_eq!(s.get_text(), t.field().get_text().nowrap());
+
+    assert_eq!(s.placeholder(c).get_placeholder(), c);
+    assert_eq!(s.selection(c).get_selection(), c);
+    assert_eq!(s.caret(c).get_caret(), c);
+    assert_eq!(s.focus_border(c).get_focus_border(), c);
+    assert_eq!(s.accessory(c).get_accessory(), c);
+    assert_eq!(s.misspelling(c).get_misspelling(), c);
+    assert_eq!(s.invalid(c).get_invalid(), c);
+    assert_eq!(t.field().get_invalid(), t.danger());
   }
 }

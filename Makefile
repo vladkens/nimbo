@@ -40,7 +40,7 @@ pace: # frame pacing in a window of this session: fps while animating, wakeups w
 	cargo build --release --example gallery
 	uv run scripts/pace.py
 
-size: # code, docs and tests per module; ARGS="--files", "--map" (each file and what it does), "--check" (a warning past 600 lines of library code added since main) or "--vs main"
+size: # code, docs and tests per module; ARGS="--files", "--map" (each file and what it does), "--check" (a warning past 600 lines of library code added since main), "--vs main" or "--readme" (the size into readme.md, for a release; "--readme --check" fails when it's old)
 	$(LINT) size $(ARGS)
 
 api-shots: # docs/api.md and its pictures (into the assets branch's worktree), from the gallery's table

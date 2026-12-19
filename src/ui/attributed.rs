@@ -342,9 +342,7 @@ mod tests {
   }
 
   fn para(w: f32, text: AttributedString, style: TextStyle, selectable: bool) -> Harness<Para> {
-    let mut h = Harness::new(Para { w, text, style, selectable }, Size::new(400.0, 200.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Para { w, text, style, selectable }, Size::new(400.0, 200.0), 1.0)
   }
 
   /// "Hello " and "World" around `middle` in `attrs`.
@@ -473,7 +471,6 @@ mod tests {
   #[test]
   fn a_ground_shows_where_its_line_box_does() {
     let mut h = Harness::new(Tall, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("t")).unwrap();
     assert_eq!(h.render().pixel(r.x + 2.0, 10.0), [255, 0, 0, 255]);
   }
@@ -552,7 +549,6 @@ mod tests {
   #[test]
   fn a_click_on_a_link_opens_it() {
     let mut h = Harness::new(Linked, Size::new(400.0, 100.0), 1.0);
-    h.frame();
     let (r, font) = (h.rect(Id::of("t")).unwrap(), Font::ui(20.0));
     let (y, at) = (r.y + r.h / 2.0, |h: &mut Harness<Linked>, s: &str| r.x + h.measure(s, font));
     let (start, link, plain) =

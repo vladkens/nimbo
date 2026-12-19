@@ -27,16 +27,14 @@ use nimbo::open::Opened;
 use nimbo::system::Change;
 use nimbo::{
   AlertAnswer, Anchor, Appearance, ButtonRole, ColorScheme, Event, FileDialogKind, Harness, Icon,
-  Id, Locale, Modifiers, NamedKey, Point, Rect, Size, Theme, Transfer, alpha, character_palette,
-  keychain, mix, os, paths,
+  Id, Locale, Modifiers, NamedKey, Os, Point, Rect, Size, Theme, Transfer, alpha,
+  character_palette, keychain, mix, os, paths,
 };
 
 type H = Harness<Gallery>;
 
 fn gallery(page: usize, only: bool) -> H {
-  let mut h = Harness::new(Gallery::on(page, only), Size::new(WIDTH + 200.0, 600.0), 1.0);
-  h.frame();
-  h
+  Harness::new(Gallery::on(page, only), Size::new(WIDTH + 200.0, 600.0), 1.0)
 }
 
 fn page(name: &str) -> usize {
@@ -75,34 +73,27 @@ fn every_block_has_a_page_named_by_it() {
   }
 }
 
-/// The gallery on its first page, tall enough that the sidebar shows the Controls.
-fn tall() -> H {
-  let mut h = gallery(0, false);
-  h.resize(Size::new(WIDTH + 200.0, 900.0), 1.0);
-  h.frame();
-  h
-}
-
+/// A row in view turns the page: the Text group's first, as the groups before grow.
 #[test]
 fn the_sidebar_turns_the_pages() {
-  let mut h = tall();
-  let button = page("Button");
-  h.click_id(Id::of(SIDEBAR).key(("row", button as u64)));
+  let mut h = gallery(0, false);
+  let text = page("Text");
+  h.click_id(Id::of(SIDEBAR).key(("row", text as u64)));
   h.frame();
-  assert_eq!(h.app().page, button);
+  assert_eq!(h.app().page, text);
   let read = h.a11y();
   assert!(
-    read.contains("static text \"Button\"") && read.contains("button \"Prominent\""),
+    read.contains("static text \"Title\"") && read.contains("static text \"Secondary\""),
     "{read}"
   );
 }
 
-/// A press held on the header above the selected row ("Controls" over "Button") keeps the row
-/// filled, frame after frame.
+/// A press held on the header above the selected row ("Text" over "Text") keeps the row filled,
+/// frame after frame.
 #[test]
 fn the_sidebar_keeps_its_selection_under_a_header_press() {
-  let mut h = tall();
-  let row = h.rect(Id::of(SIDEBAR).key(("row", page("Button") as u64))).unwrap();
+  let mut h = gallery(0, false);
+  let row = h.rect(Id::of(SIDEBAR).key(("row", page("Text") as u64))).unwrap();
   let (x, y) = mid(row);
   h.click(x, y);
   h.wait(Duration::from_millis(100));
@@ -112,12 +103,12 @@ fn the_sidebar_keeps_its_selection_under_a_header_press() {
   h.press(x, row.y - 8.0);
   for _ in 0..6 {
     h.wait(Duration::from_millis(8));
-    assert_eq!(h.render().pixel(5.0, y), filled, "{:?}", h.app().sel.cursor());
+    assert_eq!(h.render().pixel(5.0, y), filled, "{:?}", h.app().sel.selected());
   }
 
   h.release(x, row.y - 8.0);
   h.frame();
-  assert_eq!(h.app().page, page("Button"));
+  assert_eq!(h.app().page, page("Text"));
 }
 
 /// The switch reads on in its enabled line, disabled in its disabled one; a small one is
@@ -303,8 +294,6 @@ fn the_character_palette_types_into_the_field() {
   assert!(!h.character_palette(None), "asked once");
 
   h.right_click(r.x + 10.0, r.y + r.h / 2.0);
-  h.frame();
-  h.frame();
   assert!(h.click_menu_item("Emoji & Symbols"));
   h.frame();
   assert!(h.character_palette(Some("🎉")), "asked from the edit menu");
@@ -479,6 +468,53 @@ fn segments_step_down_and_up() {
   assert_eq!(key(&mut h, NamedKey::ArrowLeft), 0);
 }
 
+/// In each appearance a radio group picks by a click and by the arrows once focused, reads as
+/// radio buttons in a group, draws the selected circle in the accent round a white dot, ringed
+/// while focused, and goes grey disabled; the row's buttons share a line.
+#[test]
+fn a_radio_group_picks_by_click_and_arrows() {
+  for (look, t) in LOOKS {
+    let mut h = on("Radio group", look);
+    let groups: Vec<Id> = h.find_all(Role::RadioGroup).iter().map(|g| g.id).collect();
+    let item = |g: Id, i: usize| h.rect(g.key(("item", i))).unwrap();
+    // The enabled column and row, then the disabled ones.
+    let (col, row, off) = (groups[0], groups[1], groups[2]);
+    assert!(item(col, 1).y > item(col, 0).y && item(row, 1).y == item(row, 0).y);
+    assert!(item(row, 1).x > item(row, 0).x + item(row, 0).w);
+
+    h.click_id(col.key(("item", 0usize)));
+    assert_eq!(h.app().size, gallery::Size::Small, "{look:?}");
+    h.frame();
+    reads(&h.a11y(), &["radio group \"Size\" active \"Small\"", "radio button \"Large\" off"]);
+    let circle = |h: &mut H, g: Id, i: usize, dx: f32| {
+      let r = h.rect(g.key(("item", i))).unwrap();
+      h.render().pixel(r.x + 8.0 + dx, r.y + r.h / 2.0)
+    };
+    assert_eq!(circle(&mut h, row, 0, -5.0), px(t.accent()), "{look:?}: the row follows");
+    assert_eq!(circle(&mut h, col, 0, 0.0), px(t.on_accent()), "{look:?}: the dot");
+    assert_ne!(circle(&mut h, col, 1, -5.0), px(t.accent()), "{look:?}");
+
+    // Focused, Down and Right pick the next, Up the one before; the ring round the selected.
+    let ground = circle(&mut h, col, 0, -9.5);
+    h.set_focus(Some(col));
+    h.key(NamedKey::ArrowDown, Modifiers::empty());
+    h.key(NamedKey::ArrowRight, Modifiers::empty());
+    assert_eq!(h.app().size, gallery::Size::Large, "{look:?}");
+    h.key(NamedKey::ArrowUp, Modifiers::empty());
+    assert_eq!(h.app().size, gallery::Size::Medium, "{look:?}");
+    h.frame();
+    assert_ne!(circle(&mut h, col, 1, -9.5), ground, "{look:?}: the ring");
+    assert_eq!(circle(&mut h, col, 0, -9.5), ground, "{look:?}: none round the others");
+
+    // Disabled, no accent: a grey circle, the dot in the dimmed label colour.
+    let grey = |c: [u8; 4]| c[..3].iter().max().unwrap() - c[..3].iter().min().unwrap() < 12;
+    let (edge, dot) = (circle(&mut h, off, 1, -5.0), circle(&mut h, off, 1, 0.0));
+    assert!(grey(edge) && grey(dot) && edge != dot, "{look:?}: {edge:?} {dot:?}");
+    h.click_id(off.key(("item", 2usize)));
+    assert_eq!(h.app().size, gallery::Size::Medium, "{look:?}");
+  }
+}
+
 /// The stepped slider's page ("Slider steps") at 2x in `look`: the enabled slider's id and rect.
 fn steps(look: Appearance) -> (H, Id, Rect) {
   let size = Size::new(WIDTH + 200.0, 600.0);
@@ -550,6 +586,44 @@ fn a_stepped_slider_moves_a_step() {
   assert_eq!(h.app().level, 10.0, "down lowers it");
   (0..10).for_each(|_| key(&mut h, NamedKey::ArrowRight));
   assert_eq!(h.app().level, 90.0, "not past the end");
+}
+
+/// Home and End take the slider to its ends, Page Up and Page Down two steps, by each platform's
+/// keys (Ctrl-Home and Ctrl-End too on Windows and Linux), the knob drawn at the end; with no
+/// step it pages by a tenth.
+#[test]
+fn a_slider_pages_and_goes_to_its_ends() {
+  for os in [Os::Mac, Os::Windows, Os::Linux] {
+    let (mut h, id, r) = steps(Appearance::LIGHT);
+    h.set_os(os);
+    h.set_focus(Some(id));
+    let key = |h: &mut H, k: NamedKey, mods: Modifiers| {
+      h.key(k, mods);
+      h.frame();
+      h.app().level
+    };
+    let none = Modifiers::empty();
+    assert_eq!(key(&mut h, NamedKey::PageUp, none), 50.0, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageDown, none), 30.0, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageDown, none), 10.0, "{os:?}: not below the start");
+
+    assert_eq!(key(&mut h, NamedKey::End, none), 90.0, "{os:?}");
+    let knob = px(Theme::PLATES_LIGHT.knob());
+    assert_eq!(h.render().pixel(level_x(r, 90.0), r.y + r.h / 2.0), knob, "{os:?}");
+    assert_eq!(key(&mut h, NamedKey::PageUp, none), 90.0, "{os:?}: not past the end");
+    assert_eq!(key(&mut h, NamedKey::Home, none), 10.0, "{os:?}");
+    if os != Os::Mac {
+      assert_eq!(key(&mut h, NamedKey::End, Modifiers::CONTROL), 90.0, "{os:?}");
+      assert_eq!(key(&mut h, NamedKey::Home, Modifiers::CONTROL), 10.0, "{os:?}");
+    }
+  }
+
+  let mut h = gallery(page("Slider"), false);
+  h.set_focus(Some(find(&h, Role::Slider, "Zoom")));
+  h.key(NamedKey::PageUp, Modifiers::empty());
+  assert_eq!(h.app().zoom, 80.0, "a tenth of 0..200 over 60");
+  h.key(NamedKey::End, Modifiers::empty());
+  assert_eq!(h.app().zoom, 200.0);
 }
 
 /// In each appearance a dot in the tertiary colour under the track at every step but the one
@@ -864,6 +938,21 @@ fn a_custom_list_ends_on_its_last_row() {
   assert!((last.y + last.h - (list.y + list.h - 4.0)).abs() < 0.5, "{last:?} in {list:?}");
 }
 
+/// The list selection block, keyed by the crew's ids: a click selects a row and its name fills
+/// the field, the keys move both on.
+#[test]
+fn a_list_selection_fills_its_field() {
+  let mut h = gallery(page("List selection"), true);
+  let picked = |h: &H| (h.app().crew.selected().copied(), h.app().crew_name.clone());
+  assert_eq!(picked(&h), (Some(3), "Grace".into()));
+  h.click_id(find(&h, Role::Row, "Linus"));
+  assert_eq!(picked(&h), (Some(11), "Linus".into()));
+  h.key(NamedKey::ArrowDown, Modifiers::empty());
+  assert_eq!(picked(&h), (Some(5), "Margaret".into()));
+  h.frame();
+  reads(&h.a11y(), &["row \"Margaret\" selected"]);
+}
+
 // MARK: Code
 
 /// Every arm that builds a block is a block's, and each block shows the body of its arm: whole
@@ -1072,8 +1161,7 @@ fn the_keyboard_shortcut_counts_on_its_box() {
 
 /// The gallery on the Canvas page, high enough for all of it, a frame in.
 fn canvas() -> (H, Rect) {
-  let mut h = Harness::new(Gallery::on(CANVAS, false), Size::new(WIDTH + 200.0, 900.0), 1.0);
-  h.frame();
+  let h = Harness::new(Gallery::on(CANVAS, false), Size::new(WIDTH + 200.0, 900.0), 1.0);
   let pad = h.rect(Id::of(PAD)).expect("the pad");
   (h, pad)
 }
@@ -1147,7 +1235,6 @@ fn the_pad_ignores_the_pointer_elsewhere_and_other_pages() {
 #[test]
 fn the_pace_scene_moves_then_stands_still() {
   let mut h = Harness::new(Pace::default(), PACE_SIZE, 1.0);
-  h.frame();
   assert!(h.needs_frame(), "moving");
   h.wait(RUN + Duration::from_millis(200));
   let moving = h.app().frames;
@@ -1601,6 +1688,18 @@ fn the_drawn_context_menu_shows_its_icons() {
   assert!(light.into_iter().any(|p| p.iter().take(3).all(|&c| c > 220)), "a white icon");
 }
 
+/// The menu blocks' buttons have room for the indicator after their labels, as macOS's pull-down
+/// buttons; the menu indicator block's are the plain ones, a text's 24 narrower, an icon's a
+/// square; each named by its label.
+#[test]
+fn the_menu_indicator_block_leaves_the_plain_buttons() {
+  let button = |block: &str, name: &str| node(&gallery(page(block), true), Role::Button, name).1;
+  let (menu, plain) = (button("Menu", "Actions"), button("Menu indicator", "Actions"));
+  assert_eq!((menu.w - plain.w, menu.h), (24.0, plain.h));
+  let (gear, more) = (button("Icon menu", "Settings"), button("Menu indicator", "More"));
+  assert_eq!((gear.w, more.w), (63.0, more.h));
+}
+
 /// The window the gallery's tray icon opens fills its size with the theme's ground, its switch
 /// switches, and the block's card on the page shows the same, as the app keeps it.
 #[test]
@@ -1698,4 +1797,19 @@ fn the_popover_renames() {
     assert!(!h.app().naming);
     assert_eq!(h.app().new_name, "Notes");
   }
+}
+
+/// The monospaced digits block: in its monospaced column `1,111.11` is as wide as `8,888.88` and
+/// the amounts end in line; in the proportional one, on macOS (SF Pro's digits are proportional),
+/// the ones are narrower.
+#[test]
+fn monospaced_digits_line_up_their_amounts() {
+  let h = gallery(page("Monospaced digits"), true);
+  let texts = h.find_all(Role::StaticText);
+  let at = |s: &str| texts.iter().filter(|n| n.name == s).map(|n| n.rect).collect::<Vec<_>>();
+  let (ones, eights) = (at("1,111.11"), at("8,888.88"));
+  assert!(ones.len() == 2 && eights.len() == 2, "{}", h.a11y());
+  assert!((ones[1].w - eights[1].w).abs() < 0.01, "{ones:?} {eights:?}");
+  assert!((ones[1].x + ones[1].w - eights[1].x - eights[1].w).abs() < 0.01);
+  assert!(cfg!(not(target_os = "macos")) || eights[0].w - ones[0].w > 2.0, "{ones:?} {eights:?}");
 }

@@ -7,6 +7,9 @@
 //! DirectWrite's contrast and gamma correction as it draws text itself), and colour emoji as
 //! the COLR layers TranslateColorGlyphRun gives, each a coverage mask in its colour. Fonts are
 //! shaped at their size in points (DIPs); only glyph bitmaps are made at the pixel size.
+//! Monospaced digits are the font's `tnum` feature, an IDWriteTypography set on the text layout
+//! over all of its text; a typography replaces DirectWrite's default features, so it lists them
+//! too ([DEFAULT_FEATURES]).
 //!
 //! The COM interfaces are called through their vtables by slot number (the order of
 //! `dwrite.h`, `dwrite_2.h`), with no bindings crate: `windows-sys` has no COM.
@@ -104,6 +107,7 @@ pub(super) const E_NOINTERFACE: HRESULT = 0x80004002_u32 as i32;
 const FACTORY_SYSTEM_FONTS: usize = 3;
 const FACTORY_RENDERING_PARAMS: usize = 10;
 const FACTORY_TEXT_FORMAT: usize = 15;
+const FACTORY_TYPOGRAPHY: usize = 16;
 const FACTORY_TEXT_LAYOUT: usize = 18;
 const FACTORY2_TRANSLATE_COLOR: usize = 28;
 const FACTORY2_GLYPH_ANALYSIS: usize = 30;
@@ -115,8 +119,10 @@ const FACE_METRICS: usize = 8;
 const FACE_TRY_TABLE: usize = 12;
 const FACE_RELEASE_TABLE: usize = 13;
 const FORMAT_WORD_WRAPPING: usize = 5;
+const TYPOGRAPHY_ADD_FEATURE: usize = 3;
 const PARAMS_GAMMA: usize = 3;
 const PARAMS1_GRAYSCALE_CONTRAST: usize = 8;
+const LAYOUT_TYPOGRAPHY: usize = 40;
 const LAYOUT_DRAW: usize = 58;
 const LAYOUT_METRICS: usize = 60;
 const ANALYSIS_BOUNDS: usize = 3;
@@ -155,6 +161,20 @@ impl GlyphRun {
     let (ids, advances, offsets) = (id as *const u16, &ZERO.0 as *const f32, &ZERO.1 as *const _);
     Self { face: face.ptr(), em, count: 1, ids, advances, offsets, sideways: 0, bidi: 0 }
   }
+}
+
+/// `DWRITE_FONT_FEATURE`: an OpenType feature's tag and its parameter (1 turns it on).
+#[repr(C)]
+struct FontFeature {
+  tag: u32,
+  parameter: u32,
+}
+
+/// `DWRITE_TEXT_RANGE`, in UTF-16 units.
+#[repr(C)]
+struct TextRange {
+  start: u32,
+  length: u32,
 }
 
 #[repr(C)]
@@ -342,17 +362,20 @@ fn alpha_tables(factory: &Com) -> [[u8; 256]; 2] {
 // MARK: Faces
 
 /// An IDWriteFontFace at a size in points, with the text format that shapes with it when it is
-/// a system font (fallback faces from shaping have none).
+/// a system font (fallback faces from shaping have none), and the typography its layouts take
+/// for monospaced digits.
 #[derive(Clone)]
 pub struct Face {
   face: Com,
   size: f32,
   color: bool,
   format: Option<Com>,
+  typography: Option<Com>,
 }
 
 /// The same font face at the same size, with the same text format: requests that resolve to
-/// one face keep their own format (its weight picks the fallback fonts), its clones share it.
+/// one face keep their own format (its weight picks the fallback fonts; with monospaced digits,
+/// its typography goes with it), its clones share it.
 impl PartialEq for Face {
   fn eq(&self, other: &Self) -> bool {
     let format = |f: &Self| f.format.as_ref().map(|c| c.0);
@@ -363,8 +386,32 @@ impl PartialEq for Face {
 impl Face {
   fn new(face: Com, size: f32, format: Option<Com>) -> Self {
     let color = has_table(&face, *b"COLR");
-    Self { face, size, color, format }
+    Self { face, size, color, format, typography: None }
   }
+}
+
+/// The features DirectWrite applies with no typography, which a typography replaces with its
+/// own: without them `tnum` alone drops kerning (`Wave` 0.5 pt wider), ligatures and marks.
+const DEFAULT_FEATURES: [&[u8; 4]; 9] =
+  [b"ccmp", b"locl", b"rlig", b"mark", b"mkmk", b"calt", b"clig", b"liga", b"kern"];
+
+/// A typography of the font's tabular figures (OpenType's `tnum`), its digits all one width, over
+/// its [DEFAULT_FEATURES]; a call that fails panics in a debug build.
+fn tabular_figures(dw: &Dwrite) -> Option<Com> {
+  let mut p = null_mut();
+  let hr = unsafe { call!(dw.factory, FACTORY_TYPOGRAPHY, (*mut *mut c_void) -> HRESULT; &mut p) };
+  debug_assert!(hr >= 0, "CreateTypography: {hr:#x}");
+  let t = Com::new(p).filter(|_| hr >= 0)?;
+  for tag in DEFAULT_FEATURES.into_iter().chain([b"tnum"]) {
+    let feature = FontFeature { tag: u32::from_le_bytes(*tag), parameter: 1 };
+    let hr = unsafe { call!(t, TYPOGRAPHY_ADD_FEATURE, (FontFeature) -> HRESULT; feature) };
+    debug_assert!(hr >= 0, "AddFontFeature {}: {hr:#x}", String::from_utf8_lossy(tag));
+    if hr < 0 {
+      return None;
+    }
+  }
+
+  Some(t)
 }
 
 /// Whether the font has the OpenType table `tag`.
@@ -384,7 +431,7 @@ fn has_table(face: &Com, tag: [u8; 4]) -> bool {
 }
 
 /// The system font (Segoe UI Variable Text, Display from 20 pt; or Cascadia Mono) at its size
-/// and weight, upright or italic.
+/// and weight, upright or italic, with monospaced digits when asked.
 pub fn face(font: Font) -> Face {
   let dw = dwrite();
   let weight = match font.weight {
@@ -410,7 +457,8 @@ pub fn face(font: Font) -> Face {
   })
   .expect("text format");
   unsafe { call!(format, FORMAT_WORD_WRAPPING, (u32) -> HRESULT; NO_WRAP) };
-  Face::new(face, font.size, Some(format))
+  let typography = font.monospaced_digit.then(|| tabular_figures(dw)).flatten();
+  Face { typography, ..Face::new(face, font.size, Some(format)) }
 }
 
 pub fn metrics(face: &Face) -> Metrics {
@@ -629,6 +677,14 @@ pub fn shape(face: &Face, s: &str, mut index: impl FnMut(Face) -> u16) -> Line {
       text.as_ptr(), text.len() as u32, format.ptr(), 1e6, 1e6, p)
   });
   let Some(layout) = layout else { return empty };
+  // Over all of the text, none to set over no text.
+  if let Some(t) = face.typography.as_ref().filter(|_| !text.is_empty()) {
+    let all = TextRange { start: 0, length: text.len() as u32 };
+    let hr = unsafe {
+      call!(layout, LAYOUT_TYPOGRAPHY, (*mut c_void, TextRange) -> HRESULT; t.ptr(), all)
+    };
+    debug_assert!(hr >= 0, "SetTypography: {hr:#x}");
+  }
 
   let mut c = Collector {
     vtbl: &RENDERER,
@@ -818,6 +874,8 @@ mod tests {
     let medium = face(Font { weight: Weight::Medium, ..Font::ui(13.0) });
     assert!(regular == regular.clone(), "a clone shares the format");
     assert!(regular != medium, "another weight keeps its own format, even on the same face");
+    let digits = face(Font::ui(13.0).monospaced_digit());
+    assert!(regular != digits && digits.typography.is_some(), "monospaced digits: its own");
   }
 
   /// The colour emoji font (where 😀 falls back to) and how its first 20000 glyphs with ink draw.

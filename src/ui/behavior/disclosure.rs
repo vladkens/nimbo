@@ -27,7 +27,8 @@ use super::button::{build_label, plain_label};
 use super::{Behavior, Content};
 use crate::scene::Point;
 use crate::ui::{
-  Align, Dim, EnvironmentValue, Id, Response, Role, State, Style, TextStyle, Ui, Value, grow, px,
+  Align, Dim, EnvironmentValue, Id, InnerResponse, Role, State, Style, TextStyle, Ui, Value, grow,
+  px,
 };
 
 impl Ui<'_> {
@@ -35,7 +36,7 @@ impl Ui<'_> {
   /// when it was, `on` its value after. A disclosure triangle to assistive technology, on and
   /// [State::Expanded] while expanded.
   pub fn disclosure_behavior(&mut self, id: Id, expanded: &mut bool) -> Behavior {
-    let mut b = self.button_behavior(id);
+    let mut b = self.press_behavior(id, false);
     *expanded ^= b.clicked;
     (b.changed, b.on) = (b.clicked, *expanded);
     let value = if *expanded { Value::On } else { Value::Off };
@@ -132,8 +133,13 @@ impl<'s> DisclosureGroup<'s> {
 
   /// Builds it under the id set for it in a column across its width, `content` under the header
   /// while expanded, named by its label's text or icon when nothing else names it; `changed`
-  /// when it was toggled. The values put for it reach the content too.
-  pub fn show<'a>(self, ui: &mut Ui<'a>, content: impl FnOnce(&mut Ui<'a>)) -> Response {
+  /// when it was toggled, and what `content` returned while it showed. The values put for it
+  /// reach the content too.
+  pub fn show<'a, R>(
+    self,
+    ui: &mut Ui<'a>,
+    content: impl FnOnce(&mut Ui<'a>) -> R,
+  ) -> InnerResponse<Option<R>> {
     /// The expanded state, when the app doesn't hold it.
     #[derive(Default)]
     struct Own(bool);
@@ -158,28 +164,18 @@ impl<'s> DisclosureGroup<'s> {
       a.name_or(n);
     }
 
-    let mut content = Some(content);
-    let mut run = |ui: &mut Ui<'a>| content.take().map_or((), |f| f(ui));
+    let (mut content, mut inner) = (Some(content), None);
+    let mut run = |ui: &mut Ui<'a>| {
+      if let Some(f) = content.take() {
+        inner = Some(f(ui));
+      }
+    };
     let config = DisclosureGroupConfiguration { b, label: self.label, content: &mut run };
-    // The header right after the group's column.
-    let at = ui.st.tree.nodes.len() + 1;
+    // The header first in the group's column.
     ui.with_id(id.key("group")).col(Style::new().w(grow()), |ui| {
-      style.make_body(ui.control(&b), config);
+      ui.root_first(id, |ui| style.make_body(ui.control(&b), config));
     });
-
-    debug_assert!(
-      ui.st.tree.nodes.get(at).is_some_and(|n| n.id == id),
-      "a disclosure group style builds the header first"
-    );
-
-    let mut r = ui.st.response(id);
-    (r.clicked, r.changed) = (b.clicked, b.changed);
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    InnerResponse { response: ui.control_response(&b), inner }
   }
 }
 
@@ -219,11 +215,11 @@ impl EnvironmentValue for &'static dyn DisclosureGroupStyle {
 
 impl<'a> Ui<'a> {
   /// A [DisclosureGroup] showing `label`, its expanded state its own.
-  pub fn disclosure_group<'s>(
+  pub fn disclosure_group<'s, R>(
     &mut self,
     label: impl Into<Content<'s>>,
-    content: impl FnOnce(&mut Ui<'a>),
-  ) -> Response {
+    content: impl FnOnce(&mut Ui<'a>) -> R,
+  ) -> InnerResponse<Option<R>> {
     DisclosureGroup::new(label).show(self, content)
   }
 
@@ -285,7 +281,7 @@ mod tests {
         *built += 1;
         ui.id("main").el(Style::new().w(px(60.0)).h(px(20.0)));
       });
-      self.toggles += r.changed as usize;
+      self.toggles += r.response.changed as usize;
     }
   }
 
@@ -350,8 +346,7 @@ mod tests {
 
   #[test]
   fn the_theme_indents_the_content_to_the_label() {
-    let mut h = Harness::new(Themed(true), Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Themed(true), Size::new(200.0, 200.0), 1.0);
     let (head, main) = (h.rect(Id::of("g")).unwrap(), h.rect(Id::of("main")).unwrap());
     assert_eq!((main.x, main.y), (18.0, head.y + head.h), "{head:?} {main:?}");
     assert!(head.h >= 22.0 && head.w < 100.0, "a control high, as wide as its label: {head:?}");

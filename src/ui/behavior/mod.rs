@@ -22,15 +22,15 @@
 //! [super::Ui::disabled] before the call disables it: no input is read, no hand. Hover fades are
 //! the look's (`Ui::hot`). What each one covers, each in a module of its own here:
 //!
-//! - [Ui::button_behavior]: click, Space while focused (flashes it pressed); the [Button] over it,
-//!   drawn by a [ButtonStyle] ([Ui::button_style]);
+//! - [Ui::button_behavior]: click, Space while focused (flashes it pressed), Enter too on Windows
+//!   and Linux; the [Button] over it, drawn by a [ButtonStyle] ([Ui::button_style]);
 //! - [Ui::toggle_behavior]: a button that flips a `bool`; [Ui::toggle] over it, drawn by a
 //!   [ToggleStyle] ([Ui::toggle_style]);
 //! - [Ui::disclosure_behavior]: a button that shows or hides content; the [DisclosureGroup] over
 //!   it, drawn by a [DisclosureGroupStyle] ([Ui::disclosure_group_style]);
 //! - [Ui::slider_behavior]: a drag along the element onto the nearest step if it has one, the
-//!   arrows move a step or a twentieth; the [Slider] over it, drawn by a [SliderStyle]
-//!   ([Ui::slider_style]);
+//!   arrows move a step or a twentieth, Page Up and Page Down a tenth, Home and End to the ends;
+//!   the [Slider] over it, drawn by a [SliderStyle] ([Ui::slider_style]);
 //! - [Ui::pick_behavior] (tabs, segmented control, toolbar tabs): one of `n` items by a click, the
 //!   arrows step;
 //! - [Ui::hotkey_recorder_behavior]: a recorder of a global hotkey ([crate::Hotkey]);
@@ -49,9 +49,9 @@
 //!   typed choosing an option ([TypeSelect]);
 //! - the [Picker] over one of them, drawn by a [PickerStyle] ([Ui::picker_style]) that chooses its
 //!   input: the pop-up's and its menu, or the segments' ([PickerConfiguration]);
-//! - [Ui::list_behavior] and [Ui::list_rows]: a virtualized list's selection ([Selection]), keys
-//!   and presses, and its rows in view, which the app draws; the [List] over them, drawn by a
-//!   [ListStyle] ([Ui::list_style]);
+//! - [Ui::list_behavior] and [Ui::list_rows]: a virtualized list's selection by the app's own row
+//!   keys ([Selection]), keys and presses, and its rows in view, which the app draws; the [List]
+//!   over them, drawn by a [ListStyle] ([Ui::list_style]);
 //! - [Ui::help]'s tooltip: when it shows and where, drawn by a [HelpStyle] ([Ui::help_style]);
 //! - [Ui::text_field_behavior] and [Ui::selectable_behavior]: text editing on the editing model
 //!   (`Editor`), drawn by [Ui::field_text] ([FieldBehavior] has the details), with the edit menu
@@ -113,9 +113,9 @@ pub use split::{SplitBehavior, SplitConfiguration, SplitStyle};
 pub use text_field::{PlainTextFieldStyle, TextField, TextFieldConfiguration, TextFieldStyle};
 pub use toggle::{PlainToggleStyle, ToggleConfiguration, ToggleStyle};
 
-use super::{Cursor, Enabled, Id, Role, State, Style, Ui};
-use crate::Modifiers;
-use crate::keys::{Command, Key, Move};
+use super::{Cursor, Enabled, Id, Response, Role, State, Style, Ui};
+use crate::keys::{Command, Key, KeyEvent, Move, Os};
+use crate::{Modifiers, NamedKey};
 
 /// What a control got this frame, read before it is built; see the module's docs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,13 +125,14 @@ pub struct Behavior {
   /// Disabled by [Ui::disabled]: no input was read and the rest is false.
   pub disabled: bool,
   pub hovered: bool,
-  /// A button held on it with the pointer over it, or Space flashing it.
+  /// A button held on it with the pointer over it, or the key that activated it flashing it.
   pub pressed: bool,
   /// A button went down on it and is held, wherever the pointer is (drags).
   pub held: bool,
   /// Focused in the key window: when to draw a focus ring of its own.
   pub focused: bool,
-  /// Clicked with the left button, or activated by Space.
+  /// Clicked with the left button, or activated by Space (a push button by Enter too on Windows
+  /// and Linux).
   pub clicked: bool,
   /// The value it edits changed, written back already.
   pub changed: bool,
@@ -161,20 +162,23 @@ impl Ui<'_> {
     let mods = self.take_kept_modifiers(id);
     let (focus, pointer) = match disabled {
       true => (Some(false), Some(Cursor::Inherit)),
-      false => (self.next_focus.or(mods.0), self.next_cursor.or(mods.1)),
+      false => (self.next_focus.or(mods.focus), self.next_cursor.or(mods.cursor)),
     };
 
     self.next_focus = focus.or(Some(true));
     self.next_cursor = pointer.or(Some(cursor));
+    self.next_frame = self.next_frame.or(mods.frame);
     self.with_id(id)
   }
 
-  /// Whether Space was pressed on `id` (focused), which flashes it pressed; another key goes on
-  /// unused, Space with Cmd, Ctrl or Alt too (Alt-Space opens the window menu on Windows). A
-  /// key something built before used (a dialog around it) stays used.
-  fn activated(&mut self, id: Id) -> bool {
+  /// Whether Space was pressed on `id` (focused), or Enter alone when `enter`, which flashes it
+  /// pressed; another key goes on unused, Space with Cmd, Ctrl or Alt too (Alt-Space opens the
+  /// window menu on Windows). A key something built before used (a dialog around it) stays used.
+  fn activated(&mut self, id: Id, enter: bool) -> bool {
+    let space = |k: KeyEvent| k.key == Key::Char(' ') && (k.mods - Modifiers::SHIFT).is_empty();
+    let enter = |k: KeyEvent| enter && k.key == Key::Named(NamedKey::Enter) && k.mods.is_empty();
     match self.key_unused(id) {
-      Some(k) if k.key == Key::Char(' ') && (k.mods - Modifiers::SHIFT).is_empty() => {
+      Some(k) if space(k) || enter(k) => {
         self.flash(id);
         true
       }
@@ -201,6 +205,40 @@ impl Ui<'_> {
     }
 
     off.then_some(Behavior { id, disabled: true, ..Behavior::default() })
+  }
+
+  /// Builds the body of control `id` with `f`, which builds the control's root first: a style
+  /// handed [Ui::control]'s `ui` builds its root with it. Checked in a debug build.
+  pub(crate) fn root_first<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
+    let root = self.st.tree.nodes.len();
+    let r = f(self);
+    let n = self.st.tree.nodes.get(root);
+    debug_assert!(n.is_some_and(|n| n.id == id), "a style builds its control's root first");
+    r
+  }
+
+  /// Builds the body of control `id` with `f` in a [Ui::group], its root anywhere in it: what is
+  /// built around the root never takes its id by its place. Checked in a debug build.
+  pub(crate) fn control_body<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
+    let root = self.st.tree.nodes.len();
+    self.st.roots.push(id);
+    let r = self.group(f);
+    self.st.roots.retain(|&k| k != id);
+    let built = self.st.tree.nodes[root..].iter().any(|n| n.id == id);
+    debug_assert!(built, "a style builds its control's root");
+    r
+  }
+
+  /// Control `b`'s response once built: its click and change this frame; disabled, neither
+  /// hovered, pressed nor focused, as it read no input, though the tree's hit is under it.
+  pub(crate) fn control_response(&self, b: &Behavior) -> Response {
+    let mut r = self.st.response(b.id);
+    (r.clicked, r.changed) = (b.clicked, b.changed);
+    if b.disabled {
+      (r.hovered, r.pressed, r.focused) = (false, false, false);
+    }
+
+    r
   }
 
   /// Pointer state of `id`, without keys.
@@ -236,20 +274,28 @@ impl Ui<'_> {
     (self.st.grab, self.st.modal) = (Some(id), true);
   }
 
-  /// A button: hover, press, and a click or Space while focused.
+  /// A button: hover, press, and a click or Space while focused; Enter too on Windows and
+  /// Linux, as their push buttons take it (on macOS Return is the default button's).
   pub fn button_behavior(&mut self, id: Id) -> Behavior {
+    let enter = self.st.os != Os::Mac;
+    self.press_behavior(id, enter)
+  }
+
+  /// [Ui::button_behavior], activated by Enter only where `enter`: a check box or a disclosure
+  /// takes Space alone, as on every platform but GTK.
+  fn press_behavior(&mut self, id: Id, enter: bool) -> Behavior {
     if let Some(b) = self.begin(id, Role::Button) {
       return b;
     }
 
     let mut b = self.pointer_state(id);
-    b.clicked |= self.activated(id);
+    b.clicked |= self.activated(id, enter);
     b
   }
 
   /// A step from the arrows while `id` has focus, as the platform's commands, along x and y on
   /// the screen: `[-1, 0]` for Left, `[1, 0]` Right, `[0, -1]` Up, `[0, 1]` Down; each caller
-  /// says which way is forward (a tab list's Down, a slider's Up). Other commands go on unused.
+  /// says which way is forward (a tab list's Down). Other commands go on unused.
   fn arrows(&mut self, id: Id) -> [i32; 2] {
     match self.command(id) {
       Some(Command::Move(Move::Left, _)) => [-1, 0],
@@ -351,6 +397,52 @@ mod tests {
     assert_eq!(h.focus_id(), None);
   }
 
+  /// A round button and a check box the app draws, each a 20-point square.
+  #[derive(Default)]
+  struct PlayCheck {
+    plays: usize,
+    on: bool,
+  }
+
+  impl App for PlayCheck {
+    fn view(&mut self, ui: &mut Ui) {
+      let sq = Style::new().w(px(20.0)).h(px(20.0));
+      let b = ui.button_behavior(Id::of("play"));
+      let fill = if b.pressed { DOWN } else { REST };
+      ui.control(&b).canvas(sq, move |f, r| f.quad(Quad::new(r, fill)));
+      self.plays += b.clicked as usize;
+      let t = ui.toggle_behavior(Id::of("check"), &mut self.on);
+      ui.control(&t).el(sq);
+    }
+  }
+
+  /// Enter activates a focused push button on Windows and Linux, flashing it pressed, as their
+  /// buttons take it; on macOS it goes on unused (Return is the default button's). A check box
+  /// takes Space alone everywhere.
+  #[test]
+  fn enter_activates_a_push_button_on_windows_and_linux() {
+    for os in [Os::Mac, Os::Windows, Os::Linux] {
+      let mut h = Harness::new(PlayCheck::default(), Size::new(100.0, 100.0), 1.0);
+      h.set_os(os);
+      h.frame();
+      h.key(NamedKey::Tab, Modifiers::empty());
+      assert_eq!(h.focus_id(), Some(Id::of("play")));
+      let pc = os != Os::Mac;
+      assert_eq!(h.key(NamedKey::Enter, Modifiers::empty()), pc, "{os:?}");
+      assert_eq!(h.app().plays, pc as usize, "{os:?}");
+      let down = if pc { [255, 0, 0, 255] } else { [51, 51, 51, 255] };
+      assert_eq!(h.render().pixel(10.0, 10.0), down, "{os:?}: flashed pressed");
+
+      // With a modifier it goes on; the check box keeps Space alone.
+      h.key(NamedKey::Enter, Modifiers::SHIFT);
+      h.key(NamedKey::Tab, Modifiers::empty());
+      h.key(NamedKey::Enter, Modifiers::empty());
+      assert_eq!((h.app().plays, h.app().on), (pc as usize, false), "{os:?}");
+      h.key(Key::Char(' '), Modifiers::empty());
+      assert!(h.app().on, "{os:?}");
+    }
+  }
+
   /// A button, and a timer a second away that the app sets on T.
   struct Alarm;
 
@@ -374,7 +466,6 @@ mod tests {
   #[test]
   fn a_flash_keeps_the_apps_timer() {
     let mut h = Harness::new(Alarm, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.key(NamedKey::Tab, Modifiers::empty());
     h.key(Key::Char('t'), Modifiers::empty());
     h.key(Key::Char(' '), Modifiers::empty());
@@ -421,7 +512,6 @@ mod tests {
   #[test]
   fn controls_built_after_their_behaviours_keep_their_modifiers() {
     let mut h = Harness::new(Ahead, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.move_to(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Pointer);
     h.move_to(30.0, 10.0);
@@ -435,7 +525,6 @@ mod tests {
   #[test]
   fn tab_passes_a_disabled_control_by_whatever_its_style() {
     let mut h = Harness::new(Pair, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     h.move_to(10.0, 10.0);
     assert_eq!(h.cursor(), Cursor::Arrow);
     h.move_to(10.0, 30.0);

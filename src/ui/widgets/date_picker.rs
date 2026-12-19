@@ -13,7 +13,7 @@ use crate::ui::{Align, ControlSize, DatePickerConfiguration, DatePickerStyle, Di
 
 /// The theme's date field, as SwiftUI's `.field`: day, month and year in a text field's box
 /// ([crate::RoundedBorderTextFieldStyle]'s) as AppKit's, the separators tight, the digits
-/// tabular; the selected one on the accent while focused.
+/// monospaced ([crate::Font::monospaced_digit]); the selected one on the accent while focused.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FieldDatePickerStyle;
 
@@ -45,10 +45,11 @@ fn field(ui: &mut Ui, c: &DatePickerConfiguration) {
   let style = t.field();
   let frame = field_frame(ui, &style, c.is_focused(), c.is_enabled());
   let frame = frame.w(Dim::Fit).h(px(t.sizes().control_h())).pad_xy(4.0, 0.0);
-  // Each digit in a cell as wide as the widest: a segment keeps its width as its number changes.
+  // The digits one width, a segment as wide as its most: it keeps its width as its number
+  // changes. The widest, for a font whose digits stay proportional; never cut.
   let text = t.label();
-  let digit = (0..10).map(|d| ui.measure(&d.to_string(), text)).fold(0.0, f32::max);
-  let cell = Style::new().w(px(digit)).center();
+  let digits = text.font(text.get_font().monospaced_digit()).nowrap();
+  let digit = (0..10).map(|d| ui.measure(&d.to_string(), digits)).fold(0.0, f32::max);
   c.root(ui).row(frame, |ui| {
     for (i, s) in c.segments().iter().enumerate() {
       if i > 0 {
@@ -61,11 +62,7 @@ fn field(ui: &mut Ui, c: &DatePickerConfiguration) {
       };
 
       let seg = Style::new().w(px(digit * s.digits as f32)).align(Align::Center, Align::Center);
-      ui.with_id(s.id).row(seg.bg(ground).radius(3.0), |ui| {
-        for ch in s.text.chars() {
-          ui.row(cell, |ui| ui.text(ch, text.color(ink)));
-        }
-      });
+      ui.with_id(s.id).row(seg.bg(ground).radius(3.0), |ui| ui.text(&s.text, digits.color(ink)));
     }
   });
 }
@@ -123,7 +120,6 @@ mod tests {
   #[test]
   fn the_shells_stepper_steps_the_selected_segment() {
     let mut h = Harness::new(One(Date::new(2026, 11, 27).unwrap()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     let (id, w) = (Id::of("day"), h.rect(Id::of("day")).unwrap().w);
     assert!(h.click_id(id.key("increment")));
     assert_eq!((h.app().0, h.focus_id()), (Date::new(2027, 11, 27).unwrap(), Some(id)));
@@ -136,12 +132,11 @@ mod tests {
     assert_eq!(h.rect(id).unwrap().w, w);
   }
 
-  /// As AppKit's: the separators tight between the segments, each digit as wide as the widest,
-  /// so `11` takes the room `27` does (within the pixel the layout rounds to).
+  /// As AppKit's: the separators tight between the segments, the digits monospaced, so `11`
+  /// takes the room `27` does (within the pixel the layout rounds to).
   #[test]
   fn the_separators_sit_tight_and_the_digits_tabular() {
     let mut h = Harness::new(One(Date::new(2026, 11, 27).unwrap()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     let seg = |h: &Harness<One>, i: usize| h.rect(Id::of("day").key(("segment", i))).unwrap();
     let (year, month, day) = (seg(&h, 0), seg(&h, 1), seg(&h, 2));
     let font = Theme::PLATES_LIGHT.font();
@@ -149,7 +144,10 @@ mod tests {
     let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
     assert!(near(month.x - year.x - year.w, sep), "{year:?} {month:?} {sep}");
     assert!(near(day.x - month.x - month.w, sep), "{month:?} {day:?} {sep}");
-    let digit = (0..10).map(|d| h.measure(&d.to_string(), font)).fold(0.0, f32::max);
+
+    let (digits, same) = (font.monospaced_digit(), |a: f32, b: f32| (a - b).abs() < 0.01);
+    assert!(same(h.measure("11", digits), h.measure("27", digits)));
+    let digit = h.measure("0", digits);
     assert!(near(month.w, digit * 2.0) && near(day.w, digit * 2.0) && near(year.w, digit * 4.0));
   }
 }

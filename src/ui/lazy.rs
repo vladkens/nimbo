@@ -9,7 +9,7 @@
 //! [Ui::scroll_to] and [Ui::reveal_item] are those of the whole.
 //!
 //! ```ignore
-//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().grow(), |ui| {
+//! ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
 //!   let col = Style::new().w(grow()).gap(6.0);
 //!   ui.id("history").lazy_col(col, self.msgs.len(), |i| self.msgs[i].id, |ui, i| bubble(ui, i));
 //! });
@@ -496,8 +496,7 @@ mod tests {
   /// 100k items of mixed heights build what shows, each as high as it lays out, and no more.
   #[test]
   fn a_long_column_builds_what_shows_at_its_heights() {
-    let mut h = Harness::new(Mixed::new(100_000), Size::new(200.0, 300.0), 1.0);
-    h.frame();
+    let h = Harness::new(Mixed::new(100_000), Size::new(200.0, 300.0), 1.0);
     assert!(h.app().built < 60, "{} built", h.app().built);
     for i in 0..4 {
       let (top, end) = shown(&h, i).unwrap();
@@ -538,7 +537,6 @@ mod tests {
   #[test]
   fn a_new_width_measures_what_shows() {
     let mut h = Harness::new(Mixed::new(3000), Size::new(200.0, 300.0), 1.0);
-    h.frame();
     h.app_mut().reveal = Some(1500);
     settle(&mut h);
     swipe(&mut h, -10.0);
@@ -555,7 +553,6 @@ mod tests {
   #[test]
   fn a_far_item_is_revealed_once_measured() {
     let mut h = Harness::new(Mixed::new(3000), Size::new(200.0, 300.0), 1.0);
-    h.frame();
     h.app_mut().reveal = Some(2000);
     settle(&mut h);
     let (top, end) = shown(&h, 2000).expect("built");
@@ -581,7 +578,6 @@ mod tests {
         let app = Mixed { anchor: Some(anchor), ..Mixed::new(3000) };
         let app = if spaced { app.spaced() } else { app };
         let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
-        h.frame();
         h.app_mut().reveal = Some(i);
         settle(&mut h);
         let s = shown(&h, i).expect("built");
@@ -603,7 +599,6 @@ mod tests {
   #[test]
   fn a_reveal_follows_the_column_as_content_above_it_moves() {
     let mut h = Harness::new(Mixed::new(50), Size::new(200.0, 300.0), 1.0);
-    h.frame();
     assert!(shown(&h, 2).is_some_and(|(_, end)| end <= 300.0), "in view before");
     (h.app_mut().pre, h.app_mut().reveal) = (1000.0, Some(2));
     settle(&mut h);
@@ -630,7 +625,6 @@ mod tests {
     }
 
     let mut h = Harness::new(Tall(None), Size::new(200.0, 300.0), 1.0);
-    h.frame();
     h.app_mut().0 = Some(1);
     settle(&mut h);
     let (vp, r) = (h.rect(Id::of("area")).unwrap(), h.rect(Id::of("col").key(1usize)).unwrap());
@@ -644,7 +638,6 @@ mod tests {
   fn items_are_their_gap_apart_from_the_padding() {
     let app = Mixed { bottom: true, ..Mixed::new(3000).spaced() };
     let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
-    h.frame();
     assert_eq!(shown(&h, 2999).map(|s| s.1), Some(280.0), "the bottom padding under it");
     for _ in 0..100 {
       let (i, y) = at_top(&h);
@@ -665,7 +658,6 @@ mod tests {
   #[test]
   fn items_swapped_inside_keep_their_heights() {
     let mut h = Harness::new(Mixed::new(3000), Size::new(200.0, 300.0), 1.0);
-    h.frame();
     h.app_mut().reveal = Some(1500);
     settle(&mut h);
     assert_ne!(height(2), height(1500));
@@ -801,7 +793,6 @@ mod tests {
     for (tall, high, to) in cases {
       let app = Heights { n: tall + 1000, tall, high, ..Heights::default() };
       let mut h = Harness::new(app, Size::new(200.0, 300.0), 1.0);
-      h.frame();
       h.app_mut().to = Some(to);
       for frame in 0..4 {
         h.redraw();

@@ -13,7 +13,7 @@ mod app {
   //! default), a title on one line (off by default), a subject with it turned on, a password, and
   //! a comment over several lines with it turned off.
 
-  use nimbo::{App, Axis, Size, Style, TextField, Ui, px};
+  use nimbo::{App, Axis, Size, Style, TextField, Ui, grow, px};
 
   pub const SIZE: Size = Size::new(480.0, 420.0);
 
@@ -35,17 +35,14 @@ mod app {
   impl App for Spelling {
     fn view(&mut self, ui: &mut Ui) {
       let t = ui.theme();
-      ui.col(Style::new().grow().pad(20.0).gap(10.0).bg(t.bg()), |ui| {
-        ui.col(Style::new().w(px(440.0)).h(px(120.0)), |ui| {
-          TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id(NOTES));
-        });
+      ui.col(Style::new().w(grow()).h(grow()).pad(20.0).gap(10.0).bg(t.bg()), |ui| {
+        let notes = TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical);
+        notes.show(ui.frame(px(440.0), px(120.0)).id(NOTES));
         ui.id(TITLE).text_field(&mut self.title, "Title");
         ui.spell_checking(true).id(SUBJECT).text_field(&mut self.subject, "Subject");
         ui.spell_checking(true).id(PASSWORD).secure_field(&mut self.password, "Password");
-        ui.col(Style::new().w(px(440.0)).h(px(60.0)), |ui| {
-          let comment = TextField::new(&mut self.comment, "Comment").axis(Axis::Vertical);
-          comment.show(ui.spell_checking(false).id(COMMENT));
-        });
+        let comment = TextField::new(&mut self.comment, "Comment").axis(Axis::Vertical);
+        comment.show(ui.frame(px(440.0), px(60.0)).spell_checking(false).id(COMMENT));
       });
     }
   }

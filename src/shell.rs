@@ -34,7 +34,7 @@ use crate::system::{self, Change};
 pub use crate::window::Anchor;
 #[cfg(doc)]
 use crate::window::WindowControl;
-use crate::window::{Control, WindowState};
+use crate::window::{Control, WindowLevel, WindowState};
 use crate::{
   Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, frame_autosave,
   paste, paths, runloop, t,
@@ -956,6 +956,11 @@ impl<A: App + 'static> Window<A> {
     imp::control(self.id.0, Control::FullScreen);
   }
 
+  /// The window's level from now on ([WindowControl::set_level]).
+  pub fn set_level(&self, level: WindowLevel) {
+    imp::control(self.id.0, Control::Level(level));
+  }
+
   /// Closes the window: its runtime and app are dropped, its close callback runs.
   pub fn close(&self) {
     imp::close(self.id.0);
@@ -990,6 +995,18 @@ impl<A: App + 'static> Window<A> {
       out = f.take().map(|f| f(app));
     });
     out
+  }
+}
+
+impl WindowLevel {
+  /// [Error::Unsupported] with the reason when the OS can't keep a window at this level: floating
+  /// on Wayland, where GTK 3 asks the compositor nothing of it (X11, XWayland's apps too, keeps
+  /// it). [WindowLevel::Automatic] and [WindowLevel::Normal] always are.
+  pub fn available(self) -> Result<(), Error> {
+    match self {
+      Self::Floating => imp::floating().map_err(Error::Unsupported),
+      _ => Ok(()),
+    }
   }
 }
 

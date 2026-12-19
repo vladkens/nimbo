@@ -28,7 +28,7 @@
 use std::hash::Hash;
 
 use crate::ui::icon::Icon;
-use crate::ui::{Align, Content, Id, Response, Style, TextStyle, Ui, grow};
+use crate::ui::{Align, Content, Id, InnerResponse, Response, Style, TextStyle, Ui, grow};
 
 /// Between the back button, the title and the actions.
 const GAP: f32 = 10.0;
@@ -49,7 +49,7 @@ impl Ui<'_> {
     &mut self,
     path: &[K],
     content: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let (id, focus) = (self.take_id(), self.focus_id());
     let last = std::mem::take(&mut self.state::<Stack>(id).pages);
     let at = |p: Id| last.iter().position(|l| l.0 == p);
@@ -73,7 +73,7 @@ impl Ui<'_> {
     }
 
     self.state::<Stack>(id).pages = pages;
-    self.with_id(top).col(Style::new().grow(), content)
+    self.with_id(top).col(Style::new().w(grow()).h(grow()), content)
   }
 
   /// The bar a pushed page starts with ([Ui::navigation_stack]), as a navigation stack's toolbar
@@ -90,13 +90,13 @@ impl Ui<'_> {
     let (t, id) = (self.theme(), self.take_id());
     let style = TextStyle::new(t.bold, t.text).line_limit(1);
     let bar = Style::new().w(grow()).gap(GAP).align(Align::Start, Align::Center);
-    let mut back = Response::default();
-    self.with_id(id).row(bar, |ui| {
-      back = ui.with_id(id.key("back")).button(Icon::CHEVRON_LEFT);
+    let back = self.with_id(id).row(bar, |ui| {
+      let back = ui.with_id(id.key("back")).button(Icon::CHEVRON_LEFT);
       ui.col(Style::new().w(grow()).min_w(0.0), |ui| title.into().build(ui, style));
       actions(ui);
+      back
     });
-    back
+    back.inner
   }
 }
 
@@ -106,7 +106,7 @@ mod tests {
   use crate::app::App;
   use crate::scene::Size;
   use crate::ui::input::ScrollState;
-  use crate::ui::{Id, Style, Ui, px};
+  use crate::ui::{Id, Style, Ui, grow, px};
   use crate::{Harness, Modifiers};
 
   /// A list of two documents in a scroll area; a document's page, a scroll area too, under its bar.
@@ -121,7 +121,7 @@ mod tests {
       let tall = Style::new().w(px(10.0)).h(px(1000.0));
       ui.id("nav").navigation_stack(&path.clone(), |ui| match path.last().copied() {
         None => {
-          _ = ui.id("list").scroll_area(Style::new().grow(), |ui| {
+          _ = ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for d in 0..2 {
               if ui.id(("row", d)).button("Open").clicked {
                 path.push(d);
@@ -136,7 +136,7 @@ mod tests {
             path.pop();
           }
 
-          ui.scroll_area(Style::new().grow(), |ui| _ = ui.el(tall));
+          ui.scroll_area(Style::new().w(grow()).h(grow()), |ui| _ = ui.el(tall));
         }
       });
     }
@@ -148,9 +148,7 @@ mod tests {
   }
 
   fn harness() -> Harness<Documents> {
-    let mut h = Harness::new(Documents::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Documents::default(), Size::new(300.0, 200.0), 1.0)
   }
 
   fn scroll_to(h: &mut Harness<Documents>, id: Id, y: f64) {

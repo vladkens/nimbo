@@ -26,10 +26,12 @@ mod lazy;
 mod menus;
 mod paint;
 mod query;
+mod response;
 pub(crate) mod store;
 mod style;
 pub(crate) mod textlayout;
 pub(crate) mod theme;
+mod timer;
 pub(crate) mod widgets;
 
 use std::any::Any;
@@ -61,7 +63,7 @@ pub use containers::{
 };
 pub use dialog::{Answer, Dialog};
 pub(crate) use drag::DragOut;
-pub use environment::{Enabled, EnvironmentValue};
+pub use environment::{Enabled, EnvironmentValue, Invalid, ReduceMotion};
 pub use form::{FormRow, FormStyle, Glass, Section};
 pub use icon::{Icon, IconPaint};
 pub use id::Id;
@@ -71,23 +73,26 @@ pub use input::{Click, Press, Scroll};
 pub use layout::ContentMode;
 pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree};
 pub use menus::NativeMenu;
+pub use response::{InnerResponse, Response};
 pub use store::{Ease, Transition};
 pub use style::{
   Align, Axes, Axis, Clip, ControlSize, CoordinateSpace, Cursor, Dim, Float, Focus, FocusRing,
-  LinePattern, Shadow, Style, TextAlignment, TextLines, TextStyle, TruncationMode, UnitPoint, grow,
-  pct, px, rigid,
+  LinePattern, Shadow, Style, TextAlignment, TextLines, TextStyle, TruncationMode, UnitPoint,
+  Visibility, grow, pct, px, rigid,
 };
 pub use textlayout::TextInput;
 pub(crate) use textlayout::TextLayout;
 pub use theme::{ControlBorder, Sizes, SwitchSize, Theme, Tone};
 pub use widgets::{
   BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle,
-  CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RoundedBorderTextFieldStyle,
-  SegmentedPickerStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, TooltipHelpStyle,
+  CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RadioGroupPickerStyle,
+  RoundedBorderTextFieldStyle, SegmentedPickerStyle, StepperFieldDatePickerStyle,
+  SwitchToggleStyle, TooltipHelpStyle,
 };
 
 use self::input::{Deliver, Input, ScrollState};
 use self::store::{Anim, Store};
+use self::style::Framing;
 use crate::app::{Appearance, Clipboard, ColorScheme, Event, MouseButton, Waker};
 use crate::keys::{Binding, Os};
 use crate::scene::{Frame, ImageId, Images, Point, Rect, Size};
@@ -148,9 +153,10 @@ pub(crate) struct UiState {
   /// shell puts after each view ([Ui::set_default_focus_ring]).
   own_ring: Option<Option<FocusRing>>,
   ring: Option<FocusRing>,
-  /// The focus and pointer the app set on controls whose behaviours have read them, by the id of
-  /// the root each is for, until it is built ([Ui::take_control_modifiers]); cleared each frame.
-  control_mods: Vec<(Id, Option<bool>, Option<Cursor>)>,
+  /// The focus, pointer and frame the app set on controls whose behaviours have read them, by the
+  /// id of the root each is for, until it is built ([Ui::take_control_modifiers]); cleared each
+  /// frame.
+  control_mods: Vec<(Id, Mods)>,
   /// The ids of controls whose roots are yet to be built, inside what their styles build around
   /// them ([Ui::control_body]): an element there never takes one by its place; cleared each frame.
   roots: Vec<Id>,
@@ -473,26 +479,13 @@ impl UiState {
   }
 }
 
-/// What an interactive element got from the pointer, as its builder returns it. Hover and press
-/// are known before building, from the last frame: query them first with [Ui::hovered] and
-/// [Ui::pressed] to pick the element's style. [Ui::click] has the details of a click.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Response {
-  pub id: Id,
-  pub hovered: bool,
-  pub pressed: bool,
-  pub focused: bool,
-  /// Clicked with the left button; seen once.
-  pub clicked: bool,
-  /// The value a widget edits changed: a text field's text.
-  pub changed: bool,
-  /// Enter in a single-line text field.
-  pub submitted: bool,
-  /// Escape in a text field.
-  pub cancelled: bool,
-  /// A text field lost focus since the view last built it.
-  pub blurred: bool,
+/// What the app set on a control whose behaviour read it, kept for its root
+/// ([Ui::take_control_modifiers]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Mods {
+  focus: Option<bool>,
+  cursor: Option<Cursor>,
+  frame: Framing,
 }
 
 /// The element tree builder an app's `view` gets each frame it redraws. `'a` lets canvas
@@ -526,6 +519,12 @@ pub struct Ui<'a> {
   /// [Ui::pointer_style]).
   next_focus: Option<bool>,
   next_cursor: Option<Cursor>,
+  /// The next element's size and its limits, over its style's ([Ui::frame], [Ui::min_frame],
+  /// [Ui::max_frame]).
+  next_frame: Framing,
+  /// A run of the view that only delivers input, between frames: nothing it builds is laid out
+  /// or drawn.
+  pub(crate) pass: bool,
   /// The runtime's text system, lent while the view runs ([Ui::measure]).
   pub(crate) text: Option<TextSystem>,
   /// The runtime's images, lent while the view runs ([Ui::rgba_image]).
@@ -573,6 +572,8 @@ impl<'a> Ui<'a> {
       next_no_hit: false,
       next_focus: None,
       next_cursor: None,
+      next_frame: Framing::default(),
+      pass: false,
       text: None,
       images: Images::default(),
       next_span: 1,
@@ -594,6 +595,13 @@ impl<'a> Ui<'a> {
   /// theme the app set puts its own), else the OS's.
   pub fn color_scheme(&self) -> ColorScheme {
     self.environment_value()
+  }
+
+  /// Whether the user asked the system for less motion, as SwiftUI's `accessibilityReduceMotion`:
+  /// the environment's ([ReduceMotion]), else the OS's. nimbo's widgets then move nothing (a knob
+  /// jumps, a dialog fades in where it stands); fades stay.
+  pub fn accessibility_reduce_motion(&self) -> bool {
+    self.environment_value::<ReduceMotion>().0
   }
 
   /// What the last frame cost: view, layout and paint times and the frames built so far.
@@ -764,31 +772,28 @@ impl<'a> Ui<'a> {
     self
   }
 
-  /// Takes [Ui::focusable] and [Ui::pointer_style] set for the next element off it for control
-  /// `id`'s root, the element built under `id`, for a behaviour to read before the widget builds
-  /// anything around its root; what is set after still wins. Disabled (`off`), the root takes no
-  /// focus and the parent's pointer, whatever its style asks. Whether the control takes focus:
-  /// `false` when the app said not.
+  /// Keeps the focus, pointer and frame set on control `id` for its root, past what its style
+  /// builds around it; what is set after wins. Disabled (`off`): no focus, the parent's pointer,
+  /// whatever its style asks. Whether it takes focus: not when the app said so.
   fn take_control_modifiers(&mut self, id: Id, off: bool) -> bool {
     let (focus, cursor) = (self.next_focus.take(), self.next_cursor.take());
+    let frame = std::mem::take(&mut self.next_frame);
     self.take_kept_modifiers(id);
-    if off || focus.is_some() || cursor.is_some() {
-      let kept = if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
-      self.st.control_mods.push((id, kept.0, kept.1));
+    if off || focus.is_some() || cursor.is_some() || frame != Framing::default() {
+      let (focus, cursor) =
+        if off { (Some(false), Some(Cursor::Inherit)) } else { (focus, cursor) };
+      self.st.control_mods.push((id, Mods { focus, cursor, frame }));
     }
 
     focus != Some(false)
   }
 
-  /// The focus and pointer kept for control `id`'s root ([Ui::take_control_modifiers]), taken.
-  fn take_kept_modifiers(&mut self, id: Id) -> (Option<bool>, Option<Cursor>) {
+  /// The modifiers kept for control `id`'s root ([Ui::take_control_modifiers]), taken.
+  fn take_kept_modifiers(&mut self, id: Id) -> Mods {
     let mods = &mut self.st.control_mods;
     match mods.iter().position(|m| m.0 == id) {
-      Some(i) => {
-        let (_, focus, cursor) = mods.swap_remove(i);
-        (focus, cursor)
-      }
-      None => (None, None),
+      Some(i) => mods.swap_remove(i).1,
+      None => Mods::default(),
     }
   }
 
@@ -811,12 +816,60 @@ impl<'a> Ui<'a> {
     self
   }
 
+  /// The next element's width and height, as SwiftUI's `.frame(width:height:)`, in place of its
+  /// own and their least and most, which [Ui::min_frame] and [Ui::max_frame] set; `None` keeps
+  /// its own. On a widget, its root ([Ui::control]), whatever its style builds; no box around it.
+  ///
+  /// ```ignore
+  /// ui.frame(px(90.0), None).text_field(&mut self.celsius, "");
+  /// ```
+  pub fn frame(
+    &mut self,
+    width: impl Into<Option<Dim>>,
+    height: impl Into<Option<Dim>>,
+  ) -> &mut Self {
+    self.next_frame.size = [width.into(), height.into()];
+    self
+  }
+
+  /// The next element's least width and height in points, as SwiftUI's
+  /// `.frame(minWidth:minHeight:)`, in place of its own; `None` keeps its own. One that hugs its
+  /// content grows to it, one with less room keeps it. On a widget, its root, as [Ui::frame].
+  ///
+  /// ```ignore
+  /// ui.min_frame(80.0, None).button("OK");
+  /// ```
+  pub fn min_frame(
+    &mut self,
+    width: impl Into<Option<f32>>,
+    height: impl Into<Option<f32>>,
+  ) -> &mut Self {
+    self.next_frame.min = [width.into(), height.into()];
+    self
+  }
+
+  /// The next element's most width and height in points, as `.frame(maxWidth:maxHeight:)` (`None`
+  /// keeps its own): a growing field stops there, a longer label wraps or ends in "…"; on a
+  /// widget, its root. A limit only: SwiftUI's `.infinity` fill is `ui.frame(grow(), None)`.
+  ///
+  /// ```ignore
+  /// ui.max_frame(220.0, None).text_field(&mut self.name, "");
+  /// ```
+  pub fn max_frame(
+    &mut self,
+    width: impl Into<Option<f32>>,
+    height: impl Into<Option<f32>>,
+  ) -> &mut Self {
+    self.next_frame.max = [width.into(), height.into()];
+    self
+  }
+
   /// The next element shows `tip` under the pointer resting on it, a tooltip as macOS places one
   /// (its left edge at the pointer, 19 below it, after a rest of 200 ms, at once within a second
-  /// of another) in the window's help style, and reads it as its description to assistive
-  /// technology, as
-  /// SwiftUI's `.help`: any element, a text (read where it stands), a widget, a container or a
-  /// canvas (read as a group, its children as ever). It takes the hover for the tip alone: a
+  /// of another, none after a click until the pointer leaves) in the window's help style, and
+  /// reads it as its description to assistive technology, as SwiftUI's `.help`: any element, a
+  /// text (read where it stands), a widget, a container or a canvas (read as a group, its
+  /// children as ever). It takes the hover for the tip alone: a
   /// primary press on it is the interactive element's around it (a button whose label has a
   /// tip), a secondary one opens its own context menu if it has one. The tip is `id.key("tip")`
   /// of the element's id.
@@ -881,6 +934,25 @@ impl<'a> Ui<'a> {
     self
   }
 
+  /// Marks the input of the next widget, or of every one in the next container, invalid with
+  /// `message`: a text field's look ([TextFieldConfiguration::is_invalid]), the message under a
+  /// form row's controls ([Ui::form_row]) or a dialog's field ([Dialog]), the control's error to
+  /// assistive technology ([crate::a11y::State::Invalid]); elsewhere (a list's row, which keeps
+  /// its height) the look and the error alone. `Some("")` has no message; `None` puts nothing,
+  /// as [Ui::disabled] only disables. Puts [Invalid].
+  ///
+  /// ```ignore
+  /// let error = name.is_empty().then_some("Type a name.");
+  /// ui.invalid(error).form_row(&fs, FormRow::new("Name"), |ui| ui.text_field(&mut name, ""));
+  /// ```
+  pub fn invalid<'m>(&mut self, message: impl Into<Option<&'m str>>) -> &mut Self {
+    if let Some(m) = message.into() {
+      self.environment(Invalid(Some(m.to_owned())));
+    }
+
+    self
+  }
+
   /// Sizes the next widget, or every widget built in the next container, as SwiftUI's
   /// `.controlSize`: a button's height and font, a switch's track, a badge's pill, a spinner's
   /// size; the environment's [ControlSize], [ControlSize::Regular] outside one.
@@ -905,15 +977,6 @@ impl<'a> Ui<'a> {
   pub fn drags_window(&mut self) -> &mut Self {
     self.next_drag = true;
     self
-  }
-
-  /// Builds the body of the control `id` with `f` in a [Ui::group], its root anywhere in it:
-  /// what is built around the root never takes its id by its place.
-  pub(crate) fn control_body<R>(&mut self, id: Id, f: impl FnOnce(&mut Self) -> R) -> R {
-    self.st.roots.push(id);
-    let r = self.group(f);
-    self.st.roots.retain(|&k| k != id);
-    r
   }
 
   /// The id the next element gets, taken for a widget to name its element with: the one set
@@ -943,13 +1006,14 @@ impl<'a> Ui<'a> {
 
   // MARK: Elements
 
-  /// A container laying its children out left to right.
-  pub fn row<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  /// A container laying its children out left to right; its response and what `f` returned
+  /// ([InnerResponse]), as every container returns them.
+  pub fn row<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> InnerResponse<R> {
     self.container(Flow::Row, style, f)
   }
 
-  /// A container laying its children out top to bottom.
-  pub fn col<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  /// A container laying its children out top to bottom ([Ui::row]'s answer).
+  pub fn col<R>(&mut self, style: Style, f: impl FnOnce(&mut Self) -> R) -> InnerResponse<R> {
     self.container(Flow::Column, style, f)
   }
 
@@ -958,12 +1022,14 @@ impl<'a> Ui<'a> {
   /// one cell, or [Ui::span] columns; growing children fill their cell, others sit in it by
   /// `style.align`. Rows are as high as their highest child and share the height left over
   /// when the grid is taller.
-  pub fn grid<R>(&mut self, cols: u8, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
+  pub fn grid<R>(
+    &mut self,
+    cols: u8,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
     let cols = NonZeroU8::new(cols).unwrap_or(NonZeroU8::MIN);
-    let (i, r) = self.open(Flow::Grid(cols), style);
-    f(self);
-    self.close(i);
-    r
+    self.container(Flow::Grid(cols), style, f)
   }
 
   /// A box with no children: a divider, a swatch, a fixed gap.
@@ -971,9 +1037,15 @@ impl<'a> Ui<'a> {
     self.push(Kind::Box, style, Flow::Row).1
   }
 
-  /// Takes the free space along the parent's axis.
+  /// Takes the free space along the parent's axis, as SwiftUI's `Spacer`: the width left in a
+  /// row, the height left in a column, its cell in a grid.
   pub fn spacer(&mut self) -> Response {
-    self.el(Style::new().grow())
+    let s = Style::new();
+    self.el(match self.parent_axis() {
+      Some(Axis::Horizontal) => s.w(grow()),
+      Some(Axis::Vertical) => s.h(grow()),
+      None => s.w(grow()).h(grow()),
+    })
   }
 
   /// The axis the container being built, the next element's parent, lays its children along:
@@ -1024,7 +1096,7 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvas_container(Flow::Row, style, Box::new(paint), f)
   }
 
@@ -1034,7 +1106,7 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: impl FnOnce(&mut Frame, Rect) + 'a,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvas_container(Flow::Column, style, Box::new(paint), f)
   }
 
@@ -1044,27 +1116,31 @@ impl<'a> Ui<'a> {
     style: Style,
     paint: Canvas<'a>,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     self.canvases.push(Some(paint));
-    let (i, r) = self.node(Kind::Canvas(self.canvases.len() as u32 - 1), style, flow);
-    self.st.stack.push((i, 0));
-    self.st.scoped.open(i);
-    f(self);
+    let kind = Kind::Canvas(self.canvases.len() as u32 - 1);
+    let (i, response) = self.open(kind, flow, style);
+    let inner = f(self);
     self.close(i);
-    r
+    InnerResponse { response, inner }
   }
 
-  fn container<R>(&mut self, flow: Flow, style: Style, f: impl FnOnce(&mut Self) -> R) -> Response {
-    let (i, r) = self.open(flow, style);
-    f(self);
+  fn container<R>(
+    &mut self,
+    flow: Flow,
+    style: Style,
+    f: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
+    let (i, response) = self.open(Kind::Box, flow, style);
+    let inner = f(self);
     self.close(i);
-    r
+    InnerResponse { response, inner }
   }
 
   /// Starts a container; out of line, so each `row` / `col` call site stays small.
   #[inline(never)]
-  fn open(&mut self, flow: Flow, style: Style) -> (u32, Response) {
-    let (i, r) = self.node(Kind::Box, style, flow);
+  fn open(&mut self, kind: Kind, flow: Flow, style: Style) -> (u32, Response) {
+    let (i, r) = self.node(kind, style, flow);
     self.st.stack.push((i, 0));
     self.st.scoped.open(i);
     (i, r)
@@ -1101,10 +1177,13 @@ impl<'a> Ui<'a> {
     // The modifiers over its style, before what they decide: focus, the pointer, hit testing; a
     // control's root those its behaviour took where none are set since.
     let (mut focus, mut cursor) = (self.next_focus.take(), self.next_cursor.take());
+    let mut frame = std::mem::take(&mut self.next_frame);
     if !self.st.control_mods.is_empty() {
-      let (f, c) = self.take_kept_modifiers(id);
-      (focus, cursor) = (focus.or(f), cursor.or(c));
+      let m = self.take_kept_modifiers(id);
+      (focus, cursor, frame) = (focus.or(m.focus), cursor.or(m.cursor), frame.or(m.frame));
     }
+
+    frame.apply(&mut style);
 
     match focus {
       // Made not focusable while it has the focus, it gives the focus up.
@@ -1215,7 +1294,8 @@ impl<'a> Ui<'a> {
     self.st.animating = true;
   }
 
-  /// Asks for a frame `dt` from now (a timer); the app checks [Ui::now] when it comes.
+  /// Asks for a frame `dt` from now (a timer; [Ui::timer] counts periods); the app checks
+  /// [Ui::now] when it comes.
   pub fn request_frame_in(&mut self, dt: Duration) {
     self.st.request_frame_at(self.now + dt);
   }

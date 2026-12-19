@@ -4,9 +4,9 @@
 //! nimbo sits beside other toolkits on the same programs (task 1, the counter, is
 //! `examples/counter.rs`): a temperature converter, a flight booker, a timer, CRUD, a circle
 //! drawer and cells. Each task is a struct of its state and a view over it: fields bound to
-//! strings, a picker, date pickers in a range, `ui.disabled`, a dialog that tells and one of the
-//! app's own, time from the clock, a filtered list, a canvas with a context menu and undo, and a
-//! sheet that scrolls both ways with formulas.
+//! strings, marked `ui.invalid` when they hold no number, a picker, date pickers in a range,
+//! `ui.disabled`, a dialog that tells and one of the app's own, time from the clock, a filtered
+//! list, a canvas with a context menu and undo, and a sheet that scrolls both ways with formulas.
 //!
 //! `cargo run --release --example 7guis [-- <task>] [--shot <file.png>]`: a task's slug
 //! (`temperature`, `flight`, `timer`, `crud`, `circles`, `cells`) opens on its tab.
@@ -53,13 +53,17 @@ pub const TASKS: [Tag<Task>; 6] = [
 
 pub const TABS: &str = "tasks";
 
-/// A text field `w` wide that reads as `name`, ringed red while `invalid`; its answer out of the
-/// column that sizes it: a container drops what its closure returns.
-fn field(ui: &mut Ui, w: f32, name: &str, id: &str, text: &mut String, invalid: bool) -> Response {
-  let mut r = Response::default();
-  let ui = if invalid { ui.text_field_style(&Invalid) } else { ui };
-  ui.col(Style::new().w(px(w)), |ui| r = ui.a11y_label(name).id(id).text_field(text, ""));
-  r
+/// A text field `w` wide that reads as `name`, marked invalid with `error` (edged in red, read
+/// with it).
+fn field(
+  ui: &mut Ui,
+  w: f32,
+  name: &str,
+  id: &str,
+  text: &mut String,
+  error: Option<&str>,
+) -> Response {
+  ui.frame(px(w), None).invalid(error).a11y_label(name).id(id).text_field(text, "")
 }
 
 /// A row of controls centred on each other, `gap` apart.
@@ -75,9 +79,9 @@ fn column(ui: &mut Ui, titles: &[&str]) -> f32 {
 }
 
 /// A row of a form in columns, as SwiftUI's `.formStyle(.columns)` on the Mac: `title` and a
-/// colon at the right of a column `w` wide, dimmed when the row is disabled, and what `control`
-/// builds 8 after it; an empty title leaves the column empty, for a button under the controls.
-fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) -> R) {
+/// colon at the right of a column `w` wide, dimmed when the row is disabled, and `control`'s
+/// answer 8 after it; an empty title leaves the column empty, for a button under the controls.
+fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
   let t = ui.theme();
   ui.row(line(8.0).w(grow()), |ui| {
     let on = ui.environment_value::<Enabled>().0;
@@ -88,23 +92,9 @@ fn labeled<R>(ui: &mut Ui, w: f32, title: &str, control: impl FnOnce(&mut Ui) ->
         ui.text(format_args!("{title}:"), text.nowrap());
       }
     });
-    _ = control(ui);
-  });
-}
-
-/// A text field ringed and tinted red: text that is no number, no date. The theme's rounded
-/// field takes no tint, so its frame is written again here.
-struct Invalid;
-
-impl TextFieldStyle for Invalid {
-  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) {
-    let t = ui.theme();
-    let h = t.sizes().control_h();
-    let frame = Style::new().w(grow()).min_h(h).pad_xy((h / 3.0).round(), 4.0);
-    let frame = frame.align(Align::Start, Align::Center).radius(t.radius());
-    let frame = frame.border(1.0, t.danger()).bg(alpha(t.danger(), 0.18));
-    ui.row(frame.scroll(Axes::HORIZONTAL), |ui| c.text(ui, &t.field()));
-  }
+    control(ui)
+  })
+  .inner
 }
 
 // MARK: Temperature
@@ -140,7 +130,7 @@ impl Temperature {
   fn view(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let unit = t.label();
-    let bad = |s: &str| !s.trim().is_empty() && number(s).is_none();
+    let bad = |s: &str| (!s.trim().is_empty() && number(s).is_none()).then_some("Not a number");
     let (bad_c, bad_f) = (bad(&self.c), bad(&self.f));
     ui.row(line(6.0), |ui| {
       if field(ui, 100.0, "Celsius", "c", &mut self.c, bad_c).changed
@@ -211,11 +201,9 @@ impl Flight {
 
       // The spec's rule, though the return's range keeps it.
       let ok = one_way || self.back >= self.start;
-      labeled(ui, w, "", |ui| {
-        if ui.disabled(!ok).id("book").button("Book").clicked {
-          self.booked = true;
-        }
-      });
+      if labeled(ui, w, "", |ui| ui.disabled(!ok).id("book").button("Book")).clicked {
+        self.booked = true;
+      }
     });
 
     let f = ui.environment_value::<DateFormat>();
@@ -239,56 +227,47 @@ pub struct Timer {
   /// Seconds counted so far, up to `duration`.
   pub elapsed: f32,
   pub duration: f32,
-  /// The clock when `elapsed` was last counted, and whether it was counting then: a stopped
-  /// timer draws no frames, so the gap until the next pass is no time it ran.
-  last: Duration,
-  running: bool,
 }
 
 impl Default for Timer {
   fn default() -> Self {
-    Self { elapsed: 0.0, duration: 10.0, last: Duration::ZERO, running: true }
+    Self { elapsed: 0.0, duration: 10.0 }
   }
 }
 
+/// The timer's step.
+const TICK: Duration = Duration::from_millis(100);
+
 impl Timer {
   fn view(&mut self, ui: &mut Ui) {
-    // The time since the last pass: a second pass at the same time adds nothing.
-    let now = ui.now();
-    if self.running {
-      self.elapsed = (self.elapsed + (now - self.last).as_secs_f32()).min(self.duration);
+    // A tick each tenth of a second while it runs, told once however often the view runs;
+    // stopped, it draws no frames, and the slider or the reset starts it again.
+    if self.elapsed < self.duration {
+      let ticks = ui.timer(Id::of("ticks"), TICK) as f32;
+      self.elapsed = (self.elapsed + ticks * TICK.as_secs_f32()).min(self.duration);
     }
-
-    self.last = now;
 
     // The gauge and the slider as wide, their ends in line.
     let w = column(ui, &["Elapsed Time", "Duration"]);
-    let (t, wide) = (ui.theme(), Style::new().w(px(240.0)));
+    let t = ui.theme();
     ui.col(Style::new().gap(10.0), |ui| {
       let done = self.elapsed / self.duration;
       labeled(ui, w, "Elapsed Time", |ui| {
-        ui.col(wide, |ui| ui.a11y_label("Elapsed Time").id("gauge").progress(Some(done)))
+        ui.frame(px(240.0), None).a11y_label("Elapsed Time").id("gauge").progress(Some(done))
       });
+      // Its digits one width: the label keeps its width as the time counts.
       labeled(ui, w, "", |ui| {
-        ui.id("elapsed").text(format_args!("{:.1}s", self.elapsed), t.label())
+        let digits = t.label().font(t.font().monospaced_digit());
+        ui.id("elapsed").text(format_args!("{:.1}s", self.elapsed), digits)
       });
       labeled(ui, w, "Duration", |ui| {
-        ui.col(wide, |ui| {
-          ui.a11y_label("Duration").id("duration").slider(&mut self.duration, 1.0..=30.0)
-        })
+        let ui = ui.frame(px(240.0), None).a11y_label("Duration").id("duration");
+        ui.slider(&mut self.duration, 1.0..=30.0)
       });
-      labeled(ui, w, "", |ui| {
-        if ui.id("reset").button("Reset").clicked {
-          self.elapsed = 0.0;
-        }
-      });
+      if labeled(ui, w, "", |ui| ui.id("reset").button("Reset")).clicked {
+        self.elapsed = 0.0;
+      }
     });
-
-    // After the slider and the reset: either starts it again.
-    self.running = self.elapsed < self.duration;
-    if self.running {
-      ui.request_frame_in(Duration::from_millis(100));
-    }
   }
 }
 
@@ -329,7 +308,8 @@ pub struct Crud {
   pub filter: String,
   pub name: String,
   pub surname: String,
-  pub sel: Selection,
+  /// The selected person, by their id.
+  pub sel: Selection<u64>,
 }
 
 impl Default for Crud {
@@ -360,22 +340,9 @@ impl Crud {
 
   /// The selected person's index in `people`, while the filter shows them.
   pub fn selected(&self) -> Option<usize> {
-    let key = self.sel.cursor().filter(|k| self.sel.contains(*k))?;
-    let i = self.people.iter().position(|p| p.id == key)?;
+    let &id = self.sel.selected()?;
+    let i = self.people.iter().position(|p| p.id == id)?;
     self.people[i].matches(&self.filter).then_some(i)
-  }
-
-  /// Selects the person keyed `key` and fills the fields with their names; clears the filter
-  /// first if it hides them.
-  fn select(&mut self, key: u64) {
-    let Some(i) = self.people.iter().position(|p| p.id == key) else { return };
-    if !self.people[i].matches(&self.filter) {
-      self.filter.clear();
-    }
-
-    let row = self.shown().iter().position(|&j| j == i).unwrap_or(0);
-    self.sel.select(key, row);
-    (self.name, self.surname) = (self.people[i].name.clone(), self.people[i].surname.clone());
   }
 
   /// Someone other than `but` with the fields' names.
@@ -403,40 +370,35 @@ impl Crud {
     let w = column(ui, &["Name", "Surname"]);
     let list_w = 250.0;
     // A text field's box: its ground, edge and corners; the rows a little in from its ends.
-    let boxed = Style::new().grow().pad_xy(0.0, 5.0).radius(t.radius());
+    let boxed = Style::new().w(grow()).h(grow()).pad_xy(0.0, 5.0).radius(t.radius());
     let boxed = boxed.bg(t.field_fill()).border(1.0, t.field_line());
-    ui.col(Style::new().grow().gap(10.0), |ui| {
-      ui.col(Style::new().w(px(list_w)), |ui| {
-        ui.a11y_label("Filter").id("filter").search_field(&mut self.filter, "Filter by name")
-      });
+    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
+      let filter = ui.frame(px(list_w), None).a11y_label("Filter").id("filter");
+      filter.search_field(&mut self.filter, "Filter by name");
 
-      ui.row(Style::new().grow().gap(20.0), |ui| {
-        ui.col(Style::new().w(px(list_w)).h(grow()), |ui| {
-          let people = &self.people;
-          let r = List::new(shown.len(), 24.0)
-            .key(&|i| people[shown[i]].id)
-            .selection(&mut self.sel)
-            .style(boxed)
-            .show(ui.a11y_label("People").id("people"), |ui, row| {
-              let p = &people[shown[row.index]];
-              ui.text(format_args!("{}, {}", p.surname, p.name), t.label());
-            });
-          // By a click or the keys: the names fill the fields to edit.
-          if r.changed
-            && let Some(i) = self.selected()
-          {
-            (self.name, self.surname) =
-              (self.people[i].name.clone(), self.people[i].surname.clone());
-          }
-        });
+      ui.row(Style::new().w(grow()).h(grow()).gap(20.0), |ui| {
+        let people = &self.people;
+        let r = List::new(shown.len(), 24.0)
+          .key(&|i| people[shown[i]].id)
+          .selection(&mut self.sel)
+          .style(boxed)
+          .show(ui.frame(px(list_w), None).a11y_label("People").id("people"), |ui, row| {
+            let p = &people[shown[row.index]];
+            ui.text(format_args!("{}, {}", p.surname, p.name), t.label());
+          });
+        // By a click, the keys, Create or Delete: the names fill the fields to edit.
+        if r.changed {
+          let p = self.selected().map(|i| &self.people[i]);
+          self.name = p.map_or(String::new(), |p| p.name.clone());
+          self.surname = p.map_or(String::new(), |p| p.surname.clone());
+        }
 
         ui.col(Style::new().w(grow()).gap(10.0), |ui| {
           for (title, id, text) in
             [("Name", "name", &mut self.name), ("Surname", "surname", &mut self.surname)]
           {
             labeled(ui, w, title, |ui| {
-              let field = Style::new().w(grow()).max_w(220.0);
-              ui.col(field, |ui| ui.a11y_label(title).id(id).text_field(text, ""))
+              ui.max_frame(220.0, None).a11y_label(title).id(id).text_field(text, "")
             });
           }
 
@@ -444,9 +406,7 @@ impl Crud {
           if let Some(note) = &taken {
             labeled(ui, w, "", |ui| {
               let note_style = t.body().font(t.small()).color(t.secondary());
-              ui.col(Style::new().w(grow()).max_w(220.0), |ui| {
-                ui.id("taken").text(note, note_style)
-              })
+              ui.max_frame(220.0, None).id("taken").text(note, note_style)
             });
           }
         });
@@ -455,8 +415,13 @@ impl Crud {
       ui.row(line(8.0), |ui| {
         if ui.disabled(!create).id("create").button("Create").clicked {
           let (n, s) = (self.name.clone(), self.surname.clone());
-          let key = self.add(&n, &s);
-          self.select(key);
+          let id = self.add(&n, &s);
+          // Selected, and shown past a filter that hides them.
+          if !self.people.last().is_some_and(|p| p.matches(&self.filter)) {
+            self.filter.clear();
+          }
+
+          self.sel.select(id);
         }
 
         if ui.disabled(!update).id("update").button("Update").clicked
@@ -473,13 +438,12 @@ impl Crud {
           // The one after it takes the selection, or the one before at the end.
           let at = shown.iter().position(|&j| j == i).unwrap_or(0);
           let next = shown.get(at + 1).or(at.checked_sub(1).and_then(|a| shown.get(a)));
-          let next = next.map(|&j| self.people[j].id);
-          self.people.remove(i);
-          self.sel.clear();
           match next {
-            Some(key) => self.select(key),
-            None => (self.name, self.surname) = (String::new(), String::new()),
+            Some(&j) => self.sel.select(self.people[j].id),
+            None => self.sel.clear(),
           }
+
+          self.people.remove(i);
         }
       });
     });
@@ -594,7 +558,7 @@ impl Circles {
       ui.focus(Some(Id::of("d")));
     }
 
-    ui.col(Style::new().grow().gap(10.0), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).gap(10.0), |ui| {
       ui.row(line(8.0), |ui| {
         if ui.disabled(self.done.is_empty()).id("undo").button("Undo").clicked {
           self.step(true);
@@ -616,7 +580,7 @@ impl Circles {
 
         f.pop_clip();
       };
-      let area = Style::new().grow().radius(6.0).bg(t.bg()).border(1.0, t.line());
+      let area = Style::new().w(grow()).h(grow()).radius(6.0).bg(t.bg()).border(1.0, t.line());
       ui.with_id(canvas).canvas(area, paint);
     });
 
@@ -685,9 +649,9 @@ impl App for Seven {
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     ui.follow_system();
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
       ui.id(TABS).toolbar_tabs(&fs, &mut self.task, &TASKS);
-      let page = Style::new().grow().pad(20.0).gap(12.0);
+      let page = Style::new().w(grow()).h(grow()).pad(20.0).gap(12.0);
       ui.key(self.task as u8).col(page, |ui| match self.task {
         Task::Temperature => self.temperature.view(ui),
         Task::Flight => self.flight.view(ui),
@@ -1049,9 +1013,8 @@ impl Cells {
       self.keys(ui);
     }
 
-    let mut end = None;
-    ui.col(Style::new().grow().gap(8.0), |ui| {
-      end = self.bar(ui);
+    let end = ui.col(Style::new().w(grow()).h(grow()).gap(8.0), |ui| {
+      let mut end = self.bar(ui);
       let click = self.sheet(ui, &mut end);
 
       // A click elsewhere keeps the edit, then selects; a second click edits.
@@ -1067,9 +1030,11 @@ impl Cells {
           self.edit(ui, self.text());
         }
       }
+
+      end
     });
 
-    self.finish(ui, end);
+    self.finish(ui, end.inner);
   }
 
   /// The formula bar: the cell's name and its text, which an edit there changes; how that edit
@@ -1077,8 +1042,7 @@ impl Cells {
   fn bar(&mut self, ui: &mut Ui) -> Option<End> {
     let t = ui.theme();
     let keys = Id::of(BAR).key("keys");
-    let mut r = Response::default();
-    ui.row(line(8.0).w(grow()), |ui| {
+    let r = ui.row(line(8.0).w(grow()), |ui| {
       let name = Style::new().w(px(52.0)).h(px(t.sizes().control_h())).center();
       let name = name.radius(t.radius()).border(1.0, t.line());
       ui.row(name, |ui| ui.id("name").text(cell_name(self.sel), t.muted()));
@@ -1086,19 +1050,21 @@ impl Cells {
       ui.keymap(EDIT_KEYS).with_id(keys).col(Style::new().w(grow()), |ui| {
         let field = ui.a11y_label("Formula").id(BAR);
         match &mut self.editing {
-          Some(text) => r = field.text_field(text, ""),
+          Some(text) => field.text_field(text, ""),
           None => {
             let mut text = self.text();
-            r = field.text_field(&mut text, "");
+            let r = field.text_field(&mut text, "");
             if r.changed {
               self.editing = Some(text);
             }
+
+            r
           }
         }
-      });
+      })
     });
 
-    self.ended(ui, &r, keys, Id::of(EDIT))
+    self.ended(ui, &r.inner.inner, keys, Id::of(EDIT))
   }
 
   /// The sheet: the cells in a column clear of the headers, which stay over it as it scrolls,
@@ -1107,7 +1073,7 @@ impl Cells {
     let t = ui.theme();
     let sheet = Id::of(SHEET);
     let off = ui.scroll(sheet).map_or(Point::new(0.0, 0.0), |s| s.offset);
-    let area = Style::new().grow().scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
+    let area = Style::new().w(grow()).h(grow()).scroll(Axes::ALL).bg(t.bg()).border(1.0, t.line());
     let mut click = None;
 
     // The cells and the scrollers clear of the headers.
@@ -1163,17 +1129,15 @@ impl Cells {
     let (keys, name) = (id.key("keys"), cell_name(self.sel));
     let over = Style::new().min_w(CELL_W).max_w(CELL_W * 4.0).h(px(CELL_H)).pad(1.0);
     let over = over.bg(t.bg()).border(2.0, t.accent());
-    let mut r = Response::default();
     let text = self.editing.as_mut()?;
-    ui.with_id(id).row(Style::new().w(px(CELL_W)).h(px(CELL_H)), |ui| {
+    let r = ui.with_id(id).row(Style::new().w(px(CELL_W)).h(px(CELL_H)), |ui| {
       let ui = ui.float(Float::parent().clip()).keymap(EDIT_KEYS).with_id(keys);
       ui.row(over, |ui| {
-        let ui = ui.text_field_style(&CellField).a11y_label(&name).id(EDIT);
-        r = ui.text_field(text, "");
-      });
+        ui.text_field_style(&CellField).a11y_label(&name).id(EDIT).text_field(text, "")
+      })
     });
 
-    self.ended(ui, &r, keys, Id::of(BAR))
+    self.ended(ui, &r.inner.inner, keys, Id::of(BAR))
   }
 
   /// How the edit in a field ends: Return keeps it and goes down, Tab and Shift-Tab across (the

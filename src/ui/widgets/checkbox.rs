@@ -2,7 +2,7 @@
 
 //! The check box ([CheckboxToggleStyle]): a box with a check before the label.
 
-use crate::scene::{Color, Point, Rect, mix};
+use crate::scene::{Color, Frame, Point, Rect, mix};
 use crate::ui::{Align, Style, Theme, ToggleConfiguration, ToggleStyle, Ui, px, rigid};
 
 /// The check box, as SwiftUI's `.checkbox`: off, filled with the track and no border where
@@ -27,7 +27,7 @@ impl ToggleStyle for CheckboxToggleStyle {
     ui.row(row, |ui| {
       let b = Style::new().w(px(d)).h(px(d)).bg(fill).radius(d / 4.0).border(edge.0, edge.1);
       match on {
-        true => _ = ui.canvas(b, move |f, r| f.polyline(&check(r), d / 8.0, mark)),
+        true => _ = ui.canvas(b, move |f, r| check(f, r, d / 8.0, mark)),
         false => _ = ui.el(b),
       }
 
@@ -41,7 +41,7 @@ impl ToggleStyle for CheckboxToggleStyle {
 /// A check box's fill and border (width, colour), `hot` under the pointer: the accent when on,
 /// a little lighter under the pointer; off, the track with no border where controls are flat,
 /// else the ground with a line.
-fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color)) {
+pub(super) fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color)) {
   match (on, t.flat()) {
     (true, _) => (mix(t.accent, [1.0; 4], 0.12 * hot), (0.0, [0.0; 4])),
     (false, true) => (mix(t.track, t.track_hover, hot), (0.0, [0.0; 4])),
@@ -49,10 +49,10 @@ fn check_fill(t: &Theme, on: bool, hot: f32) -> (Color, (f32, Color)) {
   }
 }
 
-/// A check mark in `r`, a 14-unit box.
-fn check(r: Rect) -> [Point; 3] {
+/// A check mark in `r`, a 14-unit box, `width` wide: the check box's, a menu's checked item's.
+pub(crate) fn check(f: &mut Frame, r: Rect, width: f32, c: Color) {
   let p = |x: f32, y: f32| Point::new(r.x + x * r.w / 14.0, r.y + y * r.h / 14.0);
-  [p(3.5, 7.3), p(6.0, 9.8), p(10.6, 4.4)]
+  f.polyline(&[p(3.5, 7.3), p(6.0, 9.8), p(10.6, 4.4)], width, c);
 }
 
 #[cfg(test)]
@@ -78,7 +78,6 @@ mod tests {
   #[test]
   fn a_check_box_checks_in_the_accent_and_not_when_disabled() {
     let mut h = Harness::new(Boxes::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("c")).unwrap();
     let (x, y) = (r.x + 8.0, r.y + r.h / 2.0 - 6.0);
     assert!(h.click_id(Id::of("c")));

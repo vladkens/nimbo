@@ -126,9 +126,10 @@ pub(super) fn bstr(s: &str) -> BSTR {
 }
 
 /// Property `id` of node `i` (accesskit_windows `node.rs`, `properties!`): its control type, name,
-/// description, enabled and focus states, its id for test tools, whether it is scrolled out of
-/// view or read as it changes, and its patterns' ([patterns::prop]); `None` for what UIA or the
-/// host decides, and for the root but the framework (the window's provider has its title).
+/// description, enabled and focus states, whether its input is valid ([State::Invalid]) and its
+/// error as its help text, its id for test tools, whether it is scrolled out of view or read as
+/// it changes, and its patterns' ([patterns::prop]); `None` for what UIA or the host decides,
+/// and for the root but the framework (the window's provider has its title).
 pub(super) fn prop(s: &Snapshot, i: Option<u32>, id: UIA_PROPERTY_ID) -> Option<Prop<'_>> {
   if id == UIA_FrameworkIdPropertyId {
     return Some(Prop::str("nimbo"));
@@ -142,6 +143,8 @@ pub(super) fn prop(s: &Snapshot, i: Option<u32>, id: UIA_PROPERTY_ID) -> Option<
     UIA_LocalizedControlTypePropertyId => localized_type(p.role).map(|t| Prop::Str(t.into())),
     UIA_NamePropertyId => text(p.name),
     UIA_FullDescriptionPropertyId => text(p.description),
+    UIA_HelpTextPropertyId => text(p.error),
+    UIA_IsDataValidForFormPropertyId => Some(Prop::Bool(!p.has(State::Invalid))),
     UIA_AutomationIdPropertyId => Some(Prop::Str(format!("{:016x}", n.id.0).into())),
     UIA_IsEnabledPropertyId => Some(Prop::Bool(!p.has(State::Disabled))),
     UIA_HasKeyboardFocusPropertyId => Some(Prop::Bool(s.focus == Some(i))),
@@ -522,6 +525,11 @@ mod tests {
       t.nodes[3].props.states |= 1 << State::Disabled as u8;
       t.nodes[1].props.live = true;
       t.nodes[2].offscreen = true;
+
+      t.nodes[4].props.states |= 1 << State::Invalid as u8;
+      let start = t.text.len() as u32;
+      t.text.push_str("Too short");
+      t.nodes[4].props.error = (start, t.text.len() as u32);
     });
     let p = |i, id| prop(&s, i, id);
     assert_eq!(p(Some(3), UIA_NamePropertyId), Some(Prop::str("Save")));
@@ -531,6 +539,12 @@ mod tests {
     assert_eq!(p(Some(4), UIA_HasKeyboardFocusPropertyId), Some(Prop::Bool(true)));
     assert_eq!(p(Some(3), UIA_HasKeyboardFocusPropertyId), Some(Prop::Bool(false)));
     assert_eq!(p(Some(4), UIA_IsPasswordPropertyId), Some(Prop::Bool(true)));
+
+    // Invalid, its error is its help.
+    assert_eq!(p(Some(4), UIA_IsDataValidForFormPropertyId), Some(Prop::Bool(false)));
+    assert_eq!(p(Some(3), UIA_IsDataValidForFormPropertyId), Some(Prop::Bool(true)));
+    assert_eq!(p(Some(4), UIA_HelpTextPropertyId), Some(Prop::str("Too short")));
+    assert_eq!(p(Some(3), UIA_HelpTextPropertyId), None);
 
     assert_eq!(p(None, UIA_NamePropertyId), None, "the root's is its window's title");
     assert_eq!(p(None, UIA_FrameworkIdPropertyId), Some(Prop::str("nimbo")));

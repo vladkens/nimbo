@@ -22,7 +22,7 @@
 //! let fs = FormStyle::plates(&ui.theme());
 //! ui.set_window_size(680.0, self.page.height());
 //! ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &[Tag::new(Page::General, "General").icon(Icon::GEAR), ..]);
-//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().grow(), |ui| ui.col(fs.page(), |ui| {
+//! ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| ui.col(fs.page(), |ui| {
 //!   ui.form_section(&fs, "Startup", |ui| {
 //!     let label = |ui: &mut Ui, s: TextStyle| {
 //!       ui.text("On launch", s);
@@ -37,7 +37,9 @@
 //! ```
 //!
 //! A disabled row ([Ui::disabled] on it) dims its label and disables every widget in it but its
-//! ⓘ or warning mark, dimmed with it, whose tooltip reads all the same. The toolbar is a pick
+//! ⓘ or warning mark, dimmed with it, whose tooltip reads all the same. A row marked invalid
+//! ([Ui::invalid] on it) shows the message under its controls, its field in the theme's invalid
+//! look, the controls and the label where they were, the row growing. The toolbar is a pick
 //! ([Ui::pick_behavior]): a click, or the arrows while it has focus (Tab), choose a tab.
 
 use std::cell::Cell;
@@ -45,11 +47,12 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use super::a11y::LabeledPairRole;
+use super::containers::popup::InFormRow;
 use super::theme::Theme;
 use super::widgets::MarkShift;
 use super::{
-  Align, Content, Cursor, Enabled, Response, Role, Shadow, State, Style, Tag, TextStyle, Ui, grow,
-  px, rigid,
+  Align, Content, Cursor, Enabled, Icon, Id, InnerResponse, Invalid, Response, Role, Shadow, State,
+  Style, Tag, TextStyle, Transition, Ui, grow, px, rigid,
 };
 use crate::locale::Localized;
 use crate::scene::{Color, Frame, Point, Quad, Rect, alpha, mix, rgb};
@@ -494,6 +497,8 @@ struct Plate {
 
 const WHITE: Color = [1.0; 4];
 const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
+/// Between a form row's controls and its message ([Ui::invalid]).
+const ERROR_GAP: f32 = 4.0;
 
 impl FormStyle {
   /// macOS 26 System Settings' plates under toolbar tabs, as measured:
@@ -702,7 +707,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     style: Style,
     f: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     if fs.fade > 0.0 {
       self.fade_edges(fs.bg, fs.fade);
     }
@@ -719,7 +724,7 @@ impl Ui<'_> {
     fs: &FormStyle,
     section: impl Into<Section<'s>>,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let (fs, Section { header, footer }) = (*fs, section.into());
     // The page's first section starts at the page's top; the others 30 under the plate above.
     let first = self.child_count() == 0;
@@ -736,11 +741,7 @@ impl Ui<'_> {
       }
 
       let outer = ui.set_slot(Some(Plate::default()));
-      let mut n = 0;
-      ui.col(fs.group.clip(), |ui| {
-        rows(ui);
-        n = ui.child_count();
-      });
+      let (inner, n) = ui.col(fs.group.clip(), |ui| (rows(ui), ui.child_count())).inner;
       // A row held down that the plate ends with, nothing built after it, rounds its fill as
       // the plate.
       if let Some((_, end)) = ui.set_slot(outer).and_then(|p| p.held).filter(|h| h.0 == n) {
@@ -751,12 +752,40 @@ impl Ui<'_> {
         let pad = Style::new().w(grow()).pads(fs.foot_pad).opacity(dim);
         ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), fs.caption));
       }
+
+      inner
     })
   }
 
   /// A section title's line height.
   fn head_line(&mut self, fs: &FormStyle) -> f32 {
     self.line_height(fs.head)
+  }
+
+  /// Row `id`'s message ([Ui::error_message]) on a line under its controls, `pad` under it: as
+  /// wide as they were last frame (settled) or wider, ending at their right edge.
+  fn error_line(&mut self, id: Id, error: &str, pad: f32, style: TextStyle) {
+    let controls = id.key("controls");
+    self.settle(controls);
+    let w = self.rect(controls).map_or(0.0, |r| r.w);
+    let line =
+      Style::new().w(grow()).pads([ERROR_GAP, 0.0, pad, 0.0]).align(Align::End, Align::Start);
+    self.row(line, |ui| ui.error_message(id, error, Style::new().min_w(w), style));
+  }
+
+  /// A form row's or a dialog's message ([Ui::invalid]): a warning mark, then the text in `style`,
+  /// in a row styled `row`; pair `pair`'s error ([LabeledPairRole::Error]), `pair.key("error")`.
+  pub(super) fn error_message(&mut self, pair: Id, error: &str, row: Style, style: TextStyle) {
+    let (line_h, size, ink) = (self.line_height(style), style.font.size, style.color);
+    let mark = Style::new().h(px(line_h)).align(Align::Start, Align::Center);
+    // In the text's colour, dimmed with it, not again as a disabled image.
+    let paint = move |f: &mut Frame, r: Rect| Icon::WARNING.default_stroke(2.0).draw(f, r, ink);
+    self.row(row.gap(4.0).align(Align::Start, Align::Start), |ui| {
+      ui.row(mark, |ui| ui.canvas(Style::new().w(px(size)).h(px(size)), paint));
+      ui.a11y_labeled_pair(LabeledPairRole::Error, pair, |ui| {
+        ui.with_id(pair.key("error")).text(error, style)
+      });
+    });
   }
 
   /// A row of the section being built, as SwiftUI's `LabeledContent` in a grouped form: the
@@ -774,13 +803,17 @@ impl Ui<'_> {
   /// by its label's plain texts and described by its description's. Else the first control recorded
   /// in it with no name of its own takes them ([Ui::a11y_labeled_pair], the row's id); either way
   /// they are not read again, and the label's and description's other elements are read after the
-  /// one they name.
+  /// one they name. [Ui::invalid] on it marks its controls invalid and shows the message on a
+  /// line of its own under them, from their left edge, after a warning mark, in the description's
+  /// font in [super::Theme::danger], wrapping at the row's width: the controls keep their width
+  /// and place, the row grows. The text is `id.key("error")`, and the error of the control that
+  /// takes the label, not read again.
   pub fn form_row<R>(
     &mut self,
     fs: &FormStyle,
     row: FormRow,
     control: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<R> {
     let fs = *fs;
     let t = self.theme();
     let id = self.take_id();
@@ -820,75 +853,91 @@ impl Ui<'_> {
 
     let (pad_x, shift) = (fs.row.pad[3], self.mark_shift(fs.label));
     let FormRow { label, caption, tile, footer, .. } = row;
+    let error = self.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
 
     // The line of the tile, the label and the controls, as high as the row's least height; the
     // footer under it. With a footer the line ends at the description, its padding under the
-    // footer, and the tile and controls keep their centre on the label and description.
-    let below = if footer.is_empty() { fs.pad_y } else { 0.0 };
+    // footer, the tile and controls centred on the label and description; with a message, right
+    // under a control of the theme's height, nothing on it moved.
+    let below = match (footer.is_empty(), &error) {
+      (false, _) => 0.0,
+      (true, Some(_)) => ((t.sizes().control_h() - line_h) / 2.0).clamp(0.0, fs.pad_y),
+      (true, None) => fs.pad_y,
+    };
+
     let over = top + fs.pad_y - below;
     let line = Style::new().w(grow()).min_h(style.min[1] - fs.pad_y + below).gap(style.gap);
     // Over a footer, a control taller than the label's line would leave the label above its
     // middle: the two centre on each other.
     let line = if footer.is_empty() { line } else { line.align(Align::Start, Align::Center) };
 
-    // Disabled as its own, it is the row's scope.
-    let r =
-      self.with_id(id).allows_hit_testing(style.hit).canvas_col(style.gap(0.0), hairline, |ui| {
-        ui.row(line, |ui| {
-          if !tile.is_empty() {
-            let x = (fs.tile_x - pad_x).max(0.0);
-            let slot =
-              Style::new().h(grow()).pads([over, x, 0.0, x]).align(Align::Start, Align::Center);
-            ui.row(slot, |ui| {
-              ui.row(fs.tile, |ui| tile.build(ui.with_id(id.key("tile")), tile_text))
-            });
-          }
-
-          let col = Style::new().w(grow()).gap(2.0).pads([top + fs.pad_y, 0.0, below, 0.0]);
-          ui.col(col, |ui| {
-            ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
-              // A mark on the line sits on the capitals' middle.
-              let outer = ui.set_slot(Some(MarkShift(shift)));
-              ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| {
-                label.build(ui.with_id(id.key("label")), dim(fs.label))
-              });
-              ui.set_slot(outer);
-            });
-
-            ui.a11y_labeled_pair(LabeledPairRole::Description, id, |ui| {
-              caption.build(ui.with_id(id.key("caption")), dim(fs.caption))
-            });
-          });
-
-          // A row a click selects takes them; else its first control, in the line or the footer.
-          if fs.row.hit {
-            ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-              ui.a11y(id, Role::Row).state(State::Disabled, off);
-            });
-          }
-
-          // A slot as high as the row, at least the label's first line and the padding around
-          // it, holding the controls centred: on the label and its description, as the tile.
-          let slot = Style::new()
-            .w(rigid())
-            .h(grow())
-            .min_h(top + fs.pad_y + below + line_h)
-            .pads([over, 0.0, 0.0, 0.0])
-            .align(Align::End, Align::Center);
-          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-            ui.col(slot, |ui| {
-              ui.row(Style::new().gap(fs.gap).align(Align::Start, Align::Center), control)
-            })
-          });
-        });
-        if !footer.is_empty() {
-          // Right under the description, 2 apart as it is from the label, and under the controls.
-          let pad = Style::new().w(grow()).pads([2.0, 0.0, fs.pad_y, 0.0]);
-          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-            ui.col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
+    // Disabled as its own, it is the row's scope; a pop-up button in it is borderless.
+    let r = self.environment(InFormRow(true)).with_id(id).allows_hit_testing(style.hit);
+    let r = r.canvas_col(style.gap(0.0), hairline, |ui| {
+      let inner = ui.row(line, |ui| {
+        if !tile.is_empty() {
+          let x = (fs.tile_x - pad_x).max(0.0);
+          let slot =
+            Style::new().h(grow()).pads([over, x, 0.0, x]).align(Align::Start, Align::Center);
+          ui.row(slot, |ui| {
+            ui.row(fs.tile, |ui| tile.build(ui.with_id(id.key("tile")), tile_text))
           });
         }
+
+        let col = Style::new().w(grow()).gap(2.0).pads([top + fs.pad_y, 0.0, below, 0.0]);
+        ui.col(col, |ui| {
+          ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
+            // A mark on the line sits on the capitals' middle.
+            let outer = ui.set_slot(Some(MarkShift(shift)));
+            ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| {
+              label.build(ui.with_id(id.key("label")), dim(fs.label))
+            });
+            ui.set_slot(outer);
+          });
+
+          ui.a11y_labeled_pair(LabeledPairRole::Description, id, |ui| {
+            caption.build(ui.with_id(id.key("caption")), dim(fs.caption))
+          });
+        });
+
+        // A row a click selects takes them; else its first control, in the line or the footer.
+        if fs.row.hit {
+          ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+            ui.a11y(id, Role::Row).state(State::Disabled, off);
+          });
+        }
+
+        // A slot as high as the row, at least the label's first line and the padding around
+        // it, holding the controls centred: on the label and its description, as the tile.
+        let slot = Style::new()
+          .w(rigid())
+          .h(grow())
+          .min_h(top + fs.pad_y + below + line_h)
+          .pads([over, 0.0, 0.0, 0.0])
+          .align(Align::End, Align::Center);
+        ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+          // Named for its width ([Ui::invalid]'s message), a click on it the row's.
+          let ui = ui.with_id(id.key("controls")).allows_hit_testing(false);
+          let controls = Style::new().gap(fs.gap).align(Align::Start, Align::Center);
+          ui.col(slot, |ui| ui.row(controls, control).inner).inner
+        })
       });
+      if let Some(e) = &error {
+        let pad = if footer.is_empty() { fs.pad_y } else { 0.0 };
+        ui.error_line(id, e, pad, dim(fs.caption.color(t.danger)));
+      }
+
+      if !footer.is_empty() {
+        // Right under the description, 2 apart as it is from the label, and under the controls.
+        // Keyed, so a message over it doesn't move its controls' ids.
+        let pad = Style::new().w(grow()).pads([2.0, 0.0, fs.pad_y, 0.0]);
+        ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
+          ui.key("below").col(pad, |ui| footer.build(ui.with_id(id.key("footer")), dim(fs.caption)))
+        });
+      }
+
+      inner.inner
+    });
     // Held down, its place among the plate's rows, for the row under it and the section's end.
     let n = self.child_count();
     if let Some(p) = self.slot::<Plate>() {
@@ -909,13 +958,13 @@ impl Ui<'_> {
   /// Assistive technology reads a disclosure triangle ([Ui::disclosure_behavior]) named by the
   /// label's plain texts, described by the description's, on and [State::Expanded] while open,
   /// disabled with it; it holds them, so their other elements (a badge) are not read. `changed`
-  /// when it toggled.
+  /// when it toggled; what `rows` returned while expanded.
   pub fn form_disclosure<R>(
     &mut self,
     fs: &FormStyle,
     row: FormRow,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<Option<R>> {
     // The values put for it reach the rows under it too.
     self.group(|ui| ui.disclosure(fs, row, rows))
   }
@@ -925,14 +974,15 @@ impl Ui<'_> {
     fs: &FormStyle,
     row: FormRow,
     rows: impl FnOnce(&mut Self) -> R,
-  ) -> Response {
+  ) -> InnerResponse<Option<R>> {
     let (id, t) = (self.take_id(), self.theme());
     // Disabled before the behaviour: it reads so and lets go of the focus.
     let mut open = self.state::<Disclosed>(id).0;
     let b = self.disclosure_behavior(id, &mut open);
     self.state::<Disclosed>(id).0 = open;
     let (off, clicked, pressed) = (b.disabled, b.clicked, b.pressed);
-    let turn = self.animate(id.key("turn"), if open { 1.0 } else { 0.0 }, t.fade);
+    let tr = if self.accessibility_reduce_motion() { Transition::linear(0.0) } else { t.fade };
+    let turn = self.animate(id.key("turn"), if open { 1.0 } else { 0.0 }, tr);
     let style = match off {
       true => fs.row.hit(),
       false => fs.row.hit().tab_focusable().cursor(Cursor::Pointer),
@@ -950,12 +1000,8 @@ impl Ui<'_> {
     // The row records itself by the same id: the behaviour's role again.
     self.a11y(id, Role::DisclosureTriangle);
 
-    if open {
-      rows(self);
-    }
-
-    r.changed = clicked;
-    r
+    r.response.changed = clicked;
+    InnerResponse { response: r.response, inner: open.then(|| rows(self)) }
   }
 
   /// How far below the middle of a one-line label in `style` a mark centred beside it goes to
@@ -978,17 +1024,17 @@ impl Ui<'_> {
   /// page's help; [Ui::help] on the footer is the "?"'s tip.
   pub fn form_footer(&mut self, fs: &FormStyle, buttons: impl FnOnce(&mut Self)) -> Response {
     let (id, help) = (self.take_id(), self.take_help());
-    let mut r = Response::default();
     // The row by a key of its own: the "?" has the id.
-    self.with_id(id.key("footer")).allows_hit_testing(fs.footer.hit).row(fs.footer, |ui| {
+    let ui = self.with_id(id.key("footer")).allows_hit_testing(fs.footer.hit);
+    let r = ui.row(fs.footer, |ui| {
       buttons(ui);
       if let Some(tip) = &help {
         ui.help(tip);
       }
 
-      r = ui.with_id(id).help_button();
+      ui.with_id(id).help_button()
     });
-    r
+    r.inner
   }
 
   /// A toolbar of tabs, one per [Tag], centred, as a `TabView` of `.tabItem`s in a `Settings`
@@ -1030,8 +1076,7 @@ impl Ui<'_> {
     };
 
     let ring = b.focused.then_some((t.focus_ring().color, t.focus_ring().width));
-    let mut r = Response::default();
-    self.with_id(id.key("head")).allows_hit_testing(head.hit).col(head, |ui| {
+    let r = self.with_id(id.key("head")).allows_hit_testing(head.hit).col(head, |ui| {
       if let Some(bar) = titlebar {
         let line = Style::new().w(grow()).h(px(bar.height)).center().clip();
         ui.row(line, |ui| ui.text(bar.title, fs.title));
@@ -1039,7 +1084,7 @@ impl Ui<'_> {
         ui.drags_window();
       }
 
-      r = ui.with_id(id).row(bar, |ui| {
+      ui.with_id(id).row(bar, |ui| {
         for (i, &Tag { value: v, icon, label, .. }) in items.iter().enumerate() {
           let tab = id.key(i);
           let on = v == *cur;
@@ -1074,8 +1119,9 @@ impl Ui<'_> {
             ui.text(label, fs.tab_text.color(color));
           });
         }
-      });
+      })
     });
+    let mut r = r.inner.response;
     (r.changed, r.clicked) = (b.changed, b.changed);
     r
   }
@@ -1133,7 +1179,6 @@ mod tests {
   #[test]
   fn an_unnamed_footer_and_a_disabled_row() {
     let mut h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
     // The row's control is disabled with it.
     h.click_id(Id::of("t"));
     assert!(!h.app().0);
@@ -1143,8 +1188,7 @@ mod tests {
   /// from the box that sets it on the line, and reads with its tip.
   #[test]
   fn unnamed_marks_on_a_label_have_ids_of_their_own() {
-    let mut h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
-    h.frame();
+    let h = Harness::new(Page::default(), Size::new(400.0, 300.0), 1.0);
     let nodes = &h.rt.ui.last.nodes;
     let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
     assert_eq!(ids.len(), nodes.len(), "one id each");
@@ -1235,11 +1279,80 @@ mod tests {
     }
   }
 
+  /// A row with a name field marked invalid by `.0` ([Ui::invalid]) under a valid one, and one
+  /// with a long message over a slider in its footer; the fields 120 wide.
+  struct Named(Option<&'static str>, String);
+
+  /// Long enough to wrap under the last field.
+  const LONG: &str = "A message long enough to wrap onto lines of its own under the field";
+
+  impl App for Named {
+    fn view(&mut self, ui: &mut Ui) {
+      let fs = FormStyle::plates(&ui.theme());
+      let field = |ui: &mut Ui, id: &str, text: &mut String| {
+        ui.frame(px(120.0), None).id(id).text_field(text, "");
+      };
+      let slider = |ui: &mut Ui, _: TextStyle| _ = ui.slider(&mut 0.5, 0.0..=1.0);
+      ui.col(fs.page, |ui| {
+        ui.form_section(&fs, "Section", |ui| {
+          ui.id("valid").form_row(&fs, FormRow::new("Valid"), |ui| field(ui, "v", &mut "".into()));
+          let row = FormRow::new("Name");
+          ui.invalid(self.0).id("named").form_row(&fs, row, |ui| field(ui, "f", &mut self.1));
+          let row = FormRow::new("Long").footer(slider);
+          ui.invalid(LONG).id("long").form_row(&fs, row, |ui| field(ui, "l", &mut "".into()));
+        });
+      });
+    }
+  }
+
+  /// A message goes on a line under the controls, from their left edge: the row grows, nothing
+  /// above moves, the field keeps the focus; a long one wraps in the row. The field reads it as
+  /// its error, the text not again; every element has an id of its own.
+  #[test]
+  fn a_rows_message_goes_under_its_controls() {
+    let mut h = Harness::new(Named(None, String::new()), Size::new(400.0, 400.0), 2.0);
+    h.frame();
+    let r = |h: &Harness<Named>, id: Id| h.rect(id).unwrap();
+    let (row, field) = (r(&h, Id::of("named")), r(&h, Id::of("f")));
+    let label = r(&h, Id::of("named").key("label"));
+    h.click_id(Id::of("f"));
+    h.app_mut().0 = Some("Taken");
+    h.frame();
+
+    let (grown, error) = (r(&h, Id::of("named")), r(&h, Id::of("named").key("error")));
+    assert_eq!(r(&h, Id::of("f")), field, "the field stays");
+    assert_eq!(r(&h, Id::of("named").key("label")), label, "the label stays");
+    assert_eq!(h.focus_id(), Some(Id::of("f")));
+    assert!(grown.h > row.h + error.h, "{row:?} {grown:?}");
+    assert!(error.y >= field.y + field.h && error.x > field.x && error.x < field.x + 20.0);
+    let fs = FormStyle::plates(&Theme::PLATES_DARK);
+    assert_eq!(grown.y + grown.h, error.y + error.h + fs.pad_y, "the padding under it");
+
+    // The long one wraps inside the row, the field and the footer's slider over and under it.
+    let (row, field, error) =
+      (r(&h, Id::of("long")), r(&h, Id::of("l")), r(&h, Id::of("long").key("error")));
+    assert_eq!(field.w, 120.0);
+    assert!(error.h > 20.0, "wrapped on lines of 14: {error:?}");
+    assert!(error.x >= row.x && error.x + error.w <= row.x + row.w, "{row:?} {error:?}");
+    assert!(error.y >= field.y + field.h);
+
+    let tree = h.a11y();
+    reads_line(&tree, r#"text field "Name" value "" focused invalid error "Taken""#);
+    reads_line(&tree, &format!("text field \"Long\" value \"\" invalid error {LONG:?}"));
+    assert!(!tree.contains("static text \"Taken\""), "read once:\n{tree}");
+    let nodes = &h.rt.ui.last.nodes;
+    let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
+    assert_eq!(ids.len(), nodes.len(), "one id each");
+  }
+
+  fn reads_line(tree: &str, line: &str) {
+    assert!(tree.lines().any(|l| l.trim() == line), "no {line:?} in\n{tree}");
+  }
+
   #[test]
   fn a_control_as_high_as_the_row_keeps_its_height() {
     let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
-    let mut h = Harness::new(Tall, Size::new(400.0, 300.0), 2.0);
-    h.frame();
+    let h = Harness::new(Tall, Size::new(400.0, 300.0), 2.0);
     let (switch, tall) = (h.rect(Id::of("switch")).unwrap(), h.rect(Id::of("tall")).unwrap());
     assert_eq!(switch.h + hair, tall.h);
   }
@@ -1248,8 +1361,7 @@ mod tests {
   /// footer of a row with no controls takes the row's name and description.
   #[test]
   fn a_footer_follows_the_controls_and_takes_the_name() {
-    let mut h = Harness::new(Tall, Size::new(400.0, 500.0), 2.0);
-    h.frame();
+    let h = Harness::new(Tall, Size::new(400.0, 500.0), 2.0);
     let (over, under) = (h.rect(Id::of("over")).unwrap(), h.rect(Id::of("under")).unwrap());
     assert!(under.y >= over.y + over.h, "{over:?} {under:?}");
     let read = r#"slider "Volume" 0.5 in 0..1 desc "How loud""#;
@@ -1266,7 +1378,6 @@ mod tests {
     let long = "A label long enough to run under the badges and the button at the right";
     for label in ["Row", long] {
       let mut h = Harness::new(Badged(label, Ctl::Use), Size::new(400.0, 300.0), 2.0);
-      h.frame();
       let (badged, plain) = (h.rect(Id::of("badged")).unwrap(), h.rect(Id::of("plain")).unwrap());
       assert_eq!(badged.h + hair, plain.h, "{label}: one height");
 
@@ -1308,8 +1419,7 @@ mod tests {
   fn a_composed_label_names_its_control_then_its_tags() {
     let name = "Download in the background";
     for (ctl, read) in [(Ctl::Switch, "switch"), (Ctl::Segments, "radio group")] {
-      let mut h = Harness::new(Badged(name, ctl), Size::new(500.0, 300.0), 1.0);
-      h.frame();
+      let h = Harness::new(Badged(name, ctl), Size::new(500.0, 300.0), 1.0);
 
       let tree = h.a11y();
       let lines: Vec<&str> = tree.lines().map(str::trim).collect();
@@ -1379,7 +1489,6 @@ mod tests {
   #[test]
   fn a_caption_composed_reads_as_one() {
     let mut h = Harness::new(Composed, Size::new(400.0, 500.0), 2.0);
-    h.frame();
     let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
     let (whole, parts) = (h.rect(Id::of("whole")).unwrap(), h.rect(Id::of("parts")).unwrap());
     assert_eq!(whole.h + hair, parts.h, "as high");
@@ -1434,14 +1543,14 @@ mod tests {
             ui.id("a").form_row(&fs, FormRow::new("A"), |_| {});
             ui.id("b").form_row(&fs, FormRow::new("B"), |_| {});
           });
-          self.0 += r.changed as usize;
+          self.0 += r.response.changed as usize;
 
           let (off, c) = (FormRow::new("Off"), FormRow::new("Off"));
           let r = ui
             .disabled(true)
             .id("off")
             .form_disclosure(&fs, off, |ui| ui.id("c").form_row(&fs, c, |_| {}));
-          self.0 += r.changed as usize;
+          self.0 += r.response.changed as usize;
         });
       });
     }
@@ -1452,7 +1561,6 @@ mod tests {
   #[test]
   fn a_disclosure_opens_by_click_and_closes_by_space() {
     let mut h = Harness::new(Fold::default(), Size::new(400.0, 300.0), 2.0);
-    h.frame();
     let fold = Id::of("fold");
     let read =
       |h: &Harness<Fold>| h.a11y().lines().find(|l| l.contains("Other models")).map(str::to_owned);
@@ -1526,7 +1634,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let after = self.0;
-      ui.col(fs.page.grow().bg(fs.bg), |ui| {
+      ui.col(fs.page.w(grow()).h(grow()).bg(fs.bg), |ui| {
         ui.form_section(&fs, "Section", |ui| {
           ui.id("fold").form_disclosure(&fs, FormRow::new("Other models"), |_| {});
           if after {
@@ -1542,7 +1650,6 @@ mod tests {
   #[test]
   fn a_held_rows_fill_is_rounded_where_the_plate_is() {
     let mut h = Harness::new(Held(false), Size::new(400.0, 200.0), 2.0);
-    h.frame();
     let r = h.rect(Id::of("fold")).unwrap();
     let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
     h.press(x, y);
@@ -1564,7 +1671,6 @@ mod tests {
   #[test]
   fn a_held_row_above_more_of_the_plate_is_square_at_its_bottom() {
     let mut h = Harness::new(Held(true), Size::new(400.0, 200.0), 2.0);
-    h.frame();
     let r = h.rect(Id::of("fold")).unwrap();
     let (x, y) = (r.x + r.w - 40.0, r.y + r.h / 2.0);
     h.press(x, y);
@@ -1587,7 +1693,6 @@ mod tests {
   #[test]
   fn a_disclosure_toggles_by_its_chevron_and_disabled_takes_nothing() {
     let mut h = Harness::new(Fold::default(), Size::new(400.0, 300.0), 2.0);
-    h.frame();
     let (fold, off) = (Id::of("fold"), Id::of("off"));
     h.click_id(fold.key("chevron"));
     h.frame();
@@ -1634,7 +1739,7 @@ mod tests {
       ui.set_theme(Theme::PLATES_LIGHT);
       let fs = FormStyle::plates(&ui.theme());
       let tabs = [Tag::new(0, "General").icon(Icon::GEAR), Tag::new(1, "About").icon(Icon::INFO)];
-      ui.col(Style::new().grow().bg(fs.bg), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg), |ui| {
         ui.disabled(self.0).id("bar").toolbar_tabs(&fs, &mut 0, &tabs);
       });
     }
@@ -1668,8 +1773,7 @@ mod tests {
   /// plate in the caption's style; an empty title shows no header.
   #[test]
   fn a_section_has_a_header_and_a_footer() {
-    let mut h = Harness::new(Sections(false), Size::new(400.0, 400.0), 1.0);
-    h.frame();
+    let h = Harness::new(Sections(false), Size::new(400.0, 400.0), 1.0);
     let (title, note) = (h.rect(Id::of("b").key("header")), h.rect(Id::of("note")).unwrap());
     assert!(title.is_none(), "a built header has no text of its own");
     let b = h.rect(Id::of("b")).unwrap();
@@ -1693,7 +1797,6 @@ mod tests {
   fn a_disabled_section_dims_its_header_and_footer() {
     let darkest = |off: bool, id: Id| {
       let mut h = Harness::new(Sections(off), Size::new(400.0, 400.0), 2.0);
-      h.frame();
       let (r, img) = (h.rect(id).unwrap(), h.render());
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..(r.h * 2.0) as i32).map(move |y| (x, y)));
       px.map(|(x, y)| img.pixel(r.x + x as f32 / 2.0, r.y + y as f32 / 2.0)[0]).min().unwrap()
@@ -1712,7 +1815,7 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       const INK: Color = [0.0, 0.0, 0.0, 1.0];
       let s = Style::new().w(px(14.0)).h(px(14.0));
-      ui.row(Style::new().grow().bg(WHITE), |ui| {
+      ui.row(Style::new().w(grow()).h(grow()).bg(WHITE), |ui| {
         ui.canvas(s, |f, r| chevron(f, r, 0.0, INK));
         for icon in [Icon::CHEVRON_RIGHT, Icon::CHEVRON_LEFT] {
           ui.canvas(s, move |f, r| icon.stroke(1.5 * 24.0 / 14.0).draw(f, r, INK));
@@ -1726,7 +1829,6 @@ mod tests {
   #[test]
   fn the_chevron_icons_are_the_disclosures_chevron() {
     let mut h = Harness::new(Chevrons, Size::new(42.0, 14.0), 2.0);
-    h.frame();
     let img = h.render();
     let at = |x: usize, y: usize| img.pixel(x as f32 / 2.0, y as f32 / 2.0)[0];
     let px = || (0..28).flat_map(|x| (0..28).map(move |y| (x, y)));
@@ -1743,7 +1845,6 @@ mod tests {
     // The unselected tab's icon, above its label.
     let darkest = |off: bool| {
       let mut h = Harness::new(Bar(off), Size::new(300.0, 80.0), 2.0);
-      h.frame();
       let r = h.rect(Id::of("bar").key(1)).unwrap();
       let img = h.render();
       let px = (0..(r.w * 2.0) as i32).flat_map(|x| (0..56).map(move |y| (x, y)));
@@ -1772,7 +1873,6 @@ mod tests {
   #[test]
   fn tabs_sit_halfway_under_the_os_title_bar_and_never_drag_the_window() {
     let mut h = Harness::new(Bar(false), Size::new(300.0, 120.0), 2.0);
-    h.frame();
     let tab = h.rect(Id::of("bar").key(1)).unwrap();
     assert_eq!(tab.y, 8.0, "8 over the tabs");
     // 8 under them the hairline, over the window's ground.

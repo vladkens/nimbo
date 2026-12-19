@@ -29,6 +29,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1 libfreetype6 libharfbuzz0b fonts-dejavu-core libgtk-3-0t64
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       - run: make check
+      - if: "startsWith(github.event.pull_request.title, 'release: v')" # a release's readme shows its size
+        run: make size ARGS="--readme --check"
       - run: make test
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
       - run: xvfb-run -a make pace

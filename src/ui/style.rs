@@ -35,6 +35,9 @@ pub const fn pct(v: f32) -> Dim {
   Dim::Pct(v)
 }
 
+/// [Dim::Grow] by a weight of 1, along the one axis it is given for, as SwiftUI's
+/// `.frame(maxWidth: .infinity)` names its axis: `Style::new().w(grow())` takes the width left,
+/// `.w(grow()).h(grow())` fills the parent both ways. On a widget, `ui.frame(grow(), None)`.
 pub const fn grow() -> Dim {
   Dim::Grow(1.0)
 }
@@ -228,11 +231,6 @@ impl Style {
     Self { size: [self.size[0], h], ..self }
   }
 
-  /// Grows on both axes.
-  pub const fn grow(self) -> Self {
-    Self { size: [grow(), grow()], ..self }
-  }
-
   pub const fn min_w(self, v: f32) -> Self {
     Self { min: [v, self.min[1]], ..self }
   }
@@ -258,7 +256,7 @@ impl Style {
     Self { pad: [y, x, y, x], ..self }
   }
 
-  /// Top, right, bottom, left.
+  /// Top, right, bottom, left: clockwise from the top, as CSS, not SwiftUI's `EdgeInsets`.
   pub const fn pads(self, pad: [f32; 4]) -> Self {
     Self { pad, ..self }
   }
@@ -289,7 +287,7 @@ impl Style {
     Self { border: [w; 4], border_color: color, ..self }
   }
 
-  /// Top, right, bottom, left.
+  /// Top, right, bottom, left: clockwise from the top, as [Style::pads].
   pub const fn borders(self, border: [f32; 4], color: Color) -> Self {
     Self { border, border_color: color, ..self }
   }
@@ -298,6 +296,7 @@ impl Style {
     Self { radii: [r; 4], ..self }
   }
 
+  /// Top-left, top-right, bottom-right, bottom-left: clockwise from the top-left, as CSS.
   pub const fn radii(self, radii: [f32; 4]) -> Self {
     Self { radii, ..self }
   }
@@ -376,6 +375,43 @@ impl Style {
   /// The pointer's shape over the element; implies [Style::hit].
   pub const fn cursor(self, cursor: Cursor) -> Self {
     Self { cursor, ..self }
+  }
+}
+
+/// The size and the least and most size an app set on an element over its style's, width and
+/// height ([crate::Ui::frame], [crate::Ui::min_frame], [crate::Ui::max_frame]); `None` keeps the
+/// style's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Framing {
+  pub size: [Option<Dim>; 2],
+  pub min: [Option<f32>; 2],
+  pub max: [Option<f32>; 2],
+}
+
+impl Framing {
+  /// These where they are set, `kept`'s where not: what is set later wins.
+  pub fn or(self, kept: Self) -> Self {
+    fn or<T>([a, b]: [Option<T>; 2], [x, y]: [Option<T>; 2]) -> [Option<T>; 2] {
+      [a.or(x), b.or(y)]
+    }
+
+    Self {
+      size: or(self.size, kept.size),
+      min: or(self.min, kept.min),
+      max: or(self.max, kept.max),
+    }
+  }
+
+  /// `s` with them: a size in place of its own and its least and most, the limits over those.
+  pub fn apply(self, s: &mut Style) {
+    for ax in 0..2 {
+      if let Some(d) = self.size[ax] {
+        (s.size[ax], s.min[ax], s.max[ax]) = (d, 0.0, f32::INFINITY);
+      }
+
+      s.min[ax] = self.min[ax].unwrap_or(s.min[ax]);
+      s.max[ax] = self.max[ax].unwrap_or(s.max[ax]);
+    }
   }
 }
 
@@ -680,6 +716,17 @@ pub enum ControlSize {
   Regular,
   /// 8 points taller, the font 2 points larger: a dialog's main actions.
   Large,
+}
+
+/// Whether a part of a control shows, as SwiftUI's `Visibility`: a menu's indicator
+/// ([super::Ui::menu_indicator]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Visibility {
+  /// As the control and its place have it on macOS.
+  #[default]
+  Automatic,
+  Visible,
+  Hidden,
 }
 
 #[cfg(test)]

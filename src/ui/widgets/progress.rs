@@ -126,8 +126,7 @@ mod tests {
 
   #[test]
   fn a_spinner_takes_the_control_size_of_itself_or_its_container() {
-    let mut h = Harness::new(Sized, Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Sized, Size::new(200.0, 100.0), 1.0);
     let w = |n: &str| h.rect(Id::of(n)).unwrap().w;
     assert_eq!([w("small"), w("large"), w("regular")], [12.0, 24.0, 16.0]);
   }
@@ -135,7 +134,6 @@ mod tests {
   #[test]
   fn a_disabled_spinner_stands_still_and_leaves_the_next_widget_enabled() {
     let mut h = Harness::new(Still::default(), Size::new(200.0, 60.0), 1.0);
-    h.frame();
     assert!(!h.needs_frame());
     h.click_id(Id::of("b"));
     assert_eq!(h.app().0, 1);

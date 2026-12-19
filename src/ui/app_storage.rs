@@ -76,9 +76,7 @@ mod tests {
   }
 
   fn window(store: Option<UserDefaults>) -> Harness<Two> {
-    let mut h = Harness::new(Two { store, ..Two::default() }, Size::new(200.0, 100.0), 1.0);
-    h.frame();
-    h
+    Harness::new(Two { store, ..Two::default() }, Size::new(200.0, 100.0), 1.0)
   }
 
   /// A click on one switch sets the key in the standard store: both switches show it.

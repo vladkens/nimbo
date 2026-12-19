@@ -68,11 +68,13 @@ pub const BLOCKS: &[Block] = &[
   b("Layout", "Scroll to", "ScrollViewReader { proxy in Button(\"Top\") { proxy.scrollTo(42, anchor: .top) }; ScrollView { … } }", "if ui.button(\"Top\").clicked {\n  ui.reveal_item(rows, 41, Some(UnitPoint::TOP));\n}"),
   b("Layout", "Content margins", "ScrollView { … }.contentMargins(.top, 28).contentMargins(.bottom, 8)", "ui.content_margins([28.0, 0.0, 8.0, 0.0], ContentMarginPlacement::Automatic)\n  .scroll_area(area, |ui| { … })"),
   b("Layout", "Overlay", ".overlay(alignment: .topTrailing) { … }", "ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot)"),
+  b("Layout", "Box", "Text(\"Inbox\").padding(.horizontal, 12).frame(width: 180, height: 32, alignment: .leading).background(.quaternary, in: .rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).stroke(.separator) }", "let s = Style::new().w(px(180.0)).h(px(32.0)).pad_xy(12.0, 0.0).align(Align::Start, Align::Center);\nui.row(s.radius(8.0).border(1.0, t.line()).bg(t.raised()), |ui| ui.text(\"Inbox\", t.label()))"),
   b("Text", "Text", "Text(\"Title\").font(.headline).foregroundStyle(.secondary)", "ui.text(\"Title\", TextStyle::new(t.bold(), t.text()))"),
   b("Text", "Localized text", "Text(\"Keep the history\"); String(localized: \"\\(name) is not on disk\")", "ui.text(t!(\"Keep the history\"), …)\nui.text(t!(\"{name} is not on disk\", name), …)"),
   b("Text", "Time and relative date", "Text(now, format: .dateTime.hour().minute()); Text(then, format: .relative(presentation: .named))", "f.format_time(at, TimeStyle::Shortened)\nthen.relative(now, RelativePresentation::Named)"),
   b("Text", "Line limit", "Text(path).lineLimit(1).truncationMode(.middle)", "ui.text(path, t.body().truncation(TruncationMode::Middle))"),
   b("Text", "Underline", "Text(\"WER\").underline(pattern: .dot)", "ui.text(n, t.label().underline(LinePattern::Dot))"),
+  b("Text", "Monospaced digits", "Text(amount).font(.body.monospacedDigit())", "ui.text(amount, t.label().font(t.font().monospaced_digit()))"),
   b("Text", "Styled text", "Text(\"fn \").foregroundStyle(.pink).bold() + Text(\"main\").italic(); Text(attributedString).textSelection(.enabled)", "prose.push(\"in bold\", a.weight(Weight::Bold)).push(\"italic\", a.italic());\nui.text(&prose, t.body())"),
   b("Text", "Selectable text", "Text(log).textSelection(.enabled); Text(\"Read the [docs](https://…)\")", "ui.selectable_text(\"Select this text and copy it.\", t.body())\nlinked.push_link(\"docs\", url, a.color(t.link()).underline(LinePattern::Solid))"),
   b("Text", "Selection area", "NSTextView(isEditable: false, textContainerInset: …), a press anywhere in it selecting", "ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text(\"Drag from anywhere in the box.\", t.body()))"),
@@ -97,11 +99,13 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Custom slider style", "struct Meter: ProgressViewStyle { … } (SwiftUI has no slider style)", "impl SliderStyle for Meter {\n  fn make_body(&self, ui: &mut Ui, c: SliderConfiguration) { … }\n}"),
   b("Controls", "Picker", "Picker(\"Size\", selection: $size) { …; Divider(); … }", "Picker::new(&mut self.size).options(&SIZES).show(ui)"),
   b("Controls", "Segmented picker", "Picker(…) { … }.pickerStyle(.segmented)", "ui.picker_style(&SegmentedPickerStyle).picker(&mut self.view, &views)"),
+  b("Controls", "Radio group", "Picker(…) { … }.pickerStyle(.radioGroup); .horizontalRadioGroupLayout()", "ui.picker_style(&RadioGroupPickerStyle).picker(&mut self.size, &SIZES)\nui.picker_style(&RadioGroupPickerStyle).horizontal_radio_group_layout().picker(…)"),
   b("Controls", "Picker style", "VStack { Picker(…) { … } }.pickerStyle(.inline); Picker(…) { … }", "ui.picker_style(&InlinePickerStyle).row(row, |ui| { … })"),
   b("Controls", "Custom picker style", "struct Chips: PickerStyle (SwiftUI's is closed: its styles are the system's)", "impl PickerStyle for Chips {\n  fn make_body(&self, ui: &mut Ui, mut c: PickerConfiguration) { … }\n}"),
   b("Controls", "Text field", "TextField(\"Name\", text: $name)", "ui.text_field(&mut self.name, \"Name\")"),
   b("Controls", "Multi-line field", "TextField(\"Notes\", text: $notes, axis: .vertical)", "TextField::new(&mut self.notes, \"Notes\").axis(Axis::Vertical).show(ui)"),
   b("Controls", "Spell checking", "TextEditor(text: $draft) (checks by default; SwiftUI has no spell checking modifier)", "ui.spell_checking(true).text_field(&mut self.subject, \"Subject\")"),
+  b("Controls", "Invalid field", "TextField(\"Port\", text: $port) (SwiftUI has no invalid state; an app draws its own)", "let error = port_error(&self.listen);\nui.invalid(error).text_field(&mut self.listen, \"Port\")"),
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
   b("Controls", "Keychain", "SecItemAdd(query, nil); SecItemCopyMatching(query, &item); SecItemDelete(query) (Security; SwiftUI has none)", "keychain::set(\"com.example.gallery\", \"ann\", &self.key)\nkeychain::get(\"com.example.gallery\", \"ann\")\nkeychain::delete(\"com.example.gallery\", \"ann\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
@@ -110,7 +114,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Date picker style", "DatePicker(…).datePickerStyle(.field)", "ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)"),
   b("Controls", "Character palette", "NSApp.orderFrontCharacterPalette(nil), Edit ▸ Emoji & Symbols (AppKit; SwiftUI has none)", "ui.character_palette()"),
   b("Controls", "Text field style", "VStack { TextField(\"Name\", text: $name); TextField(\"City\", text: $city) }.textFieldStyle(.plain)", "ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })"),
-  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
+  b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … c.is_invalid() … f.get_invalid() … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
   b("Controls", "Progress", "ProgressView(value: 0.42)", "ui.progress(Some(0.42))"),
   b("Controls", "Activity", "ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: \"Playing a video\") (Foundation; SwiftUI has none)", "let display = ActivityOptions::IDLE_DISPLAY_SLEEP_DISABLED;\nself.awake = self.playing.then(|| activity::begin(display, \"Playing a video\"))"),
   b("Controls", "Spinner", "ProgressView()", "ui.spinner()"),
@@ -122,12 +126,14 @@ pub const BLOCKS: &[Block] = &[
   b("Form", "Form row", "LabeledContent { Toggle(isOn: $on) {} } label: { Text(title); Text(subtitle) }", "FormRow::new(\"Open at login\").caption(\"Starts with your Mac, in the menu bar.\")\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Composed label", "label: { Text(name); Text(\"New\").badge(…) }", "let label = |ui: &mut Ui, s: TextStyle| {\n  ui.text(\"gigaam-v3\", s.line_limit(1)); … ui.badge(\"Recommended\", Tone::Accent);\n};"),
   b("Form", "Row tile", "Label { Text(title) } icon: { Image(systemName: \"folder\") }", "let row = FormRow::new(\"Data folder\").caption(\"~/Library/Application Support\");\nui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button(\"Show\"))"),
+  b("Form", "Invalid row", "LabeledContent(\"Port\") { TextField(…) }; Text(error).foregroundStyle(.red) under it (System Settings' message; SwiftUI has no invalid state)", "let error = port_error(&self.listen);\nui.invalid(error).form_row(&fs, FormRow::new(\"Port\"), |ui| ui.text_field(&mut self.listen, \"\"))"),
   b("Form", "Row footer", "Section { VStack { Toggle(…); Slider(…) } }", "let footer = |ui: &mut Ui, _: TextStyle| { … };\nlet row = FormRow::new(&name).caption(\"Only on battery.\").footer(footer);\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Disclosure", "DisclosureGroup(\"Other models\") { … }", "let row = FormRow::new(\"Other models\").caption(\"2 more\");\nui.form_disclosure(&fs, row, |ui| { … })"),
   b("Form", "Toolbar tabs", "TabView(selection: $page) { General().tabItem { Label(\"General\", systemImage: \"gear\") }.tag(Page.general) } in a Settings scene", "let tabs = [Tag::new(0, \"General\").icon(Icon::GEAR), …];\nui.toolbar_tabs(&fs, &mut self.tab, &tabs)"),
   b("Form", "Footer", "HelpLink { … } at a pane's end", "ui.help(\"Help on these settings\").form_footer(&fs, |ui| _ = ui.button(\"Reset All…\"))"),
   b("Form", "About", "Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"]; NSApp.orderFrontStandardAboutPanel(options: [.credits: credits]); ProcessInfo.processInfo.operatingSystemVersionString; URL.documentsDirectory", "AppInfo::new(\"com.example.gallery\", \"Gallery\").version(env!(\"CARGO_PKG_VERSION\")).credits(&CREDITS)\nos::pretty_name(); os::version()\npaths::documents(); paths::logs_dir(id); paths::temp_dir()"),
   b("List", "List", "List(items, selection: $sel) { … }", "let list = List::new(40, 22.0).multi().selection(&mut self.rows);\nlist.show(ui, |ui, row| …)"),
+  b("List", "List selection", "List(crew, selection: $picked) { Text($0.name) }.onChange(of: picked) { name = … }", "let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);\nif list.show(ui, |ui, row| …).changed { self.crew_name = …self.crew.selected()… }"),
   b("List", "List sections", "Section(header:) in a List; .listStyle(…)", "let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);\nlist.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })"),
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
   b("List", "Custom list style", "struct Stripes: ListStyle (SwiftUI's has no public makeBody)", "impl ListStyle for Stripes {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) { … }\n}"),
@@ -142,6 +148,8 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Disclosure group", "DisclosureGroup(\"Remotes\", isExpanded: $open) { … }", "DisclosureGroup::new(\"Remotes\").expanded(&mut self.remotes).show(ui, |ui| { … })"),
   b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
   b("Containers", "Menu", "Menu(\"Actions\") { Button(…) }", "ui.menu(\"Actions\", |ui| {\n  ui.menu_item(\"Copy\");\n})"),
+  b("Containers", "Icon menu", "Menu { Button(…) } label: { Image(systemName: \"gearshape\") }", "ui.menu(Icon::GEAR, |ui| {\n  ui.menu_item(\"Copy\");\n})"),
+  b("Containers", "Menu indicator", "HStack { Menu(\"Actions\") { … }; Menu { … } label: { Image(systemName: \"ellipsis.circle\") } }.menuIndicator(.hidden)", "ui.menu_indicator(Visibility::Hidden).row(Style::new().gap(10.0), |ui| {\n  ui.menu(\"Actions\", …); ui.menu(Icon::MORE, …);\n})"),
   b("Containers", "Custom menu style", "struct Flat: MenuStyle { func makeBody(configuration: Configuration) -> some View { Menu(configuration) } } (SwiftUI's styles the button; the menu is the system's)", "impl MenuStyle for Flat { fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) { … } }\nui.menu_style(&Flat).menu(\"Actions\", |ui| { … })"),
   b("Containers", "Lazy column", "ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }", "ui.lazy_col(Style::new(), 1000, |i| i, row)"),
   b("Containers", "Scroll behavior", "ScrollView { … }.scrollIndicators(.hidden).onScrollGeometryChange(…) { … }", "let b = ui.scroll_behavior(id, Axes::VERTICAL);\nui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)"),
@@ -149,7 +157,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Stack queries", "Divider() follows its stack's axis (SwiftUI has no API for it)", "let (axis, n) = (ui.parent_axis(), ui.child_count());"),
   b("Presentation", "Alert", ".alert(\"Save the changes?\", isPresented: $closing) { Button(\"Save\") { … }; Button(\"Don't Save\", role: .destructive) { … }; Button(\"Cancel\", role: .cancel) {} } message: { … }.dialogSuppressionToggle(isSuppressed: $suppressed)", "let alert = Alert::new(\"Save the changes?\").button(\"Save\", ButtonRole::Confirm, Close::Save)…;\nalert.suppression_toggle(\"Don't ask again\").show(ui, &mut self.closing)\nmain.alert(alert, move |main, a| …)"),
   b("Presentation", "Dialog", ".alert(\"Delete?\", isPresented: $ask) { Button(\"Delete\", role: .destructive) }, drawn in the window", "Dialog::new(\"Delete the file?\").button(\"Delete\", ButtonRole::Destructive).show(ui, &mut self.ask)"),
-  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … } }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nd.button(\"Rename\", ButtonRole::Confirm).show(ui, &mut self.renaming)"),
+  b("Presentation", "Dialog field", ".alert(\"Rename\", isPresented: $renaming) { TextField(\"Name\", text: $name); Button(\"Rename\") { … }.disabled(name.isEmpty) }, drawn in the window", "let d = Dialog::new(\"Rename the document\").text_field(&mut self.rename, \"Name\");\nlet d = d.button(\"Rename\", ButtonRole::Confirm).disabled(off);\nd.show(ui.invalid(error), &mut self.renaming)"),
   b("Presentation", "File importer", ".fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in … }", "ui.file_dialog(FileDialog::folder(\"Add Folders\").multiple(true))"),
   b("Presentation", "Popover", ".popover(isPresented: $naming) { TextField(\"Name\", text: $name) }", "let r = ui.button(\"Untitled\");\nui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.new_name, \"Name\"); })"),
   b("Presentation", "Context menu", ".contextMenu { Button(\"Copy\", systemImage: \"doc.on.doc\") { … } }", "let copy = Item::button(Action::Copy, \"Copy\").icon(Icon::COPY);\nui.context_menu(r.id, || Menu::new(vec![copy, …]))"),
@@ -160,6 +168,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
   b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
   b("Presentation", "Window control", ".navigationTitle(title); window.center(), .miniaturize(nil), .zoom(nil), .toggleFullScreen(nil) (AppKit's NSWindow; SwiftUI has none)", "ui.window().set_title(&self.title);\nif ui.button(\"Zoom\").clicked { ui.window().zoom(); }\nlet s = ui.window().state();"),
+  b("Presentation", "Window level", ".windowLevel(.floating) (macOS 15+); window.level = .floating (AppKit's NSWindow)", "Config::new(\"Note\", 240.0, 160.0).window_level(WindowLevel::Floating)\nui.window().set_level(WindowLevel::Floating)"),
   b("Presentation", "Open URL", ".onOpenURL { url in … }", "main.on_open(|main, items: &[Opened]| …)"),
   b("Presentation", "Clipboard", "NSPasteboard.general.writeObjects([image, html]); .data(forType: .png); .string(forType: .html) (AppKit; SwiftUI's PasteButton takes one type)", "ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPIED_TEXT));\nlet (image, html) = (cb.read_image(), cb.read_html());"),
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
@@ -169,6 +178,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
+  b("Modifiers", "Frame", "Text(\"Celsius\").frame(minWidth: 64, alignment: .leading); TextField(\"\", text: $celsius).frame(width: 90); TextField(\"Name\", text: $name).frame(maxWidth: 80)", "ui.min_frame(64.0, None).label(\"Celsius\")\nui.frame(px(90.0), None).text_field(&mut self.celsius, \"\")\nui.max_frame(80.0, None).text_field(&mut self.name, \"Name\")"),
   b("Modifiers", "Accessibility label", ".accessibilityLabel(\"Reset\")", "ui.a11y_label(\"Reset\").icon_button(Icon::RESET)"),
   b("Modifiers", "Keyboard shortcut", "Button(\"Count\") { … }.keyboardShortcut(\"k\", modifiers: .command)", "Binding::new(Shortcut::char('k').cmd(), Command::Action(\"count\"))\nui.keymap(KEYS).with_id(id).row(…)\nif ui.command(id) == Some(Command::Action(\"count\")) { … }"),
   b("Modifiers", "Environment", ".environment(\\.tint, .green) { … }; @Environment(\\.tint) var tint", "impl EnvironmentValue for Tint { … }\nui.environment(Tint(t.success())).row(row, |ui| …)\nui.environment_value::<Tint>().0"),
@@ -179,11 +189,13 @@ pub const BLOCKS: &[Block] = &[
   b("Modifiers", "Pointer visibility", ".pointerVisibility(.hidden); NSCursor.setHiddenUntilMouseMoves(true)", "ui.pointer_style(Cursor::Hidden).row(area, |ui| …)\nui.hide_pointer_until_mouse_moves()"),
   b("Modifiers", "Widget parts", ".environment(\\.isEnabled, true); .help(tip) on a part", "ui.environment(Enabled(true)).button(\"Undo\")\nlet tip = ui.help(\"Always enabled\").take_help();"),
   b("Modifiers", "Frame request", "TimelineView(.animation) { context in … }", "ui.request_frame();\nlet now = ui.now().as_secs_f32();"),
+  b("Modifiers", "Timer", "let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect(); .onReceive(timer) { _ in seconds += 1 }", "if self.counting {\n  self.seconds += ui.timer(Id::of(\"seconds\"), Duration::from_secs(1));\n}"),
   b("Modifiers", "Accessibility pair", ".accessibilityLabeledPair(role: .label, id: \"volume\", in: ns)", "ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label(\"Volume\"))\nui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })"),
   b("Modifiers", "Accessibility announcement", "AccessibilityNotification.Announcement(\"Sent\").post()", "AccessibilityNotification::Announcement(\"Sent\".into()).post(ui)"),
   b("Modifiers", "Updates frequently", ".accessibilityAddTraits(.updatesFrequently)", "ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(level, s)"),
   b("Modifiers", "Controls theme", "@Environment(\\.controlActiveState) var state", "let c = ui.controls_theme();"),
   b("Modifiers", "Color scheme", "@Environment(\\.colorScheme) var colorScheme", "ui.color_scheme().is_dark()"),
+  b("Modifiers", "Reduce motion", "@Environment(\\.accessibilityReduceMotion) var reduceMotion", "ui.accessibility_reduce_motion()"),
   b("Modifiers", "System changes", ".onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in … }; NWPathMonitor().pathUpdateHandler", "main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], …)\nEvent::System(Change::Network) => self.online = system::online()"),
   b("Modifiers", "Displays", "NSScreen.screens: .frame, .visibleFrame, .backingScaleFactor, .localizedName; NSApplication.didChangeScreenParametersNotification (AppKit; SwiftUI's DisplayProxy is a placement's)", "for d in system::displays() { … d.visible_frame … }\nEvent::System(Change::Displays) => self.displays = system::displays()"),
   b("Modifiers", "Draggable", ".draggable(fileURL); .draggable(\"Hello\"); .draggable(image)", "ui.draggable(sunset_file()).row(chip, |ui| { … })\nui.draggable(\"Hello from nimbo\").row(chip, |ui| …)\nui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)"),
@@ -353,14 +365,14 @@ mod pages {
 
   mod containers {
     //! The container blocks, built live: tabs, splits and a split style of the gallery's, pages
-    //! pushed on a navigation stack, toolbars, disclosure groups, a menu, a lazy column, scrolling
-    //! of the app's own and stack queries.
+    //! pushed on a navigation stack, toolbars, disclosure groups, menus with and without their
+    //! indicator, a lazy column, scrolling of the app's own and stack queries.
 
     use nimbo::{
       Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
       Float, FormRow, FormStyle, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar,
       ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs, TextStyle,
-      ToolbarItemPlacement, Ui, UnitPoint, Weight, WindowToolbarStyle, alpha, grow, px,
+      ToolbarItemPlacement, Ui, UnitPoint, Visibility, Weight, WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -391,7 +403,7 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow().pad(10.0), |ui| {
+                ui.col(ground.w(grow()).h(grow()).pad(10.0), |ui| {
                   ui.label(format_args!("{name} · {:.0}%", share * 100.0))
                 });
               });
@@ -410,7 +422,9 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow().pad(10.0), |ui| ui.label(["Sidebar", "Detail"][pane]));
+                ui.col(ground.w(grow()).h(grow()).pad(10.0), |ui| {
+                  ui.label(["Sidebar", "Detail"][pane])
+                });
               });
             });
           }),
@@ -465,7 +479,7 @@ mod pages {
                 let on = c.is_enabled() && (c.is_held() || c.is_hovered());
                 let ink = if on { t.accent() } else { t.line() };
                 let ink = if c.is_enabled() { ink } else { alpha(ink, 0.4) };
-                ui.row(Style::new().grow().bg(ink), |ui| {
+                ui.row(Style::new().w(grow()).h(grow()).bg(ink), |ui| {
                   let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
                   let grip = Style::new().w(px(11.0)).h(grow()).center();
                   c.grip(ui).float(at).col(grip, |ui| {
@@ -480,7 +494,9 @@ mod pages {
             ui.row(frame.border(1.0, t.line()).bg(t.bg()), |ui| {
               let split = Split::new(Axis::Horizontal).ratio(&mut self.side);
               split.show(ui.split_style(&Groove), |ui, pane| {
-                ui.col(Style::new().grow().pad(10.0), |ui| ui.label(["Sidebar", "Content"][pane]));
+                ui.col(Style::new().w(grow()).h(grow()).pad(10.0), |ui| {
+                  ui.label(["Sidebar", "Content"][pane])
+                });
               });
             });
           }),
@@ -499,7 +515,7 @@ mod pages {
                   _ => Style::new().radii([0.0, 7.0, 7.0, 0.0]).bg(t.bg()),
                 };
 
-                ui.col(ground.grow(), |ui| {
+                ui.col(ground.w(grow()).h(grow()), |ui| {
                   // The sidebar's toggle at its trailing edge; the detail's title in its centre and
                   // its action at its end.
                   ui.toolbar(|ui| match pane {
@@ -590,6 +606,20 @@ mod pages {
             ui.menu("Actions", |ui| {
               ui.menu_item("Copy");
               ui.menu_item("Paste");
+            });
+          }),
+          "Icon menu" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.menu(Icon::GEAR, |ui| {
+              ui.menu_item("Copy");
+              ui.menu_item("Paste");
+            });
+          }),
+
+          // The plain buttons, as an overflow menu among icon buttons has it.
+          "Menu indicator" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.menu_indicator(Visibility::Hidden).row(Style::new().gap(10.0), |ui| {
+              ui.menu("Actions", |ui| _ = ui.menu_item("Copy"));
+              ui.menu(Icon::MORE, |ui| _ = ui.menu_item("Copy"));
             });
           }),
           "Custom menu style" => Self::variants(ui, Shown::Alone, |ui| {
@@ -700,11 +730,13 @@ mod pages {
       ButtonConfiguration, ButtonRole, ButtonStyle, ButtonToggleStyle, CheckboxToggleStyle, Date,
       DatePicker, FieldDatePickerStyle, FieldStyle, Icon, InlinePickerStyle, Picker,
       PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
-      Quad, Rect, SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag,
-      TextField, TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration,
-      ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
+      Quad, RadioGroupPickerStyle, Rect, SegmentedPickerStyle, Slider, SliderConfiguration,
+      SliderStyle, Style, Tag, TextField, TextFieldConfiguration, TextFieldStyle, TextStyle,
+      ToggleConfiguration, ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow,
+      keychain, mix, px, t,
     };
 
+    use super::super::port_error;
     use super::{Gallery, SIZES, Shown};
 
     impl Gallery {
@@ -812,11 +844,9 @@ mod pages {
             ui.toggle_style(&PlainToggleStyle).toggle(&mut self.wrap, "Plain");
           }),
 
-          // A slider fills the width it is offered: 160 here.
+          // A slider fills the width it is offered, or its frame: 160 here.
           "Slider" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              ui.a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
-            });
+            ui.frame(px(160.0), None).a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
             ui.label(format_args!("{:.0}%", self.zoom));
           }),
           "Slider steps" => Self::variants(ui, Shown::Plain, |ui| {
@@ -861,9 +891,7 @@ mod pages {
 
             let t = ui.theme();
             let s = Slider::new(&mut self.level, 10.0..=90.0).step(10.0);
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              s.show(ui.slider_style(&Meter).a11y_label("Level"));
-            });
+            s.show(ui.slider_style(&Meter).frame(px(160.0), None).a11y_label("Level"));
             ui.text(format_args!("{:.0}%", self.level), t.muted().nowrap());
           }),
 
@@ -878,6 +906,16 @@ mod pages {
               Tag::new(2, "Columns").count(3),
             ];
             ui.picker_style(&SegmentedPickerStyle).picker(&mut self.view, &views);
+          }),
+
+          // A column of radio buttons, and a row of them.
+          "Radio group" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.col(Style::new().gap(12.0), |ui| {
+              let radio = ui.picker_style(&RadioGroupPickerStyle).a11y_label("Size");
+              radio.picker(&mut self.size, &SIZES);
+              let row = ui.picker_style(&RadioGroupPickerStyle).horizontal_radio_group_layout();
+              row.a11y_label("Size").picker(&mut self.size, &SIZES);
+            });
           }),
 
           // Pickers inline by their row, the one after it in the window's style.
@@ -920,27 +958,32 @@ mod pages {
           }),
 
           "Text field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.name, "Name"));
+            ui.frame(px(200.0), None).text_field(&mut self.name, "Name");
           }),
-          // A multi-line field fills the height its parent gives it.
+          // A multi-line field fills the height its parent gives it, or its frame.
           "Multi-line field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)).h(px(60.0)), |ui| {
-              TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui);
-            });
+            let notes = TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical);
+            notes.show(ui.frame(px(200.0), px(60.0)));
           }),
 
           // A multi-line field checks its spelling unless told not to, a single-line one when told.
           "Spell checking" => Self::variants(ui, Shown::Plain, |ui| {
             ui.col(Style::new().w(px(240.0)).gap(8.0), |ui| {
-              ui.col(Style::new().h(px(60.0)), |ui| {
-                TextField::new(&mut self.draft, "Draft").axis(Axis::Vertical).show(ui);
-              });
+              let draft = TextField::new(&mut self.draft, "Draft").axis(Axis::Vertical);
+              draft.show(ui.frame(None, px(60.0)));
               ui.spell_checking(true).text_field(&mut self.subject, "Subject");
             });
           }),
 
+          // A port that is no number from 1 to 65535: the field edged in red, read with the
+          // message.
+          "Invalid field" => Self::variants(ui, Shown::Plain, |ui| {
+            let error = port_error(&self.listen);
+            ui.frame(px(200.0), None).invalid(error).text_field(&mut self.listen, "Port");
+          }),
+
           "Secure field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.secure_field(&mut self.key, "Password"));
+            ui.frame(px(200.0), None).secure_field(&mut self.key, "Password");
           }),
 
           // In the click: the gallery's own item asks nothing on macOS; an app whose keyring may
@@ -949,7 +992,7 @@ mod pages {
             let (t, item) = (ui.theme(), ("com.example.gallery", "ann"));
             ui.col(Style::new().gap(8.0), |ui| {
               ui.row(Style::new().gap(8.0).align(Align::Start, Align::Center), |ui| {
-                ui.col(Style::new().w(px(160.0)), |ui| ui.secure_field(&mut self.key, "Password"));
+                ui.frame(px(160.0), None).secure_field(&mut self.key, "Password");
                 if ui.button("Save").clicked {
                   self.vault = match keychain::set(item.0, item.1, &self.key) {
                     Ok(()) => "Saved in the keychain".into(),
@@ -978,24 +1021,21 @@ mod pages {
           }),
 
           "Search field" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.search_field(&mut self.query, "Search"));
+            ui.frame(px(200.0), None).search_field(&mut self.query, "Search");
           }),
 
           // A sign and a unit beside the text; a button after it takes its own clicks.
           "Field accessories" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD").show(ui);
-            });
-            ui.col(Style::new().w(px(160.0)), |ui| {
-              let mut reset = false;
-              let button = |ui: &mut Ui, _: TextStyle| {
-                reset = ui.help("Back to 8080").icon_button(Icon::RESET).clicked;
-              };
-              TextField::new(&mut self.port, "Port").trailing(button).show(ui);
-              if reset {
-                self.port = "8080".into();
-              }
-            });
+            let amount = TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD");
+            amount.show(ui.frame(px(160.0), None));
+            let mut reset = false;
+            let button = |ui: &mut Ui, _: TextStyle| {
+              reset = ui.help("Back to 8080").icon_button(Icon::RESET).clicked;
+            };
+            TextField::new(&mut self.port, "Port").trailing(button).show(ui.frame(px(160.0), None));
+            if reset {
+              self.port = "8080".into();
+            }
           }),
 
           // Day, month and year in the user's order in a window (ISO in the harness); typed, or
@@ -1013,7 +1053,7 @@ mod pages {
           // A message field and its emoji button where the OS has a picker; a button takes
           // focus by Tab only, so a click leaves it on the field.
           "Character palette" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.message, "Message"));
+            ui.frame(px(200.0), None).text_field(&mut self.message, "Message");
             if character_palette::available().is_ok() && ui.icon_button(Icon::SMILE).clicked {
               ui.character_palette();
             }
@@ -1026,38 +1066,43 @@ mod pages {
               ui.text_field(&mut self.name, "Name");
               ui.text_field(&mut self.city, "City");
             });
-            ui.col(Style::new().w(px(160.0)), |ui| ui.text_field(&mut self.email, "E-mail"));
+            ui.frame(px(160.0), None).text_field(&mut self.email, "E-mail");
           }),
           "Custom text field style" => Self::variants(ui, Shown::Plain, |ui| {
-            /// The text over a line, the accent's while focused, which rings nothing else.
+            /// The theme field's text over a line, the accent's while focused, its invalid colour
+            /// while invalid, which rings nothing else.
             struct Underline;
 
             impl TextFieldStyle for Underline {
               fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) {
-                let t = ui.theme();
-                let line = if c.is_focused() { t.accent() } else { t.line() };
+                let (t, f) = (ui.theme(), ui.theme().field());
+                let line = match (c.is_invalid(), c.is_focused()) {
+                  (true, _) => f.get_invalid(),
+                  (false, true) => t.accent(),
+                  (false, false) => t.line(),
+                };
+
                 let s = Style::new().w(grow()).h(px(24.0)).pad_xy(2.0, 0.0);
                 let s = s.borders([0.0, 0.0, 1.0, 0.0], line).align(Align::Start, Align::Center);
                 let s = s.focusable_quiet().scroll(c.axis().into());
                 let s = if c.is_enabled() { s } else { s.opacity(t.disabled()) };
-                let text =
-                  FieldStyle::new(TextStyle::new(t.font(), t.text())).placeholder(t.faint());
+                let text = FieldStyle::new(f.get_text()).placeholder(f.get_placeholder());
                 ui.row(s, |ui| c.text(ui, &text.caret(t.accent())));
               }
             }
 
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              ui.text_field_style(&Underline).text_field(&mut self.city, "City");
-            });
+            let w = px(200.0);
+            ui.text_field_style(&Underline).frame(w, None).text_field(&mut self.city, "City");
+            let error = port_error(&self.listen);
+            let field = ui.text_field_style(&Underline).frame(w, None).invalid(error);
+            field.text_field(&mut self.listen, "Port");
             // A search in it too, told it is one: the field puts its magnifier and ⊗.
-            ui.col(Style::new().w(px(200.0)), |ui| {
-              ui.text_field_style(&Underline).search_field(&mut self.query, "Search");
-            });
+            ui.text_field_style(&Underline).frame(w, None).search_field(&mut self.query, "Search");
           }),
 
           "Progress" => Self::variants(ui, Shown::Plain, |ui| {
-            ui.col(Style::new().w(px(150.0)), |ui| ui.progress(Some(0.42)));
-            ui.col(Style::new().w(px(150.0)), |ui| ui.progress(None));
+            ui.frame(px(150.0), None).progress(Some(0.42));
+            ui.frame(px(150.0), None).progress(None);
           }),
 
           // The screen kept on while the switch is, as a video player keeps it.
@@ -1132,9 +1177,10 @@ mod pages {
 
     use nimbo::{
       AppInfo, ControlSize, Credit, FormRow, FormStyle, Icon, LinePattern, Localized, Section,
-      Slider, Style, Tag, TextStyle, Tone, TruncationMode, Ui, grow, os, paths,
+      Slider, Style, Tag, TextStyle, Tone, TruncationMode, Ui, grow, os, paths, px,
     };
 
+    use super::super::port_error;
     use super::{Gallery, Shown};
 
     impl Gallery {
@@ -1198,6 +1244,21 @@ mod pages {
               ui.form_section(&fs, "", |ui| {
                 let row = FormRow::new("Data folder").caption("~/Library/Application Support");
                 ui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button("Show"))
+              });
+            });
+          }),
+
+          // The invalid field's port again: its message under the field, the row growing for it.
+          "Invalid row" => Self::variants(ui, Shown::Plain, |ui| {
+            let fs = FormStyle::plates(&ui.theme());
+            let form = Style::new().w(grow()).gap(10.0).pad(10.0).radius(12.0).bg(fs.bg());
+            let error = port_error(&self.listen);
+            ui.col(form, |ui| {
+              ui.form_section(&fs, "", |ui| {
+                let row = FormRow::new("Port").caption("Where the server listens.");
+                ui.invalid(error).form_row(&fs, row, |ui| {
+                  ui.frame(px(100.0), None).text_field(&mut self.listen, "")
+                })
               });
             });
           }),
@@ -1508,6 +1569,13 @@ mod pages {
               ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot);
             });
           }),
+          // A container's own box: its size by axis, padding, corners, border and fill.
+          "Box" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let s = Style::new().w(px(180.0)).h(px(32.0)).pad_xy(12.0, 0.0);
+            let s = s.align(Align::Start, Align::Center).radius(8.0);
+            ui.row(s.border(1.0, t.line()).bg(t.raised()), |ui| ui.text("Inbox", t.label()));
+          }),
           _ => unreachable!("{name} is not a layout block"),
         }
       }
@@ -1522,6 +1590,7 @@ mod pages {
       PlainListStyle, Row, Style, TextStyle, Ui, alpha, grow, px,
     };
 
+    use super::super::CREW;
     use super::{Gallery, Shown};
 
     impl Gallery {
@@ -1588,7 +1657,7 @@ mod pages {
           // Rows of its own over the list's behaviour: the selected one filled with the accent.
           "List behavior" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            let (id, key) = (Id::of("own list"), |i: usize| i as u64);
+            let (id, key) = (Id::of("own list"), |i: usize| i);
             let b = ui.list_behavior(id, ListRows::new(40, 22.0), &mut self.own_rows, &key);
             let sel = b.selection();
 
@@ -1597,7 +1666,7 @@ mod pages {
             let style = b.style(style);
             ui.with_id(id).scroll_area(style, |ui| {
               ui.list_rows(&b, |ui, i, k| {
-                let on = sel.contains(k);
+                let on = sel.contains(&k);
                 let row = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).radius(5.0);
                 let fill = if on { t.accent() } else { [0.0; 4] };
                 let row = row.align(Align::Start, Align::Center).bg(fill);
@@ -1606,6 +1675,21 @@ mod pages {
                   .row(row, |ui| ui.text(format_args!("Row {}", i + 1), text));
               });
             });
+          }),
+
+          // Keyed by the app's own ids, a field following the one selected, by a click, the keys
+          // or the app.
+          "List selection" => Self::variants(ui, Shown::Plain, |ui| {
+            let t = ui.theme();
+            let key = |i: usize| CREW[i].0;
+            let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);
+            let list = list.style(Style::new().w(px(160.0)).h(px(88.0)));
+            if list.show(ui, |ui, row| ui.text(CREW[row.index].1, t.label())).changed {
+              let picked = self.crew.selected().and_then(|&id| CREW.iter().find(|c| c.0 == id));
+              self.crew_name = picked.map_or(String::new(), |c| c.1.into());
+            }
+
+            ui.frame(px(160.0), None).text_field(&mut self.crew_name, "Name");
           }),
 
           "List sections" => Self::variants(ui, Shown::Plain, |ui| {
@@ -1737,6 +1821,15 @@ mod pages {
             ui.toggle(&mut self.on, ());
             ui.badge("Beta", Tone::Neutral);
           }),
+
+          // A label at its least width; a field and a slider as wide as their frames, the slider
+          // under its least (160); a field that grows up to its most.
+          "Frame" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.min_frame(64.0, None).label("Celsius");
+            ui.frame(px(90.0), None).a11y_label("Celsius").text_field(&mut self.celsius, "");
+            ui.frame(px(120.0), None).a11y_label("Zoom").slider(&mut self.zoom, 0.0..=200.0);
+            ui.max_frame(80.0, None).text_field(&mut self.name, "Name");
+          }),
           "Accessibility label" => Self::variants(ui, Shown::Plain, |ui| {
             ui.a11y_label("Reset").icon_button(Icon::RESET);
           }),
@@ -1844,7 +1937,7 @@ mod pages {
           // it hides over and a button that hides it until the mouse moves.
           "Pointer visibility" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            ui.col(Style::new().w(px(150.0)), |ui| ui.text_field(&mut self.typed, "Type here"));
+            ui.frame(px(150.0), None).text_field(&mut self.typed, "Type here");
             let area = Style::new().h(px(28.0)).pad_xy(10.0, 0.0).center().radius(6.0);
             let area = area.border(1.0, t.line()).bg(t.bg());
             ui.pointer_style(Cursor::Hidden).row(area, |ui| ui.text("Hidden over this", t.label()));
@@ -1882,12 +1975,24 @@ mod pages {
             ui.text(format_args!("{now:.2} s"), t.muted().nowrap());
           }),
 
+          // Seconds counted while the switch is on, a frame a second: each told to one pass of
+          // the view, the time it was off not counted.
+          "Timer" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            if self.counting {
+              self.seconds += ui.timer(Id::of("seconds"), Duration::from_secs(1));
+            }
+
+            ui.toggle(&mut self.counting, "Count");
+            ui.text(format_args!("{} s", self.seconds), t.label().nowrap());
+          }),
+
           // The slider named by the text before it; the badge by its own text.
           "Accessibility pair" => Self::variants(ui, Shown::Plain, |ui| {
             let pair = Id::of("volume");
             ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label("Volume"));
             ui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| {
-              ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
+              ui.frame(px(160.0), None).slider(&mut self.level, 0.0..=100.0);
             });
             ui.badge("New", Tone::Accent);
           }),
@@ -1902,7 +2007,7 @@ mod pages {
           // The level beside the slider, read as it changes.
           "Updates frequently" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
-            ui.col(Style::new().w(px(160.0)), |ui| ui.slider(&mut self.level, 0.0..=100.0));
+            ui.frame(px(160.0), None).slider(&mut self.level, 0.0..=100.0);
             let live = ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY);
             live.text(format_args!("{:.0}%", self.level), t.muted().nowrap());
           }),
@@ -1919,6 +2024,14 @@ mod pages {
             let t = ui.theme();
             let name = if ui.color_scheme().is_dark() { "Dark" } else { "Light" };
             ui.text(name, t.label());
+          }),
+
+          // The system's Reduce motion as read: on, the switch's knob jumps rather than slides.
+          "Reduce motion" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let on = if ui.accessibility_reduce_motion() { "On" } else { "Off" };
+            ui.text(format_args!("Reduce motion: {on}"), t.label());
+            ui.toggle(&mut self.on, "Wi-Fi");
           }),
 
           // The changes listed as they came, each state read again.
@@ -1994,9 +2107,9 @@ mod pages {
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
     //! a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page, what the OS opened the gallery with, the clipboard, tooltips, a
-    //! help style of the gallery's own, the window the gallery's tray icon opens under it, and a
-    //! card over every app that takes clicks.
+    //! controlled from its page and kept above other apps', what the OS opened the gallery with,
+    //! the clipboard, tooltips, a help style of the gallery's own, the window the gallery's tray
+    //! icon opens under it, and a card over every app that takes clicks.
 
     use std::cell::Cell;
     use std::time::Duration;
@@ -2008,7 +2121,7 @@ mod pages {
       ButtonRole, CheckboxToggleStyle, ColorScheme, CommandGroupPlacement, Commands, Config,
       ContentMode, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle, Icon, Item, Main, Menu,
       Point, SegmentedPickerStyle, Shadow, Shortcut, Style, Tag, TextStyle, Transfer,
-      TruncationMode, Ui, UserAttentionType, Weight, WindowId, grow, px,
+      TruncationMode, Ui, UserAttentionType, Weight, WindowId, WindowLevel, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -2119,7 +2232,7 @@ mod pages {
     impl App for Extra {
       fn view(&mut self, ui: &mut Ui) {
         let t = ui.theme();
-        ui.col(Style::new().grow().bg(t.bg()), extra);
+        ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), extra);
       }
     }
 
@@ -2147,7 +2260,7 @@ mod pages {
         let t = ui.theme();
         let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
         let s = s.shadow(Shadow::new(2.0, 12.0, t.shadow()));
-        ui.col(Style::new().grow().pad(CARD_MARGIN), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()).pad(CARD_MARGIN), |ui| {
           ui.col(s, |ui| {
             if card(ui) {
               ui.window().close();
@@ -2161,22 +2274,24 @@ mod pages {
     /// buttons; whether Close was clicked.
     fn card(ui: &mut Ui) -> bool {
       let t = ui.theme();
-      let mut close = false;
       let s = Style::new().w(px(CARD.0)).h(px(CARD.1)).pad(14.0).gap(12.0);
-      ui.col(s, |ui| {
+      let card = ui.col(s, |ui| {
         let n = CLICKS.get();
         ui.col(Style::new().gap(2.0), |ui| {
           ui.text("Over every app", t.label().font(t.font().weight(Weight::Semibold)));
           ui.text(format_args!("Clicks: {n}; the keys stay where you type"), t.muted());
         });
-        ui.row(Style::new().w(grow()).gap(8.0).align(Align::End, Align::Center), |ui| {
-          close = ui.button("Close").clicked;
+        let buttons = Style::new().w(grow()).gap(8.0).align(Align::End, Align::Center);
+        ui.row(buttons, |ui| {
+          let close = ui.button("Close").clicked;
           if ui.button_style(&BorderedProminentButtonStyle).button("Click").clicked {
             CLICKS.set(n + 1);
           }
-        });
+
+          close
+        })
       });
-      close
+      card.inner.inner
     }
 
     /// Shows the overlay card, opened the first time and again after it closed.
@@ -2319,9 +2434,13 @@ mod pages {
               })
             });
 
+            // A slash makes no file name: the field edged in red, the message under it; Rename
+            // disabled then, or while the name is empty.
+            let error = self.rename.contains('/').then_some("A name can't contain a slash.");
+            let off = error.is_some() || self.rename.trim().is_empty();
             let d = Dialog::new("Rename the document").text_field(&mut self.rename, "Name");
-            let d = d.button("Rename", ButtonRole::Confirm);
-            if d.show(ui.id("rename"), &mut self.renaming) == Some(Answer::Action) {
+            let d = d.button("Rename", ButtonRole::Confirm).disabled(off);
+            if d.show(ui.invalid(error).id("rename"), &mut self.renaming) == Some(Answer::Action) {
               self.document = self.rename.trim().to_owned();
             }
           }),
@@ -2539,7 +2658,7 @@ mod pages {
           "Window control" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             ui.col(Style::new().gap(10.0), |ui| {
-              ui.col(Style::new().w(px(200.0)), |ui| ui.text_field(&mut self.title, "Title"));
+              ui.frame(px(200.0), None).text_field(&mut self.title, "Title");
               ui.window().set_title(&self.title);
               ui.row(Style::new().gap(8.0), |ui| {
                 if ui.button("Center").clicked {
@@ -2572,6 +2691,20 @@ mod pages {
               let how: String = how.iter().filter(|h| h.0).map(|h| h.1).collect();
               ui.text(format_args!("{at} · {w} × {h}{how}"), t.muted().nowrap());
             });
+          }),
+          // The gallery's window kept above other apps' while the switch is on; where the OS
+          // keeps none above (Wayland), the switch is off and says why.
+          "Window level" => Self::variants(ui, Shown::Alone, |ui| {
+            // A window opened floating: `Config::new("Note", 240.0, 160.0).window_level(…)`.
+            let t = ui.theme();
+            let floats = WindowLevel::Floating.available();
+            ui.disabled(floats.is_err()).toggle(&mut self.on_top, "Keep on Top");
+
+            let level = if self.on_top { WindowLevel::Floating } else { WindowLevel::Automatic };
+            ui.window().set_level(level);
+            if let Err(e) = floats {
+              ui.text(e.to_string(), t.muted());
+            }
           }),
           // What the OS opened the gallery with, the latest first; its page shows once some comes.
           "Open URL" => Self::variants(ui, Shown::Alone, |ui| {
@@ -2625,7 +2758,7 @@ mod pages {
 
                 let markup = self.pasted_html.as_deref().unwrap_or("No HTML pasted yet");
                 let mono = TextStyle::new(Font::mono(11.0), t.secondary()).line_limit(4);
-                ui.col(Style::new().w(px(200.0)), |ui| ui.text(markup, mono));
+                ui.frame(px(200.0), None).text(markup, mono);
               });
             });
           }),
@@ -2649,9 +2782,7 @@ mod pages {
               }
 
               let s = Style::new().radius(12.0).bg(t.bg()).border(1.0, t.line());
-              let mut close = false;
-              ui.col(s, |ui| close = card(ui));
-              if close {
+              if ui.col(s, card).inner {
                 self.on_main(|main| {
                   if let Some(w) = CARD_WINDOW.get().and_then(|id| main.window::<Card>(id)) {
                     w.close();
@@ -2689,8 +2820,8 @@ mod pages {
   }
   mod text {
     //! The text blocks, built live: text styles, localized lines, times and relative dates,
-    //! truncation, underlines, styled text, selectable text, a link, icons, a label's content and
-    //! a photo.
+    //! truncation, underlines, monospaced digits, styled text, selectable text, a link, icons, a
+    //! label's content and a photo.
 
     use std::time::Duration;
 
@@ -2725,9 +2856,9 @@ mod pages {
 
           "Time and relative date" => Self::variants(ui, Shown::Alone, |ui| {
             let (t, f) = (ui.theme(), ui.environment_value::<DateFormat>());
-            // The clock's, a second at a time; its picture's fixed ([super::super::stage]).
+            // The clock's, a frame a second; its picture's fixed ([super::super::stage]).
             let now = self.now.unwrap_or_else(DateTime::now);
-            ui.request_frame_in(Duration::from_secs(1));
+            ui.timer(Id::of("clock"), Duration::from_secs(1));
             let col = Style::new().gap(4.0);
             ui.row(Style::new().gap(32.0).align(Align::Start, Align::Start), |ui| {
               ui.col(col, |ui| {
@@ -2774,6 +2905,24 @@ mod pages {
 
             ui.text("struck", t.label().strikethrough(LinePattern::Solid));
           }),
+
+          // Amounts to the right: the font's own digits, then monospaced ones, which line up.
+          "Monospaced digits" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let amounts = ["1,111.11", "8,888.88", "17.10", "940.25"];
+            let digits = t.label().font(t.font().monospaced_digit());
+            let column = Style::new().gap(4.0).align(Align::End, Align::Start);
+
+            for (head, style) in [("Proportional", t.label()), ("Monospaced", digits)] {
+              ui.col(column, |ui| {
+                ui.text(head, t.muted());
+                for amount in amounts {
+                  ui.text(amount, style);
+                }
+              });
+            }
+          }),
+
           // A paragraph of runs, wrapping as one; code coloured as Xcode colours it, in its light
           // or dark palette, and a diff's lines on their grounds, selectable.
           "Styled text" => Self::variants(ui, Shown::Alone, |ui| {
@@ -2909,7 +3058,7 @@ mod pages {
       ui.col(Style::new().w(grow()).gap(12.0), |ui| {
         let put = |ui: &mut Ui, k: &str, f: &mut dyn FnMut(&mut Ui)| {
           ui.key(k).row(line(12.0).w(grow()), |ui| {
-            ui.col(Style::new().w(px(64.0)), |ui| ui.text(k, t.muted().nowrap()));
+            ui.frame(px(64.0), None).text(k, t.muted().nowrap());
             ui.row(line(10.0).w(grow()), f);
           });
         };
@@ -3138,6 +3287,7 @@ pub mod canvas {
   }
 }
 
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -3217,6 +3367,9 @@ pub struct Gallery {
   pub start: Date,
   /// The time block's now: the clock's, or a moment fixed for its picture.
   pub now: Option<DateTime>,
+  /// The timer block's switch and the seconds it counted.
+  pub counting: bool,
+  pub seconds: u32,
   /// The text field blocks' others, empty at first.
   pub notes: String,
   /// The spell checking block's texts, misspelled.
@@ -3224,6 +3377,8 @@ pub struct Gallery {
   pub subject: String,
   pub city: String,
   pub email: String,
+  /// The frame block's field.
+  pub celsius: String,
   /// The field accessories' amount and port.
   pub amount: String,
   pub port: String,
@@ -3244,6 +3399,9 @@ pub struct Gallery {
   pub own_rows: Selection,
   /// The list style blocks' plain and styled lists', their second row selected at first.
   pub styled_rows: [Selection; 2],
+  /// The list selection block's, by the crew's ids, Grace at first, and its field.
+  pub crew: Selection<u32>,
+  pub crew_name: String,
   /// The menu bar's Track ▸ Play, File ▸ New Track and its settings item, run so many times.
   pub plays: usize,
   pub tracks: usize,
@@ -3276,6 +3434,8 @@ pub struct Gallery {
   pub document: String,
   pub rename: String,
   pub renaming: bool,
+  /// The invalid field's and the invalid row's port, out of range at first.
+  pub listen: String,
   /// The file importer's last answer.
   pub picked: Vec<PathBuf>,
   pub copied: usize,
@@ -3295,6 +3455,8 @@ pub struct Gallery {
   pub pasted_html: Option<String>,
   /// The preferred color scheme block's pick ([Main::set_color_scheme]).
   pub scheme: Option<ColorScheme>,
+  /// The window level block's: the gallery's window kept above other apps'.
+  pub on_top: bool,
   /// The Canvas page's raw input.
   pub pad: Pad,
   /// The system changes block's.
@@ -3330,10 +3492,20 @@ pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
 pub const COPIED_HTML: &str = "<p>A <b>sunset</b> from <i>nimbo</i></p>";
 pub const COPIED_TEXT: &str = "A sunset from nimbo";
 
-/// A selection of the second row.
-fn second() -> Selection {
+/// Why `s` is no port, a number from 1 to 65535; `None` when it is one.
+fn port_error(s: &str) -> Option<&'static str> {
+  let port = s.trim().parse::<u16>().ok().filter(|&p| p > 0);
+  port.is_none().then_some("Use a port from 1 to 65535.")
+}
+
+/// The list selection block's crew: their ids and names.
+pub const CREW: [(u32, &str); 5] =
+  [(7, "Ada"), (3, "Grace"), (11, "Linus"), (5, "Margaret"), (9, "Rob")];
+
+/// A selection of the row keyed `key`.
+fn only<K: Hash + Eq + Clone>(key: K) -> Selection<K> {
   let mut s = Selection::default();
-  s.select(1, 1);
+  s.select(key);
   s
 }
 
@@ -3361,12 +3533,15 @@ impl Default for Gallery {
       message: "Lunch at noon?".into(),
       start: START,
       now: None,
+      counting: true,
+      seconds: 0,
       notes: String::new(),
       draft: "Teh quick brown fox jumpd over the lazy dog. Превет, мир!".into(),
       subject: "Weekly reprot".into(),
       city: String::new(),
       typed: String::new(),
       email: String::new(),
+      celsius: "36.6".into(),
       amount: "42.00".into(),
       port: "3000".into(),
       hotkey: Hotkey::parse("ctrl+option+space").ok(),
@@ -3376,8 +3551,10 @@ impl Default for Gallery {
       remotes: true,
       bar_side: 0.4,
       rows: Selection::default(),
-      own_rows: second(),
-      styled_rows: [second(), second()],
+      own_rows: only(1),
+      styled_rows: [only(1), only(1)],
+      crew: only(CREW[1].0),
+      crew_name: CREW[1].1.into(),
       plays: 0,
       tracks: 0,
       cancel_attention: false,
@@ -3399,6 +3576,7 @@ impl Default for Gallery {
       document: "Untitled".into(),
       rename: String::new(),
       renaming: false,
+      listen: "80800".into(),
       picked: Vec::new(),
       copied: 0,
       new_name: String::new(),
@@ -3411,6 +3589,7 @@ impl Default for Gallery {
       pasted: None,
       pasted_html: None,
       scheme: None,
+      on_top: false,
       pad: Pad::default(),
       system: Watched::default(),
     }
@@ -3426,7 +3605,7 @@ impl Gallery {
   /// The page of the block shown: its name, SwiftUI's and nimbo's lines, then the block live.
   fn page(&mut self, ui: &mut Ui) {
     if self.page == CANVAS {
-      ui.id(PAGE).scroll_area(Style::new().grow(), |ui| self.canvas(ui));
+      ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| self.canvas(ui));
       return;
     }
 
@@ -3436,7 +3615,7 @@ impl Gallery {
     let call = code::colour(block.call, dark);
     let boxed = Style::new().w(grow()).pad(10.0).gap(4.0).radius(8.0).bg(t.raised());
 
-    ui.id(PAGE).scroll_area(Style::new().grow(), |ui| {
+    ui.id(PAGE).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
       ui.col(Style::new().w(grow()).pad(20.0).gap(14.0), |ui| {
         ui.text(block.name, TextStyle::new(t.bold().size(20.0), t.text()));
         ui.col(boxed, |ui| {
@@ -3478,7 +3657,7 @@ impl Gallery {
     list.show(ui.id(SIDEBAR), |ui, row| {
       ui.text(BLOCKS.get(row.index).map_or("Canvas", |b| b.name), t.label())
     });
-    if let Some(i) = self.sel.cursor_index(CANVAS + 1, &|i| i as u64) {
+    if let Some(&i) = self.sel.selected() {
       self.page = i;
     }
   }
@@ -3519,12 +3698,12 @@ impl App for Gallery {
     }
 
     if self.sel.is_empty() {
-      self.sel.select(self.page as u64, self.page);
+      self.sel.select(self.page);
     }
 
-    ui.row(Style::new().grow().bg(t.bg()), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       self.sidebar(ui);
-      ui.col(Style::new().grow(), |ui| self.page(ui));
+      ui.col(Style::new().w(grow()).h(grow()), |ui| self.page(ui));
     });
   }
 }
@@ -3715,10 +3894,10 @@ fn chosen(main: &mut Main, id: WindowId, a: Track) {
 /// keychain's secret saved and read; three messages counted on the app's icon; the identity tiles
 /// clicked and rotated; the Open URL block opened with a note and a link; the focus block's tile
 /// focused; the pointer block's field typed into; the scroll indicators block scrolled, the pointer
-/// in it; the frame request block 1.25 seconds on; the custom menu style's menu open, the pointer
-/// on its second item; the system changes block with a sleep, a wake, an unlock and the network
-/// back; the context menu block's menu open; the time block at 9:41:05 on its day; the spell
-/// checking block with a checker played from a word list.
+/// in it; the frame request block 1.25 seconds on, the timer's three; the custom menu style's menu
+/// open, the pointer on its second item; the system changes block with a sleep, a wake, an unlock
+/// and the network back; the context menu block's menu open; the time block at 9:41:05 on its day;
+/// the spell checking block with a checker played from a word list.
 pub fn stage(h: &mut Harness<Gallery>) {
   h.frame();
   match BLOCKS.get(h.app().page).map(|b| b.name) {
@@ -3845,6 +4024,7 @@ pub fn stage(h: &mut Harness<Gallery>) {
     }
 
     Some("Frame request") => _ = h.wait(Duration::from_millis(1250)),
+    Some("Timer") => _ = h.wait(Duration::from_millis(3100)),
     Some("Scroll to") => {
       if let Some(top) = h.find(Role::Button, "Top") {
         h.click_id(top.id);

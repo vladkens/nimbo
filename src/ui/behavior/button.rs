@@ -49,7 +49,7 @@ impl ButtonConfiguration<'_> {
     self.b.id
   }
 
-  /// Held with the pointer over it, or Space flashing it.
+  /// Held with the pointer over it, or the key that activated it flashing it.
   pub fn is_pressed(&self) -> bool {
     self.b.pressed
   }
@@ -149,21 +149,8 @@ impl<'s> Button<'s> {
 
     let (label, role) = (self.label, self.role);
     let config = ButtonConfiguration { b, label, icon: self.icon, icon_only: icon.is_some(), role };
-    let root = ui.st.tree.nodes.len();
-    style.make_body(ui.control(&b), config);
-    debug_assert!(
-      ui.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a button style builds the button's root first"
-    );
-
-    let mut r = ui.st.response(id);
-    r.clicked = b.clicked;
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    ui.root_first(id, |ui| style.make_body(ui.control(&b), config));
+    ui.control_response(&b)
   }
 }
 
@@ -320,8 +307,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_buttons_only() {
-    let mut h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(200.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((40.0, 40.0), (40.0, 40.0)));
     assert_ne!(side("c"), (40.0, 40.0));
@@ -406,8 +392,7 @@ mod tests {
 
   #[test]
   fn an_icon_alone_names_its_button() {
-    let mut h = Harness::new(Gear, Size::new(400.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Gear, Size::new(400.0, 100.0), 1.0);
     let a = h.a11y();
     let names = ["Settings", "Reset", "Open", "Delete", "Fetch"].map(|n| format!("button {n:?}"));
     for name in names {

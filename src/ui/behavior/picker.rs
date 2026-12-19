@@ -104,8 +104,6 @@ pub struct PickerConfiguration<'s> {
   options: Vec<(&'s str, Option<Icon>, Option<usize>)>,
   /// The options a divider follows.
   lines: Vec<usize>,
-  width: Option<f32>,
-  max_width: Option<f32>,
   enabled: bool,
   picked: &'s mut Picked,
 }
@@ -159,16 +157,6 @@ impl<'s> PickerConfiguration<'s> {
   /// Not disabled ([Ui::disabled]): it reads input, and is drawn so.
   pub fn is_enabled(&self) -> bool {
     self.enabled
-  }
-
-  /// The width set for it ([Picker::width]).
-  pub fn width(&self) -> Option<f32> {
-    self.width
-  }
-
-  /// The most width set for it ([Picker::max_width]).
-  pub fn max_width(&self) -> Option<f32> {
-    self.max_width
   }
 
   /// Runs the pop-up button's input ([Ui::pop_up_behavior]): a click, Space, Enter or the arrows
@@ -244,13 +232,11 @@ pub struct Picker<'s, T> {
   cur: &'s mut T,
   /// Its options, `None` a divider.
   entries: Vec<Option<Tag<'s, T>>>,
-  width: Option<f32>,
-  max_width: Option<f32>,
 }
 
 impl<'s, T: PartialEq + Copy> Picker<'s, T> {
   pub fn new(cur: &'s mut T) -> Self {
-    Self { cur, entries: Vec::new(), width: None, max_width: None }
+    Self { cur, entries: Vec::new() }
   }
 
   /// An option: `value`, shown as `label`.
@@ -269,17 +255,6 @@ impl<'s, T: PartialEq + Copy> Picker<'s, T> {
   pub fn divider(mut self) -> Self {
     self.entries.push(None);
     self
-  }
-
-  /// A fixed width in points; a label longer than it ends in "…".
-  pub fn width(self, w: f32) -> Self {
-    Self { width: Some(w), ..self }
-  }
-
-  /// At most `w` points wide, as wide as the label up to it: a longer one ends in "…", so a
-  /// long value leaves the label beside it its line.
-  pub fn max_width(self, w: f32) -> Self {
-    Self { max_width: Some(w), ..self }
   }
 
   /// Builds it under the id set for it: the style's body, then the option picked written back.
@@ -308,18 +283,12 @@ impl<'s, T: PartialEq + Copy> Picker<'s, T> {
       id,
       options: tags.iter().map(|o| (o.label, o.icon, o.count)).collect(),
       lines,
-      width: self.width,
-      max_width: self.max_width,
       enabled: ui.environment_value::<Enabled>().0,
       picked: &mut picked,
     };
 
-    let root = ui.st.tree.nodes.len();
-    style.make_body(ui, config);
-    debug_assert!(
-      picked.b.is_some() && ui.st.tree.nodes.get(root).is_some_and(|n| n.id == id),
-      "a picker style runs an input, then builds the picker's root first"
-    );
+    ui.root_first(id, |ui| style.make_body(ui, config));
+    debug_assert!(picked.b.is_some(), "a picker style runs an input");
 
     let mut r = ui.st.response(id);
     r.clicked = picked.clicked;
@@ -505,8 +474,7 @@ mod tests {
   /// The container's style reaches its pickers only; the one after it is the shell's pop-up.
   #[test]
   fn a_containers_style_reaches_its_pickers_only() {
-    let mut h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((60.0, 20.0), (60.0, 20.0)));
     assert_ne!(side("c"), (60.0, 20.0));
@@ -532,7 +500,6 @@ mod tests {
   #[test]
   fn segments_close_a_menu_left_open() {
     let mut h = Harness::new(Switched(false, 'a'), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.key(NamedKey::Tab, Modifiers::empty());
     assert!(h.click_id(Id::of("p")));
     assert!(h.menu_open(Id::of("p")));

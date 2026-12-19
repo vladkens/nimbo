@@ -79,7 +79,6 @@ mod tests {
   #[test]
   fn an_alert_is_asked_once_and_answers_the_one_that_asked() {
     let mut h = Harness::new(Two { shown: true, ..Two::default() }, Size::new(100.0, 100.0), 1.0);
-    h.frame();
     assert!(h.alert(None, false).is_none(), "none open");
     h.app_mut().open = [true, true];
     h.frame();

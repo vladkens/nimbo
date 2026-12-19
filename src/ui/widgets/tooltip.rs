@@ -54,7 +54,6 @@ mod tests {
   #[test]
   fn help_tips_any_element_and_describes_it() {
     let mut h = Harness::new(Helped, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let tree = h.a11y();
     let lines: Vec<&str> = tree.lines().map(str::trim).collect();
     let save = lines.iter().position(|l| *l == r#"button "Save" desc "Saves it""#);
@@ -90,7 +89,6 @@ mod tests {
   #[test]
   fn a_tip_shows_after_a_rest_and_the_next_at_once() {
     let mut h = Harness::new(Tipped, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let mid = |h: &Harness<Tipped>, n: &str| {
       let r = h.rect(Id::of(n)).unwrap();
       (r.x + r.w / 2.0, r.y + r.h / 2.0)
@@ -143,7 +141,6 @@ mod tests {
   #[test]
   fn a_wrapped_tip_is_as_wide_as_its_widest_line() {
     let mut h = Harness::new(Long, Size::new(400.0, 200.0), 2.0);
-    h.frame();
     let r = h.rect(Id::of("a")).unwrap();
     h.move_to(r.x + 2.0, r.y + 2.0);
     h.wait(Duration::from_millis(400));
@@ -166,7 +163,6 @@ mod tests {
   #[test]
   fn a_warm_tip_at_the_edge_shows_inside_the_window_at_once() {
     let mut h = Harness::new(Edge, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("a")).unwrap();
     h.move_to(r.x + 5.0, r.y + 5.0);
     h.wait(Duration::from_millis(300));
@@ -216,7 +212,6 @@ mod tests {
   #[test]
   fn a_badge_and_a_plain_form_row_show_their_tips() {
     let mut h = Harness::new(Inert, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     for (name, tip) in [("beta", "In testing"), ("row", "What it is")] {
       let r = h.rect(Id::of(name)).unwrap();
       h.move_to(r.x + 4.0, r.y + r.h / 2.0);
@@ -242,8 +237,7 @@ mod tests {
   /// The tips it takes still describe their elements to assistive technology.
   #[test]
   fn taken_tips_still_describe_their_elements() {
-    let mut h = Harness::new(Own, Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Own, Size::new(300.0, 200.0), 1.0);
     let tree = h.a11y();
     assert!(tree.contains(r#"button "Save" desc "Saves it""#), "{tree}");
     assert!(tree.contains(r#"static text "WER 4.5%" desc "Errors per 100 words""#), "{tree}");

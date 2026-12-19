@@ -32,8 +32,8 @@ use nimbo::{
   Icon, Id, LinePattern, List, ListConfiguration, ListLayout, ListStyle, MenuItemConfiguration,
   MenuStyle, Modifiers, Phase, PickerConfiguration, PickerStyle, Point, Rect, ScrollerKnob,
   Selection, Shadow, Shortcut, Split, SplitConfiguration, SplitStyle, Style, Tag,
-  TextFieldConfiguration, TextFieldStyle, TextStyle, Transition, Ui, UnitPoint, Weight, alpha,
-  grow, mix, px, rgb, t,
+  TextFieldConfiguration, TextFieldStyle, TextStyle, Transition, Ui, UnitPoint, Visibility, Weight,
+  alpha, grow, mix, px, rgb, t,
 };
 
 // MARK: The look
@@ -381,7 +381,7 @@ impl SplitStyle for Hairline {
   fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) {
     let p = ui.environment_value::<Palette>();
     let h = hot(ui, c.id(), c.is_hovered() || c.is_held());
-    ui.row(Style::new().grow().bg(mix(p.edge, p.accent, h)), |ui| {
+    ui.row(Style::new().w(grow()).h(grow()).bg(mix(p.edge, p.accent, h)), |ui| {
       let at = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER).clip();
       c.grip(ui).float(at).el(Style::new().w(px(7.0)).h(grow()));
     });
@@ -1358,12 +1358,12 @@ impl Rill {
 
   /// The commit selected, by its place in the history.
   pub fn selected(&self) -> Option<usize> {
-    self.sel.keys().next().map(|k| k as usize)
+    self.sel.selected().copied()
   }
 
   /// The file of the commit's diff selected.
   pub fn file(&self) -> Option<usize> {
-    self.files.keys().next().map(|k| k as usize)
+    self.files.selected().copied()
   }
 
   /// Selects commit `c` and scrolls its row into view, clearing a search that hides it.
@@ -1374,7 +1374,7 @@ impl Rill {
     }
 
     let row = self.shown.iter().position(|&s| s == c).unwrap_or(0);
-    self.sel.select(c as u64, row);
+    self.sel.select(c);
     self.reveal = Some((row, None));
   }
 
@@ -1466,15 +1466,11 @@ impl Rill {
       }
 
       ui.spacer();
-      ui.row(Style::new().w(grow()).max_w(420.0), |ui| {
-        let r = ui
-          .id(SEARCH)
-          .a11y_label("Search")
-          .search_field(&mut self.query, "Search commits, authors, hashes");
-        if r.changed {
-          self.search();
-        }
-      });
+      let search = ui.max_frame(420.0, None).id(SEARCH).a11y_label("Search");
+      if search.search_field(&mut self.query, "Search commits, authors, hashes").changed {
+        self.search();
+      }
+
       ui.spacer();
       ui.id(STATUS).text(&self.status, text(11.5, p.muted));
       ui.el(Style::new().w(px(6.0)));
@@ -1497,7 +1493,9 @@ impl Rill {
       let commit = self.selected().map(|c| &self.repo().commits[c]);
       let (hash, subject) = commit.map(|c| (c.hash.clone(), c.subject.clone())).unzip();
       let mut copied = None;
-      ui.disabled(commit.is_none()).a11y_label("More").id(MORE_BUTTON).menu("⋯", |ui| {
+      // An overflow among icon buttons: no chevron.
+      let ui = ui.disabled(commit.is_none()).menu_indicator(Visibility::Hidden);
+      ui.a11y_label("More").id(MORE_BUTTON).menu("⋯", |ui| {
         if ui.id(COPY_HASH).menu_item("Copy Hash").clicked {
           copied = hash.map(|h| ("hash", h));
         }
@@ -1518,7 +1516,7 @@ impl Rill {
     let mut go = None;
     let repo = &self.repos[self.repo];
     let open = &mut self.open;
-    let s = Style::new().grow().bg(p.side).pad_xy(6.0, 6.0);
+    let s = Style::new().w(grow()).h(grow()).bg(p.side).pad_xy(6.0, 6.0);
 
     ui.button_style(&SideRow).id(SIDEBAR).scroll_area(s, |ui| {
       for (k, refs) in repo.refs.iter().enumerate() {
@@ -1568,10 +1566,10 @@ impl Rill {
     let joined = query.trim().is_empty();
     let graph_w = 8.0 + LANE * repo.lanes as f32;
 
-    let key = |i: usize| shown[i] as u64;
+    let key = |i: usize| shown[i];
     let list = List::new(shown.len(), ROW).key(&key).selection(sel);
-    let list = list.style(Style::new().grow().bg(p.list));
-    ui.col(Style::new().grow().bg(p.list), |ui| {
+    let list = list.style(Style::new().w(grow()).h(grow()).bg(p.list));
+    ui.col(Style::new().w(grow()).h(grow()).bg(p.list), |ui| {
       list.show(ui.autofocus().id(COMMITS).a11y_label("History"), |ui, r| {
         let c = shown[r.index];
         let commit = &repo.commits[c];
@@ -1598,7 +1596,7 @@ impl Rill {
 
   fn detail(&mut self, ui: &mut Ui, p: Palette) {
     let Some(c) = self.selected() else {
-      ui.col(Style::new().grow().center().bg(p.view), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).center().bg(p.view), |ui| {
         let none =
           if self.query.trim().is_empty() { "No commit selected" } else { "No commits match" };
         ui.text(none, text(13.0, p.faint))
@@ -1618,7 +1616,7 @@ impl Rill {
     let commit = &repo.commits[c];
     let diff = &diffs[commit.diff];
 
-    ui.col(Style::new().grow().bg(p.view), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
       ui.col(Style::new().w(grow()).pad_xy(14.0, 10.0).gap(5.0), |ui| {
         let s = TextStyle::new(Font::ui(14.0).weight(Weight::Semibold), p.ink);
         ui.id(SUBJECT).text(&commit.subject, s);
@@ -1667,13 +1665,13 @@ impl Rill {
       });
       rule(ui, p.edge, Axis::Horizontal);
 
-      let file = files.keys().next().map(|f| f as usize);
+      let file = files.selected().copied();
       let lines = match file {
         Some(f) => &diff.lines[diff.starts[f]..diff.starts[f + 1]],
         None => &diff.lines[..],
       };
 
-      ui.id(DIFF).scroll_area(Style::new().grow().bg(p.view), |ui| {
+      ui.id(DIFF).scroll_area(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
         let key = |i: usize| (c, file, i);
         ui.id(LINES)
           .lazy_col(Style::new(), lines.len(), key, |ui, i| line(ui, &lines[i], i == 0, diff, p));
@@ -1856,7 +1854,7 @@ impl App for Rill {
     // The look, window-wide: on the root, so every control built in it reads it.
     let ui = ui.button_style(&Tool).disclosure_group_style(&Disclosure).picker_style(&Tabs);
     let ui = ui.text_field_style(&Find).list_style(&Rows).split_style(&Hairline).menu_style(&Pop);
-    ui.col(Style::new().grow().bg(p.view), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(p.view), |ui| {
       self.tabs(ui, p);
       self.toolbar(ui, p);
       let (mut side, mut mid) = (self.side, self.split);

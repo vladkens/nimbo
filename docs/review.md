@@ -16,6 +16,20 @@ An app that starts something on a press (a held recording) stops it on the relea
 - Wayland's portal binds every shortcut in one session. Any change closes it and binds in a new one, and the old session's `Deactivated` was dropped as not ours: a held place lost its release when another place changed (#90).
 - A held key whose binding changes meanwhile (paused while a recorder records) still ends with its release on the place its press had.
 
+## A setting that replaces the defaults
+
+A system call that takes a list of settings may take it as the whole list, not as changes to its defaults. DirectWrite's `SetTypography` with `tnum` alone, for monospaced digits, replaced the default features of the text it covered: kerning went with them, and `Wave` measured 0.5 pt wider in a font with monospaced digits than without (caught only when the unit test ran on Windows 11). Find out whether a setting adds to the system's defaults or replaces them, and test what the defaults did (kerning, ligatures) with the setting on.
+
+## A guess that compiles into something else
+
+An API where a plausible guess compiles and draws or does something else is a bug no compiler or test asking the right thing catches; only a picture or a user does.
+
+- `Style::new().grow()` grew both ways where `.w(grow())` was meant: the column filled the row's height and pinned a progress bar to its top, away from its label (7GUIs). 0.2 removed it: an axis is named.
+- `if ui.form_row(.., |ui| ui.toggle(..)).changed` read the row's own response, never changed, so "Open at login" flipped its state and never set autostart, for three weeks (messenger, #123). 0.2's `InnerResponse` names `.response` and `.inner` apart, with no `Deref`.
+- `List::style(Style::new().pad_xy(0.0, 8.0))` replaces the list's whole box, so the list no longer grows (said at the method now); and `ui.max_frame(f32::INFINITY, None)`, SwiftUI's `maxWidth: .infinity`, only lifts a limit and stretches nothing (`ui.frame(grow(), None)` does).
+
+Ask of every new API: what would an author who knows SwiftUI or CSS write here, and does that compile into something else? Name the axis, say where a setter replaces a default rather than adds to it, and keep a word's meaning the same in every container.
+
 ## Changes applied one by one
 
 Applying a list of changes in order can collide with itself (all #90):
@@ -58,10 +72,14 @@ A grab the toolkit takes for a window's own menu can read as the window losing t
 
 `Ui::take_id` hands a widget the id of the next element's place but doesn't take the place. A widget that builds another element first, a box around its root, gives that box the same place and so the root's id. The ⓘ and the warning mark on a form row's label sat in a box that sets them on the capitals' middle: the box and the mark had one id, a panic in a debug build and a "duplicate element id" line in a release one, on every settings page of wavo-app with an ⓘ (#176). nimbo's tests named every mark (`with_id`), which leaves the place free, so none saw it.
 
-After a `take_id` by place, build the root first, or key what comes before it off the id (`ui.with_id(id.key("box")).allows_hit_testing(false)`), or, in the core, build around the root in `Ui::control_body`. Test a widget unnamed, as apps write it, and that every element of the frame has an id of its own.
+After a `take_id` by place, build the root first, or key what comes before it off the id (`ui.with_id(id.key("box")).allows_hit_testing(false)`), or, in the crate's behaviours, build around the root in `Ui::control_body`. Test a widget unnamed, as apps write it, and that every element of the frame has an id of its own.
 
 ## One rule, OS by OS
 
 What an API promises can come free from one OS and need work on the others. An overlay that allows hit testing let the pointer through its clear pixels on Windows, as a layered window does, and took it over all its frame on macOS and Linux, its shadow's clear margin swallowing clicks meant for the app below; its docs said so (#178, fixed in #193). And what an OS is said to do needs a run: macOS is said to let clicks through a window's clear pixels while `ignoresMouseEvents` was never set, yet a layer-backed window took them over all its frame (macOS 27).
 
 State the rule once for every OS and make each backend keep it; a per-OS exception in a doc is a bug to fix unless the OS can't.
+
+## A press between two frames
+
+A view reads the input at its passes, so a quick click's press and release can both come between two frames: the pass that delivers the click sees no press. A tooltip hid while `press()` was set, and so a click never hid it, its release started the rest again, and the tip showed after 200 ms over the menu the click had opened (0.2). Where a press is checked, check the click too (`Ui::click`), and that what a press stops stays stopped after its release when it should (AppKit's tooltip waits for the pointer to leave).

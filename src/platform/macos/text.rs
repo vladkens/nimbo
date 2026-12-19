@@ -3,7 +3,9 @@
 //! The text backend on CoreText: system fonts, shaping with font fallback (CTLine), metrics, and
 //! glyphs drawn by CoreGraphics. Fonts are created and shaped at their point size, as AppKit
 //! does, so the system font picks the same optical size (SF Pro Text at 13 pt) at any backing
-//! scale; only glyph bitmaps are made at the pixel size.
+//! scale; only glyph bitmaps are made at the pixel size. Monospaced digits are a copy of the font
+//! with AAT's monospaced numbers feature set, as AppKit's `monospacedDigitSystemFont` sets it:
+//! another CTFont, a face of its own.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -13,13 +15,16 @@ use objc2_app_kit::{
   NSFont, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
 };
 use objc2_core_foundation::{
-  CFAttributedString, CFDictionary, CFIndex, CFRange, CFRetained, CFString, CGPoint, CGRect, CGSize,
+  CFArray, CFAttributedString, CFDictionary, CFIndex, CFNumber, CFRange, CFRetained, CFString,
+  CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{
   CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, kCGColorSpaceSRGB,
 };
 use objc2_core_text::{
-  CTFont, CTFontOrientation, CTFontSymbolicTraits, CTLine, CTRun, kCTFontAttributeName,
+  CTFont, CTFontDescriptor, CTFontOrientation, CTFontSymbolicTraits, CTLine, CTRun,
+  kCTFontAttributeName, kCTFontFeatureSelectorIdentifierKey, kCTFontFeatureSettingsAttribute,
+  kCTFontFeatureTypeIdentifierKey,
 };
 
 use crate::platform::Utf16Bytes;
@@ -35,8 +40,13 @@ impl PartialEq for Face {
   }
 }
 
+/// AAT's number spacing feature and its monospaced numbers selector (`kNumberSpacingType`,
+/// `kMonospacedNumbersSelector` of SFNTLayoutTypes.h).
+const NUMBER_SPACING: i32 = 6;
+const MONOSPACED_NUMBERS: i32 = 0;
+
 /// The system font (SF Pro, or SF Mono for [Design::Monospaced]) at its size and weight, its
-/// italic face when asked (upright if CoreText finds none).
+/// italic face when asked (upright if CoreText finds none), with monospaced digits when asked.
 pub fn face(font: Font) -> Face {
   let weight = unsafe {
     match font.weight {
@@ -57,7 +67,21 @@ pub fn face(font: Font) -> Face {
   let slanted = font
     .italic
     .then(|| unsafe { upright.copy_with_symbolic_traits(size, std::ptr::null(), italic, italic) });
-  Face(slanted.flatten().unwrap_or(upright))
+  let f = slanted.flatten().unwrap_or(upright);
+  Face(if font.monospaced_digit { monospaced_digits(&f, size) } else { f })
+}
+
+/// A copy of `font` at `size` with its digits all one width: the monospaced numbers feature in
+/// its descriptor's settings, which CoreText applies as it shapes.
+fn monospaced_digits(font: &CTFont, size: f64) -> CFRetained<CTFont> {
+  let keys = unsafe { [kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey] };
+  let values = [CFNumber::new_i32(NUMBER_SPACING), CFNumber::new_i32(MONOSPACED_NUMBERS)];
+  let setting = CFDictionary::<CFString, CFNumber>::from_slices(&keys, &[&values[0], &values[1]]);
+  let settings = CFArray::from_objects(&[&*setting]);
+  let key = unsafe { kCTFontFeatureSettingsAttribute };
+  let attrs = CFDictionary::<CFString, CFArray<_>>::from_slices(&[key], &[&*settings]);
+  let descriptor = unsafe { CTFontDescriptor::with_attributes(attrs.as_opaque()) };
+  unsafe { font.copy_with_attributes(size, std::ptr::null(), Some(&descriptor)) }
 }
 
 pub fn metrics(face: &Face) -> Metrics {

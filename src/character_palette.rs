@@ -55,7 +55,6 @@ mod tests {
   #[test]
   fn a_frame_asks_for_it() {
     let mut h = Harness::new(Composer::default(), Size::new(200.0, 60.0), 1.0);
-    h.frame();
     assert!(!h.character_palette(None), "not asked");
     h.app_mut().ask = true;
     h.frame();

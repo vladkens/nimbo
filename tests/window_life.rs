@@ -50,9 +50,7 @@ use nimbo::a11y::Role;
 use nimbo::{Event, Harness, Size};
 
 fn note(edited: bool) -> Harness<Note> {
-  let mut h = Harness::new(Note { edited, asking: false }, Size::new(300.0, 200.0), 1.0);
-  h.frame();
-  h
+  Harness::new(Note { edited, asking: false }, Size::new(300.0, 200.0), 1.0)
 }
 
 fn click(h: &mut Harness<Note>, name: &str) {

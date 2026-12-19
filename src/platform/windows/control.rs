@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! A Win32 window as the app controls it: the content size it asks for, its size limits for
-//! WM_GETMINMAXINFO, its title, place, minimizing, maximizing and full screen
-//! ([crate::WindowControl]), done after the message or frame that asked, outside the window's
+//! WM_GETMINMAXINFO, its title, place, minimizing, maximizing, full screen and level, topmost or
+//! not ([crate::WindowControl]), done after the message or frame that asked, outside the window's
 //! borrow, and its state told back to the app on WM_MOVE and WM_SIZE ([Window::tell]).
 //!
 //! Full screen is the borderless window over its whole monitor (Raymond Chen's "How do I switch
@@ -24,7 +24,7 @@ use crate::app::Event;
 use crate::platform::points;
 use crate::scene::{Point, Size};
 use crate::shell;
-use crate::window::{Control, WindowState};
+use crate::window::{Control, WindowLevel, WindowState};
 
 /// The window's style and placement before it went full screen, to go back to.
 pub(super) type Full = (WINDOW_STYLE, WINDOWPLACEMENT);
@@ -132,11 +132,11 @@ pub(super) fn apply_resize(hwnd: HWND) -> bool {
 }
 
 /// Does what the app asked of window `hwnd` ([crate::Runtime::take_controls]), in order; an
-/// overlay only takes a title. Outside the window's borrow: a move or a resize sends its
-/// messages. Returns whether it asked anything.
+/// overlay only takes a title, a tray window no level. Outside the window's borrow: a move or a
+/// resize sends its messages. Returns whether it asked anything.
 pub(super) fn apply(hwnd: HWND) -> bool {
-  let Some((asked, overlay)) = with_window(hwnd, |w| (w.rt.take_controls(), w.overlay.is_some()))
-  else {
+  let ours = |w: &mut Window| (w.rt.take_controls(), w.overlay.is_some(), w.tray.is_some());
+  let Some((asked, overlay, tray)) = with_window(hwnd, ours) else {
     return false;
   };
 
@@ -170,6 +170,11 @@ pub(super) fn apply(hwnd: HWND) -> bool {
       Control::Minimize if !overlay => _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) },
       Control::Zoom if !fixed && !full => zoom(hwnd, zoomed),
       Control::FullScreen if !fixed => full_screen(hwnd),
+      Control::Level(l) if !(overlay || tray) => {
+        let after = if l == WindowLevel::Floating { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(hwnd, after, 0, 0, 0, 0, keep) };
+      }
       _ => {}
     }
   }

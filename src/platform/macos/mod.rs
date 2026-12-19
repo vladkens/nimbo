@@ -116,7 +116,8 @@ pub fn appearance() -> Appearance {
     look.performAsCurrentDrawingAppearance(&resolve);
   }
 
-  Appearance { scheme: ColorScheme::of(dark), accent: accent.get() }
+  let reduce_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+  Appearance { scheme: ColorScheme::of(dark), accent: accent.get(), reduce_motion }
 }
 
 /// The emoji picker ([crate::character_palette]): `orderFrontCharacterPalette:`, in AppKit since

@@ -27,8 +27,10 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
   NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
   NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType, NSEvent,
-  NSEventModifierFlags, NSEventType, NSMenuItem, NSSystemColorsDidChangeNotification, NSWindow,
-  NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+  NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSMenuItem, NSNormalWindowLevel,
+  NSSystemColorsDidChangeNotification, NSWindow, NSWindowDelegate, NSWindowLevel,
+  NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+  NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
 use objc2_foundation::{
   NSArray, NSDictionary, NSNotification, NSNotificationCenter, NSNumber, NSObject,
@@ -46,7 +48,7 @@ use crate::commands::{Bar, Commands};
 use crate::geom::Rect;
 use crate::open::Opened;
 use crate::shell::{Anchor, AppInfo, Main, Presence, QuitReply};
-use crate::window::{Control, WindowState};
+use crate::window::{Control, WindowLevel, WindowState};
 use crate::{Config, runloop, shell, tray};
 
 struct Win {
@@ -152,10 +154,11 @@ define_class!(
   }
 
   impl Delegate {
-    /// `NSSystemColorsDidChangeNotification`: the accent colour (or another system colour)
-    /// changed. Light and dark reach each view itself (`viewDidChangeEffectiveAppearance`).
-    #[unsafe(method(systemColorsChanged:))]
-    fn system_colors_changed(&self, _note: &NSNotification) {
+    /// The accent colour (`NSSystemColorsDidChangeNotification`) or reduce motion
+    /// (`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) changed. Light and dark
+    /// reach each view itself (`viewDidChangeEffectiveAppearance`).
+    #[unsafe(method(appearanceChanged:))]
+    fn appearance_changed(&self, _note: &NSNotification) {
       for view in views() {
         view.send(Event::Appearance(appearance()));
       }
@@ -263,16 +266,23 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   let ns_app = NSApplication::sharedApplication(mtm);
   let delegate = Delegate::new(mtm);
   ns_app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
   let center = NSNotificationCenter::defaultCenter();
-  // SAFETY: the delegate lives until the app ends and has the selector, taking a notification.
+  let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
+  // SAFETY: the delegate lives until the app ends and has the selector, taking a notification;
+  // two names AppKit exports.
   unsafe {
+    let sel = sel!(appearanceChanged:);
+    let display = NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification;
     center.addObserver_selector_name_object(
       &delegate,
-      sel!(systemColorsChanged:),
+      sel,
       Some(NSSystemColorsDidChangeNotification),
       None,
-    )
+    );
+    workspace.addObserver_selector_name_object(&delegate, sel, Some(display), None);
   };
+
   let name = info.name;
   shell(|s| *s = Shell { info: Some(*info), delegate: Some(delegate.clone()), ..Shell::default() });
   super::app::set_presence(info.get_presence());
@@ -295,7 +305,10 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   shell::finish(close);
   release();
   // SAFETY: the observer is the delegate, added above.
-  unsafe { center.removeObserver(&delegate) };
+  unsafe {
+    center.removeObserver(&delegate);
+    workspace.removeObserver(&delegate);
+  }
   ns_app.setDelegate(None);
   SHELL.take();
 }
@@ -304,6 +317,11 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
 /// the key window.
 pub fn overlay_takes_focus() -> bool {
   false
+}
+
+/// A window kept above the others ([crate::WindowLevel::Floating]): `NSWindow.level`.
+pub fn floating() -> Result<(), String> {
+  Ok(())
 }
 
 /// Ends the loop after the event in progress (`stop:` takes effect after the next event: one
@@ -577,7 +595,7 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
       style.set(NSWindowStyleMask::Resizable, cfg.resizable);
       style.set(NSWindowStyleMask::FullSizeContentView, cfg.unified);
 
-      unsafe {
+      let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
           NSWindow::alloc(mtm),
           frame,
@@ -585,7 +603,9 @@ pub fn open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64 {
           NSBackingStoreType::Buffered,
           false,
         )
-      }
+      };
+      window.setLevel(level(cfg.level));
+      window
     }
   };
   // SAFETY: the shell keeps the window until it closes.
@@ -742,6 +762,14 @@ pub fn control(id: u64, c: Control) {
 /// busy up the stack or gone.
 pub fn state(id: u64) -> Option<WindowState> {
   view(id)?.with_ui(|ui| ui.window.state)
+}
+
+/// AppKit's level of a window at `l` ([crate::Config::window_level]).
+pub(super) fn level(l: WindowLevel) -> NSWindowLevel {
+  match l {
+    WindowLevel::Floating => NSFloatingWindowLevel,
+    _ => NSNormalWindowLevel,
+  }
 }
 
 /// Lets go of the closed windows, their views and runtimes (the apps drop): from the main queue

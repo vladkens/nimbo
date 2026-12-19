@@ -35,6 +35,7 @@ impl Ui<'_> {
       .with_id(id)
       .allows_hit_testing(false)
       .row(pill, |ui| ui.text(&text, TextStyle::new(font, t.tone(tone)).nowrap()))
+      .response
   }
 }
 
@@ -58,8 +59,7 @@ mod tests {
   #[test]
   fn a_badge_is_a_capsule_at_every_size() {
     for c in [ControlSize::Small, ControlSize::Regular, ControlSize::Large] {
-      let mut h = Harness::new(Badge(c), Size::new(200.0, 100.0), 1.0);
-      h.frame();
+      let h = Harness::new(Badge(c), Size::new(200.0, 100.0), 1.0);
       let r = h.rect(Id::of("b")).unwrap();
       let node = h.rt.ui.last.get(Id::of("b")).unwrap();
       assert_eq!(node.style.radii, [r.h / 2.0; 4], "{c:?}");

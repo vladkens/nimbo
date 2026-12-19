@@ -132,8 +132,8 @@ mod tests {
   use crate::ui::layout::tests::Fake;
   use crate::ui::{Id, List, PlainListStyle, Selection, UiState, UnitPoint, grow, px};
 
-  fn sorted(s: &Selection) -> Vec<u64> {
-    let mut v: Vec<_> = s.keys().collect();
+  fn sorted(s: &Selection) -> Vec<usize> {
+    let mut v: Vec<_> = s.keys().copied().collect();
     v.sort();
     v
   }
@@ -174,8 +174,10 @@ mod tests {
       }
 
       ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
-        let list =
-          List::new(1000, 20.0).multi().selection(&mut self.sel).style(Style::new().grow());
+        let list = List::new(1000, 20.0)
+          .multi()
+          .selection(&mut self.sel)
+          .style(Style::new().w(grow()).h(grow()));
         list.show(ui.disabled(self.off).id("list"), |ui, _| ui.label("row"));
       });
       if ui.id("b").button("B").clicked {
@@ -203,7 +205,7 @@ mod tests {
     h.move_to(250.0, 250.0);
     h.release(250.0, 250.0);
     h.click(b.x + 5.0, b.y + 5.0);
-    assert_eq!(h.app().sel.cursor(), Some(497));
+    assert_eq!(h.app().sel.cursor().copied(), Some(497));
 
     // The window losing the keys: the selection turns from the accent to grey.
     let px = |h: &mut Harness<Rows>| h.render().pixel(b.x + 150.0, b.y + 10.0);
@@ -232,7 +234,7 @@ mod tests {
     let c = h.rect(row(498)).unwrap();
     h.click(c.x + 5.0, c.y + 5.0);
     h.frame();
-    assert_eq!((h.app().sel.cursor(), h.focus_id()), (Some(497), None));
+    assert_eq!((h.app().sel.cursor().copied(), h.focus_id()), (Some(497), None));
     assert!(h.click_id(Id::of("b")));
     assert_eq!(h.app().clicks, 1);
   }
@@ -279,7 +281,7 @@ mod tests {
       h.key(K::ArrowDown, Modifiers::empty());
     }
 
-    assert_eq!(h.app().sel.cursor(), Some(10));
+    assert_eq!(h.app().sel.cursor().copied(), Some(10));
     h.frame();
     let (r9, r10) = (h.rect(row(9)).unwrap(), h.rect(row(10)).unwrap());
     assert_eq!(r10.y - (r9.y + r9.h), 30.0);
@@ -320,7 +322,6 @@ mod tests {
   fn a_list_selects_one_row_again_without_multi() {
     use crate::{Harness, NamedKey as K};
     let mut h = Harness::new(Modes(true, Selection::default()), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     h.app_mut().0 = false;
     h.frame();
     for name in ["held", "own"] {
@@ -368,7 +369,7 @@ mod tests {
     for k in [K::PageDown, K::PageDown, K::PageUp, K::PageUp] {
       h.key(k, none);
       h.frame();
-      at.push(h.app().sel.cursor());
+      at.push(h.app().sel.cursor().copied());
     }
 
     assert_eq!(at, [Some(6), Some(12), Some(6), Some(0)]);
@@ -398,7 +399,7 @@ mod tests {
     h.press(x, y);
     h.release(x, y);
     h.frame();
-    assert_eq!(h.app().sel.cursor(), Some(0));
+    assert_eq!(h.app().sel.cursor().copied(), Some(0));
   }
 
   /// A quick click that went down on a header keeps the selection wherever it was released.
@@ -417,7 +418,7 @@ mod tests {
     h.press(x, list.y + 118.0);
     h.release(x, list.y + 122.0);
     h.frame();
-    assert_eq!(h.app().sel.cursor(), Some(0));
+    assert_eq!(h.app().sel.cursor().copied(), Some(0));
   }
 
   /// Rows under content margins: End shows the last one whole.
@@ -430,7 +431,8 @@ mod tests {
     impl crate::App for Margined {
       fn view(&mut self, ui: &mut Ui) {
         ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
-          let list = List::new(30, 20.0).selection(&mut self.0).style(Style::new().grow());
+          let list =
+            List::new(30, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
           let m = ContentMarginPlacement::ScrollContent;
           list.show(ui.content_margins([28.0, 0.0, 12.0, 0.0], m).id("list"), |ui, _| {
             ui.label("row");
@@ -466,7 +468,7 @@ mod tests {
         let head = |ui: &mut Ui, _: usize| ui.label("head");
         ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
           let list = List::new(4, 20.0).sections(&[0, 2], 20.0, &head).selection(&mut self.0);
-          let list = list.style(Style::new().grow());
+          let list = list.style(Style::new().w(grow()).h(grow()));
           list.show(ui.default_scroll_anchor(UnitPoint::BOTTOM).id("list"), |ui, _| {
             ui.label("row");
           });
@@ -484,7 +486,7 @@ mod tests {
 
     h.click(head.x + 50.0, head.y + head.h / 2.0);
     h.frame();
-    assert_eq!(h.app().0.cursor(), Some(1), "a header keeps it");
+    assert_eq!(h.app().0.cursor().copied(), Some(1), "a header keeps it");
     h.click(head.x + 50.0, 10.0);
     h.frame();
     assert!(h.app().0.is_empty(), "the room above clears it");
@@ -582,7 +584,6 @@ mod tests {
   fn a_press_near_the_end_finds_its_row_without_a_scan() {
     use crate::Harness;
     let mut h = Harness::new(Counted::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.rt.ui.store.raw::<ScrollState>(Id::of("list")).offset[1] = 1_999_000.0;
     h.redraw();
     h.frame();
@@ -632,7 +633,10 @@ mod tests {
 
   impl crate::App for Buttons {
     fn view(&mut self, ui: &mut Ui) {
-      let list = List::new(10, 20.0).multi().selection(&mut self.sel).style(Style::new().grow());
+      let list = List::new(10, 20.0)
+        .multi()
+        .selection(&mut self.sel)
+        .style(Style::new().w(grow()).h(grow()));
       let mut clicks = 0;
       let r = list.show(ui.id("list"), |ui, row| {
         ui.id(("t", row.index)).label("Tip");
@@ -654,10 +658,9 @@ mod tests {
   fn a_click_on_a_rows_button_is_the_buttons_on_its_text_the_rows() {
     use crate::Harness;
     let mut h = Harness::new(Buttons::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
     h.click_id(Id::of(("t", 1)));
     h.frame();
-    assert_eq!((h.app().sel.cursor(), h.app().clicks), (Some(1), 0));
+    assert_eq!((h.app().sel.cursor().copied(), h.app().clicks), (Some(1), 0));
 
     h.click_id(Id::of(("b", 3)));
     h.frame();
@@ -689,14 +692,14 @@ mod tests {
     h.right_click(x, y);
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Row"));
-    assert_eq!(h.app().sel.cursor(), Some(2));
+    assert_eq!(h.app().sel.cursor().copied(), Some(2));
 
     // One with its own: that menu, the selection as it was.
     let (x, y) = at(&h, 3);
     h.right_click(x, y);
     h.frame();
     assert_eq!(asked(&mut h).as_deref(), Some("Own"));
-    assert_eq!(h.app().sel.cursor(), Some(2));
+    assert_eq!(h.app().sel.cursor().copied(), Some(2));
   }
 
   /// Rows whose secondary click targets the row outside the selection ([List::clicked_row]):
@@ -714,7 +717,7 @@ mod tests {
       let list = List::new(6, 20.0).multi().clicked_row().selection(&mut self.sel);
       let mut outlined = Vec::new();
       let ui2 = ui.list_style(&InsetListStyle).id("list");
-      let r = list.style(Style::new().grow()).show(ui2, |ui, row| {
+      let r = list.style(Style::new().w(grow()).h(grow())).show(ui2, |ui, row| {
         if row.clicked {
           outlined.push(row.index);
         }
@@ -821,7 +824,7 @@ mod tests {
       };
       ui.col(Style::new().w(px(200.0)).h(px(if self.tall { 300.0 } else { 100.0 })), |ui| {
         let list = List::new(6, 20.0).sections(&[0, 3], 30.0, &head).multi();
-        let list = list.selection(&mut self.sel).style(Style::new().grow());
+        let list = list.selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
       ui.id("after").el(Style::new().w(px(200.0)).h(px(50.0)));
@@ -890,10 +893,12 @@ mod tests {
   impl crate::App for Inside {
     fn view(&mut self, ui: &mut Ui) {
       let r = ui.id("outer").col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
-        let list = List::new(2, 20.0).style(Style::new().grow());
+        let list = List::new(2, 20.0).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
-      ui.context_menu(r.id, || crate::Menu::new(vec![crate::Item::button("outer", "Outer")]));
+      ui.context_menu(r.response.id, || {
+        crate::Menu::new(vec![crate::Item::button("outer", "Outer")])
+      });
     }
   }
 
@@ -917,7 +922,8 @@ mod tests {
   impl crate::App for Bare {
     fn view(&mut self, ui: &mut Ui) {
       ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
-        let list = List::new(3, 20.0).selection(&mut self.sel).style(Style::new().grow());
+        let list =
+          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         let list = list.row_style(Style::new().w(grow()).pad(8.0));
         let ui = if self.bare { ui.list_style(&PlainListStyle) } else { ui };
         let inner = Style::new().w(px(10.0)).h(px(4.0));
@@ -930,8 +936,7 @@ mod tests {
   #[test]
   fn a_row_styles_padding_moves_the_content_in() {
     use crate::Harness;
-    let mut h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
+    let h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
     let row = h.rect(Id::of("list").key(("row", 1u64))).unwrap();
     let inner = h.rect(Id::of(("in", 1))).unwrap();
     assert_eq!((inner.x - row.x, inner.y - row.y), (8.0, 8.0));
@@ -942,7 +947,6 @@ mod tests {
   fn plain_rows_leave_the_selection_to_the_app() {
     use crate::Harness;
     let mut h = Harness::new(Bare::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     let row = h.rect(Id::of("list").key(("row", 1u64))).unwrap();
     // Inset, the selection fills the row; plain, the row shows the ground as a row below.
     h.click_id(Id::of("list").key(("row", 1u64)));
@@ -954,7 +958,7 @@ mod tests {
     let img = h.render();
     let (bare, other) =
       (img.pixel(row.x + 150.0, row.y + 10.0), img.pixel(row.x + 150.0, row.y + 30.0));
-    assert_eq!(h.app().sel.cursor(), Some(1));
+    assert_eq!(h.app().sel.cursor().copied(), Some(1));
     assert_ne!(bare, filled);
     assert_eq!(bare, other);
   }
@@ -968,7 +972,10 @@ mod tests {
     impl crate::App for Two {
       fn view(&mut self, ui: &mut Ui) {
         ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
-          let list = List::new(3, 20.0).multi().selection(&mut self.0).style(Style::new().grow());
+          let list = List::new(3, 20.0)
+            .multi()
+            .selection(&mut self.0)
+            .style(Style::new().w(grow()).h(grow()));
           let inner = Style::new().w(px(10.0)).h(px(4.0));
           list.show(ui.id("list"), |ui, row| _ = ui.id(("in", row.index)).el(inner));
         });
@@ -976,10 +983,9 @@ mod tests {
     }
 
     let mut sel = Selection::default().multiple(true);
-    sel.select(0, 0);
-    sel.toggle(1, 1);
+    sel.select(0);
+    sel.toggle(1);
     let mut h = Harness::new(Two(sel), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let (row, inner) =
       (h.rect(Id::of("list").key(("row", 0u64))).unwrap(), h.rect(Id::of(("in", 0))));
     assert_eq!(inner.unwrap().x - row.x, 16.0);
@@ -1002,7 +1008,8 @@ mod tests {
     impl crate::App for Tall {
       fn view(&mut self, ui: &mut Ui) {
         ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
-          let list = List::new(3, 20.0).selection(&mut self.0).style(Style::new().grow());
+          let list =
+            List::new(3, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
           let tall = Style::new().w(px(10.0)).h(px(30.0));
           list.show(ui.id("list"), |ui, row| _ = ui.id(("in", row.index)).el(tall));
         });
@@ -1010,9 +1017,8 @@ mod tests {
     }
 
     let mut sel = Selection::default();
-    sel.select(0, 0);
+    sel.select(0);
     let mut h = Harness::new(Tall(sel), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let row = |k: u64| h.rect(Id::of("list").key(("row", k))).unwrap();
     let (r0, r1) = (row(0), row(1));
     assert_eq!((r0.h, r1.y), (20.0, r0.y + 20.0));
@@ -1028,7 +1034,7 @@ mod tests {
       fn view(&mut self, ui: &mut Ui) {
         ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
           let row = Style::new().pad(10.0).clip_content();
-          let list = List::new(2, 40.0).row_style(row).style(Style::new().grow());
+          let list = List::new(2, 40.0).row_style(row).style(Style::new().w(grow()).h(grow()));
           let tall = Style::new().w(px(50.0)).h(px(40.0)).bg([0.0, 0.0, 0.0, 1.0]);
           list.show(ui.id("list"), |ui, _| _ = ui.el(tall));
         });
@@ -1036,7 +1042,6 @@ mod tests {
     }
 
     let mut h = Harness::new(Clipped, Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let row = h.rect(Id::of("list").key(("row", 0u64))).unwrap();
     let img = h.render();
     assert_eq!(img.pixel(row.x + 20.0, row.y + 20.0), [0, 0, 0, 255], "the content");
@@ -1051,8 +1056,9 @@ mod tests {
     impl crate::App for Faded {
       fn view(&mut self, ui: &mut Ui) {
         ui.col(Style::new().w(px(200.0)).h(px(100.0)).bg([1.0; 4]), |ui| {
-          ui.col(Style::new().grow().opacity(self.2), |ui| {
-            let list = List::new(3, 20.0).selection(&mut self.0).style(Style::new().grow());
+          ui.col(Style::new().w(grow()).h(grow()).opacity(self.2), |ui| {
+            let list =
+              List::new(3, 20.0).selection(&mut self.0).style(Style::new().w(grow()).h(grow()));
             list.show(ui.disabled(self.1).id("list"), |ui, _| ui.label("row"));
           });
         });
@@ -1061,9 +1067,8 @@ mod tests {
 
     let fill = |off: bool, opacity: f32| {
       let mut sel = Selection::default();
-      sel.select(0, 0);
+      sel.select(0);
       let mut h = Harness::new(Faded(sel, off, opacity), Size::new(200.0, 100.0), 1.0);
-      h.frame();
       let row = h.rect(Id::of("list").key(("row", 0u64))).unwrap();
       h.render().pixel(row.x + 12.0, row.y + 10.0)
     };
@@ -1077,14 +1082,15 @@ mod tests {
   #[derive(Default)]
   struct Above {
     sel: Selection,
-    shown: Option<u64>,
+    shown: Option<usize>,
   }
 
   impl crate::App for Above {
     fn view(&mut self, ui: &mut Ui) {
-      self.shown = self.sel.cursor();
+      self.shown = self.sel.cursor().copied();
       ui.col(Style::new().w(px(200.0)).h(px(100.0)), |ui| {
-        let list = List::new(3, 20.0).selection(&mut self.sel).style(Style::new().grow());
+        let list =
+          List::new(3, 20.0).selection(&mut self.sel).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
     }
@@ -1096,7 +1102,6 @@ mod tests {
   fn a_changed_selection_shows_in_the_next_frame() {
     use crate::Harness;
     let mut h = Harness::new(Above::default(), Size::new(300.0, 300.0), 1.0);
-    h.frame();
     // Focused by a first click, so the press changes only the selection.
     h.click_id(Id::of("list").key(("row", 0u64)));
     h.wait(Duration::from_millis(500));
@@ -1106,7 +1111,7 @@ mod tests {
     h.wait(Duration::from_millis(50));
     h.press(x, y);
     h.wait(Duration::from_millis(50));
-    assert_eq!((h.app().sel.cursor(), h.app().shown), (Some(1), Some(1)));
+    assert_eq!((h.app().sel.cursor().copied(), h.app().shown), (Some(1), Some(1)));
   }
 
   /// A list of 100 rows 20 high in a box 200 high, asking for row `.0` at anchor `.1` next.
@@ -1119,7 +1124,8 @@ mod tests {
       }
 
       ui.col(Style::new().w(px(200.0)).h(px(200.0)), |ui| {
-        let list = List::new(100, 20.0).selection(&mut self.1).style(Style::new().grow());
+        let list =
+          List::new(100, 20.0).selection(&mut self.1).style(Style::new().w(grow()).h(grow()));
         list.show(ui.id("list"), |ui, _| ui.label("row"));
       });
     }
@@ -1141,7 +1147,6 @@ mod tests {
     ];
     for (i, anchor, want) in cases {
       let mut h = Harness::new(Anchored(None, Selection::default()), Size::new(300.0, 300.0), 1.0);
-      h.frame();
       h.app_mut().0 = Some((i, anchor));
       h.redraw();
       h.frame();

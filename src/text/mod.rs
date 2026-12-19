@@ -5,7 +5,9 @@
 //! (emoji) into an RGBA one (`atlas`). Fonts are shaped at their point size; only glyph bitmaps
 //! are made at the pixel size. A line longer than [LONG] is shaped, measured and drawn in pieces
 //! cut by its content ([TextSystem::pieces]), so typing into a megabyte on one line shapes the
-//! piece it types in, not the line. Everything here but the backend is portable.
+//! piece it types in, not the line. A font's features ([Font::monospaced_digit]) are its face's:
+//! the backend makes a face of its own for them, so shaped lines, kept by face, key on them.
+//! Everything here but the backend is portable.
 
 mod atlas;
 pub(crate) mod edit;
@@ -62,11 +64,14 @@ pub struct Font {
   pub(crate) weight: Weight,
   pub(crate) design: Design,
   pub(crate) italic: bool,
+  /// Its digits all one width ([Font::monospaced_digit]).
+  pub(crate) monospaced_digit: bool,
 }
 
 impl Font {
   pub const fn ui(size: f32) -> Self {
-    Self { size, weight: Weight::Regular, design: Design::Default, italic: false }
+    let (weight, design) = (Weight::Regular, Design::Default);
+    Self { size, weight, design, italic: false, monospaced_digit: false }
   }
 
   /// The monospaced system font, as SwiftUI's `.monospaced()`.
@@ -82,6 +87,13 @@ impl Font {
   /// family's italic face fontconfig finds on Linux (upright where it has none).
   pub const fn italic(self) -> Self {
     Self { italic: true, ..self }
+  }
+
+  /// The font with digits of one width (its tabular figures), letters still proportional, as
+  /// SwiftUI's `.monospacedDigit()`: a timer or a counter keeps its width as its number changes, a
+  /// column of numbers lines up.
+  pub const fn monospaced_digit(self) -> Self {
+    Self { monospaced_digit: true, ..self }
   }
 
   /// The same font in `size` points: a title from the bold body font.
@@ -829,6 +841,30 @@ mod tests {
     // SF Pro's ascent is 0.95 em, Segoe UI's 1.08.
     assert!(m.ascent > 11.0 && m.ascent < 14.5 && m.descent > 2.0 && m.descent < 5.0, "{m:?}");
     assert_eq!(m.line_height(), (m.ascent + m.descent + m.leading).ceil());
+  }
+
+  /// With monospaced digits `1111` is as wide as `8888`, which on macOS it is not without them
+  /// (SF Pro's digits are proportional, `1` narrower), and letters keep their widths; a face of
+  /// its own, so the line cache keeps the two apart.
+  #[test]
+  fn monospaced_digits_are_one_width() {
+    let mut ts = TextSystem::new(2.0);
+    for font in [Font::ui(13.0), Font::ui(22.0).weight(Weight::Bold).italic()] {
+      let digits = font.monospaced_digit();
+      let (ones, eights) = (ts.measure("1111", digits), ts.measure("8888", digits));
+      assert!((ones - eights).abs() < 0.01, "{font:?}: {ones} vs {eights}");
+      let (ones, eights) = (ts.measure("1111", font), ts.measure("8888", font));
+      assert!(cfg!(not(target_os = "macos")) || eights - ones > 1.0, "{ones} vs {eights}");
+      assert_eq!(ts.measure("Wave", digits), ts.measure("Wave", font));
+
+      let (plain, tabular) = (ts.layout("1111", font), ts.layout("1111", digits));
+      assert_ne!(plain.glyphs[0].face, tabular.glyphs[0].face);
+      assert!(!Rc::ptr_eq(&plain, &tabular));
+    }
+
+    // SF Mono's digits are one width already.
+    let mono = Font::mono(13.0).monospaced_digit();
+    assert!((ts.measure("1111", mono) - ts.measure("8888", Font::mono(13.0))).abs() < 0.01);
   }
 
   /// Glyphs start at the clusters of the text: the accent's cluster is the e's or its own. A mark

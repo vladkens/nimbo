@@ -29,7 +29,7 @@ mod app {
     /// Each day's title and its dictations, and the row each starts at.
     pub days: Vec<(String, usize)>,
     pub starts: Vec<usize>,
-    pub sel: Selection,
+    pub sel: Selection<u64>,
     pub copied: Option<u64>,
     /// A row to scroll into view: its day and its place in it.
     pub reveal: Option<(usize, usize)>,
@@ -81,7 +81,7 @@ mod app {
       let mut sel = std::mem::take(&mut self.sel);
       let list = List::new(rows, ROW_H).key(&key).selection(&mut sel);
       let list = list.sections(starts, head_h, &head);
-      ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
         list.show(ui.list_style(&InsetGroupedListStyle).id(LIST), |ui, row| {
           let i = row.index - starts[starts.partition_point(|&s| s <= row.index) - 1];
           let e = row.key;
@@ -118,9 +118,7 @@ use nimbo::{Event, Harness, Id, Modifiers, Phase, Point, Rect, Size};
 type H = Harness<History>;
 
 fn history() -> H {
-  let mut h = Harness::new(History::default(), Size::new(560.0, 520.0), 1.0);
-  h.frame();
-  h
+  Harness::new(History::default(), Size::new(560.0, 520.0), 1.0)
 }
 
 /// Row `i` of day `g`'s box, keyed by its dictation.
@@ -205,14 +203,14 @@ fn rows_and_days_sit_where_a_whole_build_puts_them() {
 fn a_selection_and_the_rows_ids_hold_across_scrolling() {
   let mut h = history();
   h.click_id(row(0, 2));
-  assert!(h.app().sel.contains(entry(0, 2)) && h.app().sel.len() == 1);
+  assert!(h.app().sel.contains(&entry(0, 2)) && h.app().sel.len() == 1);
   let at = rect(&h, row(0, 2)).unwrap();
 
   swipe(&mut h, -5000.0);
   assert!(rect(&h, row(0, 2)).is_none(), "scrolled out, not built");
   swipe(&mut h, 5000.0);
   assert_eq!(rect(&h, row(0, 2)), Some(at), "back where it was, under the same id");
-  assert!(h.app().sel.contains(entry(0, 2)));
+  assert!(h.app().sel.contains(&entry(0, 2)));
 }
 
 /// Asked before the list is laid out, a row is revealed once it is.
@@ -247,7 +245,6 @@ fn a_row_from_the_middle_is_revealed() {
 fn a_million_rows_scroll_to_the_point() {
   const MILLION: usize = 1_000_000;
   let mut h = Harness::new(History::new(MILLION), Size::new(560.0, 520.0), 2.0);
-  h.frame();
   let row = |g: usize, i: usize| Id::of(LIST).key(("row", (MILLION - g * PER_DAY - i) as u64));
   let step = |h: &H, g, i| rect(h, row(g, i + 1)).unwrap().y - rect(h, row(g, i)).unwrap().y;
 
@@ -292,6 +289,6 @@ fn rows_read_and_press_as_rows() {
   reads(&h.a11y(), &[&format!("row {:?} desc \"23:59 · 7.0 s\"", name(0, 0)), "button \"Copy\""]);
   let third = h.find(Role::Row, &name(0, 2)).unwrap();
   assert!(h.act(third.id, Action::Press));
-  assert!(h.app().sel.contains(entry(0, 2)));
+  assert!(h.app().sel.contains(&entry(0, 2)));
   reads(&h.a11y(), &[&format!("row {:?} selected desc \"23:57 · 5.8 s\"", name(0, 2))]);
 }

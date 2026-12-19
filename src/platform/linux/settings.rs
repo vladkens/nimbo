@@ -11,7 +11,8 @@
 //! offset are the C library's, of the environment's `LC_TIME`, the time in GNOME's 12- or 24-hour
 //! setting.
 //!
-//! The text scale ([zoom]) is GtkSettings' too, followed the same way.
+//! The text scale ([zoom]) and reduce motion (`gtk-enable-animations` off, which GNOME's
+//! Settings › Accessibility › Reduce Animation sets) are GtkSettings' too, followed the same way.
 //!
 //! The app's own light or dark ([set_color_scheme]) takes the OS's place, and GTK draws what it
 //! draws for the app in it, else in the portal's ([theme_gtk]: its menus, dialogs, the title bar
@@ -81,12 +82,14 @@ pub fn appearance() -> Appearance {
   Appearance { scheme: SCHEME.get().unwrap_or(os.scheme), ..os }
 }
 
-/// The OS's own light or dark setting and accent now, whatever the app chose (the panel's, for
-/// the tray's icon): the portal's, else GtkSettings' (light before GTK opened a display).
+/// The OS's own light or dark setting, accent and reduce motion now, whatever the app chose (the
+/// panel's, for the tray's icon): the portal's, else GtkSettings' (light before GTK opened a
+/// display).
 pub(super) fn system() -> Appearance {
   let Some(a) = api() else { return Appearance::LIGHT };
   let (dark, accent) = portal();
-  Appearance { scheme: ColorScheme::of(dark.unwrap_or_else(|| gtk_dark(a))), accent }
+  let scheme = ColorScheme::of(dark.unwrap_or_else(|| gtk_dark(a)));
+  Appearance { scheme, accent, reduce_motion: !animates(a) }
 }
 
 /// The app's light or dark from now on ([crate::Main::set_color_scheme]): GTK's look
@@ -301,6 +304,7 @@ pub fn watch() {
       theme_gtk();
       connect(settings, c"notify::gtk-theme-name", on_changed as Fp, 0);
       connect(settings, c"notify::gtk-application-prefer-dark-theme", on_changed as Fp, 0);
+      connect(settings, c"notify::gtk-enable-animations", on_changed as Fp, 0);
       connect(settings, c"notify::gtk-xft-dpi", on_dpi as Fp, 0);
     }
   }
@@ -402,6 +406,21 @@ fn gtk_dark(a: &Api) -> bool {
   // SAFETY: an int property, then the null that ends the list.
   unsafe { (a.g_object_get)(settings, d.as_ptr(), &mut dark, null::<c_char>()) };
   dark != 0 || dark_theme(&gtk_theme(a))
+}
+
+/// GtkSettings' `gtk-enable-animations` (XSETTINGS' `Gtk/EnableAnimations`, GSettings'
+/// `enable-animations` on Wayland); on before GTK opened a display, as by default.
+fn animates(a: &Api) -> bool {
+  let settings = unsafe { (a.f.gtk_settings_get_default)() };
+  if settings.is_null() {
+    return true;
+  }
+
+  let mut on: c_int = 1;
+  let p = c"gtk-enable-animations";
+  // SAFETY: a gboolean property, then the null that ends the list.
+  unsafe { (a.g_object_get)(settings, p.as_ptr(), &mut on, null::<c_char>()) };
+  on != 0
 }
 
 /// GtkSettings' theme name; empty before GTK opened a display.

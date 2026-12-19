@@ -470,7 +470,8 @@ fn the_search_finds_across_chats_and_opens_the_message() {
   reads(&h.a11y(), &["list \"Found\""]);
   assert!(h.find(Role::List, "Chats").is_none());
 
-  let row = Id::of(HITS).key(("row", 1u64));
+  // A found row keyed by its chat and message.
+  let row = Id::of(HITS).key(("row", (ARCHIVE_AT, 100)));
   h.click_id(row);
   h.frame();
   h.frame();
@@ -492,13 +493,11 @@ fn a_message_menu_copies_and_deletes() {
   let m = last(&h, 0).clone();
   let (x, y) = mid(rect(&h, Id::of(BUBBLE).key(m.id)));
   h.right_click(x, y);
-  h.frame();
   h.click_menu_item("Copy");
   h.frame();
   assert_eq!(h.clipboard().read().as_deref(), Some(m.text.as_str()));
 
   h.right_click(x, y);
-  h.frame();
   h.click_menu_item("Delete");
   h.frame();
   let c = &h.app().chats[0];
@@ -695,7 +694,6 @@ fn a_panel_answers_for_the_chat_that_asked() {
 #[test]
 fn a_narrow_window_lays_the_profile_over_the_chat() {
   let mut h = Harness::new(Messenger::default(), Size::new(560.0, 380.0), 1.0);
-  h.frame();
   let w = rect(&h, field(0)).w;
   h.click_id(Id::of(PROFILE));
   h.frame();
@@ -818,8 +816,7 @@ fn a_closed_window_leaves_everything_to_the_next() {
   let mut app = Messenger::default();
   app.delay = Duration::from_millis(100);
   let m = Rc::new(RefCell::new(app));
-  let mut h = Harness::new(Shown::new(m.clone()), Size::new(900.0, 600.0), 1.0);
-  h.frame();
+  let h = Harness::new(Shown::new(m.clone()), Size::new(900.0, 600.0), 1.0);
   {
     let mut m = m.borrow_mut();
     m.open_chat(ECHO_AT);
@@ -854,8 +851,7 @@ fn an_answer_with_no_window_open_is_taken_in_unread() {
   let mut app = Messenger::default();
   app.delay = Duration::from_millis(20);
   let m = Rc::new(RefCell::new(app));
-  let mut h = Harness::new(Shown::new(m.clone()), Size::new(900.0, 600.0), 1.0);
-  h.frame();
+  let h = Harness::new(Shown::new(m.clone()), Size::new(900.0, 600.0), 1.0);
   m.borrow_mut().open_chat(ECHO_AT);
   m.borrow_mut().chats[ECHO_AT].draft = "olleh".into();
   m.borrow_mut().send();
@@ -994,7 +990,6 @@ fn settings_open_again_on_what_they_chose() {
   set_hotkey(chosen, true);
   chose_lang(Some("ru"));
   let mut h = Harness::new(settings_app(Some(false), None), Size::new(560.0, 360.0), 1.0);
-  h.frame();
   assert_eq!((h.app().hotkey, h.app().lang), (chosen, Some("ru")));
   reads(&h.a11y(), &["button \"Reset\" desc"]);
   h.click_id(Id::of(RESET));
@@ -1013,7 +1008,6 @@ fn the_recorder_pauses_the_apps_hotkeys() {
   let mut app = Settings::default();
   app.pause_hotkeys = |paused| PAUSED.set(paused);
   let mut h = Harness::new(app, Size::new(560.0, 360.0), 1.0);
-  h.frame();
   assert!(!PAUSED.get());
 
   h.click_id(Id::of(HOTKEY));

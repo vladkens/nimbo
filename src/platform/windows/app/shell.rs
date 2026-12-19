@@ -155,6 +155,11 @@ pub fn overlay_takes_focus() -> bool {
   false
 }
 
+/// A window kept above the others ([crate::WindowLevel::Floating]): a topmost one.
+pub fn floating() -> Result<(), String> {
+  Ok(())
+}
+
 /// Ends the loop after the message in progress; the windows close after it.
 pub fn quit() {
   unblock();
@@ -341,7 +346,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
       0
     }
 
-    m if settings::changed(m, lp) => {
+    m if settings::changed(m, wp, lp) => {
       tray::retint();
       settings::menus_follow();
       unsafe { DefWindowProcW(hwnd, msg, wp, lp) }

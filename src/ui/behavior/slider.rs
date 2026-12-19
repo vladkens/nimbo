@@ -1,9 +1,9 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The slider: its behaviour ([Ui::slider_behavior]), a value in a range set by a drag along its
-//! track or by the arrows, free or in steps; and the [Slider] over it, drawn by the environment's
-//! [SliderStyle] ([Ui::slider_style]) from a [SliderConfiguration]; [PlainSliderStyle], a line
-//! and a knob, unless the shell put its own.
+//! track or by the keys (the arrows, Page Up and Page Down, Home and End), free or in steps; and
+//! the [Slider] over it, drawn by the environment's [SliderStyle] ([Ui::slider_style]) from a
+//! [SliderConfiguration]; [PlainSliderStyle], a line and a knob, unless the shell put its own.
 //!
 //! ```ignore
 //! struct Meter;
@@ -23,6 +23,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::keys::{Command, Move};
 use crate::scene::Rect;
 use crate::ui::{Behavior, EnvironmentValue, Id, Response, Role, Style, Ui, Value, grow, px};
 
@@ -31,8 +32,8 @@ impl Ui<'_> {
   /// its horizontal padding in the last frame (half a knob, so the knob's centre stops at the
   /// ends): a press, a click or a drag sets `v` from the pointer, Right and Up raise it while
   /// focused, Left and Down lower it; with a `step` ([Slider::step]) onto the step nearest from
-  /// the range's start and by one step, else anywhere and by a twentieth of the range. `changed`
-  /// when `v` moved.
+  /// the range's start and by one step, else anywhere and by a twentieth; Page Up and Page Down
+  /// by a tenth (whole steps, at least two), Home and End to its ends. `changed` when `v` moved.
   pub fn slider_behavior(
     &mut self,
     id: Id,
@@ -69,13 +70,38 @@ impl Ui<'_> {
       *v = snap(lo + (hi - lo) * k);
     }
 
-    // Right and Up raise it, as AppKit's slider.
-    let [x, y] = self.arrows(id);
-    if x - y != 0 {
-      *v = snap(snap(*v) + step.unwrap_or((hi - lo) / 20.0) * (x - y) as f32);
+    // Right and Up raise it by a step, as AppKit's slider; Page Up and Page Down by a page,
+    // Home and End to the range's ends, as Windows' trackbar and GTK's scale.
+    let (by, page) = (step.unwrap_or((hi - lo) / 20.0), page(lo, hi, step));
+    let to = match self.command(id) {
+      Some(Command::Move(Move::Right | Move::Up, _)) => Some(snap(*v) + by),
+      Some(Command::Move(Move::Left | Move::Down, _)) => Some(snap(*v) - by),
+      Some(Command::Move(Move::PageUp, _) | Command::ScrollPageUp) => Some(snap(*v) + page),
+      Some(Command::Move(Move::PageDown, _) | Command::ScrollPageDown) => Some(snap(*v) - page),
+      Some(Command::Move(Move::LineStart | Move::DocStart, _) | Command::ScrollToTop) => Some(lo),
+      Some(Command::Move(Move::LineEnd | Move::DocEnd, _) | Command::ScrollToBottom) => Some(hi),
+      Some(_) => {
+        self.pass(id);
+        None
+      }
+      None => None,
+    };
+
+    if let Some(to) = to {
+      *v = snap(to);
     }
 
     Behavior { changed: *v != was, ..self.pointer_state(id) }
+  }
+}
+
+/// What Page Up and Page Down move a slider over `lo..=hi` by: a tenth of the range, onto whole
+/// steps of `step` if it has one, at least two of them.
+fn page(lo: f32, hi: f32, step: Option<f32>) -> f32 {
+  let tenth = (hi - lo) / 10.0;
+  match step {
+    Some(s) => (tenth / s).round().max(2.0) * s,
+    None => tenth,
   }
 }
 
@@ -221,24 +247,10 @@ impl<'s> Slider<'s> {
     let range = (*self.range.start(), *self.range.end());
     let b = ui.slider_behavior(id, self.value, self.range, self.step);
     let (value, step, label) = (*self.value, self.step, self.label);
-    let root = ui.st.tree.nodes.len();
     // A style may build around its root; the values put for it reach all it builds.
-    ui.control_body(id, |ui| {
-      style.make_body(ui, SliderConfiguration { b, value, range, step, label })
-    });
-    debug_assert!(
-      ui.st.tree.nodes[root..].iter().any(|n| n.id == id),
-      "a slider style builds the slider's root"
-    );
-
-    let mut r = ui.st.response(id);
-    r.changed = b.changed;
-    // Disabled, it reads no input: the tree's hit is under it all the same.
-    if b.disabled {
-      (r.hovered, r.pressed, r.focused) = (false, false, false);
-    }
-
-    r
+    let config = SliderConfiguration { b, value, range, step, label };
+    ui.control_body(id, |ui| style.make_body(ui, config));
+    ui.control_response(&b)
   }
 }
 
@@ -331,7 +343,6 @@ mod tests {
   #[test]
   fn a_style_draws_over_the_behaviour() {
     let mut h = Harness::new(Bars::default(), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("bar")).unwrap();
     let (x0, y) = (r.x + 10.0, r.y + 10.0);
     let px = |h: &mut Harness<Bars>, x: f32| h.render().pixel(x, y);
@@ -382,8 +393,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_sliders_only() {
-    let mut h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade, Size::new(300.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((120.0, 20.0), (120.0, 20.0)));
     assert_ne!(side("c"), (120.0, 20.0));
@@ -459,8 +469,7 @@ mod tests {
   /// What a style builds around its root is disabled with it.
   #[test]
   fn a_disabled_slider_disables_all_its_style_builds() {
-    let mut h = Harness::new(Reset, Size::new(300.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Reset, Size::new(300.0, 100.0), 1.0);
     let a = h.a11y();
     assert!(a.lines().any(|l| l.trim() == "button \"Reset\" disabled"), "{a}");
   }
@@ -483,6 +492,13 @@ mod tests {
     let mut ui = Ui::new(UiState::default(), Size::new(300.0, 100.0), None, Duration::ZERO);
     ui.slider(&mut 0.5, 0.0..=1.0);
     assert_eq!(ui.child_count(), 1);
+  }
+
+  /// A page is a tenth of the range, on whole steps and at least two of them.
+  #[test]
+  fn a_page_is_a_tenth_on_whole_steps() {
+    assert_eq!([page(0.0, 200.0, None), page(10.0, 90.0, Some(10.0))], [20.0, 20.0]);
+    assert_eq!([page(0.0, 100.0, Some(1.0)), page(0.0, 100.0, Some(3.0))], [10.0, 9.0]);
   }
 
   /// A step that doesn't divide the range ends it at its last step, from the pointer and from

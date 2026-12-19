@@ -248,6 +248,16 @@ pub fn overlay_takes_focus() -> bool {
   super::super::overlay::takes_focus()
 }
 
+/// A window kept above the others ([crate::WindowLevel::Floating]): GTK's keep-above, X11's
+/// `_NET_WM_STATE_ABOVE`; on Wayland GTK 3 sends none (`gdk_wayland_window_set_keep_above` is
+/// empty). Off the loop's thread (the harness) yes, without calling GTK.
+pub fn floating() -> Result<(), String> {
+  match is_main() && display::wayland() {
+    true => Err("Wayland lets no app keep its window above the others".into()),
+    false => Ok(()),
+  }
+}
+
 pub fn quit() {
   ending::release();
   super::super::quit();

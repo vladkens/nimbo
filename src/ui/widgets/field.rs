@@ -13,7 +13,7 @@
 //! TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui.id("notes"));
 //! ui.id("about").selectable_text(ABOUT, t.body());
 //! // A press anywhere in the page, its padding too, selects from the nearest character.
-//! ui.selection_area(Style::new().grow().pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
+//! ui.selection_area(Style::new().w(grow()).h(grow()).pad(20.0), |ui| _ = ui.selectable_text(NOTE, t.body()));
 //! ```
 //!
 //! The app owns the text; the field writes edits back and reports them in its
@@ -28,14 +28,20 @@
 //! window. The focused field is what input methods ask about ([crate::ui::TextInput]).
 
 use crate::keys::SELECT_KEYS;
+use crate::scene::mix;
 use crate::ui::{
   Align, Axes, Axis, ControlSize, Enabled, FieldKind, FieldStyle, Response, Selectable, Style,
   TextFieldConfiguration, TextFieldStyle, TextStyle, Ui, grow,
 };
 
+/// How much of [FieldStyle::invalid] tints an invalid field's ground, light and dark: a dark
+/// ground takes twice as much to show it as plainly.
+const TINT: [f32; 2] = [0.07, 0.14];
+
 /// The theme's text field ([crate::ui::Theme::field]), as SwiftUI's `.roundedBorder`: the field's
-/// ground bordered, its focus border while focused, dimmed when disabled; a search
-/// [crate::ui::Theme::search]'s. The shell's default.
+/// ground bordered, its focus border while focused, invalid ([Ui::invalid]) its invalid edge on a
+/// ground tinted by it, dimmed when disabled; a search [crate::ui::Theme::search]'s. The
+/// shell's default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoundedBorderTextFieldStyle;
 
@@ -50,7 +56,13 @@ impl TextFieldStyle for RoundedBorderTextFieldStyle {
       style.frame = style.frame.min_h(t.sizes().control_h() + 4.0).pads([6.0, right, 6.0, left]);
     }
 
-    let frame = field_frame(ui, &style, c.is_focused(), c.is_enabled());
+    let mut frame = field_frame(ui, &style, c.is_focused(), c.is_enabled());
+    if c.is_invalid() {
+      let tint = TINT[t.scheme().is_dark() as usize];
+      (frame.bg, frame.border_color) = (mix(frame.bg, style.invalid, tint), style.invalid);
+      frame.border = frame.border.map(|w| w.max(1.0));
+    }
+
     let axis = c.axis();
     let text = |ui: &mut Ui| c.text(ui, &style);
     match axis {
@@ -107,7 +119,7 @@ mod tests {
   use crate::app::{App, Event, Phase};
   use crate::keys::{CMD, Command};
   use crate::menu::{Item, Menu};
-  use crate::scene::{Point, Size};
+  use crate::scene::{Point, Rect, Size};
   use crate::ui::{Axes, Cursor, Id, Style, Theme, Ui, px};
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -196,8 +208,7 @@ mod tests {
 
   /// The second of two fields, and the first one's edit menu; open: whether it is.
   fn two() -> (Harness<Two>, Id, Id) {
-    let mut h = Harness::new(Two::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Two::default(), Size::new(300.0, 200.0), 1.0);
     let (first, second) = (h.rt.ui.last.nodes[1].id, h.rt.ui.last.nodes[3].id);
     (h, first, second)
   }
@@ -252,7 +263,6 @@ mod tests {
   #[test]
   fn a_selection_moved_by_keys_scrolls_into_view() {
     let mut h = Harness::new(Page, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.click(10.0, 5.0);
     for _ in 0..8 {
       h.key(crate::NamedKey::ArrowDown, crate::Modifiers::SHIFT);
@@ -270,7 +280,6 @@ mod tests {
   #[test]
   fn a_drag_below_a_scrolled_page_selects_and_scrolls_on() {
     let mut h = Harness::new(Page, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     h.press(10.0, 5.0);
     h.move_to(10.0, 70.0);
     h.frame();
@@ -366,7 +375,6 @@ mod tests {
   #[test]
   fn disabled_selectable_text_is_plain_and_keeps_the_flag_to_itself() {
     let mut h = Harness::new(Off::default(), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let note = h.rect(Id::of("note")).unwrap();
     // Dimmed as a disabled control.
     let node = h.rt.ui.last.get(Id::of("note")).unwrap();
@@ -479,7 +487,9 @@ mod tests {
     let page = Id::of("page");
     let offset = |h: &Harness<Page>| h.scroll(page).unwrap().offset.y;
     h.frame();
-    h.click(20.0, 10.0);
+    // On the text, as wide as the platform's font makes it.
+    let t = h.rect(Id::of("t")).unwrap();
+    h.click(t.x + t.w / 2.0, 10.0);
     h.key('a', CMD);
     h.frame();
     h.frame();
@@ -553,8 +563,6 @@ mod tests {
     h.click_id(f);
     h.key('a', CMD);
     h.click_id(Id::of("actions"));
-    h.frame();
-    h.frame();
     assert!(h.click_menu_item("Cut"));
     h.frame();
     h.frame();
@@ -800,11 +808,48 @@ mod tests {
     h.click_id(g);
     h.key('a', CMD);
     h.click_id(Id::of("actions"));
-    h.frame();
-    h.frame();
     assert!(h.click_menu_item("Cut"));
     h.frame();
     h.frame();
     assert_eq!(h.app().text, ["hello world", ""]);
+  }
+
+  /// Two fields 120 wide in `.0`, the second marked invalid ([Ui::invalid]) with `.1`.
+  struct Checked(Theme, &'static str);
+
+  impl App for Checked {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.set_theme(self.0);
+      ui.col(Style::new().w(px(120.0)).pad(10.0).gap(10.0), |ui| {
+        ui.id("ok").text_field(&mut String::new(), "Valid");
+        ui.invalid(self.1).id("bad").text_field(&mut String::new(), "Invalid");
+      });
+    }
+  }
+
+  /// Invalid, the theme's field takes the danger's edge on a ground it tints, in either scheme,
+  /// keeping its size; it shows no message of its own, and reads as invalid with it.
+  #[test]
+  fn an_invalid_field_is_edged_in_red_and_read_so() {
+    for theme in [Theme::PLATES_LIGHT, Theme::PLATES_DARK] {
+      let mut h = Harness::new(Checked(theme, "Too short"), Size::new(200.0, 100.0), 2.0);
+      h.frame();
+      let (ok, bad) = (h.rect(Id::of("ok")).unwrap(), h.rect(Id::of("bad")).unwrap());
+      assert_eq!((ok.w, ok.h), (bad.w, bad.h));
+      let img = h.render();
+      let at = |r: Rect, dx: f32| img.pixel(r.x + dx, r.y + r.h / 2.0);
+      let (ground, tint) = (at(ok, ok.w - 8.0), at(bad, bad.w - 8.0));
+      let red =
+        |c: [u8; 4], by: u8| c[0] > c[2].saturating_add(by) && c[0] > c[1].saturating_add(by);
+      assert!(!red(ground, 4) && red(tint, 10), "{ground:?} -> {tint:?}");
+      let edge = at(bad, 0.25);
+      assert!(red(edge, 100) && !red(at(ok, 0.25), 4), "{edge:?}");
+
+      let tree = h.a11y();
+      let read = r#"text field "Invalid" value "" invalid error "Too short""#;
+      assert!(tree.lines().any(|l| l.trim() == read), "{tree}");
+      assert_eq!(tree.matches("Too short").count(), 1, "read once:\n{tree}");
+      assert!(h.rect(Id::of("bad").key("error")).is_none(), "no message of its own");
+    }
   }
 }

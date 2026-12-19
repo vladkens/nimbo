@@ -29,9 +29,7 @@ type H = Harness<Seven>;
 /// The app on `task`'s tab, a frame in.
 fn on(task: Task) -> H {
   let app = Seven { task, cells: seven::sheet(), ..Seven::default() };
-  let mut h = Harness::new(app, Size::new(620.0, 420.0), 1.0);
-  h.frame();
-  h
+  Harness::new(app, Size::new(620.0, 420.0), 1.0)
 }
 
 fn key(h: &mut H, k: NamedKey) {
@@ -127,6 +125,8 @@ fn infinity_is_no_number_and_turns_its_field_red() {
   assert_eq!(h.app().temperature.f, "", "the other field stays");
   let after = h.render().pixel(at.0, at.1);
   assert!(after[0] > after[2] + 20 && diff(before, after) > 20, "{before:?} -> {after:?}");
+  let read = r#"text field "Celsius" value "inf" focused invalid error "Not a number""#;
+  reads(&h.a11y(), &[read]);
 }
 
 // MARK: Flight
@@ -319,14 +319,21 @@ fn update_and_delete_act_on_the_selected_person() {
   h.click_id(id("update"));
   assert_eq!(h.app().crud.people[1].name, "Maxine");
 
+  // The list tells the change it didn't make in the frame after, which fills the fields.
   h.click_id(id("delete"));
+  h.frame();
   let left = h.app().crud.people.iter().map(|p| p.surname.as_str()).collect::<Vec<_>>();
   assert_eq!(left, ["Emil", "Tisch"]);
   assert_eq!(h.app().crud.selected(), Some(1), "the next one takes the selection");
   assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("Roman", "Tisch"));
+
   h.click_id(id("delete"));
+  h.frame();
   assert_eq!(h.app().crud.selected(), Some(0), "at the end, the one before");
+  assert_eq!(h.app().crud.surname, "Emil");
+
   h.click_id(id("delete"));
+  h.frame();
   assert!(h.app().crud.people.is_empty() && h.app().crud.selected().is_none());
   assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("", ""));
 }
@@ -378,6 +385,7 @@ fn a_new_person_is_selected_and_shown_past_the_filter() {
   let p = &h.app().crud.people[3];
   assert_eq!((p.name.as_str(), p.surname.as_str()), ("Ada", "Lovelace"), "trimmed");
   assert_eq!(h.app().crud.selected(), Some(3));
+  assert_eq!((h.app().crud.name.as_str(), h.app().crud.surname.as_str()), ("Ada", "Lovelace"));
   reads(&h.a11y(), &["row \"Lovelace, Ada\" selected"]);
 }
 
@@ -458,7 +466,6 @@ fn a_resize_is_one_undo_step() {
   add(&mut h, &[(60.0, 60.0), (200.0, 120.0)]);
   let r = h.rect(id("canvas")).unwrap();
   h.right_click(r.x + 62.0, r.y + 62.0);
-  h.frame();
   h.click_menu_item("Adjust diameter…");
   h.wait(Duration::from_millis(300));
   reads(&h.a11y(), &["static text \"Adjust diameter of circle at (60, 60).\""]);
@@ -486,7 +493,6 @@ fn the_diameter_dialog_keeps_the_keys_on_its_slider_and_close() {
   add(&mut h, &[(60.0, 60.0)]);
   let r = h.rect(id("canvas")).unwrap();
   h.right_click(r.x + 62.0, r.y + 62.0);
-  h.frame();
   h.click_menu_item("Adjust diameter…");
   h.wait(Duration::from_millis(300));
   assert_eq!(h.focus_id(), Some(id("d")));

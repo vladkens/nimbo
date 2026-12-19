@@ -62,7 +62,8 @@ pub trait App {
   /// `clicked`, `changed`, `submitted` or the like, [Ui::clicked], a widget's returned value,
   /// each reported to one pass only; or [App::event] does. Never unconditionally: no counter
   /// bumped per call, no work started or I/O done because it ran. Time comes from [Ui::now], a
-  /// later frame from [Ui::request_frame_in] or [Cx::after].
+  /// later frame from [Ui::request_frame_in] or [Cx::after], a period counted once each from
+  /// [Ui::timer].
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     let _ = ui;
   }
@@ -845,6 +846,7 @@ impl<A: App> Runtime<A> {
   /// Runs the view once to deliver input, without layout or drawing.
   fn pass(&mut self) {
     let mut ui = Ui::new(std::mem::take(&mut self.ui), self.size, self.mouse, self.clock.now());
+    ui.pass = true;
     run_view(&mut self.app, &mut self.text, &mut self.images, &mut ui);
     self.ui = ui.discard();
   }
@@ -1247,7 +1249,7 @@ mod tests {
 
       let t = ui.theme();
       self.seen.push((t.scheme, t.accent));
-      ui.el(Style::new().grow().bg(t.bg));
+      ui.el(Style::new().w(grow()).h(grow()).bg(t.bg));
     }
   }
 
@@ -1301,7 +1303,7 @@ mod tests {
     // The same again is nothing new; an accent comes with it.
     assert!(!h.event(Event::Appearance(Appearance::LIGHT)));
     let red = crate::rgb(0xff3b30);
-    h.event(Event::Appearance(Appearance { scheme: ColorScheme::Dark, accent: Some(red) }));
+    h.event(Event::Appearance(Appearance { accent: Some(red), ..Appearance::DARK }));
     assert_eq!(ground(&mut h), px(Theme::PLATES_DARK.bg));
     assert_eq!(h.app().seen.last(), Some(&(ColorScheme::Dark, red)));
 
@@ -1383,7 +1385,6 @@ mod tests {
 
     for read in [false, true] {
       let mut h = Harness::new(Reads(read, 0), Size::new(100.0, 100.0), 1.0);
-      h.frame();
       let mut s = h.window().0;
       s.position = Some(Point::new(5.0, 5.0));
       assert_eq!((h.event(Event::Window(s)), h.needs_frame()), (read, read));
@@ -1426,7 +1427,7 @@ mod tests {
     impl App for Tall {
       fn view(&mut self, ui: &mut Ui) {
         ui.set_window_size(100.0, self.0);
-        ui.el(Style::new().grow());
+        ui.el(Style::new().w(grow()).h(grow()));
       }
     }
     let mut h = crate::Harness::new(Tall(100.0), Size::new(100.0, 100.0), 1.0);
@@ -1474,9 +1475,9 @@ mod tests {
     impl App for Page {
       fn view(&mut self, ui: &mut Ui) {
         ui.fit_window_height(200.0, 50.0, 500.0);
-        ui.col(Style::new().grow(), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
           ui.el(Style::new().w(grow()).h(px(40.0)));
-          ui.id("list").scroll_area(Style::new().grow(), |ui| {
+          ui.id("list").scroll_area(Style::new().w(grow()).h(grow()), |ui| {
             for _ in 0..self.rows {
               ui.el(Style::new().w(grow()).h(px(30.0)));
             }

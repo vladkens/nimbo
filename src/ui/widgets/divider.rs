@@ -37,8 +37,7 @@ mod tests {
   /// Along a column it spans the width; down a row, the height.
   #[test]
   fn a_divider_crosses_its_stack() {
-    let mut h = Harness::new(Lines, Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Lines, Size::new(200.0, 100.0), 1.0);
     let (a, d) = (h.rect(Id::of("across")).unwrap(), h.rect(Id::of("down")).unwrap());
     assert_eq!((a.w, a.h, d.w, d.h), (100.0, 1.0, 1.0, 30.0));
   }

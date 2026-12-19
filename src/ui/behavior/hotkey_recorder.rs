@@ -92,7 +92,7 @@ impl Ui<'_> {
       let click = self.st.input.click.map(|c| c.id);
       let away = self.press().map(|p| p.id).or(click).is_some_and(|p| p != id);
       stop |= b.clicked || away || !self.focused(id);
-    } else if b.clicked || self.activated(id) {
+    } else if b.clicked || self.activated(id, false) {
       b.clicked = true;
       rec = Rec { on: true, prev: self.focus_id().filter(|&f| f != id), ..Rec::default() };
       self.focus(Some(id));
@@ -141,7 +141,6 @@ mod tests {
   #[test]
   fn no_modifier_alone_where_the_platform_grabs_none() {
     let mut h = Harness::new(Chords::default(), Size::new(300.0, 100.0), 1.0);
-    h.frame();
     h.click_id(Id::of("rec"));
     for down in [true, false] {
       h.event(Event::Modifier { key: Code::AltRight, down });

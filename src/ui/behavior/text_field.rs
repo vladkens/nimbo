@@ -29,8 +29,8 @@ use crate::scene::{alpha, mix};
 use crate::t;
 use crate::ui::icon::Icon;
 use crate::ui::{
-  Align, Axes, Axis, Cursor, EnvironmentValue, FieldKind, FieldStyle, Float, Focus, Id, Response,
-  Role, Style, TextLines, TextStyle, Transition, Ui, grow, px,
+  Align, Axes, Axis, Cursor, EnvironmentValue, FieldKind, FieldStyle, Float, Focus, Id, Invalid,
+  Response, Role, Style, TextLines, TextStyle, Transition, Ui, grow, px,
 };
 
 /// The room between what is beside a field's text and the text, and between two of them.
@@ -59,6 +59,7 @@ pub struct TextFieldConfiguration<'s> {
   prompt: &'s str,
   kind: FieldKind,
   empty: bool,
+  invalid: bool,
   built: bool,
   /// What is beside the text is drawn in: the text's.
   aside: &'s Cell<Option<FieldStyle>>,
@@ -87,6 +88,13 @@ impl TextFieldConfiguration<'_> {
   /// It has no text, nor an input method's composition: the prompt shows.
   pub fn is_empty(&self) -> bool {
     self.empty
+  }
+
+  /// Its input is marked invalid ([Ui::invalid]): drawn so, as the theme's edge in
+  /// [FieldStyle::invalid]; the message is for what holds it to show (a form row), and
+  /// assistive technology reads it.
+  pub fn is_invalid(&self) -> bool {
+    self.invalid
   }
 
   /// Shown while it is empty ([TextField::new]).
@@ -171,8 +179,8 @@ impl<'a, 's> TextField<'a, 's> {
   }
 
   /// Builds it under the id set for it, else its place: its behaviour, its name to assistive
-  /// technology (the prompt when nothing else names it, as a browser names a field), the
-  /// style's body and the edit menu. The values put for it reach the edit menu too.
+  /// technology (the prompt when nothing else names it, as a browser names a field) and error
+  /// ([Ui::invalid]), the style's body and the edit menu, which the values put for it reach.
   pub fn show(self, ui: &mut Ui) -> Response {
     let Self { text, prompt, kind, leading, trailing } = self;
     let style = ui.environment_value::<&dyn TextFieldStyle>();
@@ -183,13 +191,18 @@ impl<'a, 's> TextField<'a, 's> {
         _ => ui.text_field_behavior(id, text, kind),
       };
 
+      let error = ui.environment_value::<Invalid>().0;
       if let Some(a) = ui.a11y_of(id) {
-        a.name_or(prompt);
+        let a = a.name_or(prompt);
+        if let Some(e) = &error {
+          a.invalid(e);
+        }
       }
 
       let empty = ui.st.editor(id).is_none_or(|e| e.text().is_empty());
-      let aside = Cell::new(None);
-      let config = TextFieldConfiguration { b, prompt, kind, empty, built: false, aside: &aside };
+      let (aside, invalid) = (Cell::new(None), error.is_some());
+      let config =
+        TextFieldConfiguration { b, prompt, kind, empty, invalid, built: false, aside: &aside };
       let search = kind == FieldKind::Search;
       let sides = Sides { leading, trailing, search, clear: search && !empty && !b.disabled };
       let wrap = ui.st.tree.nodes.len();
@@ -280,7 +293,7 @@ impl Ui<'_> {
     let a = fs.accessory;
     let style = fs.text.color(alpha(a, a[3] * f.opacity));
     let side = |v: f32| (v * style.font.size / 13.0).round();
-    let cover = Style::new().grow().clip();
+    let cover = Style::new().w(grow()).h(grow()).clip();
     let cover = match axis {
       Axis::Vertical => cover.pads([top, right, bottom, left]).align(Align::Start, Align::Start),
       Axis::Horizontal => cover.pads([0.0, right, 0.0, left]).align(Align::Start, Align::Center),
@@ -494,8 +507,7 @@ mod tests {
 
   #[test]
   fn a_containers_style_reaches_its_fields_only() {
-    let mut h = Harness::new(Cascade::default(), Size::new(200.0, 200.0), 1.0);
-    h.frame();
+    let h = Harness::new(Cascade::default(), Size::new(200.0, 200.0), 1.0);
     let side = |n: &str| h.rect(Id::of(n)).map(|r| (r.w, r.h)).unwrap();
     assert_eq!((side("a"), side("b")), ((120.0, 30.0), (120.0, 30.0)));
     assert_ne!(side("c"), (120.0, 30.0));
@@ -524,8 +536,7 @@ mod tests {
 
   #[test]
   fn the_shell_draws_a_rounded_border() {
-    let mut h = Harness::new(Shell("secret".into()), Size::new(200.0, 100.0), 1.0);
-    h.frame();
+    let h = Harness::new(Shell("secret".into()), Size::new(200.0, 100.0), 1.0);
     let s = h.rt.ui.last.get(Id::of("f")).unwrap().style;
     assert_eq!((s.border, s.scroll), ([1.0; 4], Axes::HORIZONTAL));
     assert_ne!(s.bg, [0.0; 4]);
@@ -666,5 +677,51 @@ mod tests {
     let h = sided(Sided::default());
     let a = h.a11y();
     assert!(a.contains("\"$\"") && a.contains("\"USD\""), "{a}");
+  }
+
+  /// The theme's frame read back, edged in its invalid colour while invalid ([Ui::invalid]): a
+  /// look of the app's own that writes nothing of the theme's again.
+  struct Edged;
+
+  impl TextFieldStyle for Edged {
+    fn make_body(&self, ui: &mut Ui<'_>, mut c: TextFieldConfiguration<'_>) {
+      let f = ui.theme().field();
+      let frame = match c.is_invalid() {
+        true => f.get_frame().border(2.0, f.get_invalid()),
+        false => f.get_frame(),
+      };
+
+      ui.row(frame.w(px(120.0)).scroll(c.axis().into()), |ui| c.text(ui, &f));
+    }
+  }
+
+  /// Marked invalid by `.0`.
+  struct EdgedField(Option<&'static str>);
+
+  impl App for EdgedField {
+    fn view(&mut self, ui: &mut Ui) {
+      let ui = ui.text_field_style(&Edged).invalid(self.0);
+      ui.id("f").text_field(&mut String::new(), "Name");
+    }
+  }
+
+  /// A style sees the field invalid, and reads the theme's look to draw it; the field is read
+  /// invalid with its message, or with none.
+  #[test]
+  fn a_style_sees_the_field_invalid() {
+    for error in [None, Some(""), Some("Taken")] {
+      let mut h = Harness::new(EdgedField(error), Size::new(200.0, 100.0), 1.0);
+      h.frame();
+      let r = h.rect(Id::of("f")).unwrap();
+      let edge = h.render().pixel(r.x + 0.5, r.y + r.h / 2.0);
+      assert_eq!(edge[0] > edge[2].saturating_add(100), error.is_some(), "{error:?}: {edge:?}");
+      let read = match error {
+        None => r#"text field "Name" value """#.to_owned(),
+        Some("") => r#"text field "Name" value "" invalid"#.to_owned(),
+        Some(e) => format!(r#"text field "Name" value "" invalid error {e:?}"#),
+      };
+
+      assert!(h.a11y().lines().any(|l| l.trim() == read), "{read}\n{}", h.a11y());
+    }
   }
 }

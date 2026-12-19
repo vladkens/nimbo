@@ -46,7 +46,7 @@ mod app {
     /// The rows show their sizes (the row menu's check).
     pub sizes: bool,
     /// The row menu's items chosen, each with the rows selected then.
-    pub chosen: Vec<(RowAction, Vec<u64>)>,
+    pub chosen: Vec<(RowAction, Vec<usize>)>,
     /// The row menu was open as the view last ran: closed with nothing chosen, it says so.
     menu_open: bool,
   }
@@ -88,10 +88,10 @@ mod app {
 
     /// Runs the row menu's item `item` on the selected rows.
     fn choose(&mut self, item: RowAction) {
-      let mut rows: Vec<u64> = self.sel.keys().collect();
+      let mut rows: Vec<usize> = self.sel.keys().copied().collect();
       rows.sort();
       match item {
-        RowAction::Open => self.opened = self.sel.cursor().map(|k| k as usize),
+        RowAction::Open => self.opened = self.sel.cursor().copied(),
         RowAction::Sizes => self.sizes = !self.sizes,
         RowAction::Sort(i) => self.sort = i,
         RowAction::Rename | RowAction::Delete => {}
@@ -137,11 +137,11 @@ mod app {
       match i {
         0 | 1 => {
           let at = if i == 0 { 0 } else { ROWS - 1 };
-          self.sel.select(at as u64, at);
+          self.sel.select(at);
           ui.reveal_row(list, at, None);
         }
         2 => self.sel.clear(),
-        _ => self.opened = self.sel.cursor().map(|k| k as usize),
+        _ => self.opened = self.sel.cursor().copied(),
       }
     }
 
@@ -153,7 +153,7 @@ mod app {
       let r = List::new(ROWS, ROW_H)
         .multi()
         .selection(&mut self.sel)
-        .style(Style::new().grow().pad_xy(0.0, 4.0))
+        .style(Style::new().w(grow()).h(grow()).pad_xy(0.0, 4.0))
         .show(ui.id(LIST), |ui, row| {
           ui.text(format_args!("Item {:06}", row.index + 1), name);
           ui.spacer();
@@ -179,7 +179,7 @@ mod app {
       let text = TextStyle::new(t.font(), t.text());
       // Each title over its value, the pairs further apart than a title from its value.
       let pair = Style::new().w(grow()).gap(6.0);
-      ui.col(Style::new().grow().pad(16.0).gap(16.0), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).pad(16.0).gap(16.0), |ui| {
         ui.col(pair, |ui| {
           ui.text("SELECTION", t.section());
           match self.sel.cursor() {
@@ -208,7 +208,7 @@ mod app {
     fn notes(&self, ui: &mut Ui) {
       let t = ui.theme();
       let text = TextStyle::new(t.font(), t.text()).line_h(19.0);
-      let area = Style::new().grow().pad(16.0).gap(12.0);
+      let area = Style::new().w(grow()).h(grow()).pad(16.0).gap(12.0);
       ui.id(NOTES).fade_edges(t.bg(), 28.0).scroll_area(area, |ui| {
         for (i, p) in NOTE.iter().cycle().take(12).enumerate() {
           ui.text(format_args!("{}. {p}", i + 1), text);
@@ -228,7 +228,7 @@ mod app {
   impl App for Lists {
     fn view(&mut self, ui: &mut Ui) {
       let t = ui.theme();
-      ui.col(Style::new().grow().bg(t.bg()), |ui| {
+      ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
         self.toolbar(ui);
 
         // The split and the tabs edit copies: their panes borrow the app.
@@ -305,8 +305,8 @@ fn click_with(h: &mut H, id: Id, mods: Modifiers) {
   h.release(x, y);
 }
 
-fn selected(h: &H) -> Vec<u64> {
-  let mut v: Vec<_> = h.app().sel.keys().collect();
+fn selected(h: &H) -> Vec<usize> {
+  let mut v: Vec<_> = h.app().sel.keys().copied().collect();
   v.sort();
   v
 }
@@ -364,7 +364,7 @@ fn arrows_move_and_extend_and_enter_opens() {
   let mut h = scrolled();
   select_some(&mut h);
   h.key(NamedKey::ArrowDown, NONE);
-  assert_eq!((selected(&h), h.app().sel.cursor()), (vec![103], Some(103)));
+  assert_eq!((selected(&h), h.app().sel.cursor()), (vec![103], Some(&103)));
   h.key(NamedKey::ArrowDown, Modifiers::SHIFT);
   h.key(NamedKey::ArrowDown, Modifiers::SHIFT);
   assert_eq!(selected(&h), [103, 104, 105]);
@@ -383,7 +383,7 @@ fn keys_go_to_the_ends_and_select_all() {
 
   h.key(NamedKey::End, NONE);
   h.frame();
-  assert_eq!(selected(&h), [ROWS as u64 - 1]);
+  assert_eq!(selected(&h), [ROWS - 1]);
   let (v, last) = (h.scroll(list).unwrap().viewport, h.rect(row(ROWS as u64 - 1)).unwrap());
   assert!(last.y >= v.y && last.y + last.h <= v.y + v.h + 0.5, "{last:?} in {v:?}");
 

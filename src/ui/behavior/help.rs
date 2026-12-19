@@ -73,11 +73,12 @@ impl<'s> HelpConfiguration<'s> {
 }
 
 /// When a tooltip shows, from the pointer coming onto its target, and where the pointer was
-/// then.
+/// then; `quiet` from a press on the target until the pointer leaves it.
 #[derive(Default)]
 struct Tip {
   due: Option<Duration>,
   at: Option<Point>,
+  quiet: bool,
 }
 
 /// Until when the next tooltip shows at once ([WARM]), across targets.
@@ -86,19 +87,25 @@ struct Warm(Duration);
 
 impl Ui<'_> {
   /// Shows `text` under the pointer once it has rested on `target` for 200 ms, or at once within
-  /// a second of another tooltip showing, until it leaves or a button goes down. As macOS places
-  /// one: its left edge at the pointer, its top 19 below it, where the pointer was when it
-  /// showed; moved into the window near its edges. Run after the view for each element
-  /// [Ui::take_tooltips] hands out, which made `text` the target's description for assistive
-  /// technology; the tip is `target.key("tip")`, an overlay that doesn't take the pointer, drawn
-  /// by the window's [HelpStyle].
+  /// a second of another tooltip showing, until it leaves or a button goes down; after a press,
+  /// as AppKit's, not until the pointer has left the target. As macOS places one: its left edge
+  /// at the pointer, its top 19 below it, where the pointer was when it showed; moved into the
+  /// window near its edges. Run after the view for each element [Ui::take_tooltips] hands out,
+  /// which made `text` the target's description for assistive technology; the tip is
+  /// `target.key("tip")`, an overlay that doesn't take the pointer, drawn by the window's
+  /// [HelpStyle].
   pub(crate) fn tooltip(&mut self, target: Id, text: &str) {
     let tip = target.key("tip");
-    let over = self.hovered(target) && self.press().is_none();
     let (now, mouse, size) = (self.now(), self.mouse(), self.size());
+    // A click whose press no frame saw (down and up between two) counts as one.
+    let pressed = self.press().is_some() || self.st.input.click.is_some();
+    let over = self.hovered(target);
+    // Left by its rect: a menu the click opened over it takes the hover, not the pointer.
+    let inside = mouse.zip(self.rect(target)).is_some_and(|(p, r)| r.contains(p));
     let warm = now < self.state::<Warm>(Id::of("nimbo.tip")).0;
     let st = self.state::<Tip>(tip);
-    if !over {
+    st.quiet = inside && (st.quiet || over && pressed);
+    if !over || st.quiet {
       (st.due, st.at) = (None, None);
       return;
     }
@@ -130,12 +137,9 @@ impl Ui<'_> {
     let at = Float::window().anchor(UnitPoint::new(0.0, 0.0)).offset(x, y.max(4.0)).z(TIP_Z);
     let style = self.environment_value::<&dyn HelpStyle>();
     let config = HelpConfiguration { target, text, opacity, anchor: p };
-    let root = self.st.tree.nodes.len();
-    style.make_body(self.with_id(tip).allows_hit_testing(false).float(at), config);
-    debug_assert!(
-      self.st.tree.nodes.get(root).is_some_and(|n| n.id == tip),
-      "a help style builds the tip's root first"
-    );
+    self.root_first(tip, |ui| {
+      style.make_body(ui.with_id(tip).allows_hit_testing(false).float(at), config)
+    });
   }
 
   /// Draws the window's tooltips ([Ui::help]) in `style`, in place of the shell's (the styled
@@ -173,10 +177,11 @@ impl EnvironmentValue for &'static dyn HelpStyle {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::Harness;
   use crate::app::{App, Appearance};
+  use crate::menu::{Item, Menu};
   use crate::scene::Size;
-  use crate::ui::{UiState, px};
+  use crate::ui::{Icon, UiState, px};
+  use crate::{Harness, Modifiers, NamedKey};
 
   /// A red tip of the app's, 30 by 10, with no text.
   struct Ink;
@@ -209,7 +214,6 @@ mod tests {
   #[test]
   fn the_windows_style_draws_the_tips() {
     let mut h = Harness::new(Helped(true), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let r = h.rect(Id::of("a")).unwrap();
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     h.move_to(x, y);
@@ -226,6 +230,52 @@ mod tests {
     let tip = h.rect(Id::of("a").key("tip")).unwrap();
     assert_ne!((tip.w, tip.h), (30.0, 10.0));
     assert_eq!(h.text(Id::of("a").key("tip").nth(0)), Some("Saves it"));
+  }
+
+  /// A helped button whose click opens a menu under it, drawn or the platform's.
+  struct Opens;
+
+  impl App for Opens {
+    fn view(&mut self, ui: &mut Ui) {
+      let r = ui.help("More").id("more").icon_button(Icon::GEAR);
+      let at = ui.rect(r.id).filter(|_| r.clicked).map(|b| Point::new(b.x, b.y + b.h));
+      ui.context_menu_at(r.id, at, || Menu::new(vec![Item::button(0, "Copy")]));
+    }
+  }
+
+  /// A click hides the tip, as AppKit's, until the pointer leaves the button: it never shows
+  /// over the menu the click opened while the pointer rests where it was.
+  #[test]
+  fn a_click_hides_the_tip_until_the_pointer_leaves() {
+    for native in [false, true] {
+      let mut h = Harness::new(Opens, Size::new(200.0, 200.0), 1.0);
+      h.set_native_menus(native);
+      h.frame();
+      let tip = |h: &Harness<Opens>| h.rect(Id::of("more").key("tip")).is_some();
+      let r = h.rect(Id::of("more")).unwrap();
+      let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+      h.move_to(x, y);
+      h.wait(Duration::from_millis(400));
+      assert!(tip(&h), "native {native}: rested on");
+
+      h.click(x, y);
+      h.wait(Duration::from_millis(600));
+      assert!(h.menu_open(Id::of("more")) || native, "the menu opened");
+      assert!(!tip(&h), "native {native}: over the open menu");
+      match native {
+        true => assert!(h.context_menu(None).is_some()),
+        false => _ = h.key(NamedKey::Escape, Modifiers::empty()),
+      }
+
+      h.wait(Duration::from_millis(600));
+      assert!(!h.menu_open(Id::of("more")), "native {native}: the menu closed");
+      assert!(!tip(&h), "native {native}: after the menu closed");
+      h.move_to(r.x + r.w + 20.0, y);
+      h.frame();
+      h.move_to(x, y);
+      h.wait(Duration::from_millis(400));
+      assert!(tip(&h), "native {native}: back on it");
+    }
   }
 
   /// With no shell, plain: the colour scheme's box, white in the light one, corners of 4.

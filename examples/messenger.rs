@@ -750,7 +750,8 @@ pub struct Messenger {
   pub open: usize,
   pub sel: Selection,
   pub query: String,
-  pub hit: Selection,
+  /// The message found and selected: its chat's place and its own.
+  pub hit: Selection<(usize, usize)>,
   pub sidebar: bool,
   /// The sidebar's share of the window, dragged between [SIDE_MIN] and [SIDE_MAX] wide.
   pub side: f32,
@@ -765,8 +766,6 @@ pub struct Messenger {
   pub proxy: Option<Proxy>,
   /// The news Herald posted since the app started.
   pub news: usize,
-  /// When Herald posts next on the window's clock.
-  due: Option<Duration>,
   next: u64,
   bots: Option<Bots>,
   asked: Option<Asked>,
@@ -784,7 +783,7 @@ impl Default for Messenger {
   fn default() -> Self {
     let (chats, next) = chats();
     let mut sel = Selection::default();
-    sel.select(0, 0);
+    sel.select(0);
     Self {
       chats,
       open: 0,
@@ -799,7 +798,6 @@ impl Default for Messenger {
       delay: Duration::from_millis(900),
       proxy: None,
       news: 0,
-      due: None,
       next,
       bots: None,
       asked: None,
@@ -850,7 +848,7 @@ impl Messenger {
   /// Opens chat `i`: its unread are read.
   pub fn open_chat(&mut self, i: usize) {
     self.open = i.min(self.chats.len() - 1);
-    self.sel.select(self.open as u64, self.open);
+    self.sel.select(self.open);
     self.chats[self.open].unread = 0;
   }
 
@@ -931,16 +929,10 @@ impl Messenger {
       });
     }
 
+    // Once a period, told once however often the view runs.
     let shown = ui.window_focused();
-    if self.proxy.is_none() {
-      let now = ui.now();
-      let due = *self.due.get_or_insert(now + NEWS_EVERY);
-      if now >= due {
-        self.post_news(shown);
-        self.due = Some(now + NEWS_EVERY);
-      }
-
-      ui.request_frame_in(self.due.map_or(NEWS_EVERY, |d| d - now));
+    if self.proxy.is_none() && ui.timer(Id::of("news"), NEWS_EVERY) > 0 {
+      self.post_news(shown);
     }
 
     self.take_answers(shown);
@@ -1049,7 +1041,7 @@ impl ListStyle for ChatRows {
 }
 
 /// The text colours of a row: its own and the secondary, white on the selection.
-fn inks(ui: &Ui, row: Row) -> (Color, Color) {
+fn inks<K>(ui: &Ui, row: Row<K>) -> (Color, Color) {
   let (t, ct) = (ui.theme(), ui.controls_theme());
   match row.selected {
     true => (ct.on_accent(), alpha(ct.on_accent(), 0.8)),
@@ -1073,7 +1065,7 @@ impl Messenger {
 
   fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
     let t = ui.theme();
-    ui.col(Style::new().grow().bg(t.panel()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.panel()), |ui| {
       self.toggle(ui);
       ui.el(Style::new().h(px(bar)));
       ui.col(Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]), |ui| {
@@ -1092,7 +1084,7 @@ impl Messenger {
     let chats = &self.chats;
     let list = List::new(chats.len(), ROW_H).selection(&mut self.sel);
 
-    let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+    let frame = Style::new().w(grow()).h(grow()).pads([0.0, INSET, 8.0, INSET]);
     let row = Style::new().w(grow()).pad_xy(10.0, 0.0).gap(10.0).align(Align::Start, Align::Center);
     let ui = ui.list_style(&ChatRows).a11y_label(&t!("Chats")).id(CHATS);
     let r = list.style(frame).row_style(row).show(ui, |ui, row| {
@@ -1148,7 +1140,7 @@ impl Messenger {
       });
     });
     if r.changed
-      && let Some(i) = self.sel.cursor_index(self.chats.len(), &|i| i as u64)
+      && let Some(&i) = self.sel.selected()
     {
       self.open_chat(i);
     }
@@ -1163,14 +1155,14 @@ impl Messenger {
       return;
     }
 
-    let chats = &self.chats;
-    let list = List::new(hits.len(), 52.0).selection(&mut self.hit);
+    let (chats, key) = (&self.chats, |i: usize| hits[i]);
+    let list = List::new(hits.len(), 52.0).key(&key).selection(&mut self.hit);
 
-    let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+    let frame = Style::new().w(grow()).h(grow()).pads([0.0, INSET, 8.0, INSET]);
     let row = Style::new().w(grow()).pad_xy(10.0, 0.0).align(Align::Start, Align::Center);
     let ui = ui.list_style(&ChatRows).a11y_label(&t!("Found")).id(HITS);
     let r = list.style(frame).row_style(row).show(ui, |ui, row| {
-      let (c, i) = hits[row.index];
+      let (c, i) = row.key;
       let (ink, dim) = inks(ui, row);
 
       ui.col(Style::new().w(grow()).gap(2.0), |ui| {
@@ -1186,9 +1178,8 @@ impl Messenger {
       });
     });
     if r.changed
-      && let Some(k) = self.hit.cursor_index(hits.len(), &|i| i as u64)
+      && let Some(&(c, i)) = self.hit.selected()
     {
-      let (c, i) = hits[k];
       self.open_chat(c);
       self.reveal = Some(i);
     }
@@ -1238,7 +1229,7 @@ impl ButtonStyle for PlateButton {
 fn hairline(ui: &mut Ui, fs: &FormStyle) {
   let [l, r] = fs.inset();
   let line = Style::new().w(grow()).h(px(fs.hairline())).pads([0.0, r, 0.0, l]);
-  ui.row(line, |ui| ui.el(Style::new().grow().bg(fs.divider())));
+  ui.row(line, |ui| ui.el(Style::new().w(grow()).h(grow()).bg(fs.divider())));
 }
 
 impl Messenger {
@@ -1262,9 +1253,9 @@ impl Messenger {
 
     let mut act = None;
     let msgs = &c.msgs;
-    let scroll = Style::new().grow().pad_xy(16.0, 12.0).scroll(Axes::VERTICAL);
+    let scroll = Style::new().w(grow()).h(grow()).pad_xy(16.0, 12.0).scroll(Axes::VERTICAL);
     if msgs.is_empty() {
-      let empty = Style::new().grow().center();
+      let empty = Style::new().w(grow()).h(grow()).center();
       ui.with_id(area).col(empty, |ui| ui.text(t!("No messages here yet"), t.muted()));
       return;
     }
@@ -1363,10 +1354,9 @@ impl Messenger {
     let least = t.sizes().control_h() + 4.0;
     let h = (text_h + 10.0).clamp(least, 6.0 * line + 10.0);
 
-    let mut send = false;
     let bar = Style::new().w(grow()).pads([10.0, 12.0, 12.0, 12.0]).gap(8.0);
 
-    ui.keymap(SEND_KEYS).id(COMPOSER).col(bar, |ui| {
+    let clicked = ui.keymap(SEND_KEYS).id(COMPOSER).col(bar, |ui| {
       if !c.files.is_empty() {
         let mut gone = None;
         ui.row(Style::new().w(grow()).gap(6.0), |ui| {
@@ -1401,9 +1391,9 @@ impl Messenger {
           }
         });
 
-        ui.col(Style::new().w(grow()).h(px(h)), |ui| {
-          TextField::new(&mut c.draft, &t!("Message")).axis(Axis::Vertical).show(ui.with_id(field))
-        });
+        let prompt = t!("Message");
+        let draft = TextField::new(&mut c.draft, &prompt).axis(Axis::Vertical);
+        draft.show(ui.frame(grow(), px(h)).with_id(field));
         // The system's picker, for the field: none where the OS has none (Linux).
         if character_palette::available().is_ok() {
           ui.row(slot, |ui| {
@@ -1417,11 +1407,11 @@ impl Messenger {
 
         let empty = c.draft.trim().is_empty() && c.files.is_empty();
         let ui = ui.disabled(empty).a11y_label(&t!("Send")).help(&t!("Send")).id(SEND);
-        send |= ui.button_style(&Round).button(ARROW_UP).clicked;
-      });
+        ui.button_style(&Round).button(ARROW_UP).clicked
+      })
     });
-    send |= ui.command(Id::of(COMPOSER)) == Some(Command::Action("send"));
-    if send {
+    let keyed = ui.command(Id::of(COMPOSER)) == Some(Command::Action("send"));
+    if clicked.inner.inner || keyed {
       self.send();
     }
   }
@@ -1444,7 +1434,7 @@ impl Messenger {
     let mut export = false;
 
     ui.id(PANEL).col(card, |ui| {
-      ui.scroll_area(Style::new().grow(), |ui| {
+      ui.scroll_area(Style::new().w(grow()).h(grow()), |ui| {
         ui.col(page.align(Align::Center, Align::Start), |ui| {
           ui.col(Style::new().w(grow()).gap(4.0).align(Align::Center, Align::Start), |ui| {
             avatar(ui, c.name, c.tint, c.is_bot(), 80.0);
@@ -1503,7 +1493,7 @@ impl Messenger {
     let c = &self.chats[self.open];
     let (name, status, lit) = (c.name, c.status(), c.pending > 0 || c.online);
 
-    ui.col(Style::new().grow().pads([bar, 0.0, 0.0, 0.0]), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).pads([bar, 0.0, 0.0, 0.0]), |ui| {
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
           ui.col(Style::new().align(Align::Center, Align::Center), |ui| {
@@ -1527,11 +1517,12 @@ impl Messenger {
 
       let row = Id::of(PANEL).key("row");
       let narrow = ui.rect(row).is_some_and(|r| r.w < PANEL_W + 1.0 + CHAT_MIN);
-      ui.with_id(row).row(Style::new().grow(), |ui| {
-        ui.col(Style::new().grow(), |ui| {
+      ui.with_id(row).row(Style::new().w(grow()).h(grow()), |ui| {
+        ui.col(Style::new().w(grow()).h(grow()), |ui| {
           let lit = ui.hot(Id::of(DROP), self.dragging);
           let zone = Style::new()
-            .grow()
+            .w(grow())
+            .h(grow())
             .border(2.0, alpha(t.accent(), lit))
             .bg(alpha(t.accent(), 0.08 * lit));
           ui.id(DROP).col(zone, |ui| self.messages(ui));
@@ -1608,13 +1599,14 @@ impl Messenger {
     let (t, bar) = (ui.theme(), ui.toolbar_height());
     // How far the sidebar is out: it slides in and out in 150 ms.
     let out = ui.animate(Id::of(SPLIT).key("out"), self.sidebar as u8 as f32, SLIDE);
-    ui.col(Style::new().grow().bg(t.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       // Hidden, the sidebar's column is no wider than nothing, its toolbar there all the same.
       if out == 0.0 {
-        return ui.row(Style::new().grow(), |ui| {
+        ui.row(Style::new().w(grow()).h(grow()), |ui| {
           ui.col(Style::new().w(px(0.0)).h(grow()), |ui| self.toggle(ui));
           self.chat(ui, bar);
         });
+        return;
       }
 
       // Sliding, the sidebar takes that part of its share, the share kept for when it is out;
@@ -1623,12 +1615,11 @@ impl Messenger {
       let mut sliding = side * out;
       let ratio = if out < 1.0 { &mut sliding } else { &mut side };
       let split = Split::navigation().ratio(ratio).min(SIDE_MIN * out, CHAT_MIN);
-      let r = split.max(SIDE_MAX, f32::INFINITY).show(ui.id(SPLIT), |ui, pane| match pane {
+      split.max(SIDE_MAX, f32::INFINITY).show(ui.id(SPLIT), |ui, pane| match pane {
         0 => self.sidebar(ui, bar),
         _ => self.chat(ui, bar),
       });
       self.side = side;
-      r
     });
   }
 }
@@ -1689,7 +1680,7 @@ impl Settings {
     ui.form_section(fs, t!("Startup").as_str(), |ui| {
       if let Some(login) = &mut self.login {
         let row = FormRow::new(t!("Open at login"));
-        if ui.form_row(fs, row, |ui| ui.id(LOGIN).toggle(login, ())).changed {
+        if ui.form_row(fs, row, |ui| ui.id(LOGIN).toggle(login, ())).inner.changed {
           let on = *login;
           self.post(move |_| _ = autostart::set(&INFO, on).map_err(|e| eprintln!("login: {e}")));
         }
@@ -1767,9 +1758,9 @@ impl App for Settings {
     ui.follow_system();
     ui.fit_window_height(560.0, 200.0, 600.0);
     let fs = FormStyle::plates(&ui.theme());
-    ui.col(Style::new().grow().bg(fs.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(fs.bg()), |ui| {
       ui.id("tabs").toolbar_tabs(&fs, &mut self.page, &pages());
-      ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+      ui.id(("page", self.page as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
         match self.page {
           Page::General => ui.col(fs.page(), |ui| self.general(ui, &fs)),
           Page::About => ui.col(Style::new().w(grow()), |ui| self.about(ui)),

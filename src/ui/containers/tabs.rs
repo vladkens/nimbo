@@ -14,7 +14,7 @@
 
 use crate::scene::{Frame, Quad, Rect, mix};
 use crate::ui::widgets::{segmented_frame, segments};
-use crate::ui::{Axes, Response, Style, Ui, grow, px};
+use crate::ui::{Axes, InnerResponse, Style, Ui, grow, px};
 
 /// The box's corners, as a form's plates'.
 const RADIUS: f32 = 12.0;
@@ -36,8 +36,13 @@ impl<'s> Tabs<'s> {
   }
 
   /// Builds the tabs and the selected page with `page(ui, index)`, keeping the other pages'
-  /// state; the tabs' response, `changed` when the selection moved.
-  pub fn show<'a>(self, ui: &mut Ui<'a>, page: impl FnOnce(&mut Ui<'a>, usize)) -> Response {
+  /// state; the tabs' response, `changed` when the selection moved, and what `page` returned
+  /// (`None` with no tabs).
+  pub fn show<'a, R>(
+    self,
+    ui: &mut Ui<'a>,
+    page: impl FnOnce(&mut Ui<'a>, usize) -> R,
+  ) -> InnerResponse<Option<R>> {
     let (t, c) = (ui.theme(), ui.controls_theme());
     let id = ui.take_id();
     let (n, titles) = (self.titles.len(), self.titles);
@@ -74,13 +79,12 @@ impl<'s> Tabs<'s> {
       f.quad(Quad::new(r, fill).radius(RADIUS).border(1.0, edge));
     };
 
-    let mut resp = Response::default();
     // The box of tabs and page keyed apart from the tabs, which have the id.
     let boxed = ui.with_id(id.key("box")).allows_hit_testing(false);
-    boxed.canvas_col(Style::new().grow(), paint, |ui| {
-      ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
+    let built = boxed.canvas_col(Style::new().w(grow()).h(grow()), paint, |ui| {
+      let tabs = ui.row(Style::new().w(grow()).h(px(h)).center(), |ui| {
         ui.row(back, |ui| {
-          resp = ui.control(&b).row(frame, |ui| {
+          ui.control(&b).row(frame, |ui| {
             segments(
               ui,
               &c,
@@ -92,20 +96,23 @@ impl<'s> Tabs<'s> {
                 ui.text(titles[i], text.nowrap());
               },
             );
-          });
-        });
+          })
+        })
       });
       for i in (0..n).filter(|&i| i != sel) {
         ui.retain(key(i, "page"));
       }
 
-      if sel < n {
-        let page_box = Style::new().grow().pads([8.0, 12.0, 12.0, 12.0]).clip();
-        ui.with_id(key(sel, "page")).allows_hit_testing(false).col(page_box, |ui| page(ui, sel));
-      }
+      let page = (sel < n).then(|| {
+        let page_box = Style::new().w(grow()).h(grow()).pads([8.0, 12.0, 12.0, 12.0]).clip();
+        let page_ui = ui.with_id(key(sel, "page")).allows_hit_testing(false);
+        page_ui.col(page_box, |ui| page(ui, sel)).inner
+      });
+      (tabs.inner.inner.response, page)
     });
-    resp.changed = b.changed;
-    resp
+    let (mut response, inner) = built.inner;
+    response.changed = b.changed;
+    InnerResponse { response, inner }
   }
 }
 
@@ -126,7 +133,7 @@ mod tests {
   impl App for Same {
     fn view(&mut self, ui: &mut Ui) {
       Tabs::new(&mut self.tab, &["Same", "Same"]).show(ui.id("tabs"), |ui, i| {
-        ui.id(("page", i)).scroll_area(Style::new().grow(), |ui| {
+        ui.id(("page", i)).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
           ui.el(Style::new().w(px(10.0)).h(px(1000.0)));
         });
       });
@@ -138,7 +145,8 @@ mod tests {
 
   impl App for Plain {
     fn view(&mut self, ui: &mut Ui) {
-      Tabs::new(&mut self.0, &["A", "B"]).show(ui, |ui, _| _ = ui.el(Style::new().grow()));
+      Tabs::new(&mut self.0, &["A", "B"])
+        .show(ui, |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -149,7 +157,8 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       let mut sel = 0;
       let tabs = Tabs::new(&mut sel, &["A", "B"]);
-      tabs.show(ui.disabled(self.0).id("tabs"), |ui, _| _ = ui.el(Style::new().grow()));
+      tabs
+        .show(ui.disabled(self.0).id("tabs"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
@@ -158,7 +167,6 @@ mod tests {
   #[test]
   fn the_tabs_sit_on_the_box_and_dim_when_disabled() {
     let mut h = Harness::new(Two(false), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let tabs = Id::of("tabs");
     let (strip, page) = (h.rect(tabs).unwrap(), h.rect(tabs.key(("page", "A"))).unwrap());
     assert!((strip.x + strip.w / 2.0 - 150.0).abs() <= 1.0, "centred: {strip:?}");
@@ -177,7 +185,6 @@ mod tests {
   fn unnamed_tabs_build_without_duplicate_ids() {
     // Duplicate ids panic in a debug build's layout.
     let mut h = Harness::new(Plain(0), Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let strip = Id::ROOT.nth(0);
     h.click_id(strip.key(("tab", "B")));
     h.frame();
@@ -191,14 +198,14 @@ mod tests {
     fn view(&mut self, ui: &mut Ui) {
       const T: [&str; 10] =
         ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-      Tabs::new(&mut self.0, &T).show(ui.id("tabs"), |ui, _| _ = ui.el(Style::new().grow()));
+      Tabs::new(&mut self.0, &T)
+        .show(ui.id("tabs"), |ui, _| _ = ui.el(Style::new().w(grow()).h(grow())));
     }
   }
 
   #[test]
   fn the_arrows_bring_the_picked_tab_into_view() {
     let mut h = Harness::new(Many(0), Size::new(200.0, 100.0), 1.0);
-    h.frame();
     let tabs = Id::of("tabs");
     h.rt.ui.set_focus(Some(tabs));
     for _ in 0..9 {
@@ -215,7 +222,6 @@ mod tests {
   #[test]
   fn repeated_titles_stay_apart_and_hidden_pages_keep_their_state() {
     let mut h = Harness::new(Same { tab: 0 }, Size::new(300.0, 200.0), 1.0);
-    h.frame();
     let page = Id::of(("page", 0usize));
     h.rt.ui.store.raw::<ScrollState>(page).offset[1] = 50.0;
     h.redraw();

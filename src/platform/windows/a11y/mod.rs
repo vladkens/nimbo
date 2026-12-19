@@ -163,9 +163,11 @@ enum Note {
 }
 
 /// The properties whose changes are told: what a reader says of the control it is on.
-const WATCHED: [UIA_PROPERTY_ID; 8] = [
+const WATCHED: [UIA_PROPERTY_ID; 10] = [
   UIA_NamePropertyId,
   UIA_IsEnabledPropertyId,
+  UIA_IsDataValidForFormPropertyId,
+  UIA_HelpTextPropertyId,
   UIA_ToggleToggleStatePropertyId,
   UIA_ExpandCollapseExpandCollapseStatePropertyId,
   UIA_ValueValuePropertyId,
