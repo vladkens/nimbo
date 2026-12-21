@@ -9,7 +9,7 @@
 //! ([Content]: a name and badges, an ⓘ with [Ui::help] on it), the controls at the right, a
 //! leading tile (letters or an icon) when it lists things, and a hairline above it inset from both
 //! sides of the plate. A footer row under the last plate holds the page's buttons and a round "?"
-//! that opens its help ([Ui::form_footer]). Rows pitch 37.5 points, 53 with a one-line
+//! that opens its help ([Ui::form_footer]). Rows pitch 37 points, 53 with a one-line
 //! description, over [super::Sizes::PLATES]; draw it with [super::Theme::PLATES_LIGHT] or
 //! [super::Theme::PLATES_DARK], or the OS's of the two ([super::Theme::system], the default).
 //!
@@ -504,7 +504,7 @@ impl FormStyle {
   /// macOS 26 System Settings' plates under toolbar tabs, as measured:
   /// bold 13-point titles 10 over plates of `#f8f8f8` (radius 12, no border), 10 apart, 30
   /// from the plate above to the next title; rows padded 10 at the sides and around the label,
-  /// at least 36.5 high (37.5 with the hairline), 52 with a one-line 11-point description;
+  /// at least 36 high (37 with the hairline), 52 with a one-line 11-point description;
   /// hairlines of black 4% (white 5%) inset 10; a 24-point tile at 12 with the label at 48; a
   /// footer 20 under the last plate, and 20 under the page. The toolbar as an AppKit preferences
   /// window's (Shottr's, macOS 26): the title bold 13 in the labels' grey, centred in the title
@@ -549,7 +549,7 @@ impl FormStyle {
       subtitle_gap: 1.5,
       foot_pad: [6.0, 10.0, 0.0, 10.0],
       group: Style::new().w(grow()).bg(t.plate).radius(12.0),
-      row: Style::new().w(grow()).min_h(36.5).pad_xy(10.0, 0.0).gap(10.0),
+      row: Style::new().w(grow()).min_h(36.0).pad_xy(10.0, 0.0).gap(10.0),
       pad_y: 10.0,
       gap: 8.0,
       divider,
@@ -1347,6 +1347,43 @@ mod tests {
 
   fn reads_line(tree: &str, line: &str) {
     assert!(tree.lines().any(|l| l.trim() == line), "no {line:?} in\n{tree}");
+  }
+
+  /// Two rows with switches in different sections sit the same way in their rows at 1x,
+  /// whatever the rows around them are.
+  struct Aligned;
+
+  impl App for Aligned {
+    fn view(&mut self, ui: &mut Ui) {
+      let fs = FormStyle::plates(&ui.theme());
+      ui.col(fs.page, |ui| {
+        ui.form_section(&fs, "One", |ui| {
+          ui.form_row(&fs, FormRow::new("A"), |_| {});
+          ui.id("one").form_row(&fs, FormRow::new("B"), |ui| ui.id("a").toggle(&mut false, ()));
+        });
+        ui.form_section(&fs, "Two", |ui| {
+          ui.form_row(&fs, FormRow::new("C"), |_| {});
+          ui.form_row(&fs, FormRow::new("D"), |_| {});
+          ui.id("two").form_row(&fs, FormRow::new("E"), |ui| ui.id("b").toggle(&mut false, ()));
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn switches_keep_their_place_in_rows_at_one_x() {
+    for scale in [1.0, 2.0] {
+      let h = Harness::new(Aligned, Size::new(400.0, 500.0), scale);
+      let row = |id: &str| h.rect(Id::of(id)).unwrap();
+      let (r1, r2, a, b) = (row("one"), row("two"), row("a"), row("b"));
+      let place = |r: Rect, c: Rect| (c.y - r.y, r.y + r.h - c.y - c.h);
+      assert_eq!(r1.h, r2.h, "row heights at {scale}: {r1:?} {r2:?}");
+      assert_eq!(
+        place(r1, a),
+        place(r2, b),
+        "switches in rows at {scale}: {r1:?} {a:?} {r2:?} {b:?}"
+      );
+    }
   }
 
   #[test]
