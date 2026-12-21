@@ -293,7 +293,6 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
     WM_TRAY => {
       tray::notify(wp, lp);
-      notification::notify(lp);
       0
     }
 
@@ -345,6 +344,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
     m if m == tray::taskbar_created() => {
       tray::added_again();
+      notification::added_again();
       0
     }
 

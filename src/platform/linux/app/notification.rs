@@ -6,7 +6,7 @@
 //! id. The server's own numbers are kept by the app's ids, for `replaces_id`. GTK's thread.
 //! <https://specifications.freedesktop.org/notification-spec/latest/>
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_int;
 
@@ -21,8 +21,9 @@ const MS: c_int = 2000;
 thread_local! {
   /// The server's number of each notification posted with an id.
   static SHOWN: RefCell<HashMap<String, u32>> = RefCell::default();
-  /// The server takes markup in the body (`body-markup`), so text goes escaped.
-  static MARKUP: OnceCell<bool> = const { OnceCell::new() };
+  /// The server takes markup in the body (`body-markup`), so text goes escaped; asked again
+  /// until a server answers.
+  static MARKUP: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// Every session may have a server; [post] says when none runs.
@@ -51,16 +52,17 @@ fn notify((name, id): (&str, &str), replaces: u32, title: &str, body: &str, mark
 pub fn post(title: &str, body: &str, id: Option<&str>) -> Result<(), String> {
   let bus = dbus::session()?;
   let call = |method: &str, args: V| dbus::call(bus, NAME, PATH, NAME, method, args, MS);
-  let markup = MARKUP.with(|m| {
-    *m.get_or_init(|| {
-      let caps = call("GetCapabilities", V::Tuple(vec![]));
-      caps.is_ok_and(|c| c.child(0).strs().iter().any(|c| c == "body-markup"))
-    })
+  let markup = MARKUP.get().or_else(|| {
+    let caps = call("GetCapabilities", V::Tuple(vec![])).ok()?;
+    let markup = caps.child(0).strs().iter().any(|c| c == "body-markup");
+    MARKUP.set(Some(markup));
+    Some(markup)
   });
 
   let app = info();
   let replaces = id.and_then(|id| SHOWN.with_borrow(|s| s.get(id).copied()));
-  let args = notify((app.name, app.id), replaces.unwrap_or(0), title, body, markup);
+  // No answer: no server to show it either, so the escaping hardly matters; Notify says why.
+  let args = notify((app.name, app.id), replaces.unwrap_or(0), title, body, markup.unwrap_or(true));
   let rep = call("Notify", args).map_err(|e| format!("no notification server took it: {e}"))?;
   if let Some(id) = id {
     SHOWN.with_borrow_mut(|s| s.insert(id.into(), rep.child(0).u32()));

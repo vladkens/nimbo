@@ -8,7 +8,7 @@
 //! | | shown by | when not [available] | the user's choice |
 //! |---|---|---|---|
 //! | macOS | `UNUserNotificationCenter`: a banner, then Notification Center, with the default sound | a bare binary: it needs the app bundle the process runs from (`cargo run` is none) | asked once ([request_access], else the first [post]); System Settings → Notifications |
-//! | Windows | a balloon of the app's tray icon (`Shell_NotifyIconW`, `NIF_INFO`), a toast in the notification center on Windows 10 and 11; with no tray, of an icon of its own while it shows | — | Settings → System → Notifications; Do Not Disturb (Focus Assist) holds it |
+//! | Windows | a balloon of the app's tray icon (`Shell_NotifyIconW`, `NIF_INFO`), a toast in the notification center on Windows 10 and 11; with no tray, of an icon of its own, kept there until the app ends | — | Settings → System → Notifications; Do Not Disturb (Focus Assist) holds it |
 //! | Linux | `org.freedesktop.Notifications` on the session bus (GIO): the desktop's notification server, the app named by its desktop entry | — | the desktop's settings |
 //!
 //! macOS shows one while the app is in front too, as Windows and Linux do. Windows shows one
