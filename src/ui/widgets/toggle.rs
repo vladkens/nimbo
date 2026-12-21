@@ -210,6 +210,18 @@ mod tests {
     assert!(s.switch_small().track[1] < s.switch().track[1]);
   }
 
+  /// A knob's inset in its track is a whole pixel, so it centres at 1x without rounding to a side.
+  #[test]
+  fn a_switch_knob_has_a_whole_pixel_inset() {
+    let s = Sizes::PLATES;
+    for (name, sw) in
+      [("small", s.switch_small()), ("regular", s.switch()), ("large", s.switch_large())]
+    {
+      let inset = (sw.track[1] - sw.knob[1]) / 2.0;
+      assert_eq!(inset.fract(), 0.0, "{name}: {sw:?}");
+    }
+  }
+
   /// A switch and a check box with an icon label, enabled or not.
   struct Icons(bool);
 
