@@ -1,3 +1,17 @@
+## v0.2.1 – 2026-12-21
+
+### Features
+
+- Added overlays at a tray icon (`Anchor::Icon`): under the menu bar's icon or above the taskbar's, on the icon's screen (#198)
+
+### Fixes
+
+- Fixed a settings store opened again after its handles were dropped returning its old values instead of reading the file (#197)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.0...v0.2.1
+
+---
+
 ## v0.2.0 – 2026-12-19
 
 ### Breaking Changes
