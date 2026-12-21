@@ -174,7 +174,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Preferred color scheme", ".preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .darkAqua)", "main.set_color_scheme(Some(ColorScheme::Dark))"),
   b("Presentation", "Tooltip", ".help(\"Saves it\")", "ui.help(\"Saves it\").button(\"Save\")"),
   b("Presentation", "Menu bar extra", "MenuBarExtra(\"Gallery\", systemImage: \"square.grid.2x2\") { … }.menuBarExtraStyle(.window)", "tray.on_click(|main, _, icon| _ = main.open(&Config::new(\"Gallery\", 260.0, 136.0).tray_window(icon), Extra));"),
-  b("Presentation", "Overlay card", "NSPanel(contentRect: …, styleMask: [.borderless, .nonactivatingPanel], …), its level .statusBar, ignoresMouseEvents false (AppKit; SwiftUI's .allowsHitTesting is a view's)", "let cfg = Config::new(\"Card\", 372.0, 130.0).overlay(Anchor::Top(8.0));\nmain.open(&cfg.allows_hit_testing(true), Card)"),
+  b("Presentation", "Overlay card", "NSPanel(contentRect: …, styleMask: [.borderless, .nonactivatingPanel], …), its level .statusBar, ignoresMouseEvents false, under statusItem.button?.window?.frame (AppKit; SwiftUI's .allowsHitTesting is a view's)", "let at = tray.frame().map_or(Anchor::Top(8.0), Anchor::Icon);\nlet cfg = Config::new(\"Card\", 372.0, 130.0).overlay(at);\nmain.open(&cfg.allows_hit_testing(true), Card)"),
   b("Presentation", "Custom help style", ".help(\"Saves it\") (SwiftUI has no help style)", "impl HelpStyle for Note { … }\nui.help_style(&Note);\nui.help(\"Saves it\").button(\"Save\")"),
   b("Modifiers", "Disabled", ".disabled(true)", "ui.disabled(true).button(\"Save\")"),
   b("Modifiers", "Control size", ".controlSize(.small)", "ui.control_size(ControlSize::Small).button(\"Save\")"),
@@ -2206,7 +2206,8 @@ mod pages {
     /// The overlay card's size ([Card]) and the margin around it for its shadow.
     const CARD: (f32, f32) = (340.0, 98.0);
     const CARD_MARGIN: f32 = 16.0;
-    /// The overlay the card shows in, at the top of the screen with the pointer, taking clicks.
+    /// The overlay the card shows in, taking clicks: at the top of the screen with the pointer
+    /// while the tray icon has no frame, else at the icon ([show_card]).
     pub const CARD_CONFIG: Config =
       Config::new("Card", CARD.0 + 2.0 * CARD_MARGIN, CARD.1 + 2.0 * CARD_MARGIN)
         .overlay(Anchor::Top(8.0))
@@ -2294,13 +2295,18 @@ mod pages {
       card.inner.inner
     }
 
-    /// Shows the overlay card, opened the first time and again after it closed.
+    /// Shows the overlay card at the gallery's tray icon, opened the first time and again after
+    /// it closed.
     fn show_card(main: &mut Main) {
       if let Some(w) = CARD_WINDOW.get().and_then(|id| main.window::<Card>(id)) {
         return w.front();
       }
 
-      CARD_WINDOW.set(Some(main.open(&CARD_CONFIG, Card).id()));
+      let tray = TRAY.take();
+      let frame = tray.as_ref().and_then(Tray::frame);
+      TRAY.set(tray);
+      let cfg = CARD_CONFIG.overlay(frame.map_or(Anchor::Top(8.0), Anchor::Icon));
+      CARD_WINDOW.set(Some(main.open(&cfg, Card).id()));
     }
 
     /// The gallery's icon in the menu bar or the tray, with a window under it on a click and
@@ -2773,8 +2779,9 @@ mod pages {
           // The card Show opens over every app ([Card]), drawn on the page too, where Close closes
           // the one open.
           "Overlay card" => Self::variants(ui, Shown::Alone, |ui| {
-            // Show runs `main.open(&cfg.allows_hit_testing(true), Card)` on the main thread, `cfg`
-            // an overlay at the top: `Config::new("Card", …).overlay(Anchor::Top(8.0))`.
+            // Show runs `main.open(&cfg.allows_hit_testing(true), Card)` on the main thread,
+            // `cfg` `Config::new("Card", …)`, an overlay at the tray icon, else at the top:
+            // `tray.frame().map_or(Anchor::Top(8.0), Anchor::Icon)` ([show_card]).
             let t = ui.theme();
             ui.col(Style::new().gap(12.0), |ui| {
               if ui.button("Show over every app").clicked {

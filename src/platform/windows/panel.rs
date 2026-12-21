@@ -21,8 +21,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::{shown, with_window};
 use crate::geom::{Point, Rect};
-use crate::shell::close_later;
-use crate::tray::window::{dismissed, place as at_icon};
+use crate::shell::{Anchor, close_later};
+use crate::tray::window::dismissed;
 
 /// A tray window's style and extended style.
 pub(super) const STYLE: (WINDOW_STYLE, WINDOW_EX_STYLE) =
@@ -53,17 +53,11 @@ pub(crate) fn show(hwnd: HWND) {
 }
 
 /// Moves `hwnd`, if a tray window, to its icon in the work area of the icon's monitor, at its
-/// size in points for that monitor's DPI.
+/// size in points for that monitor's DPI ([Anchor::Icon]).
 pub(super) fn place(hwnd: HWND) {
-  let Some((Some(icon), size)) = with_window(hwnd, |w| (w.tray, w.rt.size)) else { return };
-  let monitor = monitor_of(icon);
-  let (info, k) = info(monitor);
-  with_window(hwnd, |w| w.scale = k);
-  let area = points(info.rcWork, k);
-  let at = at_icon(icon, size, area);
-  let px = |v: f32| (v * k).round() as i32;
-  let flags = SWP_NOACTIVATE;
-  unsafe { SetWindowPos(hwnd, HWND_TOPMOST, px(at.x), px(at.y), px(size.w), px(size.h), flags) };
+  if let Some(Some(icon)) = with_window(hwnd, |w| w.tray) {
+    super::place(hwnd, Anchor::Icon(icon), false);
+  }
 }
 
 /// Tray window `hwnd` was deactivated: it closes, after the message that said so, without asking
@@ -83,7 +77,7 @@ pub(super) fn deactivated(hwnd: HWND) {
 }
 
 /// `monitor`'s rects and its DPI's scale.
-fn info(monitor: HMONITOR) -> (MONITORINFO, f32) {
+pub(super) fn info(monitor: HMONITOR) -> (MONITORINFO, f32) {
   let mut info =
     MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
   let (mut dpi, mut _y) = (96, 96);
@@ -109,7 +103,7 @@ pub(super) fn scale_at(r: RECT) -> f32 {
 
 /// The monitor whose rect in its own points holds the middle of `r` (points), else the nearest
 /// to it in pixels at 96 DPI.
-fn monitor_of(r: Rect) -> HMONITOR {
+pub(super) fn monitor_of(r: Rect) -> HMONITOR {
   unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> i32 {
     // SAFETY: `all` is the vector below, for the call's length.
     unsafe { (*(all as *mut Vec<HMONITOR>)).push(m) };

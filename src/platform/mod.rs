@@ -30,14 +30,14 @@
 //!     alpha 0 (`drawn` reads it), its input elsewhere as a window's, a click activating nothing,
 //!     its cursor shown while another app is active), never key or active, above full-screen apps
 //!     on every Space or workspace, not in the Dock, taskbar or window cycling; `front` places it
-//!     at its [crate::Anchor] in the work area of the screen with the pointer (where the OS lets an
-//!     app place itself) and shows it without activating anything; a size the app asks for keeps it
-//!     at its anchor;
+//!     at its [crate::Anchor] in the work area of the screen with the pointer, or at an icon of the
+//!     icon's screen (where the OS lets an app place itself), and shows it without activating
+//!     anything; a size the app asks for keeps it at its anchor;
 //!   - a tray window (`cfg.tray`, [crate::Config::tray_window]): no frame, fixed, over other
 //!     windows, not in the Dock, taskbar or window cycling; `front` places it at the icon's frame
-//!     with `tray::window::place` in the work area of the icon's screen (where the OS lets an app
-//!     place itself) and gives it the keys; as it loses them it calls `tray::window::dismissed(id)`
-//!     and closes; a size the app asks for keeps it at the icon;
+//!     as an overlay at [crate::Anchor::Icon] (where the OS lets an app place itself) and gives it
+//!     the keys; as it loses them it calls `tray::window::dismissed(id)` and closes; a size the app
+//!     asks for keeps it at the icon;
 //!   - `set_commands(bar: &dyn Fn(&str) -> commands::Bar)` ([crate::Commands]): the menu bar, `bar`
 //!     called with the app's name, an item of the app's chosen running `crate::shell::chosen` with
 //!     its action's number; Edit's items run the command their key would in the window

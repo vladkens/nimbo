@@ -17,27 +17,65 @@ use crate::{AppInfo, Cx, Event, Main, Ui, Window, locale};
 
 /// Where an overlay ([Config::overlay]) shows: centred across the work area (the screen
 /// less the menu bar, the Dock or the taskbar) of the screen with the pointer, a margin in points
-/// from its top or bottom edge, or in its middle.
+/// from its top or bottom edge, or in its middle; or at a tray icon ([Anchor::Icon]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Anchor {
   Top(f32),
   Center,
   Bottom(f32),
+  /// At a tray icon's frame ([Tray::frame](crate::tray::Tray::frame)) as a tray window
+  /// ([Config::tray_window]), wherever the pointer is; at the top edge where no app may place
+  /// itself (Wayland with no XWayland). For a tray with no frame, the app picks an edge.
+  Icon(Rect),
 }
+
+/// Points between a tray icon and the window at it, and between the window and the work area's
+/// edges.
+const GAP: f32 = 4.0;
 
 impl Anchor {
   /// The top-left corner of a window of `size` in a work area of `area`, from the area's top
-  /// left (y down), in whole points.
+  /// left (y down), in whole points; an icon's frame from the same corner.
   pub fn offset(self, area: Size, size: Size) -> Point {
+    self.at(Rect::new(0.0, 0.0, area.w, area.h), size)
+  }
+
+  /// The top-left corner of a window of `size` in work area `area`, both in screen points (y
+  /// down) as an icon's frame, in whole points.
+  pub(crate) fn at(self, area: Rect, size: Size) -> Point {
     let y = match self {
       Self::Top(margin) => margin,
       Self::Center => (area.h - size.h) / 2.0,
       Self::Bottom(margin) => area.h - size.h - margin,
+      Self::Icon(icon) => return at_icon(icon, size, area),
     };
 
-    Point::new(((area.w - size.w) / 2.0).round(), y.round())
+    Point::new(area.x + ((area.w - size.w) / 2.0).round(), area.y + y.round())
   }
+}
+
+/// The top-left corner of a window of `size` at icon `icon` in work area `area`: under an icon
+/// above it (a menu bar) at its left, above one below it (a taskbar) centred, beside one at a
+/// side; from a point inside (a panel's click), towards the middle.
+fn at_icon(icon: Rect, size: Size, area: Rect) -> Point {
+  let (right, bottom) = (area.x + area.w, area.y + area.h);
+  let under = Point::new(icon.x, icon.y + icon.h + GAP);
+  let above = Point::new(icon.x + (icon.w - size.w) / 2.0, icon.y - size.h - GAP);
+  let at = match () {
+    _ if icon.y + icon.h <= area.y + 1.0 => under,
+    _ if icon.y >= bottom - 1.0 => above,
+    _ if icon.x + icon.w <= area.x + 1.0 => Point::new(icon.x + icon.w + GAP, icon.y),
+    _ if icon.x >= right - 1.0 => Point::new(icon.x - size.w - GAP, icon.y),
+    _ if icon.y + icon.h / 2.0 < area.y + area.h / 2.0 => under,
+    _ => above,
+  };
+
+  // Inside the area, its top-left corner first where the window is larger.
+  let fit = |v: f32, lo: f32, hi: f32| v.min(hi).max(lo);
+  let x = fit(at.x, area.x + GAP, right - size.w - GAP);
+  let y = fit(at.y, area.y + GAP, bottom - size.h - GAP);
+  Point::new(x.round(), y.round())
 }
 
 /// The title bar a unified window's content runs under ([Config::unified]), as the platform
@@ -310,18 +348,17 @@ impl Config {
   /// size; it never activates the app or takes the keys, the mouse goes through it (unless
   /// [Config::allows_hit_testing], and then still where it draws nothing), it shows on every
   /// Space and over full-screen apps.
-  /// [Window::front] shows it at `anchor` on the screen with the pointer (again at each call),
-  /// [Window::hide] hides it. Size it to the widest the app draws, as it draws its own shape and
-  /// shadow inside. A window is an overlay or a tray window ([Config::tray_window]), not both: the
-  /// later call wins.
+  /// [Window::front] shows it at `anchor` (again at each call), [Window::hide] hides it. Size it to
+  /// the widest the app draws, as it draws its own shape and shadow inside. A window is an overlay
+  /// or a tray window ([Config::tray_window]), not both: the later call wins.
   ///
   /// Per OS: macOS a borderless non-activating `NSPanel` at the status bar level. Windows a
   /// layered, click-through, topmost tool window with no activation, shown on the current
   /// virtual desktop. Linux on X11 an override-redirect popup (above all, on every workspace);
   /// on Wayland, where an app can't place itself, a layer-shell surface (`libgtk-layer-shell`,
   /// if installed: wlroots compositors, KDE) on the overlay layer at the anchor, on the output
-  /// the compositor picks; without it (GNOME) a borderless toplevel that the compositor places
-  /// and may focus and stack as any window.
+  /// the compositor picks, but at an icon XWayland's popup, as a tray window; without it (GNOME)
+  /// a borderless toplevel that the compositor places and may focus and stack as any window.
   pub const fn overlay(self, anchor: Anchor) -> Self {
     Self { overlay: Some(anchor), tray: None, resizable: false, ..self }
   }
@@ -509,6 +546,66 @@ mod tests {
     assert_eq!(Anchor::Top(20.0).offset(area, size), Point::new(400.0, 20.0));
     assert_eq!(Anchor::Bottom(20.0).offset(area, size), Point::new(400.0, 540.0));
     assert_eq!(Anchor::Center.offset(area, size), Point::new(400.0, 280.0));
+  }
+
+  /// On a screen whose work area starts off the origin (a second screen, a menu bar above), the
+  /// edges count from the area's corner; an icon's frame is in the same screen points.
+  #[test]
+  fn anchors_place_in_screen_points() {
+    let (area, size) = (Rect::new(1440.0, 24.0, 1000.0, 600.0), Size::new(200.0, 40.0));
+    assert_eq!(Anchor::Top(8.0).at(area, size), Point::new(1840.0, 32.0));
+    assert_eq!(Anchor::Bottom(44.0).at(area, size), Point::new(1840.0, 540.0));
+    let icon = Rect::new(2200.0, 0.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(area, size), Point::new(2200.0, 28.0));
+    // From the area's own corner, as an offset.
+    let icon = Rect::new(760.0, -24.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).offset(Size::new(1000.0, 600.0), size), Point::new(760.0, 4.0));
+  }
+
+  /// The menu bar's icon at 1000, 0 (24 high), the work area under it.
+  const MAC: Rect = Rect::new(0.0, 24.0, 1440.0, 876.0);
+
+  #[test]
+  fn under_a_menu_bar_as_a_menu() {
+    let icon = Rect::new(1000.0, 0.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(300.0, 200.0)), Point::new(1000.0, 28.0));
+    // Near the screen's right edge it moves left, inside.
+    let icon = Rect::new(1400.0, 0.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(300.0, 200.0)), Point::new(1136.0, 28.0));
+  }
+
+  /// Windows: the taskbar at the bottom (the area ends at 1032 of 1080), on the left, on the right.
+  #[test]
+  fn above_a_taskbar_centred() {
+    let area = Rect::new(0.0, 0.0, 1920.0, 1032.0);
+    let icon = Rect::new(1700.0, 1040.0, 24.0, 32.0);
+    assert_eq!(Anchor::Icon(icon).at(area, Size::new(320.0, 240.0)), Point::new(1552.0, 788.0));
+    let at_the_corner = Rect::new(1900.0, 1040.0, 24.0, 32.0);
+    assert_eq!(Anchor::Icon(at_the_corner).at(area, Size::new(320.0, 240.0)).x, 1596.0);
+
+    let left = Rect::new(48.0, 0.0, 1872.0, 1080.0);
+    let icon = Rect::new(8.0, 900.0, 32.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(left, Size::new(320.0, 240.0)), Point::new(52.0, 836.0));
+    let right = Rect::new(0.0, 0.0, 1872.0, 1080.0);
+    let icon = Rect::new(1880.0, 100.0, 32.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(right, Size::new(320.0, 240.0)), Point::new(1548.0, 100.0));
+  }
+
+  /// A point inside the area (a Linux panel's click, the overflow's icon): towards the middle.
+  #[test]
+  fn from_a_point_inside_towards_the_middle() {
+    let area = Rect::new(0.0, 32.0, 1920.0, 1048.0);
+    let top = Rect::new(900.0, 40.0, 0.0, 0.0);
+    assert_eq!(Anchor::Icon(top).at(area, Size::new(200.0, 100.0)), Point::new(900.0, 44.0));
+    let bottom = Rect::new(900.0, 1000.0, 0.0, 0.0);
+    assert_eq!(Anchor::Icon(bottom).at(area, Size::new(200.0, 100.0)), Point::new(800.0, 896.0));
+  }
+
+  /// A window larger than the area keeps its top-left corner in it.
+  #[test]
+  fn too_large_keeps_its_corner_in() {
+    let icon = Rect::new(1000.0, 0.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(2000.0, 2000.0)), Point::new(4.0, 28.0));
   }
 
   /// The most is never under the initial size, as the least is never over it.

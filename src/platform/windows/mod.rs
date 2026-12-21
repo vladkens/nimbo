@@ -56,8 +56,8 @@ use windows_sys::Win32::System::Threading::{
   GetProcessTimes, INFINITE, SetWaitableTimer, TIMER_ALL_ACCESS,
 };
 use windows_sys::Win32::UI::HiDpi::{
-  AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor,
-  GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
+  AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem,
+  GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -894,27 +894,20 @@ pub(crate) fn show_overlay(hwnd: HWND, anchor: Anchor) {
 }
 
 /// Moves overlay `hwnd` to `anchor` in the work area (no taskbar) of the monitor with the
-/// pointer, or of its own unless `pointer`, at its size in points (the last frame's, or the one
-/// it asked for) for that monitor's DPI; topmost again.
+/// pointer, or of its own unless `pointer`, or of an icon's, at its size in points (the last
+/// frame's, or the one it asked for) for that monitor's DPI; topmost again.
 fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
-  let monitor = match pointer {
-    true => {
+  let monitor = match anchor {
+    Anchor::Icon(icon) => panel::monitor_of(icon),
+    _ if pointer => {
       let mut p = POINT { x: 0, y: 0 };
       unsafe { GetCursorPos(&mut p) };
       unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) }
     }
-    false => unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) },
+    _ => unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) },
   };
 
-  let mut info =
-    MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
-  let (mut dpi, mut _y) = (96, 96);
-  unsafe {
-    GetMonitorInfoW(monitor, &mut info);
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y);
-  }
-
-  let (r, k) = (info.rcWork, dpi as f32 / 96.0);
+  let (info, k) = panel::info(monitor);
   // Drawn at that monitor's scale from the move's WM_SIZE on, before or without WM_DPICHANGED
   // (a hidden window): a stale one would turn its size in points into another.
   let Some(size) = with_window(hwnd, |w| {
@@ -923,11 +916,11 @@ fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
   }) else {
     return;
   };
-  let area = Size::new((r.right - r.left) as f32 / k, (r.bottom - r.top) as f32 / k);
-  let at = anchor.offset(area, size);
+  let at = anchor.at(panel::points(info.rcWork, k), size);
   let px = |v: f32| (v * k).round() as i32;
-  let (x, y) = (r.left + px(at.x), r.top + px(at.y));
-  unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, px(size.w), px(size.h), SWP_NOACTIVATE) };
+  unsafe {
+    SetWindowPos(hwnd, HWND_TOPMOST, px(at.x), px(at.y), px(size.w), px(size.h), SWP_NOACTIVATE)
+  };
 }
 
 /// Draws the frame due and applies what the app asked for before and in it (a size, window
@@ -1243,6 +1236,28 @@ mod tests {
       assert_eq!(click, MA_NOACTIVATE as LRESULT);
       unsafe { DestroyWindow(hwnd) };
     }
+  }
+
+  /// An overlay at a tray icon goes there, wherever the pointer is: above an icon under the
+  /// primary monitor's work area (a taskbar's), in that monitor's points.
+  #[test]
+  fn an_overlay_goes_to_its_icon() {
+    let primary = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+    let (info, k) = panel::info(primary);
+    let area = panel::points(info.rcWork, k);
+    let icon = Rect::new(area.x + area.w / 2.0, area.y + area.h, 24.0, 24.0);
+    let anchor = Anchor::Icon(icon);
+    let hwnd = open(&Config::new("hud", 200.0, 60.0).overlay(anchor), Box::new(Busy));
+    place(hwnd, anchor, true);
+
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetWindowRect(hwnd, &mut r) };
+    let px = |v: f32| (v * k).round() as i32;
+    // Centred on the icon, 4 points above it.
+    let (x, y) = ((icon.x + 12.0 - 100.0).round(), (icon.y - 60.0 - 4.0).round());
+    assert_eq!((r.left, r.top), (px(x), px(y)));
+    assert_eq!((r.right - r.left, r.bottom - r.top), (px(200.0), px(60.0)));
+    unsafe { DestroyWindow(hwnd) };
   }
 
   /// The keyboard focus coming and going reaches the app.

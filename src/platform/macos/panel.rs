@@ -16,8 +16,9 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
 
-use crate::geom::{Rect, Size};
-use crate::tray::window::place as at_icon;
+use super::overlay;
+use crate::geom::Rect;
+use crate::shell::Anchor;
 
 /// The corners' radius, a menu bar extra window's.
 const RADIUS: f64 = 10.0;
@@ -82,29 +83,21 @@ pub fn show(window: &NSWindow) {
 }
 
 /// Moves `window`, if a tray window, to its icon in the visible frame (no menu bar, no Dock) of
-/// the icon's screen, at its size now; the shadow is drawn again for its corners.
+/// the icon's screen, at its size now ([Anchor::Icon]); the shadow is drawn again for its corners.
 pub fn place(window: &NSWindow) {
   let Some(panel) = window.downcast_ref::<Panel>() else { return };
-  let mtm = window.mtm();
-  let icon = panel.ivars().get();
-  let mid = from_points(mtm, Rect::new(icon.x + icon.w / 2.0, icon.y + icon.h / 2.0, 0.0, 0.0));
-  let screens = NSScreen::screens(mtm);
-  let inside = |s: &&Retained<NSScreen>| {
-    let f = s.frame();
-    let x = mid.origin.x >= f.origin.x && mid.origin.x <= f.origin.x + f.size.width;
-    x && mid.origin.y >= f.origin.y && mid.origin.y <= f.origin.y + f.size.height
-  };
-  let Some(screen) = screens.iter().find(|s| inside(&s)).or_else(|| NSScreen::mainScreen(mtm))
-  else {
-    return;
-  };
-
-  let size = window.frame().size;
-  let area = to_points(mtm, screen.visibleFrame());
-  let at = at_icon(icon, Size::new(size.width as f32, size.height as f32), area);
-  let frame = from_points(mtm, Rect::new(at.x, at.y, size.width as f32, size.height as f32));
-  window.setFrameOrigin(frame.origin);
+  overlay::place(window, Anchor::Icon(panel.ivars().get()), false);
   window.invalidateShadow();
+}
+
+/// The screen holding the middle of `r`, in screen points.
+pub fn screen_at(mtm: MainThreadMarker, r: Rect) -> Option<Retained<NSScreen>> {
+  let mid = from_points(mtm, Rect::new(r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, 0.0)).origin;
+  NSScreen::screens(mtm).iter().find(|s| {
+    let f = s.frame();
+    let x = mid.x >= f.origin.x && mid.x <= f.origin.x + f.size.width;
+    x && mid.y >= f.origin.y && mid.y <= f.origin.y + f.size.height
+  })
 }
 
 /// The height of the main screen (the one with the menu bar), where AppKit's y starts.
@@ -120,7 +113,7 @@ pub fn to_points(mtm: MainThreadMarker, r: NSRect) -> Rect {
 }
 
 /// `r` in points from the main screen's top-left corner, in AppKit's.
-fn from_points(mtm: MainThreadMarker, r: Rect) -> NSRect {
+pub fn from_points(mtm: MainThreadMarker, r: Rect) -> NSRect {
   let y = main_height(mtm) - (r.y + r.h) as f64;
   NSRect::new(NSPoint::new(r.x as f64, y), NSSize::new(r.w as f64, r.h as f64))
 }
