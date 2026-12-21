@@ -38,7 +38,7 @@ pub use super::super::settings::set_color_scheme;
 use super::super::{
   Timer, control, create, panel, run_loop, settings, show_overlay, wide, with_window,
 };
-use super::{badge, bar, displays, hardware, host, paste, session, tray};
+use super::{badge, bar, displays, hardware, host, notification, paste, session, tray};
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
@@ -101,6 +101,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
 
   shell::finish(close);
   tray::removed();
+  notification::removed();
   // Work posted after the loop is dropped unrun: the closures are let go here.
   super::HOST.store(0, Ordering::Release);
 
@@ -292,6 +293,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
     WM_TRAY => {
       tray::notify(wp, lp);
+      notification::notify(lp);
       0
     }
 

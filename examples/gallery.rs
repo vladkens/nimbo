@@ -166,6 +166,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
+  b("Presentation", "Notification", "let c = UNMutableNotificationContent(); c.title = \"Export finished\"; c.body = \"…\"; UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: \"export\", content: c, trigger: nil)) (UserNotifications; SwiftUI has none)", "let n = Notification::new(\"Export finished\").body(\"…\").id(\"export\");\nself.posted = match notification::post(n) { … }"),
   b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
   b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
@@ -2139,14 +2140,15 @@ mod pages {
   }
   mod presentation {
     //! The presentation blocks, built live: an alert, the file panel, a context menu, the menu bar,
-    //! a request for the user's attention, the count on the app's icon, the gallery's window
-    //! controlled from its page and kept above other apps', what the OS opened the gallery with,
-    //! the clipboard, tooltips, a help style of the gallery's own, the window the gallery's tray
-    //! icon opens under it, and a card over every app that takes clicks.
+    //! a request for the user's attention, the count on the app's icon, a notification, the
+    //! gallery's window controlled from its page and kept above other apps', what the OS opened the
+    //! gallery with, the clipboard, tooltips, a help style of the gallery's own, the window the
+    //! gallery's tray icon opens under it, and a card over every app that takes clicks.
 
     use std::cell::Cell;
     use std::time::Duration;
 
+    use nimbo::notification::{self, Notification};
     use nimbo::open::Opened;
     use nimbo::tray::{Tray, TrayIcon};
     use nimbo::{
@@ -2641,6 +2643,22 @@ mod pages {
             }
 
             ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
+          }),
+
+          // Posted from the main thread here; [notification::post] takes any thread's. Outside an
+          // app (the harness) and in a bare binary (`cargo run`) it says why it can't.
+          "Notification" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            if ui.button("Post").clicked {
+              let n =
+                Notification::new("Export finished").body("12 photos in Pictures").id("export");
+              self.posted = match notification::post(n) {
+                Ok(()) => "Posted: the OS shows it".into(),
+                Err(e) => e.to_string(),
+              };
+            }
+
+            ui.text(&self.posted, t.label());
           }),
 
           // The gallery's window asks before it closes while the switch is on ([Gallery::closing]).
@@ -3454,6 +3472,8 @@ pub struct Gallery {
   pub proxy: Option<Proxy>,
   /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
   pub unread: u32,
+  /// The notification block's last answer.
+  pub posted: String,
   /// The close request block's: the gallery has unsaved changes, and asks before it closes.
   pub unsaved: bool,
   pub asking_close: bool,
@@ -3598,6 +3618,7 @@ impl Default for Gallery {
       asked: None,
       proxy: None,
       unread: 0,
+      posted: "Nothing posted yet".into(),
       unsaved: false,
       asking_close: false,
       ask_quit: false,

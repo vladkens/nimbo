@@ -33,7 +33,7 @@ cargo run --release --example gallery   # in a clone: every building block besid
 - 🖥️ **A CPU renderer**: no GPU, shaders or drivers; an idle window draws nothing
 - 🧩 Widgets as headless behaviours plus a theme, or your own look over the same behaviour
 - ♿ Screen readers: VoiceOver on macOS, UI Automation (Narrator, NVDA) on Windows
-- 🛎️ Tray and HUD apps: a tray menu, global hotkeys, launch at login, a paste into other apps
+- 🛎️ Tray and HUD apps: a tray menu, notifications, hotkeys, launch at login, a paste into apps
 - 📂 Files, drag and drop, images on the clipboard, the keychain, alerts, a badge on the icon
 - 🌐 Translations in one TOML file, plural forms for every language, checked by one test
 - 🧪 A headless harness: tests click, type and check pixels without a window, in parallel

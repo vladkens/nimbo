@@ -24,22 +24,22 @@
 //! ([Event::CloseRequest]), a quit the app may hold ([Main::on_quit_request]), overlays, HUDs over
 //! every app ([Config::overlay]), the menu bar's commands
 //! ([Main::set_commands]), work from other threads ([Proxy]), and what a tray app needs besides: an
-//! icon with a menu ([tray]), global hotkeys ([hotkey]), one instance that takes messages from a
-//! second launch ([instance], [Main::serve]), its folders and the user's Documents, Downloads and
-//! the rest ([paths]), its version ([AppInfo::version]) and the OS's ([os]), passwords and tokens
-//! in the OS's keychain ([keychain]), its settings kept between launches ([defaults], bound to a
-//! control with [Ui::app_storage]), launch at login ([autostart]), its launcher entry on Linux
-//! ([desktop]), the system's alerts ([Alert], over a window or [Main::alert]), its command line's
-//! console on Windows ([attach_console]) and an uninstall that undoes what nimbo set up
-//! ([uninstall]); and to reach other apps: links and files opened or shown ([open]), the OS's
-//! permissions ([permissions]), where the user types ([focus]) and with which keyboard layout
-//! ([input_source]), keys posted to the app in focus ([paste::post]), the clipboard, also taken and
-//! put back around a paste of the app's own ([clipboard::SystemClipboard]), and that paste itself,
-//! which gives the clipboard back ([paste]); photos decoded by the OS at the size they show
-//! ([Bitmap]); the system's emoji picker for a field ([character_palette]); and the hardware: how a
-//! microphone is attached and the laptop's lid ([hardware]), and the system's changes, such as a
-//! microphone plugged, the lid closed, a sleep, the screen locked, the network gone or a display
-//! added, as they come ([system], [Main::watch]).
+//! icon with a menu ([tray]), the OS's notifications ([notification]), global hotkeys ([hotkey]),
+//! one instance that takes messages from a second launch ([instance], [Main::serve]), its folders
+//! and the user's Documents, Downloads and the rest ([paths]), its version ([AppInfo::version]) and
+//! the OS's ([os]), passwords and tokens in the OS's keychain ([keychain]), its settings kept
+//! between launches ([defaults], bound to a control with [Ui::app_storage]), launch at login
+//! ([autostart]), its launcher entry on Linux ([desktop]), the system's alerts ([Alert], over a
+//! window or [Main::alert]), its command line's console on Windows ([attach_console]) and an
+//! uninstall that undoes what nimbo set up ([uninstall]); and to reach other apps: links and files
+//! opened or shown ([open]), the OS's permissions ([permissions]), where the user types ([focus])
+//! and with which keyboard layout ([input_source]), keys posted to the app in focus
+//! ([paste::post]), the clipboard, also taken and put back around a paste of the app's own
+//! ([clipboard::SystemClipboard]), and that paste itself, which gives the clipboard back ([paste]);
+//! photos decoded by the OS at the size they show ([Bitmap]); the system's emoji picker for a field
+//! ([character_palette]); and the hardware: how a microphone is attached and the laptop's lid
+//! ([hardware]), and the system's changes, such as a microphone plugged, the lid closed, a sleep,
+//! the screen locked, the network gone or a display added, as they come ([system], [Main::watch]).
 //!
 //! macOS 11 is the least it runs on, rustc's default deployment target, so an app sets none;
 //! newer APIs are used where the system has them (the activation, the display link and menu
@@ -227,6 +227,7 @@ pub mod keychain;
 mod keys;
 mod locale;
 mod menu;
+pub mod notification;
 pub mod open;
 pub mod os;
 pub mod paste;

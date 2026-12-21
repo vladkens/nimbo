@@ -71,6 +71,12 @@ fn trays() -> Vec<Tray> {
   })
 }
 
+/// The first icon in the notification area, whose balloons the app's notifications are
+/// ([super::notification]).
+pub(super) fn first() -> Option<u32> {
+  trays().first().map(|t| t.0.id)
+}
+
 /// Windows always has a notification area.
 pub fn available() -> Result<(), String> {
   Ok(())

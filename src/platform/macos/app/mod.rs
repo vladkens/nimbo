@@ -2,14 +2,15 @@
 
 //! What a menu-bar app needs on macOS besides its windows ([super::shell]): the status item and its
 //! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
-//! hotkeys as the fallback), launch at login ([autostart]: SMAppService), work from other threads
-//! on the main thread ([post()]), and the Dock ([Presence], its icon bouncing for attention, its
-//! badge); links and files opened ([open]), Accessibility, Secure Input and the microphone
-//! ([permissions]), secrets in the keychain ([keychain]), shortcuts posted to the app in focus
-//! ([post]), where the user types ([focus]) and with which input source ([input_source]), the
-//! pasteboard for a paste ([paste]), what an uninstall resets ([uninstall]), and a microphone's
-//! transport and the lid and their changes ([hardware]), with the session's sleep and lock
-//! ([session]), the network ([network]) and the displays ([displays]).
+//! hotkeys as the fallback), launch at login ([autostart]: SMAppService), notifications
+//! ([notification]), work from other threads on the main thread ([post()]), and the Dock
+//! ([Presence], its icon bouncing for attention, its badge); links and files opened ([open]),
+//! Accessibility, Secure Input and the microphone ([permissions]), secrets in the keychain
+//! ([keychain]), shortcuts posted to the app in focus ([post]), where the user types ([focus]) and
+//! with which input source ([input_source]), the pasteboard for a paste ([paste]), what an
+//! uninstall resets ([uninstall]), and a microphone's transport and the lid and their changes
+//! ([hardware]), with the session's sleep and lock ([session]), the network ([network]) and the
+//! displays ([displays]).
 
 pub mod activity;
 pub mod autostart;
@@ -22,6 +23,7 @@ pub mod input_source;
 pub mod keychain;
 pub mod menu;
 mod network;
+pub mod notification;
 pub mod open;
 pub mod paste;
 pub mod permissions;
@@ -37,7 +39,7 @@ use std::time::Duration;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType};
 use objc2_core_graphics::CGEventFlags;
-use objc2_foundation::NSString;
+use objc2_foundation::{NSBundle, NSString};
 
 use crate::shell::{Presence, UserAttentionType};
 use crate::{Event, Modifiers};
@@ -90,6 +92,13 @@ pub fn set_badge(count: Option<u32>) {
   let label = count.map(|n| NSString::from_str(&n.to_string()));
   let tile = NSApplication::sharedApplication(super::mtm()).dockTile();
   tile.setBadgeLabel(label.as_deref());
+}
+
+/// The process runs from an app bundle with an identifier: what launch at login and notifications
+/// need.
+pub(super) fn in_bundle() -> bool {
+  let bundle = NSBundle::mainBundle();
+  bundle.bundleIdentifier().is_some() && bundle.bundlePath().to_string().ends_with(".app")
 }
 
 /// Sends `ev` to window `id`'s runtime; `None` when it is busy up the stack or gone.

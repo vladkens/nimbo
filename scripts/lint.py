@@ -777,8 +777,8 @@ LAYERS += ("root",)
 SERVICES = (
     *("activity", "autostart", "character_palette", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
-    *("input_source", "instance", "keychain", "open", "os", "paste", "paths", "permissions"),
-    *("runloop", "spell", "system", "uninstall"),
+    *("input_source", "instance", "keychain", "notification", "open", "os", "paste", "paths"),
+    *("permissions", "runloop", "spell", "system", "uninstall"),
 )
 PLACES = {
     **{x: "base" for x in ("alert.rs", "clipboard", "geom.rs", "icon.rs", "info.rs", "keys.rs")},
@@ -820,9 +820,10 @@ PLACES = {
                 "activity autostart datactl desktop displays focus grab hardware hotkey input_source",
             ),
             ("linux", "instance keychain network open paste post remote session toplevel uninstall"),
-            ("linux", "vkbd wl write"),
+            ("linux", "notification vkbd wl write"),
             ("macos", "activity autostart desktop displays focus hardware hotkey hotkey/carbon"),
             ("macos", "input_source keychain network open paste permissions post session uninstall"),
+            ("macos", "notification"),
             ("windows", "activity autostart desktop displays focus hardware hotkey input_source"),
             ("windows", "instance"),
             ("windows", "keychain network open paste post session uninstall"),
