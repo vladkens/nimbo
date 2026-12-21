@@ -450,7 +450,7 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   // SAFETY: GTK's calls, on the thread that runs its loop; each callback has its signal's
   // signature.
   let (window, area, column, bar) = unsafe {
-    let window = (g.gtk_window_new)(cfg.overlay.map_or(WINDOW_TOPLEVEL, |_| overlay::kind()));
+    let window = (g.gtk_window_new)(cfg.overlay.map_or(WINDOW_TOPLEVEL, overlay::kind));
     if let Some(anchor) = cfg.overlay {
       overlay::setup(window, anchor, zoom, cfg.hit_testing);
     }

@@ -18,7 +18,8 @@ use super::display::{is_wayland, wayland, xdisplay};
 use super::dl::fns;
 use super::{FALSE, Fp, P, TRUE, connect_id, lib};
 use crate::geom::{Rect, Size};
-use crate::tray::window::{dismissed, place as at_icon};
+use crate::shell::Anchor;
+use crate::tray::window::dismissed;
 
 fns!(Gdk {
   fn gdk_display_get_default_screen(display: P) -> P;
@@ -29,12 +30,8 @@ fns!(Gdk {
   fn gtk_window_set_skip_pager_hint(w: P, on: c_int);
   fn gtk_window_set_type_hint(w: P, hint: c_int);
   fn gtk_window_is_active(w: P) -> c_int;
-  fn gtk_window_move(w: P, x: c_int, y: c_int);
   fn gtk_widget_get_display(w: P) -> P;
   fn gtk_widget_get_window(w: P) -> P;
-  fn gdk_window_move(w: P, x: c_int, y: c_int);
-  fn gdk_display_get_monitor_at_point(display: P, x: c_int, y: c_int) -> P;
-  fn gdk_monitor_get_workarea(monitor: P, rect: *mut [c_int; 4]);
   fn gtk_window_present_with_time(w: P, time: u32);
 });
 
@@ -73,44 +70,12 @@ pub fn setup(window: P, id: u64, icon: Rect) {
 }
 
 /// Moves tray window `id`, if one, of `size` to its icon in the work area of the icon's monitor,
-/// at `zoom`; nothing on Wayland, where the compositor places it.
+/// at `zoom` ([Anchor::Icon]); nothing on Wayland, where the compositor places it.
 pub fn place(id: u64, size: Size, zoom: f32) {
-  let Some((window, icon)) =
+  if let Some((window, icon)) =
     PANELS.with_borrow(|p| p.iter().find(|p| p.0 == id).map(|p| (p.1, p.2)))
-  else {
-    return;
-  };
-
-  let g = gdk();
-  let display = unsafe { (g.gtk_widget_get_display)(window) };
-  if is_wayland(display) {
-    return;
-  }
-
-  let z = zoom;
-  let (x, y) = (((icon.x + icon.w / 2.0) * z) as c_int, ((icon.y + icon.h / 2.0) * z) as c_int);
-  let mut area = [0; 4];
-  // SAFETY: GDK's calls on the window's display; an out-pointer to a local.
-  unsafe {
-    let monitor = (g.gdk_display_get_monitor_at_point)(display, x, y);
-    if monitor.is_null() {
-      return;
-    }
-
-    (g.gdk_monitor_get_workarea)(monitor, &mut area);
-  }
-
-  let [ax, ay, aw, ah] = area.map(|v| v as f32 / z);
-  let at = at_icon(icon, size, Rect::new(ax, ay, aw, ah));
-  let (x, y) = ((at.x * z).round() as c_int, (at.y * z).round() as c_int);
-  // SAFETY: GTK's and GDK's calls on a window of ours.
-  unsafe {
-    (g.gtk_window_move)(window, x, y);
-    // A shown window's GDK window goes now ([super::overlay::place]).
-    let w = (g.gtk_widget_get_window)(window);
-    if !w.is_null() {
-      (g.gdk_window_move)(w, x, y);
-    }
+  {
+    super::overlay::place(window, size, Anchor::Icon(icon), false, zoom);
   }
 }
 

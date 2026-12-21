@@ -4,7 +4,8 @@
 //! status bar level that ignores the mouse unless it allows hit testing (clicks then act without
 //! activating the app, as the view takes the first mouse), never becomes key or main (a
 //! borderless window can't), joins every Space and shows over full-screen apps, placed on the
-//! screen with the pointer and ordered in front without activating the app.
+//! screen with the pointer (at an icon, on the icon's) and ordered in front without activating
+//! the app.
 //!
 //! One that allows hit testing takes the pointer only where its frame draws ([take_pointer]):
 //! the window server takes it over all of a layer-backed window, its clear pixels too, whether
@@ -24,8 +25,9 @@ use objc2_core_foundation::{CFBoolean, CFString};
 use objc2_foundation::{NSMouseInRect, NSPoint, NSRect, NSSize};
 
 use super::link::{RTLD_LAZY, RTLD_LOCAL, dlopen, sym};
+use super::panel;
 use crate::cpu::raster::IRect;
-use crate::scene::Size;
+use crate::geom::{Rect, Size};
 use crate::shell::Anchor;
 
 /// The panel of an overlay with `frame` as its content rect, transparent where the view's layer
@@ -69,26 +71,23 @@ pub fn show(window: &NSWindow, anchor: Anchor) {
 }
 
 /// Moves the overlay to `anchor` in the visible frame (no menu bar, no Dock) of the screen with
-/// the pointer, or of its own screen unless `pointer`.
+/// the pointer, or of its own unless `pointer`; at an icon, of the icon's screen.
 pub fn place(window: &NSWindow, anchor: Anchor, pointer: bool) {
   let mtm = window.mtm();
-  let screen = match pointer {
-    true => {
+  let screen = match anchor {
+    Anchor::Icon(icon) => panel::screen_at(mtm, icon),
+    _ if pointer => {
       let p = NSEvent::mouseLocation();
       NSScreen::screens(mtm).iter().find(|s| NSMouseInRect(p, s.frame(), false))
     }
-    false => window.screen(),
+    _ => window.screen(),
   };
 
   let Some(screen) = screen.or_else(|| NSScreen::mainScreen(mtm)) else { return };
-
-  let (area, size) = (screen.visibleFrame(), window.frame().size);
-  let points = |w: f64, h: f64| Size::new(w as f32, h as f32);
-  let at =
-    anchor.offset(points(area.size.width, area.size.height), points(size.width, size.height));
-  // AppKit's y goes up from the bottom of the screen.
-  let top = area.origin.y + area.size.height - at.y as f64;
-  window.setFrameOrigin(NSPoint::new(area.origin.x + at.x as f64, top - size.height));
+  let size = window.frame().size;
+  let size = Size::new(size.width as f32, size.height as f32);
+  let at = anchor.at(panel::to_points(mtm, screen.visibleFrame()), size);
+  window.setFrameOrigin(panel::from_points(mtm, Rect::new(at.x, at.y, size.w, size.h)).origin);
 }
 
 /// Lets the app set the cursor while another app is active, as an overlay that takes the pointer
