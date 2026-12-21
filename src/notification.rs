@@ -1,14 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Notifications the OS shows for the app: a banner with a title and a body ([Notification]),
-//! posted from any thread ([post]) while [crate::app] runs, and kept in the OS's list of them. One
-//! posted with the id of an earlier one replaces it ([Notification::id]): a reminder and its
-//! update take one place.
+//! posted from any thread ([post]) while [crate::app] runs; macOS and Linux keep it in their list
+//! of them. One posted with the id of an earlier one replaces it ([Notification::id]): a reminder
+//! and its update take one place.
 //!
 //! | | shown by | when not [available] | the user's choice |
 //! |---|---|---|---|
 //! | macOS | `UNUserNotificationCenter`: a banner, then Notification Center, with the default sound | a bare binary: it needs the app bundle the process runs from (`cargo run` is none) | asked once ([request_access], else the first [post]); System Settings → Notifications |
-//! | Windows | a balloon of the app's tray icon (`Shell_NotifyIconW`, `NIF_INFO`), a toast in the notification center on Windows 10 and 11; with no tray, of an icon of its own, kept there until the app ends | — | Settings → System → Notifications; Do Not Disturb (Focus Assist) holds it |
+//! | Windows | a balloon of the app's tray icon (`Shell_NotifyIconW`, `NIF_INFO`), shown as a toast on Windows 10 and 11, not kept in the notification center (Windows 11 24H2); with no tray, of an icon of its own, kept in the notification area until the app ends | — | Settings → System → Notifications; Do Not Disturb (Focus Assist) holds it |
 //! | Linux | `org.freedesktop.Notifications` on the session bus (GIO): the desktop's notification server, the app named by its desktop entry | — | the desktop's settings |
 //!
 //! macOS shows one while the app is in front too, as Windows and Linux do. Windows shows one
@@ -44,9 +44,9 @@ impl Notification {
     Self { body: body.into(), ..self }
   }
 
-  /// Replaces the notification posted with this id, shown or in the OS's list, rather than
-  /// adding one (macOS: the request's identifier; Linux: `replaces_id`); without one, each adds
-  /// its own.
+  /// Replaces the one posted with this id, shown or listed, and shows anew (macOS: the request's
+  /// identifier; Linux: the earlier one closed); without one, each adds its own. Windows keeps no
+  /// id: each balloon replaces the one showing.
   pub fn id(self, id: impl Into<String>) -> Self {
     Self { id: Some(id.into()), ..self }
   }

@@ -1,13 +1,12 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Notifications on Windows ([crate::notification]): a balloon (`Shell_NotifyIconW` with
-//! `NIF_INFO`), which Windows 10 and 11 show as a toast and keep in the notification center, of
-//! the app's tray icon ([super::tray]); with no tray, of an icon of its own (the executable's),
-//! added at the first and kept until the app ends: a toast's icon taken away could take the toast
-//! with it, and a balloon Do Not Disturb holds tells nothing when it is gone. Windows shows one
-//! balloon at a time,
-//! each replacing the one showing; Do Not Disturb holds it (`NIIF_RESPECT_QUIET_TIME`). Main
-//! thread only.
+//! `NIF_INFO`) of the app's tray icon ([super::tray]), which Windows 10 and 11 show as a toast;
+//! Windows 11 (24H2) keeps none in the notification center. With no tray, of an icon of its own
+//! (the executable's), added at the first and kept until the app ends: a toast's icon taken away
+//! could take the toast with it, and a balloon Do Not Disturb holds tells nothing when it is gone.
+//! Windows shows one balloon at a time, each replacing the one showing; Do Not Disturb holds it
+//! (`NIIF_RESPECT_QUIET_TIME`). Main thread only.
 
 use std::cell::Cell;
 use std::ptr::null_mut;
