@@ -449,11 +449,10 @@ pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &m
   let fit_h = t.nodes[0].content[1] as f32;
   grow(t, 1, win);
   place(t, win, scale);
+  reveal(t);
   if STRICT.get() {
     off_grid(t);
   }
-
-  reveal(t, scale);
 
   let nodes = &t.nodes;
   t.floats.sort_unstable_by_key(|&i| (float_z(nodes, i), i));
