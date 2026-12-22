@@ -73,6 +73,13 @@ pub fn show(window: &NSWindow, anchor: Anchor) {
 /// Moves the overlay to `anchor` in the visible frame (no menu bar, no Dock) of the screen with
 /// the pointer, or of its own unless `pointer`; at an icon, of the icon's screen.
 pub fn place(window: &NSWindow, anchor: Anchor, pointer: bool) {
+  if let Some(at) = placed(window, anchor, pointer) {
+    window.setFrameOrigin(panel::from_points(window.mtm(), at).origin);
+  }
+}
+
+/// Where [place] puts `window` at `anchor`, its frame in screen points.
+pub fn placed(window: &NSWindow, anchor: Anchor, pointer: bool) -> Option<Rect> {
   let mtm = window.mtm();
   let screen = match anchor {
     Anchor::Icon(icon) => panel::screen_at(mtm, icon),
@@ -83,11 +90,12 @@ pub fn place(window: &NSWindow, anchor: Anchor, pointer: bool) {
     _ => window.screen(),
   };
 
-  let Some(screen) = screen.or_else(|| NSScreen::mainScreen(mtm)) else { return };
+  let screen = screen.or_else(|| NSScreen::mainScreen(mtm))?;
   let size = window.frame().size;
   let size = Size::new(size.width as f32, size.height as f32);
-  let at = anchor.at(panel::to_points(mtm, screen.visibleFrame()), size);
-  window.setFrameOrigin(panel::from_points(mtm, Rect::new(at.x, at.y, size.w, size.h)).origin);
+  let area = panel::to_points(mtm, screen.visibleFrame());
+  let at = if panel::is_panel(window) { anchor.at(area, size) } else { anchor.flush(area, size) };
+  Some(Rect::new(at.x, at.y, size.w, size.h))
 }
 
 /// Lets the app set the cursor while another app is active, as an overlay that takes the pointer

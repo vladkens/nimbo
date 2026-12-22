@@ -90,6 +90,31 @@ pub fn place(window: &NSWindow) {
   window.invalidateShadow();
 }
 
+/// Whether `window` is a tray window, placed off its icon, not an overlay touching it.
+pub fn is_panel(window: &NSWindow) -> bool {
+  window.downcast_ref::<Panel>().is_some()
+}
+
+/// The tray icon `window` is placed at, an overlay's at `anchor` or a tray window's, in points
+/// from its content's top-left corner as it stands now ([crate::Ui::tray_icon]); none once it
+/// was moved off that place (dragged away).
+pub fn icon_in(window: &NSWindow, anchor: Option<Anchor>) -> Option<Rect> {
+  let icon = match (anchor, window.downcast_ref::<Panel>()) {
+    (Some(Anchor::Icon(icon)), _) => icon,
+    (_, Some(panel)) => panel.ivars().get(),
+    _ => return None,
+  };
+
+  let frame = to_points(window.mtm(), window.frame());
+  let place = overlay::placed(window, Anchor::Icon(icon), false)?;
+  if (frame.x - place.x).abs() > 1.0 || (frame.y - place.y).abs() > 1.0 {
+    return None;
+  }
+
+  let at = to_points(window.mtm(), window.contentRectForFrameRect(window.frame()));
+  Some(Rect::new(icon.x - at.x, icon.y - at.y, icon.w, icon.h))
+}
+
 /// The screen holding the middle of `r`, in screen points.
 pub fn screen_at(mtm: MainThreadMarker, r: Rect) -> Option<Retained<NSScreen>> {
   let mid = from_points(mtm, Rect::new(r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, 0.0)).origin;
