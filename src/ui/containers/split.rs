@@ -22,7 +22,7 @@ use crate::ui::{
 
 /// The theme's divider, as AppKit's `NSSplitView.DividerStyle.thin`: a hairline in the theme's
 /// line colour, the same under the pointer and while dragged (only the resize pointer says it
-/// moves), its grip 7 points wide; dimmed when disabled. The default.
+/// moves), its grip 8 points wide; dimmed when disabled. The default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ThinSplitStyle;
 
@@ -31,8 +31,8 @@ impl SplitStyle for ThinSplitStyle {
     let t = ui.theme();
     let line = ui.dim(t.line, !c.is_enabled());
     let grip = match c.axis() {
-      Axis::Horizontal => Style::new().w(px(7.0)).h(grow()),
-      Axis::Vertical => Style::new().h(px(7.0)).w(grow()),
+      Axis::Horizontal => Style::new().w(px(8.0)).h(grow()),
+      Axis::Vertical => Style::new().h(px(8.0)).w(grow()),
     };
 
     ui.row(Style::new().w(grow()).h(grow()).bg(line), |ui| {
@@ -246,7 +246,7 @@ mod tests {
   }
 
   /// The style reaches the splits built in the container it was put on; the theme's hairline
-  /// elsewhere, the same under the pointer, its grip 7 wide, the pointer across the split.
+  /// elsewhere, the same under the pointer, its grip 8 wide, the pointer across the split.
   #[test]
   fn a_containers_style_reaches_its_splits_only() {
     for styled in [true, false] {
@@ -262,7 +262,7 @@ mod tests {
       let over = h.render().pixel(100.0, 50.0);
       assert!(styled || (h.cursor(), over) == (Cursor::ResizeX, theirs), "{over:?}");
       let b = h.rect(Id::of("b").key("handle")).unwrap();
-      assert_eq!(b.h, 7.0);
+      assert_eq!(b.h, 8.0);
       h.move_to(100.0, b.y + 3.0);
       assert_eq!(h.cursor(), Cursor::ResizeY);
       h.move_to(100.0, b.y + b.h + 1.0);

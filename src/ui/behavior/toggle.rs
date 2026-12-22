@@ -111,7 +111,7 @@ impl ToggleStyle for PlainToggleStyle {
     let mark = Style::new().w(px(d)).h(px(d)).radius(2.0).border(1.0, s.color);
     let mark = if c.is_on() { mark.bg(s.color) } else { mark };
     // Rigid, as every control: the text beside it wraps, the label never does.
-    ui.row(Style::new().w(Dim::Rigid).gap(5.0).center(), |ui| {
+    ui.row(Style::new().w(Dim::Rigid).gap(4.0).center(), |ui| {
       ui.el(mark);
       c.label(ui, s);
     });

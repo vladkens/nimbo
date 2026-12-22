@@ -191,7 +191,7 @@ impl DisclosureGroupStyle for PlainDisclosureGroupStyle {
     let (d, ink) = ((s.font.size * 0.9).round(), s.color);
     let turn = if c.is_expanded() { FRAC_PI_2 } else { 0.0 };
     // Rigid, as every control: the text beside it wraps, the label never does.
-    ui.row(Style::new().w(Dim::Rigid).gap(5.0).align(Align::Start, Align::Center), |ui| {
+    ui.row(Style::new().w(Dim::Rigid).gap(4.0).align(Align::Start, Align::Center), |ui| {
       ui.canvas(Style::new().w(px(d)).h(px(d)), move |f, r| {
         let (cx, cy, (sin, cos)) = (r.x + r.w / 2.0, r.y + r.h / 2.0, turn.sin_cos());
         let at = |x: f32, y: f32| Point::new(cx + x * cos - y * sin, cy + x * sin + y * cos);

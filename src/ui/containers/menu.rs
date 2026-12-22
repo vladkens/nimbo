@@ -24,8 +24,9 @@ impl MenuStyle for DefaultMenuStyle {
   /// The theme's hairline, 11 high, from the labels when `checks`.
   fn make_divider(&self, ui: &mut Ui<'_>, checks: bool) {
     let t = ui.theme();
-    let pads = if checks { [5.0, 11.0, 5.0, 25.0] } else { [5.0, 10.0, 5.0, 10.0] };
-    ui.row(Style::new().w(grow()).pads(pads), |ui| {
+    let pads = [0.0, 12.0, 0.0, if checks { 28.0 } else { 12.0 }];
+    let s = Style::new().w(grow()).h(px(12.0)).pads(pads).align(Align::Start, Align::Center);
+    ui.row(s, |ui| {
       ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line));
     });
   }
@@ -34,7 +35,7 @@ impl MenuStyle for DefaultMenuStyle {
   fn make_header(&self, ui: &mut Ui<'_>, title: &str, checks: bool) {
     let t = ui.theme();
     let s = Style::new().w(grow()).h(px(t.sizes.item_h));
-    let s = s.pads([0.0, 10.0, 0.0, if checks { 26.0 } else { 10.0 }]);
+    let s = s.pads([0.0, 12.0, 0.0, if checks { 28.0 } else { 12.0 }]);
     ui.row(s.align(Align::Start, Align::Center), |ui| ui.text(title, t.section()));
   }
 
@@ -46,8 +47,8 @@ impl MenuStyle for DefaultMenuStyle {
       false => (alpha(t.accent, 0.0), if red { t.danger } else { t.text }),
     };
 
-    // The check column 6 in, as a pop-up button's menu; without one, the text 10 in.
-    let pads = if c.has_check_column() { [0.0, 12.0, 0.0, 6.0] } else { [0.0, 10.0, 0.0, 10.0] };
+    // The check column 8 in, as a pop-up button's menu; without one, the text 12 in.
+    let pads = if c.has_check_column() { [0.0, 12.0, 0.0, 8.0] } else { [0.0, 12.0, 0.0, 12.0] };
     let s = Style::new()
       .w(grow())
       .h(px(t.sizes.item_h))

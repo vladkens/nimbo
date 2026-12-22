@@ -191,11 +191,11 @@ impl<'s> Dialog<'s> {
         });
       }
 
-      ui.col(Style::new().w(grow()).pads([0.0, 6.0, 16.0, 6.0]), |ui| {
+      ui.col(Style::new().w(grow()).pads([0.0, 8.0, 16.0, 8.0]), |ui| {
         // Bold, as NSAlert's title: heavier than the theme's semibold.
         ui.text(self.title, TextStyle::new(t.bold.weight(Weight::Bold), t.text).line_h(16.0));
         if !self.message.is_empty() {
-          ui.el(Style::new().h(px(10.0)));
+          ui.el(Style::new().h(px(8.0)));
           ui.text(self.message, t.body().line_h(16.0));
         }
       });
@@ -203,13 +203,13 @@ impl<'s> Dialog<'s> {
       // Invalid ([Ui::invalid]), its message under it, its error.
       if let Some((text, prompt)) = self.field {
         let error = ui.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
-        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]).gap(6.0), |ui| {
+        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]).gap(8.0), |ui| {
           ui.a11y_labeled_pair(LabeledPairRole::Content, field, |ui| {
             ui.with_id(field).text_field(text, prompt)
           });
           if let Some(e) = &error {
             let style = TextStyle::new(t.small, t.danger).line_h(14.0);
-            ui.error_message(field, e, Style::new().w(grow()).pad_xy(6.0, 0.0), style);
+            ui.error_message(field, e, Style::new().w(grow()).pad_xy(8.0, 0.0), style);
           }
         });
       }
@@ -223,7 +223,7 @@ impl<'s> Dialog<'s> {
       // Stacked, the action on top.
       match stack {
         false => _ = ui.row(s.gap(8.0), |ui| shown.iter().for_each(|b| button(ui, b))),
-        true => _ = ui.col(s.gap(6.0), |ui| shown.iter().rev().for_each(|b| button(ui, b))),
+        true => _ = ui.col(s.gap(8.0), |ui| shown.iter().rev().for_each(|b| button(ui, b))),
       }
     });
     None

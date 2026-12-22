@@ -834,7 +834,7 @@ impl Theme {
   /// A menu's box: the menu fill in its corners and edge, padded 5, over a soft shadow.
   pub const fn popup(&self) -> Style {
     Style::new()
-      .pad(5.0)
+      .pad(4.0)
       .bg(self.menu)
       .radius(self.sizes.menu_radius)
       .border(self.sizes.menu_edge, self.menu_line)
@@ -883,7 +883,7 @@ impl Theme {
   /// corners of 5, the menu's edge, a small shadow, at most 260 wide.
   pub const fn tip(&self) -> Style {
     Style::new()
-      .pad_xy(6.0, 3.0)
+      .pad_xy(8.0, 4.0)
       .bg(self.tip_fill)
       .radius(5.0)
       .border(self.sizes.menu_edge, self.menu_line)

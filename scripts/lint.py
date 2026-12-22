@@ -29,6 +29,9 @@ checks its last commit.
   unused-pub    a new pub item that nothing else in the repository names, tests and doc examples
                 included (error)
   unwrap        an unwrap outside tests, examples and build scripts (warning, as long-comment)
+  off-grid      a number in a layout call of the library (`pad`, `pads`, `pad_xy`, `gap`, `w`,
+                `h`, `min_*`, `max_*`, `frame`, `px` in them) off the 4-point grid: a multiple
+                of 4, or 0, 1 or 2 in tight spots (error; docs/review.md, "Drawn by where it is")
   cycle         a new use between the top modules that closes a cycle; with --all every cycle
                 (warning, as long-comment)
   new-use       the first use of a top module by another (note)
@@ -115,6 +118,15 @@ BRACKETS = {"[": 1, "(": 1, "{": 1, "]": -1, ")": -1, "}": -1}
 REASON = re.compile(r"\breason\s*=")
 UNWRAP = re.compile(r"\.\s*unwrap\s*\(\s*\)|\b(?:Option|Result)\s*::\s*unwrap\b")
 DEAD = re.compile(r"#!?\[.*\b(?:allow|expect)\s*\(.*\b(?:dead_code|unused\w*)\b")
+# A layout call and its arguments: a number in them is a size, padding or gap.
+LAYOUT = re.compile(r"\.\s*(?:pads?|pad_xy|gap|w|h|min_[wh]|max_[wh]|frame)\s*\(")
+# A call in an argument that isn't a size (`border(0.5, ..)`, `radius(..)`, `round()`).
+NOT_SIZE = re.compile(r"\b(?!px\b)[A-Za-z_]\w*\s*\([^()]*\)")
+# Pads kept for a call below it: `let pads = if checks { [..] } else { [..] };`.
+KEPT = re.compile(r"\blet\s+(?:pads?|gap|inset)\s*=(.*)")
+NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])")
+# An argument worked out from a name (`h / 2.0`, `k * 7.0`): the grid is its inputs' to keep.
+WORKED = re.compile(r"[A-Za-z_]\w*\s*[-+*/]|[-+*/]\s*[A-Za-z_(]")
 # The builders an app writes most: a method there is weighed against the calls already there.
 API_FILES = ("src/ui/style.rs", "src/ui/mod.rs")
 API_TYPES = {"Style", "TextStyle", "Ui"}
@@ -466,6 +478,14 @@ def hits(path: str, sc: Scan, lines: set[int] | None) -> list[Hit]:
                 msg = f"`{m[1]}`: does a call or a chain already say this? (AGENTS.md, API shape)"
                 out.append(Hit(path, i + 1, "new-api", msg, "note"))
 
+    msg = "off the 4-point grid: a multiple of 4, or 0, 1 or 2 in tight spots (docs/review.md)"
+    for i, code in enumerate(sc.codes):
+        if sc.test[i] or not near(i, i) or not path.startswith("src/"):
+            continue
+
+        for v in off_grid(code):
+            out.append(Hit(path, i + 1, "off-grid", f"{v}: {msg}"))
+
     msg = 'an unwrap panics without saying why: `?` if the function can fail, else `expect("why")`'
     for i, code in enumerate(sc.codes):
         if sc.test[i] or not near(i, i) or not UNWRAP.search(code):
@@ -478,6 +498,24 @@ def hits(path: str, sc: Scan, lines: set[int] | None) -> list[Hit]:
 
 
 # MARK: Unused pub items, modules
+
+
+def off_grid(code: str) -> list[str]:
+    """The numbers in a line's layout calls off the 4-point grid; none from a worked-out one."""
+    args = [code[m.end() : closing(code, m.end() - 1)] for m in LAYOUT.finditer(code)]
+    args += [m[1] for m in KEPT.finditer(code)]
+    out = []
+    for arg in args:
+        while (bare := NOT_SIZE.sub("", arg)) != arg:
+            arg = bare
+
+        for part in re.split(r"[,{}\[\];]", arg):
+            if WORKED.search(part):
+                continue
+
+            out += [n for n in NUMBER.findall(part) if float(n) not in (0, 1, 2) and float(n) % 4]
+
+    return out
 
 
 def package(path: str) -> str | None:

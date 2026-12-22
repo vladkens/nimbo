@@ -1673,7 +1673,7 @@ fn the_drawn_context_menu_shows_its_icons() {
   };
 
   let icon = ink(&img, copy, copy.x).expect("Copy drawn");
-  assert!(icon < copy.x + 14.0, "Copy's icon at {icon}, the row at {}", copy.x);
+  assert!(icon < copy.x + 16.0, "Copy's icon at {icon}, the row at {}", copy.x);
   let label = ink(&img, copy, copy.x + 28.0).unwrap();
   let pasted = ink(&img, paste, paste.x).unwrap();
   assert!(pasted > copy.x + 26.0, "Paste has no icon: its ink at {pasted}");

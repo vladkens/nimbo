@@ -161,7 +161,7 @@ impl HelpStyle for PlainHelpStyle {
   fn make_body(&self, ui: &mut Ui<'_>, c: HelpConfiguration<'_>) {
     let (ink, bg) = if ui.color_scheme().is_dark() { (1.0, 0.16) } else { (0.0, 1.0) };
     let text = TextStyle::new(Font::ui(11.0), [ink, ink, ink, 0.85]);
-    let s = Style::new().pad_xy(6.0, 3.0).radius(4.0).bg([bg, bg, bg, 1.0]).max_w(260.0);
+    let s = Style::new().pad_xy(8.0, 4.0).radius(4.0).bg([bg, bg, bg, 1.0]).max_w(260.0);
     let s = s.border(1.0, [ink, ink, ink, 0.15]).opacity(c.opacity());
     ui.row(s, |ui| ui.text(c.text(), text));
   }

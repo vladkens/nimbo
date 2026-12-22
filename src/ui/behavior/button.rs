@@ -163,7 +163,7 @@ impl ButtonStyle for PlainButtonStyle {
   fn make_body(&self, ui: &mut Ui<'_>, mut c: ButtonConfiguration<'_>) {
     let s = plain_label(ui, c.is_enabled(), c.is_pressed());
     // Rigid, as every control: the text beside it wraps, the label never does.
-    ui.row(Style::new().w(Dim::Rigid).gap(5.0).center(), |ui| c.label(ui, s));
+    ui.row(Style::new().w(Dim::Rigid).gap(4.0).center(), |ui| c.label(ui, s));
   }
 }
 

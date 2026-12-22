@@ -232,7 +232,7 @@ const CALLOUT_SHADOW: f32 = 14.0;
 
 /// The theme's popup box as a popover's: rounder, roomier.
 fn popover_box(t: &Theme) -> Style {
-  t.popup().radius(RADIUS).pad(14.0).gap(10.0)
+  t.popup().radius(RADIUS).pad(16.0).gap(12.0)
 }
 
 /// The arrow's outline moved in by `e`, as half its width at a distance from the box's edge
