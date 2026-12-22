@@ -486,7 +486,8 @@ def hits(path: str, sc: Scan, lines: set[int] | None) -> list[Hit]:
         if sc.test[i] or not near(i, i) or not path.startswith("src/"):
             continue
 
-        if any(GRID_OK.search(sc.raws[j]) for j in (i - 1, i) if j >= 0):
+        above = i > 0 and not sc.codes[i - 1].strip() and GRID_OK.search(sc.raws[i - 1])
+        if above or GRID_OK.search(sc.raws[i]):
             continue
 
         for v in off_grid(code):
