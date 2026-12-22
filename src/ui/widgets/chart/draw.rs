@@ -61,7 +61,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
   let (ink, k) = (p.ink, f.scale());
   let sx = |x: f32| plot.x + (x - p.x.0) / (p.x.1 - p.x.0) * plot.w;
   let sy = |y: f32| plot.y + plot.h - (y - p.y.0) / (p.y.1 - p.y.0) * plot.h;
-  let shapes: Vec<Rect> = p.marks.iter().map(|m| shape(m.kind, plot, p.y, sx, sy)).collect();
+  let shapes: Vec<Rect> = p.marks.iter().map(|m| shape(m.kind, plot, p.y, k, sx, sy)).collect();
 
   // Readings on the axes, first, so the labels under them give way.
   let mut badges = vec![];
@@ -75,8 +75,9 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
           Rect::new(x, label_baseline(plot, ink) - ink.m.ascent - 1.0, w, h)
         }
         AnnotationPosition::Leading => {
-          // Past the chart's box where its labels are narrower: never over the plot.
-          Rect::new(plot.x - TICK - w, s.y - h / 2.0, w, h)
+          // Its text's end on the labels'; inside the chart, over the plot's edge only where
+          // the labels' column is narrower.
+          Rect::new((plot.x - GAP + 6.0 - w).max(r.x), s.y - h / 2.0, w, h)
         }
         AnnotationPosition::Trailing => Rect::new(plot.x + plot.w + TICK, s.y - h / 2.0, w, h),
         _ => continue,
@@ -216,42 +217,38 @@ fn label_baseline(plot: Rect, ink: Ink) -> f32 {
   plot.y + plot.h + TICK + 3.0 + ink.m.ascent
 }
 
-/// The box a mark takes on the plot, `dom` the y domain: a point's is empty, at the point; a
-/// rule's a line.
+/// The box a mark takes on the plot, `dom` the y domain, at `k` pixels a point: a point's is
+/// empty, at the point; a rule's a line.
 fn shape(
   kind: Kind,
   plot: Rect,
   dom: (f32, f32),
+  k: f32,
   sx: impl Fn(f32) -> f32,
   sy: impl Fn(f32) -> f32,
 ) -> Rect {
   let span = |a: f32, b: f32| (a.min(b), (a - b).abs());
   match kind {
     Kind::Bar { x, y } => {
-      // Bars stand on zero, or on the plot's edge nearest it.
-      let ((left, w), base) =
-        (span(sx(x.0), sx(x.1)), sy(0f32.clamp(dom.0.min(dom.1), dom.0.max(dom.1))));
-      let (inset, top) = (w * 0.15, sy(y));
-      // A bar of any value shows, a point high at least.
-      let top = if y == 0.0 {
-        base
-      } else if top <= base {
-        top.min(base - 1.0)
-      } else {
-        top.max(base + 1.0)
+      // Bars stand on zero, or on the plot's edge nearest it: on the gridline there, snapped as
+      // it is, and clear of its half width, so it stays whole under them.
+      let zero = snap(sy(0f32.clamp(dom.0.min(dom.1), dom.0.max(dom.1))), k);
+      let ((left, w), top) = (span(sx(x.0), sx(x.1)), sy(y));
+      let base = match () {
+        _ if y == 0.0 => zero,
+        _ if top <= zero => zero - 0.5,
+        _ => zero + 0.5,
       };
 
-      // Clear of the baseline's half width, which stays whole under them.
-      let base = if top < base {
-        base - 0.5
-      } else if top > base {
-        base + 0.5
-      } else {
-        base
+      // A bar of any value shows, a point high at least.
+      let top = match () {
+        _ if y == 0.0 => base,
+        _ if top <= base => top.min(base - 1.0),
+        _ => top.max(base + 1.0),
       };
 
       let (y0, h) = span(top, base);
-      Rect::new(left + inset, y0, w - 2.0 * inset, h)
+      Rect::new(left + w * 0.15, y0, w * 0.7, h)
     }
     Kind::Line { x, y } | Kind::Point { x, y } => Rect::new(sx(x), sy(y), 0.0, 0.0),
     Kind::Rect { x, y } => {
