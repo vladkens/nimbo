@@ -10,7 +10,7 @@ use crate::ui::widgets::check;
 use crate::ui::{Align, MenuItemConfiguration, MenuStyle, Style, Ui, grow, px};
 
 /// The theme's menu, macOS 26's: [crate::Theme::popup]'s box, the highlighted item in the accent
-/// 5 in from its sides, its corners concentric with the box's; a column of check marks and one of
+/// 4 in from its sides, its corners concentric with the box's; a column of check marks and one of
 /// icons when the menu has them, the shortcut at the right in secondary text, a destructive item's
 /// label red, a disabled item dimmed. The shell's.
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,7 +55,7 @@ impl MenuStyle for DefaultMenuStyle {
       .pads(pads)
       .gap(4.0)
       .align(Align::Start, Align::Center)
-      .radius((t.sizes.menu_radius - 5.0).max(t.radius))
+      .radius((t.sizes.menu_radius - 4.0).max(t.radius))
       .bg(bg)
       .opacity(if c.is_enabled() { 1.0 } else { t.disabled });
     let (checked, key, icon) = (c.is_checked(), c.shortcut(), c.icon());

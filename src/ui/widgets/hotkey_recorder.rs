@@ -45,8 +45,8 @@ impl Ui<'_> {
       _ => mix(t.raised, t.hover, hot),
     };
 
-    let x = if t.hotkey_recorder_clear { 24.0 } else { 12.0 };
-    let frame = Style::new().w(px(W)).h(px(h)).pad_xy(x, 0.0).gap(8.0).center().radius(h / 2.0);
+    let x = if t.hotkey_recorder_clear { 20.0 } else { 12.0 };
+    let frame = Style::new().w(px(W)).h(px(h)).pad_xy(x, 0.0).gap(4.0).center().radius(h / 2.0);
     let frame = frame.bg(bg).border(if b.on { 1.0 } else { 0.0 }, t.accent);
     let frame = self.dim_style(frame, b.disabled);
     let label = t.label();

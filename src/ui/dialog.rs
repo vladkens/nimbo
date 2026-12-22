@@ -183,10 +183,10 @@ impl<'s> Dialog<'s> {
     let fits = |ui: &mut Ui, label: &str| ui.measure(label, text) + 2.0 * 16.0 <= half;
     let stack = shown.len() > 1 && !shown.iter().all(|b| fits(ui, b.2));
     ui.a11y_label(self.title).modal(id, b.shown, card, |ui| {
-      // The icon at the card's padding: the margin in its view box brings its ink in line
-      // with the text, 6 further in.
+      // The icon 2 in from the card's padding: with the margin in its view box its ink lines up
+      // with the text, 8 in.
       if let Some(icon) = self.icon {
-        ui.col(Style::new().pads([0.0, 0.0, 8.0, 0.0]), |ui| {
+        ui.col(Style::new().pads([0.0, 0.0, 8.0, 2.0]), |ui| {
           ui.icon(icon.default_stroke(1.3), 64.0, tone)
         });
       }

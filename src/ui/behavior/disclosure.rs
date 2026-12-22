@@ -201,7 +201,7 @@ impl DisclosureGroupStyle for PlainDisclosureGroupStyle {
       c.label(ui, s);
     });
     if c.is_expanded() {
-      ui.col(Style::new().w(grow()).pads([0.0, 0.0, 0.0, d + 5.0]), |ui| c.content(ui));
+      ui.col(Style::new().w(grow()).pads([0.0, 0.0, 0.0, d + 4.0]), |ui| c.content(ui));
     }
   }
 }
