@@ -41,7 +41,7 @@ impl PickerStyle for RadioGroupPickerStyle {
     let b = c.segments(ui);
     let row = ui.environment_value::<RadioGroupLayout>().0 == Axis::Horizontal;
     // The group takes the focus; its ring goes round the selected circle, as AppKit's.
-    let group = Style::new().w(rigid()).gap(if row { 16.0 } else { 6.0 });
+    let group = Style::new().w(rigid()).gap(if row { 16.0 } else { 8.0 });
     let group = group.align(Align::Start, Align::Start).tab_focusable_quiet();
     let group = ui.dim_style(group, b.disabled);
     let ringed = b.focused.then(|| c.selection().unwrap_or(0));

@@ -22,7 +22,7 @@
 //!
 //!   fn make_item(&self, ui: &mut Ui, c: MenuItemConfiguration) {
 //!     let bg = if c.is_highlighted() { ACCENT } else { [0.0; 4] };
-//!     let s = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).bg(bg);
+//!     let s = Style::new().w(grow()).h(px(24.0)).pad_xy(8.0, 0.0).bg(bg);
 //!     ui.row(s, |ui| ui.text(c.label(), TEXT));
 //!   }
 //! }
@@ -64,7 +64,7 @@ pub trait MenuStyle: 'static {
   /// of check marks), else across; by default a hairline of the colour scheme's ink.
   fn make_divider(&self, ui: &mut Ui<'_>, checks: bool) {
     let line = alpha(plain_text(ui, 1.0).color, 0.12);
-    let pads = if checks { [4.0, 8.0, 4.0, 26.0] } else { [4.0, 8.0, 4.0, 8.0] };
+    let pads = if checks { [4.0, 8.0, 4.0, 28.0] } else { [4.0, 8.0, 4.0, 8.0] };
     ui.row(Style::new().w(grow()).pads(pads), |ui| {
       ui.el(Style::new().w(grow()).h(px(1.0)).bg(line));
     });
@@ -74,7 +74,7 @@ pub trait MenuStyle: 'static {
   /// default in the colour scheme's secondary ink.
   fn make_header(&self, ui: &mut Ui<'_>, title: &str, checks: bool) {
     let s =
-      Style::new().w(grow()).h(px(22.0)).pads([0.0, 8.0, 0.0, if checks { 26.0 } else { 8.0 }]);
+      Style::new().w(grow()).h(px(24.0)).pads([0.0, 8.0, 0.0, if checks { 28.0 } else { 8.0 }]);
     let text = plain_text(ui, 0.5).line_limit(1);
     ui.row(s.align(Align::Start, Align::Center), |ui| ui.text(title, text));
   }
@@ -183,15 +183,15 @@ impl MenuStyle for PlainMenuStyle {
   fn make_item(&self, ui: &mut Ui<'_>, c: MenuItemConfiguration<'_>) {
     let text = plain_text(ui, if c.is_enabled() { 0.85 } else { 0.25 }).line_limit(1);
     let bg = if c.is_highlighted() { alpha(text.color, 0.1) } else { [0.0; 4] };
-    let s = Style::new().w(grow()).h(px(22.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
+    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
     let (checked, icon) = (if c.is_checked() { "✓" } else { "" }, c.icon());
     ui.row(s.align(Align::Start, Align::Center), |ui| {
       if c.has_check_column() {
-        ui.row(Style::new().w(px(14.0)), |ui| ui.text(checked, text));
+        ui.row(Style::new().w(px(16.0)), |ui| ui.text(checked, text));
       }
 
       if c.has_icon_column() {
-        ui.canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| {
+        ui.canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| {
           if let Some(icon) = icon {
             icon.default_stroke(1.6).draw(f, r, text.color);
           }
@@ -303,12 +303,12 @@ impl Ui<'_> {
 }
 
 /// `label` then a chevron pointing down in `s`, macOS 27's at 13 points: ink 7.5 by 4.5 stroked
-/// 1.4, half a point under the middle, at the end of a room 19 wide (SwiftUI's `Menu("Actions")`
+/// 1.4, half a point under the middle, at the end of a room 20 wide (SwiftUI's `Menu("Actions")`
 /// is 24 wider than its `Button`); AppKit's ends 10.5 from the button's end, this one 12.
 fn indicated(ui: &mut Ui, label: Content, s: TextStyle) {
   build_label(ui, None, label, s);
   let (k, c) = (s.font.size / 13.0, s.color);
-  let size = Style::new().w(px((19.0 * k).round())).h(px((6.0 * k).round()));
+  let size = Style::new().w(px((20.0 * k).round())).h(px((6.0 * k).round()));
   ui.canvas(size, move |f, r| {
     let (cx, cy) = (r.x + r.w - 3.7 * k, r.y + r.h / 2.0 + 0.5 * k);
     let p = |x: f32, y: f32| Point::new(cx + x * k, cy + y * k);

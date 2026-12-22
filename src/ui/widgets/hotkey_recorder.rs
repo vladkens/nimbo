@@ -45,15 +45,15 @@ impl Ui<'_> {
       _ => mix(t.raised, t.hover, hot),
     };
 
-    let x = if t.hotkey_recorder_clear { 22.0 } else { 10.0 };
-    let frame = Style::new().w(px(W)).h(px(h)).pad_xy(x, 0.0).gap(6.0).center().radius(h / 2.0);
+    let x = if t.hotkey_recorder_clear { 20.0 } else { 12.0 };
+    let frame = Style::new().w(px(W)).h(px(h)).pad_xy(x, 0.0).gap(4.0).center().radius(h / 2.0);
     let frame = frame.bg(bg).border(if b.on { 1.0 } else { 0.0 }, t.accent);
     let frame = self.dim_style(frame, b.disabled);
     let label = t.label();
     let r = self.control(&b).row(frame, |ui| {
       match (b.on, *value) {
         (true, _) => {
-          ui.el(Style::new().w(px(7.0)).h(px(7.0)).radius(3.5).bg(t.danger));
+          ui.el(Style::new().w(px(8.0)).h(px(8.0)).radius(4.0).bg(t.danger));
           ui.text("Type a shortcut…", label.color(t.secondary));
         }
         (_, None) => ui.text("Record Shortcut", label.color(t.secondary)),
@@ -64,9 +64,9 @@ impl Ui<'_> {
         let at = Float::parent()
           .attach(UnitPoint::TRAILING)
           .anchor(UnitPoint::TRAILING)
-          .offset(-5.0, 0.0)
+          .offset(-4.0, 0.0)
           .clip();
-        let s = Style::new().w(px(14.0)).h(px(14.0)).cursor(Cursor::Pointer);
+        let s = Style::new().w(px(16.0)).h(px(16.0)).cursor(Cursor::Pointer);
         ui.a11y(clear, Role::Button).name("Clear");
         let hot = ui.ctl_hot(clear, ui.hovered(clear));
         let mark = mix(t.faint, t.secondary, hot);

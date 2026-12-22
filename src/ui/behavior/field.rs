@@ -1103,7 +1103,7 @@ impl FieldStyle {
   /// field wraps it: [crate::ui::TextFieldConfiguration::text]).
   pub const fn new(text: TextStyle) -> Self {
     Self {
-      frame: Style::new().w(grow()).pad_xy(6.0, 4.0).align(Align::Start, Align::Center),
+      frame: Style::new().w(grow()).pad_xy(8.0, 4.0).align(Align::Start, Align::Center),
       text: text.nowrap(),
       placeholder: alpha(text.color, 0.4),
       selection: [0.25, 0.47, 0.95, 0.45],

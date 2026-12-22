@@ -147,7 +147,7 @@ mod tests {
     let tip = h.rect(Id::of("a").key("tip")).unwrap();
     assert!(tip.h > 30.0, "it wraps: {tip:?}");
 
-    // The text's rightmost pixel, clear of the rounded corners: the padding (6) and a bearing
+    // The text's rightmost pixel, clear of the rounded corners: the padding (8) and a bearing
     // in from the edge, not the 16 of a box as wide as its text before wrapping.
     let img = h.render();
     let ink = |x: f32| {
@@ -157,7 +157,7 @@ mod tests {
     let xs = (4..(tip.w * 2.0) as i32 - 4).rev().map(|x| tip.x + x as f32 / 2.0);
     let right = xs.into_iter().find(|&x| ink(x)).unwrap();
     let gap = tip.x + tip.w - right;
-    assert!(gap < 10.0, "{gap} from the text to the right edge: {tip:?}");
+    assert!(gap < 12.0, "{gap} from the text to the right edge: {tip:?}");
   }
 
   #[test]

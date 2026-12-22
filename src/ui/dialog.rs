@@ -183,19 +183,19 @@ impl<'s> Dialog<'s> {
     let fits = |ui: &mut Ui, label: &str| ui.measure(label, text) + 2.0 * 16.0 <= half;
     let stack = shown.len() > 1 && !shown.iter().all(|b| fits(ui, b.2));
     ui.a11y_label(self.title).modal(id, b.shown, card, |ui| {
-      // The icon at the card's padding: the margin in its view box brings its ink in line
-      // with the text, 6 further in.
+      // The icon 2 in from the card's padding: with the margin in its view box its ink lines up
+      // with the text, 8 in.
       if let Some(icon) = self.icon {
-        ui.col(Style::new().pads([0.0, 0.0, 8.0, 0.0]), |ui| {
+        ui.col(Style::new().pads([0.0, 0.0, 8.0, 2.0]), |ui| {
           ui.icon(icon.default_stroke(1.3), 64.0, tone)
         });
       }
 
-      ui.col(Style::new().w(grow()).pads([0.0, 6.0, 16.0, 6.0]), |ui| {
+      ui.col(Style::new().w(grow()).pads([0.0, 8.0, 16.0, 8.0]), |ui| {
         // Bold, as NSAlert's title: heavier than the theme's semibold.
         ui.text(self.title, TextStyle::new(t.bold.weight(Weight::Bold), t.text).line_h(16.0));
         if !self.message.is_empty() {
-          ui.el(Style::new().h(px(10.0)));
+          ui.el(Style::new().h(px(8.0)));
           ui.text(self.message, t.body().line_h(16.0));
         }
       });
@@ -203,13 +203,13 @@ impl<'s> Dialog<'s> {
       // Invalid ([Ui::invalid]), its message under it, its error.
       if let Some((text, prompt)) = self.field {
         let error = ui.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
-        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]).gap(6.0), |ui| {
+        ui.col(Style::new().w(grow()).pads([0.0, 0.0, 16.0, 0.0]).gap(8.0), |ui| {
           ui.a11y_labeled_pair(LabeledPairRole::Content, field, |ui| {
             ui.with_id(field).text_field(text, prompt)
           });
           if let Some(e) = &error {
             let style = TextStyle::new(t.small, t.danger).line_h(14.0);
-            ui.error_message(field, e, Style::new().w(grow()).pad_xy(6.0, 0.0), style);
+            ui.error_message(field, e, Style::new().w(grow()).pad_xy(8.0, 0.0), style);
           }
         });
       }
@@ -223,7 +223,7 @@ impl<'s> Dialog<'s> {
       // Stacked, the action on top.
       match stack {
         false => _ = ui.row(s.gap(8.0), |ui| shown.iter().for_each(|b| button(ui, b))),
-        true => _ = ui.col(s.gap(6.0), |ui| shown.iter().rev().for_each(|b| button(ui, b))),
+        true => _ = ui.col(s.gap(8.0), |ui| shown.iter().rev().for_each(|b| button(ui, b))),
       }
     });
     None

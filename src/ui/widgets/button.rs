@@ -127,7 +127,7 @@ pub(crate) fn look(
 
   // Its label's width, as AppKit's push buttons keep theirs: text beside it wraps instead.
   let pad = t.button_padding(size);
-  let frame = Style::new().w(Dim::Rigid).h(px(h)).min_w(h).pad_xy(pad, 0.0).gap(5.0).center();
+  let frame = Style::new().w(Dim::Rigid).h(px(h)).min_w(h).pad_xy(pad, 0.0).gap(4.0).center();
   let frame = frame.radius(if h < z.control_h { t.radius - 1.0 } else { t.radius });
   let text = TextStyle::new(font, t.text).line_limit(1);
   let destructive = matches!(role, Some(ButtonRole::Destructive));

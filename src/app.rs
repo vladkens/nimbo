@@ -999,7 +999,7 @@ impl Hint {
     }
 
     let (t, size) = (ui.theme(), ui.size());
-    let pill = t.popup().pad_xy(18.0, 10.0).radius(20.0).opacity(opacity);
+    let pill = t.popup().pad_xy(20.0, 12.0).radius(20.0).opacity(opacity);
     let (x, y) = (size.w / 2.0, size.h / 2.0);
     let at = Float::window().anchor(UnitPoint::CENTER).offset(x, y).z(HINT_Z);
     let ui = ui.with_id(Id::of("nimbo.quit-hint")).allows_hit_testing(false).float(at);

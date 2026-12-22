@@ -906,7 +906,7 @@ impl Ui<'_> {
 
         let col = Style::new().w(grow()).gap(4.0).pads([fs.pad_y, 0.0, below, 0.0]);
         ui.col(col, |ui| {
-          ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
+          ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
             // A mark on the line sits on the capitals' middle.
             let outer = ui.set_slot(Some(MarkShift(shift)));
             ui.a11y_labeled_pair(LabeledPairRole::Label, id, |ui| {
@@ -1018,7 +1018,7 @@ impl Ui<'_> {
       // Unnamed, a click on it is the row's.
       ui.with_id(id.key("chevron"))
         .allows_hit_testing(false)
-        .canvas(Style::new().w(px(14.0)).h(px(14.0)), move |f, r| chevron(f, r, turn, ink))
+        .canvas(Style::new().w(px(16.0)).h(px(16.0)), move |f, r| chevron(f, r, turn, ink))
     });
     // The row records itself by the same id: the behaviour's role again.
     self.a11y(id, Role::DisclosureTriangle);

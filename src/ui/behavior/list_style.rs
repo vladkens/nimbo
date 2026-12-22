@@ -122,7 +122,7 @@ pub struct ListLayout {
 impl Default for ListLayout {
   fn default() -> Self {
     let row = Style::new().w(grow()).align(Align::Start, Align::Center);
-    let row = row.pads([0.0, 14.0, 0.0, 10.0]).gap(8.0);
+    let row = row.pads([0.0, 16.0, 0.0, 12.0]).gap(8.0);
     Self { frame: Style::new().w(grow()).h(grow()), row, section_spacing: 0.0, header_padding: 4.0 }
   }
 }

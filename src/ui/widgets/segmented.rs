@@ -89,13 +89,13 @@ pub(crate) fn segments(
 
     // At least two heights wide, so a short label ("7D", "All") isn't a sliver beside long ones.
     let pad = (h * 0.375).round();
-    let s = Style::new().h(grow()).min_w(2.0 * h).pad_xy(pad, 0.0).gap(5.0).center();
+    let s = Style::new().h(grow()).min_w(2.0 * h).pad_xy(pad, 0.0).gap(4.0).center();
     let radius = if flat { t.radius } else { t.radius - 2.0 };
     ui.with_id(seg).row(b.pointer(s.radius(radius).bg(bg)), |ui| label(ui, i, text));
 
     if flat && i + 1 < n {
       let shown = !on && sel != Some(i + 1);
-      let line = Style::new().w(px(1.0)).h(px(14.0)).bg(if shown { divider } else { [0.0; 4] });
+      let line = Style::new().w(px(1.0)).h(px(16.0)).bg(if shown { divider } else { [0.0; 4] });
       ui.col(Style::new().h(grow()).align(Align::Start, Align::Center), |ui| ui.el(line));
     }
   }

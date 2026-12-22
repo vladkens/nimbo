@@ -53,7 +53,7 @@ impl TextFieldStyle for RoundedBorderTextFieldStyle {
     if c.kind() == FieldKind::Search && ui.environment_value::<ControlSize>() == ControlSize::Large
     {
       let [_, right, _, left] = style.frame.pad;
-      style.frame = style.frame.min_h(t.sizes().control_h() + 4.0).pads([6.0, right, 6.0, left]);
+      style.frame = style.frame.min_h(t.sizes().control_h() + 4.0).pads([4.0, right, 4.0, left]);
     }
 
     let mut frame = field_frame(ui, &style, c.is_focused(), c.is_enabled());
