@@ -947,7 +947,8 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
   let (mut size, mut least) = (0.0f64, 0.0f64);
   if ax == 0 {
     each_cell(t, i, |c, _, _, s| {
-      let per = |v: f64| (v - gap * (s - 1) as f64) / s as f64;
+      // Each column up to the next pixel, so a cell holds its child.
+      let per = |v: f64| px.up((v - gap * (s - 1) as f64) / s as f64);
       (size, least) = (size.max(per(c.size[0])), least.max(per(c.min[0])));
     });
     let gaps = gap * (cols - 1) as f64;
@@ -1946,6 +1947,25 @@ pub(crate) mod tests {
     let rows = t.nodes.iter().filter(|n| n.id == Id::of("row")).map(|n| n.rect);
     let last = rows.map(|r| r.y + r.h).fold(0.0, f32::max);
     assert!(last <= grid.1 + grid.3 && grid.1 + grid.3 <= after.1, "{grid:?} {last} {after:?}");
+  }
+
+  /// A fit grid's columns hold children a fraction of a pixel wide: the last ends in the grid.
+  #[test]
+  fn a_grid_fits_its_columns_on_the_grid() {
+    let t = run(400.0, 400.0, 1.5, |ui| {
+      ui.row(Style::new(), |ui| {
+        ui.id("grid").grid(2, Style::new(), |ui| {
+          for _ in 0..2 {
+            el(ui, "cell", Style::new().w(px(15.0)).h(px(10.0)));
+          }
+        });
+        el(ui, "after", Style::new().w(px(10.0)).h(px(5.0)));
+      });
+    });
+    let (grid, after) = (rect(&t, "grid"), rect(&t, "after"));
+    let cells = t.nodes.iter().filter(|n| n.id == Id::of("cell")).map(|n| n.rect);
+    let last = cells.map(|r| r.x + r.w).fold(0.0, f32::max);
+    assert!(last <= grid.0 + grid.2 && grid.0 + grid.2 <= after.0, "{grid:?} {last} {after:?}");
   }
 
   /// A knob padded 1.5 in a 16-point track, the track a fraction of a point down: at every
