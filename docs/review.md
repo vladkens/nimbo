@@ -83,3 +83,7 @@ State the rule once for every OS and make each backend keep it; a per-OS excepti
 ## A press between two frames
 
 A view reads the input at its passes, so a quick click's press and release can both come between two frames: the pass that delivers the click sees no press. A tooltip hid while `press()` was set, and so a click never hid it, its release started the rest again, and the tip showed after 200 ms over the menu the click had opened (0.2). Where a press is checked, check the click too (`Ui::click`), and that what a press stops stays stopped after its release when it should (AppKit's tooltip waits for the pointer to leave).
+
+## A check that depends on the build
+
+A check that runs in one build profile and not the other passes where the user doesn't run it. nimbo panicked on a duplicate element id only in a debug build; apps' tests ran in release, so wavo-app shipped duplicates that only printed a line. A version test was lenient on a PR's merge commit and strict on `main`'s release commit, which failed after the merge (wavo-app#113). Tests check the same thing in every profile: the harness panics on a duplicate id whatever the build, and an app logs it once.
