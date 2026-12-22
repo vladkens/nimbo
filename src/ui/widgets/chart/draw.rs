@@ -79,7 +79,10 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
           // the labels' column is narrower.
           Rect::new((plot.x - GAP + 6.0 - w).max(r.x), s.y - h / 2.0, w, h)
         }
-        AnnotationPosition::Trailing => Rect::new(plot.x + plot.w + TICK, s.y - h / 2.0, w, h),
+        AnnotationPosition::Trailing => {
+          let x = (plot.x + plot.w + GAP - 6.0).min(r.x + r.w - w);
+          Rect::new(x, s.y - h / 2.0, w, h)
+        }
         _ => continue,
       };
 
