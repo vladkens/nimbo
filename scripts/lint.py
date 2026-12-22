@@ -31,7 +31,8 @@ checks its last commit.
   unwrap        an unwrap outside tests, examples and build scripts (warning, as long-comment)
   off-grid      a number in a layout call of the library (`pad`, `pads`, `pad_xy`, `gap`, `w`,
                 `h`, `min_*`, `max_*`, `frame`, `px` in them) off the 4-point grid: a multiple
-                of 4, or 0, 1 or 2 in tight spots (error; docs/review.md, "Drawn by where it is")
+                of 4, or 0, 1 or 2 in tight spots (error; docs/review.md, "Drawn by where it is");
+                `// off-grid: <why>` on the line or the one above lets its numbers be
   cycle         a new use between the top modules that closes a cycle; with --all every cycle
                 (warning, as long-comment)
   new-use       the first use of a top module by another (note)
@@ -123,6 +124,8 @@ LAYOUT = re.compile(r"\.\s*(?:pads?|pad_xy|gap|w|h|min_[wh]|max_[wh]|frame)\s*\(
 # A call in an argument that isn't a size (`border(0.5, ..)`, `radius(..)`, `round()`).
 NOT_SIZE = re.compile(r"\b(?!px\b)[A-Za-z_]\w*\s*\([^()]*\)")
 # Pads kept for a call below it: `let pads = if checks { [..] } else { [..] };`.
+# A number kept off the grid on purpose, with the reason: `// off-grid: AppKit's 22-point row`.
+GRID_OK = re.compile(r"//.*\boff-grid:\s*\S")
 KEPT = re.compile(r"\blet\s+(?:pads?|gap|inset)\s*=(.*)")
 NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])")
 # An argument worked out from a name (`h / 2.0`, `k * 7.0`): the grid is its inputs' to keep.
@@ -478,9 +481,12 @@ def hits(path: str, sc: Scan, lines: set[int] | None) -> list[Hit]:
                 msg = f"`{m[1]}`: does a call or a chain already say this? (AGENTS.md, API shape)"
                 out.append(Hit(path, i + 1, "new-api", msg, "note"))
 
-    msg = "off the 4-point grid: a multiple of 4, or 0, 1 or 2 in tight spots (docs/review.md)"
+    msg = "off the 4-point grid: a multiple of 4, or 0, 1 or 2; else `// off-grid: <why>`"
     for i, code in enumerate(sc.codes):
         if sc.test[i] or not near(i, i) or not path.startswith("src/"):
+            continue
+
+        if any(GRID_OK.search(sc.raws[j]) for j in (i - 1, i) if j >= 0):
             continue
 
         for v in off_grid(code):
