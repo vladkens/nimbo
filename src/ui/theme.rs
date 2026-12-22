@@ -234,7 +234,8 @@ impl Theme {
     Self { shadow, ..self }
   }
 
-  /// Menus, and their edge ([Sizes::menu_edge] wide).
+  /// Menus' and popovers' fill, and their edge ([Sizes::menu_edge] wide). Raised over the
+  /// window, as macOS's: lighter than its ground in dark, the dialog's grey.
   pub const fn menu(&self) -> Color {
     self.menu
   }
@@ -736,7 +737,7 @@ impl Theme {
     focus: alpha(rgb(0x1aa9ff), 0.5),
     ghost: alpha(WHITE, 0.07),
     shadow: alpha(BLACK, 0.5),
-    menu: rgb(0x1a1a1a),
+    menu: rgb(0x2c2c2c),
     menu_line: alpha(WHITE, 0.25),
     field_fill: rgb(0x252527),
     field_line: rgb(0x424245),

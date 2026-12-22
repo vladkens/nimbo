@@ -87,8 +87,9 @@ pub(crate) fn segments(
       (false, false) => (alpha(t.text, 0.08 * hot), t.muted()),
     };
 
+    // At least two heights wide, so a short label ("7D", "All") isn't a sliver beside long ones.
     let pad = (h * 0.375).round();
-    let s = Style::new().h(grow()).pad_xy(pad, 0.0).gap(5.0).center();
+    let s = Style::new().h(grow()).min_w(2.0 * h).pad_xy(pad, 0.0).gap(5.0).center();
     let radius = if flat { t.radius } else { t.radius - 2.0 };
     ui.with_id(seg).row(b.pointer(s.radius(radius).bg(bg)), |ui| label(ui, i, text));
 
@@ -145,6 +146,28 @@ mod tests {
     };
     let (narrow, wide) = (width(140.0), width(400.0));
     assert!((narrow - wide).abs() <= 1.0, "{narrow} beside a long note, {wide} alone");
+  }
+
+  /// Periods as a stock chart's buttons: a short label is no sliver beside a long one.
+  struct Periods;
+
+  impl App for Periods {
+    fn view(&mut self, ui: &mut Ui) {
+      let tags = [Tag::new(1, "Day"), Tag::new(2, "7D"), Tag::new(3, "All"), Tag::new(4, "Month")];
+      ui.picker_style(&SegmentedPickerStyle).id("v").picker(&mut 1, &tags);
+    }
+  }
+
+  #[test]
+  fn short_segments_are_two_heights_wide() {
+    let h = Harness::new(Periods, Size::new(400.0, 100.0), 1.0);
+    let seg = |i: usize| h.rect(Id::of("v").key(("item", i))).unwrap();
+    let tall = seg(0).h;
+    for i in 0..3 {
+      assert!(seg(i).w >= 2.0 * tall - 0.5, "segment {i}: {} wide, {tall} high", seg(i).w);
+    }
+
+    assert!(seg(3).w > seg(0).w, "Month is wider than Day");
   }
 
   #[test]

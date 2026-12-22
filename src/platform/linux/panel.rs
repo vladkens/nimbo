@@ -69,6 +69,11 @@ pub fn setup(window: P, id: u64, icon: Rect) {
   PANELS.with_borrow_mut(|p| p.push((id, window, icon)));
 }
 
+/// Whether `window` is a tray window, placed off its icon, not an overlay touching it.
+pub fn is_panel(window: P) -> bool {
+  PANELS.with_borrow(|p| p.iter().any(|p| p.1 == window))
+}
+
 /// Moves tray window `id`, if one, of `size` to its icon in the work area of the icon's monitor,
 /// at `zoom` ([Anchor::Icon]); nothing on Wayland, where the compositor places it.
 pub fn place(id: u64, size: Size, zoom: f32) {

@@ -1749,6 +1749,28 @@ fn the_overlay_card_takes_clicks_and_hover() {
   assert!(h.is_closed());
 }
 
+/// At the tray icon the overlay card points at it, its arrow's tip under the icon's middle at
+/// the window's top; its text moves the window and its buttons don't; away from the icon, no
+/// arrow.
+#[test]
+fn the_overlay_card_points_at_its_icon_and_moves_its_window() {
+  let mut h = Harness::new(Card, CARD_CONFIG.size(), 2.0);
+  h.set_transparent(true);
+  let icon = Rect::new(175.0, -24.0, 22.0, 24.0);
+  for (at, arrow) in [(Some(icon), true), (None, false)] {
+    h.set_tray_icon(at);
+    h.frame();
+    h.frame();
+    let tip = h.render().pixel(icon.x + icon.w / 2.0, 4.0);
+    assert_eq!(tip[3] == 255, arrow, "{at:?}: {tip:?}");
+  }
+
+  let text = h.find(Role::StaticText, "Over every app").unwrap_or_else(|| panic!("{}", h.a11y()));
+  let click = h.find(Role::Button, "Click").unwrap();
+  assert!(h.drags_window(mid(text.rect).0, mid(text.rect).1), "the card moves the window");
+  assert!(!h.drags_window(mid(click.rect).0, mid(click.rect).1), "its button is clicked");
+}
+
 /// The time block, staged at 9:41:05 on its day, writes the harness's ISO date and 24-hour clock
 /// and its relative dates in English, then in Russian from nimbo's own catalog beside the app's;
 /// live, it draws again within a second.

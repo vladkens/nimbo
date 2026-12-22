@@ -394,6 +394,14 @@ impl<A: App> Runtime<A> {
     self.ui.titlebar.as_ref()
   }
 
+  /// The tray icon the window is placed at, in points from its content's top-left corner
+  /// ([Ui::tray_icon]), as the platform has it now; a change asks for a frame.
+  pub fn set_tray_icon(&mut self, icon: Option<Rect>) {
+    let changed = self.ui.tray_icon != icon;
+    self.ui.tray_icon = icon;
+    self.ask(changed);
+  }
+
   /// Whether the last frame built a toolbar ([Ui::toolbar]): under a title bar, the platform
   /// gives the bar a toolbar's height (macOS an empty `NSToolbar`).
   pub fn toolbar(&self) -> bool {

@@ -910,13 +910,14 @@ fn place(hwnd: HWND, anchor: Anchor, pointer: bool) {
   let (info, k) = panel::info(monitor);
   // Drawn at that monitor's scale from the move's WM_SIZE on, before or without WM_DPICHANGED
   // (a hidden window): a stale one would turn its size in points into another.
-  let Some(size) = with_window(hwnd, |w| {
+  let Some((size, tray)) = with_window(hwnd, |w| {
     w.scale = k;
-    w.rt.size
+    (w.rt.size, w.tray.is_some())
   }) else {
     return;
   };
-  let at = anchor.at(panel::points(info.rcWork, k), size);
+  let area = panel::points(info.rcWork, k);
+  let at = if tray { anchor.at(area, size) } else { anchor.flush(area, size) };
   let px = |v: f32| (v * k).round() as i32;
   unsafe {
     SetWindowPos(hwnd, HWND_TOPMOST, px(at.x), px(at.y), px(size.w), px(size.h), SWP_NOACTIVATE)

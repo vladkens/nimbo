@@ -5,6 +5,7 @@
 //! text at the final widths, then the same two passes for heights, then positions. Pure logic:
 //! text and image sizes come through [Measure].
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 use std::num::NonZeroU8;
@@ -445,11 +446,22 @@ fn float_z(nodes: &[Node], i: u32) -> i32 {
   z
 }
 
-/// Two elements with one id: input and state go to one of them, a bug in the view. A debug
-/// build panics; a release one says so once.
+thread_local! {
+  /// A duplicate id panics on this thread ([strict_ids]).
+  static STRICT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// From now on a duplicate id panics on this thread: the harness's, so that a test catches one
+/// in every build profile alike.
+pub(crate) fn strict_ids() {
+  STRICT.set(true);
+}
+
+/// Two elements with one id: input and state go to one of them, a bug in the view. The harness
+/// panics ([strict_ids]); an app says so once, in every build profile alike.
 #[cold]
 fn duplicate(id: Id) {
-  if cfg!(debug_assertions) {
+  if STRICT.get() {
     panic!("duplicate element id {id:?}");
   }
 
