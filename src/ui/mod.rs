@@ -71,7 +71,7 @@ pub use image::ImageSource;
 pub(crate) use input::drags_window;
 pub use input::{Click, Press, Scroll};
 pub use layout::ContentMode;
-pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree};
+pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree, strict_ids};
 pub use menus::NativeMenu;
 pub use response::{InnerResponse, Response};
 pub use store::{Ease, Transition};

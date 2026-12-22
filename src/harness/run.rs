@@ -23,7 +23,7 @@ use crate::text::edit::Editor;
 use crate::text::edit::utf16_len;
 use crate::text::{Font, Metrics};
 use crate::ui::a11y::A11yTree;
-use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput, TextLayout};
+use crate::ui::{Action, Cursor, Id, Kind, Role, Scroll, TextInput, TextLayout, strict_ids};
 use crate::window::{Control, WindowState};
 use crate::{Error, Modifiers, TitleBar, Transfer, cpu};
 
@@ -54,9 +54,11 @@ pub struct Harness<A> {
 impl<A: App> Harness<A> {
   /// The app at `size` and `scale`, its strings in English ([Harness::set_locale]) whatever the
   /// machine's language, its first frame built as a window shows one before any input: ready to
-  /// be clicked; what a test sets on it then shows in the next ([Self::frame]).
+  /// be clicked; what a test sets on it then shows in the next ([Self::frame]). Two elements with
+  /// one id panic, in every build profile.
   pub fn new(app: A, size: Size, scale: f32) -> Self {
     locale::set_thread(Locale::Tag("en"), "");
+    strict_ids();
     let clock = Clock::Virtual(Duration::ZERO);
     let mut rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
     // Centred on the screen, as a window opens.
@@ -706,6 +708,23 @@ mod tests {
         f.text(0.0, y, s, Font::ui(*size), [0.0, 0.0, 0.0, 1.0]);
       }
     }
+  }
+
+  /// Two elements with one id.
+  struct Twice;
+
+  impl App for Twice {
+    fn view(&mut self, ui: &mut crate::Ui) {
+      ui.id("same").label("A");
+      ui.id("same").label("B");
+    }
+  }
+
+  /// In a release build too: an app's tests catch what its users' builds would only log.
+  #[test]
+  #[should_panic(expected = "duplicate element id")]
+  fn a_duplicate_id_panics_in_every_profile() {
+    Harness::new(Twice, Size::new(200.0, 100.0), 1.0);
   }
 
   #[test]
