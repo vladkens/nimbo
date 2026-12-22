@@ -33,6 +33,8 @@ pub struct ChartContent {
   y: Axis,
   /// The pointer's x over the plot, as the last frame laid it out.
   pointer: Option<f32>,
+  /// The content reads the selection, so every move over the chart counts.
+  selects: bool,
   /// This chart wrote the selection last frame, so it clears it once the pointer leaves.
   owner: bool,
   changed: bool,
@@ -119,6 +121,7 @@ impl ChartContent {
     }
 
     self.owner = self.pointer.is_some();
+    self.selects = true;
     *value
   }
 
@@ -321,8 +324,14 @@ impl Ui<'_> {
       });
 
     let (x, y) = (Axis::default(), Axis::default());
-    let mut c = ChartContent { marks: vec![], x, y, pointer, owner: kept.owner, changed: false };
+    let owner = kept.owner;
+    let mut c =
+      ChartContent { marks: vec![], x, y, pointer, selects: false, owner, changed: false };
     content(&mut c);
+    if c.selects && self.hovered(id) {
+      // A move within the chart changes no hover, yet the x under it.
+      self.track_moves();
+    }
 
     let t = self.theme();
     let label = TextStyle::new(t.small(), t.secondary());
@@ -567,9 +576,15 @@ mod tests {
     let mut h = Harness::new(Linked::default(), Size::new(200.0, 100.0), 1.0);
     h.move_to(150.0, 80.0);
     while h.frame() {}
-    let near = |v: Option<f32>| v.is_some_and(|v| (v - 7.5).abs() < 0.01);
+    let near_at = |v: Option<f32>, x: f32| v.is_some_and(|v| (v - x).abs() < 0.01);
+    let near = |v: Option<f32>| near_at(v, 7.5);
     assert!(near(h.app().hover), "{:?}", h.app().hover);
     assert!(h.app().seen.iter().all(|s| near(*s)), "{:?}", h.app().seen);
+
+    // Along the same chart, which no hover change tells.
+    h.move_to(100.0, 80.0);
+    while h.frame() {}
+    assert!(near_at(h.app().hover, 5.0), "{:?}", h.app().hover);
 
     // Over the other chart, then off both: the one that wrote it clears it.
     h.move_to(50.0, 20.0);
