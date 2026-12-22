@@ -878,13 +878,13 @@ impl Ui<'_> {
     let FormRow { label, caption, tile, footer, .. } = row;
     let error = self.environment_value::<Invalid>().0.filter(|e| !e.is_empty());
 
-    // The line of the tile, the label and the controls, as high as the row's least height; the
-    // footer under it. With a footer the line ends at the description, its padding under the
-    // footer, the tile and controls centred on the label and description; with a message, right
-    // under a control of the theme's height, nothing on it moved.
+    // The line of the tile, label and controls, the footer under it. With a footer the line ends
+    // at the description, the controls centred on it; with a message, right under the controls
+    // as high as last frame (settled), nothing on the line moved, a taller field (Segoe UI's) too.
+    let controls_h = self.rect(id.key("controls")).map_or(t.sizes().control_h(), |r| r.h);
     let below = match (footer.is_empty(), &error) {
       (false, _) => 0.0,
-      (true, Some(_)) => ((t.sizes().control_h() - line_h) / 2.0).clamp(0.0, fs.pad_y),
+      (true, Some(_)) => ((controls_h - line_h) / 2.0).clamp(0.0, fs.pad_y),
       (true, None) => fs.pad_y,
     };
 
@@ -939,10 +939,13 @@ impl Ui<'_> {
           .pads([over, 0.0, 0.0, 0.0])
           .align(Align::End, Align::Center);
         ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
-          // Named for its width ([Ui::invalid]'s message), a click on it the row's.
-          let ui = ui.with_id(id.key("controls")).allows_hit_testing(false);
+          // Named for its size ([Ui::invalid]'s message), a click on it the row's.
           let controls = Style::new().gap(fs.gap).align(Align::Start, Align::Center);
-          ui.col(slot, |ui| ui.row(controls, control).inner).inner
+          ui.col(slot, |ui| {
+            let ui = ui.with_id(id.key("controls")).allows_hit_testing(false);
+            ui.row(controls, control).inner
+          })
+          .inner
         })
       });
       if let Some(e) = &error {
@@ -1333,7 +1336,8 @@ mod tests {
 
   /// A row with a name field marked invalid by `.0` ([Ui::invalid]) under a valid one, and one
   /// with a long message over a slider in its footer; the fields 120 wide.
-  struct Named(Option<&'static str>, String);
+  /// Its message, the name typed and the name field's height (the theme's when `None`).
+  struct Named(Option<&'static str>, String, Option<f32>);
 
   /// Long enough to wrap under the last field.
   const LONG: &str = "A message long enough to wrap onto lines of its own under the field";
@@ -1341,17 +1345,20 @@ mod tests {
   impl App for Named {
     fn view(&mut self, ui: &mut Ui) {
       let fs = FormStyle::plates(&ui.theme());
-      let field = |ui: &mut Ui, id: &str, text: &mut String| {
-        ui.frame(px(120.0), None).id(id).text_field(text, "");
+      let field = |ui: &mut Ui, id: &str, text: &mut String, h: Option<f32>| {
+        ui.frame(px(120.0), h.map(px)).id(id).text_field(text, "");
       };
       let slider = |ui: &mut Ui, _: TextStyle| _ = ui.slider(&mut 0.5, 0.0..=1.0);
       ui.col(fs.page, |ui| {
         ui.form_section(&fs, "Section", |ui| {
-          ui.id("valid").form_row(&fs, FormRow::new("Valid"), |ui| field(ui, "v", &mut "".into()));
+          ui.id("valid")
+            .form_row(&fs, FormRow::new("Valid"), |ui| field(ui, "v", &mut "".into(), None));
           let row = FormRow::new("Name");
-          ui.invalid(self.0).id("named").form_row(&fs, row, |ui| field(ui, "f", &mut self.1));
+          ui.invalid(self.0)
+            .id("named")
+            .form_row(&fs, row, |ui| field(ui, "f", &mut self.1, self.2));
           let row = FormRow::new("Long").footer(slider);
-          ui.invalid(LONG).id("long").form_row(&fs, row, |ui| field(ui, "l", &mut "".into()));
+          ui.invalid(LONG).id("long").form_row(&fs, row, |ui| field(ui, "l", &mut "".into(), None));
         });
       });
     }
@@ -1362,7 +1369,7 @@ mod tests {
   /// its error, the text not again; every element has an id of its own.
   #[test]
   fn a_rows_message_goes_under_its_controls() {
-    let mut h = Harness::new(Named(None, String::new()), Size::new(400.0, 400.0), 2.0);
+    let mut h = Harness::new(Named(None, String::new(), None), Size::new(400.0, 400.0), 2.0);
     h.frame();
     let r = |h: &Harness<Named>, id: Id| h.rect(id).unwrap();
     let (row, field) = (r(&h, Id::of("named")), r(&h, Id::of("f")));
@@ -1395,6 +1402,24 @@ mod tests {
     let nodes = &h.rt.ui.last.nodes;
     let ids: HashSet<Id> = nodes.iter().map(|n| n.id).collect();
     assert_eq!(ids.len(), nodes.len(), "one id each");
+  }
+
+  /// A field taller than the theme's (Segoe UI's, 26 points) stays where it was when its message
+  /// shows, at any height and scale: the message goes under what the row holds, not under a
+  /// control of the theme's height.
+  #[test]
+  fn a_taller_field_stays_when_its_message_shows() {
+    for (h, scale) in [21.0, 26.0, 27.0, 30.5].into_iter().flat_map(|h| [(h, 1.0), (h, 2.0)]) {
+      let mut hs =
+        Harness::new(Named(None, String::new(), Some(h)), Size::new(400.0, 400.0), scale);
+      hs.frame();
+      let field = hs.rect(Id::of("f")).unwrap();
+      hs.app_mut().0 = Some("Taken");
+      hs.frame();
+      assert_eq!(hs.rect(Id::of("f")).unwrap(), field, "{h} at {scale}x");
+      let error = hs.rect(Id::of("named").key("error")).unwrap();
+      assert!(error.y >= field.y + field.h, "{h} at {scale}x: {field:?} {error:?}");
+    }
   }
 
   fn reads_line(tree: &str, line: &str) {
