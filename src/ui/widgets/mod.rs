@@ -3,9 +3,10 @@
 //! Widgets drawn from the theme ([Ui::theme]): label, link, button styles (an [Icon] too), ⓘ and
 //! "?" buttons, text field, search field and selectable text, check box, switch, slider style,
 //! segmented and radio group picker styles, date picker styles, progress bar and spinner, badge,
-//! tooltip, the hotkey recorder, and images from pixels; each at the control size
-//! ([Ui::control_size]). Each control is its behaviour (`*_behavior`, as [super::behavior] lists)
-//! plus drawing from the theme: an app that wants its own look draws over the same behaviour.
+//! tooltip, charts ([Ui::chart]), the hotkey recorder, and images from pixels; each at the control
+//! size ([Ui::control_size]). Each control is its behaviour (`*_behavior`, as [super::behavior]
+//! lists) plus drawing from the theme: an app that wants its own look draws over the same
+//! behaviour.
 //!
 //! ```ignore
 //! if ui.button("Refresh").clicked { self.refresh() }
@@ -36,6 +37,7 @@
 
 mod badge;
 mod button;
+mod chart;
 mod checkbox;
 mod date_picker;
 mod divider;
@@ -52,6 +54,7 @@ mod tooltip;
 
 pub use button::{BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle};
 pub(crate) use button::{ButtonLook, Face, MarkShift, OnPopup, Variant, draw, look};
+pub use chart::{AnnotationPosition, AxisMarkPosition, AxisMarks, ChartContent, ChartMark};
 pub use checkbox::CheckboxToggleStyle;
 pub(crate) use checkbox::check;
 pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};
