@@ -9,9 +9,9 @@
 //! RemoteDesktop portal on Wayland ([remote]), the keys through the compositor's virtual keyboard
 //! where it has one ([vkbd]); the tray, the portals and the file manager speak D-Bus through GIO
 //! ([super::dbus]); what an uninstall removes ([uninstall]); secrets in the Secret Service
-//! ([keychain]); the lid and the audio inputs' changes ([hardware]), with the session's sleep and
-//! lock ([session]), the network ([network]) and the displays ([displays]); the OS's name and
-//! version from its `os-release` ([os_version]).
+//! ([keychain]); the desktop's notifications ([notification]); the lid and the audio inputs'
+//! changes ([hardware]), with the session's sleep and lock ([session]), the network ([network]) and
+//! the displays ([displays]); the OS's name and version from its `os-release` ([os_version]).
 
 pub mod activity;
 pub mod autostart;
@@ -29,6 +29,7 @@ pub mod input_source;
 pub mod keychain;
 mod menu;
 mod network;
+pub mod notification;
 pub mod open;
 pub mod paste;
 pub mod post;

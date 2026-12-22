@@ -46,8 +46,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use self::app::{
-  activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, os_version,
-  paste, post, shell, spell, tray, uninstall,
+  activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, notification,
+  open, os_version, paste, post, shell, spell, tray, uninstall,
 };
 use self::clipboard::Clip;
 pub use self::clipboard::clipboard;
