@@ -1240,7 +1240,7 @@ mod tests {
   }
 
   /// An overlay at a tray icon goes there, wherever the pointer is: above an icon under the
-  /// primary monitor's work area (a taskbar's), in that monitor's points.
+  /// primary monitor's work area (a taskbar's), touching it, in that monitor's points.
   #[test]
   fn an_overlay_goes_to_its_icon() {
     let primary = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
@@ -1254,8 +1254,8 @@ mod tests {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetWindowRect(hwnd, &mut r) };
     let px = |v: f32| (v * k).round() as i32;
-    // Centred on the icon, 4 points above it.
-    let (x, y) = ((icon.x + 12.0 - 100.0).round(), (icon.y - 60.0 - 4.0).round());
+    // Centred on the icon, right above it: a callout's arrow reaches it.
+    let (x, y) = ((icon.x + 12.0 - 100.0).round(), (icon.y - 60.0).round());
     assert_eq!((r.left, r.top), (px(x), px(y)));
     assert_eq!((r.right - r.left, r.bottom - r.top), (px(200.0), px(60.0)));
     unsafe { DestroyWindow(hwnd) };
