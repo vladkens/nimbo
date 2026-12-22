@@ -12,8 +12,8 @@ impl Ui<'_> {
   /// A pill: counts, `-4 +5`, statuses ("Allowed", "Not allowed"), as SwiftUI's `.badge`, but
   /// an element of its own, wherever it is built (a tag after a form row's name):
   /// [crate::Sizes::badge] semibold text in the tone on its tint ([crate::Theme::tint]),
-  /// [crate::Sizes::badge_h] high, padded 7 at the sides; at [ControlSize::Small]
-  /// ([Ui::control_size]) a tag on a label's line, a point smaller, 3 lower, padded 5, a capsule
+  /// [crate::Sizes::badge_h] high, padded 8 at the sides; at [ControlSize::Small]
+  /// ([Ui::control_size]) a tag on a label's line, a point smaller, 4 lower, padded 4, a capsule
   /// still; Large as Regular. It takes no input; disabled, it dims. Assistive technology reads
   /// it as a text, where it stands.
   pub fn badge(&mut self, s: impl Display, tone: Tone) -> Response {
@@ -22,8 +22,8 @@ impl Ui<'_> {
     let opacity = if self.environment_value::<Enabled>().0 { 1.0 } else { t.disabled };
     let (font, h) = (t.sizes.badge, t.sizes.badge_h);
     let (font, h, pad) = match size {
-      ControlSize::Small => (font - 1.0, h - 3.0, 5.0),
-      _ => (font, h, 7.0),
+      ControlSize::Small => (font - 1.0, h - 4.0, 4.0),
+      _ => (font, h, 8.0),
     };
 
     let font = Font { size: font, ..t.small }.weight(Weight::Semibold);

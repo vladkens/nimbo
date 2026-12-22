@@ -29,6 +29,33 @@ use crate::ui::CoordinateSpace;
 /// Slack for float sums when comparing sizes, in points.
 const EPS: f32 = 0.01;
 
+/// A grid of pixels `scale` to the point (none at 0), which every size, gap and offset the
+/// layout works out lands on: a box draws the same wherever it is, whatever the values an app
+/// or theme gives, as no edge is left between two pixels to round either way.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Px(f64);
+
+impl Px {
+  pub(crate) fn at(scale: f32) -> Self {
+    Self(scale.into())
+  }
+
+  /// Up to the next pixel: a box holds all of its content.
+  pub(crate) fn up(self, v: f64) -> f64 {
+    if self.0 > 0.0 { (v * self.0 - 1e-6).ceil() / self.0 } else { v }
+  }
+
+  /// Down to a pixel: an offset never pushes content past its box.
+  fn down(self, v: f64) -> f64 {
+    if self.0 > 0.0 { (v * self.0 + 1e-6).floor() / self.0 } else { v }
+  }
+
+  /// The nearest pixel, halves up, at any sign.
+  pub(crate) fn near(self, v: f64) -> f64 {
+    if self.0 > 0.0 { (v * self.0 + 0.5).floor() / self.0 } else { v }
+  }
+}
+
 /// Ends a single line of text cut to fit ([TextStyle::ellipsis]).
 pub const ELLIPSIS: &str = "…";
 
@@ -259,6 +286,8 @@ pub(crate) struct Tree {
   index: HashMap<Id, u32, BuildHasherDefault<FxHasher>>,
   /// A grid's row heights while it is laid out.
   rows: Vec<f64>,
+  /// The pixel grid the layout runs on ([layout]'s scale).
+  pub px: Px,
 }
 
 impl Tree {
@@ -406,6 +435,12 @@ pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &m
   let root = &mut t.nodes[0];
   root.end = n;
   root.style.size = [Dim::Px(win.w), Dim::Px(win.h)];
+  t.px = Px::at(scale);
+  // Padding and gaps on the grid, so what they push is too.
+  let near = |v: f32| t.px.near(v.into()) as f32;
+  for n in &mut t.nodes {
+    (n.style.pad, n.style.gap) = (n.style.pad.map(near), near(n.style.gap));
+  }
 
   fit(t, 0, m, kept);
   grow(t, 0, win);
@@ -414,7 +449,10 @@ pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &m
   let fit_h = t.nodes[0].content[1] as f32;
   grow(t, 1, win);
   place(t, win, scale);
-  reveal(t, scale);
+  reveal(t);
+  if STRICT.get() {
+    off_grid(t);
+  }
 
   let nodes = &t.nodes;
   t.floats.sort_unstable_by_key(|&i| (float_z(nodes, i), i));
@@ -451,10 +489,25 @@ thread_local! {
   static STRICT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// From now on a duplicate id panics on this thread: the harness's, so that a test catches one
-/// in every build profile alike.
+/// From now on a duplicate id, and a box off the pixel grid ([off_grid]), panics on this thread:
+/// the harness's, so that a test catches one in every build profile alike.
 pub(crate) fn strict_ids() {
   STRICT.set(true);
+}
+
+/// Panics on a box laid out between two pixels, in a window of whole pixels: under the harness,
+/// every test of nimbo and of the apps on it checks the grid on every frame it lays out.
+fn off_grid(t: &Tree) {
+  let (s, root) = (t.px.0, &t.nodes[0]);
+  let on = |v: f64| s <= 0.0 || (v * s - (v * s).round()).abs() < 1e-3;
+  if !root.size.into_iter().all(on) {
+    return;
+  }
+
+  for n in &t.nodes {
+    let all = n.pos.into_iter().chain(n.size);
+    assert!(all.into_iter().all(on), "{:?} off the pixel grid: {:?}, {:?}", n.id, n.pos, n.size);
+  }
 }
 
 /// Two elements with one id: input and state go to one of them, a bug in the view. The harness
@@ -527,10 +580,14 @@ fn fit(t: &mut Tree, ax: usize, m: &mut dyn Measure, kept: &mut Kept) {
       Kind::Box | Kind::Canvas(_) | Kind::Fade { .. } => children_fit(t, i, ax),
     };
 
+    let px = t.px;
     let n = &mut t.nodes[i];
     let s = &n.style;
     let (lo, hi) = (f64::from(s.min[ax]), f64::from(s.max[ax]));
     n.content[ax] = content;
+    // Content up to the next pixel, so it fits; a size or minimum set stays as set, for
+    // [distribute] to put on the grid with its neighbours.
+    let (content, least) = (px.up(content), px.up(least));
     (n.size[ax], n.min[ax]) = match s.size[ax] {
       Dim::Px(v) => (clamp(v.into(), lo, hi), clamp(v.into(), lo, hi)),
       Dim::Rigid => (clamp(content, lo, hi), clamp(content, lo, hi)),
@@ -567,7 +624,7 @@ fn children_fit(t: &Tree, i: usize, ax: usize) -> (f64, f64) {
 /// Top-down: sizes children from their parent's final size, along the parent's axis
 /// ([distribute]) and across it (fill or shrink to the inner size); overlays from their target.
 fn grow(t: &mut Tree, ax: usize, win: Size) {
-  let win = [win.w.into(), win.h.into()];
+  let (win, px) = ([win.w.into(), win.h.into()], t.px);
   for i in 0..t.nodes.len() {
     let n = &t.nodes[i];
     if n.end as usize == i + 1 {
@@ -588,20 +645,20 @@ fn grow(t: &mut Tree, ax: usize, win: Size) {
       Some(f) => {
         let space = if f.space == CoordinateSpace::Global { win[ax] } else { size };
         c.size[ax] = match c.style.size[ax] {
-          Dim::Fit | Dim::Rigid => c.size[ax],
-          _ => fill(c, ax, space),
+          Dim::Fit | Dim::Rigid => px.up(c.size[ax]),
+          _ => fill(c, ax, space, px),
         };
       }
       None if along => count += 1,
       // Across a scroll axis children keep their content's size, growing ones at least fill.
       None if scrolls => {
         c.size[ax] = match c.style.size[ax] {
-          Dim::Fit | Dim::Rigid | Dim::Px(_) => c.size[ax],
-          Dim::Grow(_) => inner.max(c.size[ax]).min(c.style.max[ax].into()),
-          Dim::Pct(_) => fill(c, ax, inner),
+          Dim::Fit | Dim::Rigid | Dim::Px(_) => px.near(c.size[ax]),
+          Dim::Grow(_) => px.near(inner.max(c.size[ax]).min(c.style.max[ax].into())),
+          Dim::Pct(_) => fill(c, ax, inner, px),
         }
       }
-      None => c.size[ax] = fill(c, ax, inner),
+      None => c.size[ax] = fill(c, ax, inner, px),
     });
     if count > 0 {
       distribute(t, i, ax, inner - gap * (count - 1) as f64);
@@ -610,14 +667,27 @@ fn grow(t: &mut Tree, ax: usize, win: Size) {
 }
 
 /// A child's size across its parent's axis, or an overlay's, given the space it has.
-fn fill(n: &Node, ax: usize, space: f64) -> f64 {
+fn fill(n: &Node, ax: usize, space: f64, px: Px) -> f64 {
   let s = &n.style;
-  match s.size[ax] {
+  px.near(match s.size[ax] {
     Dim::Grow(_) => clamp(space, n.min[ax], s.max[ax].into()),
     Dim::Pct(p) => clamp(space * f64::from(p) / 100.0, s.min[ax].into(), s.max[ax].into()),
     Dim::Px(_) => n.size[ax],
     Dim::Fit | Dim::Rigid => n.size[ax].min(space).max(n.min[ax]),
-  }
+  })
+}
+
+/// The sizes of node `i`'s children along `ax` on the pixel grid, each from where the ones
+/// before it end, rounded: shares of a width split unevenly by a pixel, not off it.
+fn on_grid(t: &mut Tree, i: usize, ax: usize) {
+  let (px, mut sum, mut end) = (t.px, 0.0, 0.0);
+  each(t, i, |c| {
+    if c.float.is_none() {
+      sum += c.size[ax];
+      let at = px.near(sum);
+      (c.size[ax], end) = (at - end, at);
+    }
+  });
 }
 
 /// Sizes the children of node `i` along its axis in `avail` (the inner size less the gaps):
@@ -695,7 +765,7 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f64) {
 
   // Along a scroll axis the content overflows instead.
   if over <= f64::from(EPS) || t.nodes[i].style.scroll.at(ax) {
-    return;
+    return on_grid(t, i, ax);
   }
 
   // Water-fill from the top: find the cap where cutting everything above it (but not below
@@ -724,6 +794,7 @@ fn distribute(t: &mut Tree, i: usize, ax: usize, avail: f64) {
       c.size[ax] = c.size[ax].min(hi.max(c.min[ax]));
     }
   });
+  on_grid(t, i, ax);
 }
 
 /// Text and image sizes from the runtime's text system and images.
@@ -806,17 +877,17 @@ fn place(t: &mut Tree, win: Size, scale: f32) {
     let n = &mut t.nodes[i];
     (n.content[ax], n.content[cr]) = (used + a + b, across + ca + cb);
     n.scroll = clamp_scroll(n.scroll, pin, style.scroll, n.content, size);
-    let scroll = n.scroll;
-    let mut cur = pos[ax] + a + offset(align[ax], inner.0 - used) - scroll[ax];
+    let (px, scroll) = (t.px, n.scroll.map(|v| t.px.near(v)));
+    let mut cur = pos[ax] + a + offset(align[ax], inner.0 - used, px) - scroll[ax];
     each(t, i, |c| {
       if let Some(f) = c.float {
-        place_float(c, f, pos, size, win);
+        place_float(c, f, pos, size, win, px);
         return;
       }
 
       c.pos[ax] = cur;
       cur += c.size[ax] + gap;
-      c.pos[cr] = pos[cr] + ca + offset(align[cr], inner.1 - c.size[cr]) - scroll[cr];
+      c.pos[cr] = pos[cr] + ca + offset(align[cr], inner.1 - c.size[cr], px) - scroll[cr];
     });
   }
 
@@ -851,13 +922,13 @@ fn clamp_scroll(
 }
 
 /// Places overlay `c` on its target: the parent at `pos` of `size`, or the window.
-fn place_float(c: &mut Node, f: Float, pos: [f64; 2], size: [f64; 2], win: Size) {
+fn place_float(c: &mut Node, f: Float, pos: [f64; 2], size: [f64; 2], win: Size, px: Px) {
   let global = f.space == CoordinateSpace::Global;
   let (tp, ts) = if global { ([0.0; 2], [win.w.into(), win.h.into()]) } else { (pos, size) };
   let off = [f.offset.x, f.offset.y];
   for k in 0..2 {
     let (attach, anchor) = (f64::from(f.attach.at(k)), f64::from(f.anchor.at(k)));
-    c.pos[k] = tp[k] + ts[k] * attach - c.size[k] * anchor + f64::from(off[k]);
+    c.pos[k] = tp[k] + px.near(ts[k] * attach - c.size[k] * anchor + f64::from(off[k]));
   }
 }
 
@@ -890,11 +961,12 @@ fn each_cell(t: &mut Tree, i: usize, mut f: impl FnMut(&mut Node, u32, u32, u32)
 /// A grid's content size and minimum: equal columns as wide as the widest child per column it
 /// spans, rows as high as their highest child.
 fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
-  let (cols, gap) = (t.nodes[i].flow.cols(), f64::from(t.nodes[i].style.gap));
+  let (cols, gap, px) = (t.nodes[i].flow.cols(), f64::from(t.nodes[i].style.gap), t.px);
   let (mut size, mut least) = (0.0f64, 0.0f64);
   if ax == 0 {
     each_cell(t, i, |c, _, _, s| {
-      let per = |v: f64| (v - gap * (s - 1) as f64) / s as f64;
+      // Each column up to the next pixel, so a cell holds its child.
+      let per = |v: f64| px.up((v - gap * (s - 1) as f64) / s as f64);
       (size, least) = (size.max(per(c.size[0])), least.max(per(c.min[0])));
     });
     let gaps = gap * (cols - 1) as f64;
@@ -907,7 +979,8 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
         (size, least, hi, lo, row) = (size + hi, least + lo, 0.0, 0.0, r);
       }
 
-      (hi, lo, rows) = (hi.max(c.size[1]), lo.max(c.min[1]), r + 1);
+      // Each row on the grid, as [grid_grow] lays it out.
+      (hi, lo, rows) = (hi.max(px.up(c.size[1])), lo.max(px.up(c.min[1])), r + 1);
     });
     let gaps = gap * rows.saturating_sub(1) as f64;
     (size, least) = (size + hi + gaps, least + lo + gaps);
@@ -921,30 +994,32 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
 /// as their highest child plus an equal share of the height left. Overlays from their target.
 /// A child's row height and top are kept in its `pos` for [grid_place].
 fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f64, win: [f64; 2]) {
-  let (cols, size) = (t.nodes[i].flow.cols(), t.nodes[i].size[ax]);
+  let (cols, size, px) = (t.nodes[i].flow.cols(), t.nodes[i].size[ax], t.px);
   let gap = f64::from(t.nodes[i].style.gap);
   each(t, i, |c| {
     if let Some(f) = c.float
       && !matches!(c.style.size[ax], Dim::Fit | Dim::Rigid)
     {
-      c.size[ax] = fill(c, ax, if f.space == CoordinateSpace::Global { win[ax] } else { size });
+      let space = if f.space == CoordinateSpace::Global { win[ax] } else { size };
+      c.size[ax] = fill(c, ax, space, px);
     }
   });
   if ax == 0 {
     let cw = (inner - gap * (cols - 1) as f64) / cols as f64;
-    each_cell(t, i, |c, _, _, s| c.size[0] = fill(c, 0, cw * s as f64 + gap * (s - 1) as f64));
+    let cell = |col: u32, s: u32| cell_x(cw, gap, col, s, px);
+    each_cell(t, i, |c, col, _, s| c.size[0] = fill(c, 0, cell(col, s).1, px));
     return;
   }
 
   let mut rows = std::mem::take(&mut t.rows);
   rows.clear();
   each_cell(t, i, |c, _, r, _| match rows.get_mut(r as usize) {
-    Some(h) => *h = h.max(c.size[1]),
-    None => rows.push(c.size[1]),
+    Some(h) => *h = h.max(px.up(c.size[1])),
+    None => rows.push(px.up(c.size[1])),
   });
   let n = rows.len().max(1) as f64;
   let free = inner - rows.iter().sum::<f64>() - gap * (n - 1.0);
-  let extra = (free / n).max(0.0);
+  let extra = px.down((free / n).max(0.0));
   let (mut top, mut at) = (0.0, 0);
   each_cell(t, i, |c, _, r, _| {
     while at < r {
@@ -952,7 +1027,7 @@ fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f64, win: [f64; 2]) {
     }
 
     let h = rows[r as usize] + extra;
-    c.size[1] = fill(c, 1, h);
+    c.size[1] = fill(c, 1, h, px);
     c.pos = [h, top];
   });
   t.rows = rows;
@@ -961,7 +1036,7 @@ fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f64, win: [f64; 2]) {
 /// Places a grid's children in their cells, aligned in them by the grid's alignment, and its
 /// overlays; sets its content size.
 fn grid_place(t: &mut Tree, i: usize, win: Size) {
-  let n = &t.nodes[i];
+  let (n, px) = (&t.nodes[i], t.px);
   let (pos, size, align, cols) = (n.pos, n.size, n.style.align, n.flow.cols());
   let gap = f64::from(n.style.gap);
   let ((a, b), (ca, cb)) = (pads(&n.style, 0), pads(&n.style, 1));
@@ -969,15 +1044,15 @@ fn grid_place(t: &mut Tree, i: usize, win: Size) {
   let mut bottom = 0.0f64;
   each(t, i, |c| {
     if let Some(f) = c.float {
-      place_float(c, f, pos, size, win);
+      place_float(c, f, pos, size, win, px);
     }
   });
 
   // Each cell holds its row's height and top until placed. The columns fit the width, but a
   // child wider than its cell (a fixed one) goes past it.
   let x = |c: &Node, col: u32, s: u32| {
-    let w = cw * s as f64 + gap * (s - 1) as f64;
-    (cw + gap) * col as f64 + offset(align[0], w - c.size[0])
+    let (at, w) = cell_x(cw, gap, col, s, px);
+    at + offset(align[0], w - c.size[0], px)
   };
   let mut right = size[0] - a - b;
   each_cell(t, i, |c, col, _, s| {
@@ -990,19 +1065,28 @@ fn grid_place(t: &mut Tree, i: usize, win: Size) {
   let n = &mut t.nodes[i];
   n.content = [right + a + b, bottom + ca + cb];
   n.scroll = clamp_scroll(n.scroll, pin, n.style.scroll, n.content, size);
-  let [dx, dy] = n.scroll;
+  let [dx, dy] = n.scroll.map(|v| px.near(v));
   each_cell(t, i, |c, col, _, s| {
     let (h, top) = (c.pos[0], c.pos[1]);
     c.pos[0] = pos[0] + a + x(c, col, s) - dx;
-    c.pos[1] = pos[1] + ca + top + offset(align[1], h - c.size[1]) - dy;
+    c.pos[1] = pos[1] + ca + top + offset(align[1], h - c.size[1], px) - dy;
   });
 }
 
-fn offset(align: Align, free: f64) -> f64 {
+/// Where a cell `s` columns wide from column `col` starts in its grid, and how wide, on the
+/// pixel grid: columns `cw` wide, `gap` apart.
+fn cell_x(cw: f64, gap: f64, col: u32, s: u32, px: Px) -> (f64, f64) {
+  let at = px.near((cw + gap) * col as f64);
+  (at, px.near((cw + gap) * col as f64 + cw * s as f64 + gap * (s - 1) as f64) - at)
+}
+
+/// How far into `free` space a child goes, aligned: on the pixel grid, a centred one half a
+/// pixel nearer the end when the space is odd, as text sits a little low.
+fn offset(align: Align, free: f64, px: Px) -> f64 {
   let free = free.max(0.0);
   match align {
     Align::Start => 0.0,
-    Align::Center => free / 2.0,
+    Align::Center => px.near(free / 2.0),
     Align::End => free,
   }
 }
@@ -1825,6 +1909,105 @@ pub(crate) mod tests {
     let ui = Ui::new(st, size, None, Duration::ZERO);
     assert_eq!(ui.rect(Id::of("a")), Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
     assert_eq!(ui.tree().nodes.len(), 1);
+  }
+
+  /// Odd values everywhere (half-point pads and gaps, thirds of a width, percents, centred
+  /// boxes in odd room, text, a grid, an overlay, a scroll offset): at every scale each box's
+  /// place and size are whole pixels before any snapping, so nothing rounds two ways.
+  #[test]
+  fn every_box_lands_on_the_pixel_grid() {
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+      // A window of whole pixels, as a screen gives.
+      let t = run(601.0 / scale, 423.0 / scale, scale, |ui| {
+        let s = Style::new().w(grow()).pad(1.5).gap(0.5).align(Align::Center, Align::Center);
+        ui.col(s, |ui| {
+          ui.row(Style::new().w(grow()).h(px(17.3)).gap(0.75), |ui| {
+            for _ in 0..3 {
+              el(ui, "third", Style::new().w(grow()).h(px(7.1)));
+            }
+
+            el(ui, "pct", Style::new().w(pct(13.0)).h(grow()));
+          });
+          ui.text("A quick brown fox", TextStyle::new(Font::ui(13.3), [0.0; 4]));
+          ui.grid(3, Style::new().w(grow()).gap(1.25), |ui| {
+            for _ in 0..5 {
+              el(ui, "cell", Style::new().w(px(9.3)).h(px(4.4)));
+            }
+          });
+          let over = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
+          ui.float(over).el(Style::new().w(px(10.5)).h(px(3.3)));
+        });
+      });
+      // Within `f32`'s noise: sizes set come in as `f32`.
+      let on = |v: f64| ((v * f64::from(scale)) - (v * f64::from(scale)).round()).abs() < 1e-3;
+      for n in &t.nodes {
+        let ok = on(n.pos[0]) && on(n.pos[1]) && on(n.size[0]) && on(n.size[1]);
+        assert!(ok, "at {scale}x: {:?} at {:?}, {:?}", n.kind, n.pos, n.size);
+      }
+    }
+  }
+
+  /// A grid of rows a fraction of a pixel high fits them as laid out: what follows starts
+  /// under its last row.
+  #[test]
+  fn a_grid_fits_its_rows_on_the_grid() {
+    let t = run(400.0, 400.0, 1.5, |ui| {
+      ui.col(Style::new(), |ui| {
+        ui.id("grid").grid(1, Style::new(), |ui| {
+          for _ in 0..10 {
+            el(ui, "row", Style::new().w(px(10.0)).h(px(15.0)));
+          }
+        });
+        el(ui, "after", Style::new().w(px(10.0)).h(px(5.0)));
+      });
+    });
+    let (grid, after) = (rect(&t, "grid"), rect(&t, "after"));
+    let rows = t.nodes.iter().filter(|n| n.id == Id::of("row")).map(|n| n.rect);
+    let last = rows.map(|r| r.y + r.h).fold(0.0, f32::max);
+    assert!(last <= grid.1 + grid.3 && grid.1 + grid.3 <= after.1, "{grid:?} {last} {after:?}");
+  }
+
+  /// A fit grid's columns hold children a fraction of a pixel wide: the last ends in the grid.
+  #[test]
+  fn a_grid_fits_its_columns_on_the_grid() {
+    let t = run(400.0, 400.0, 1.5, |ui| {
+      ui.row(Style::new(), |ui| {
+        ui.id("grid").grid(2, Style::new(), |ui| {
+          for _ in 0..2 {
+            el(ui, "cell", Style::new().w(px(15.0)).h(px(10.0)));
+          }
+        });
+        el(ui, "after", Style::new().w(px(10.0)).h(px(5.0)));
+      });
+    });
+    let (grid, after) = (rect(&t, "grid"), rect(&t, "after"));
+    let cells = t.nodes.iter().filter(|n| n.id == Id::of("cell")).map(|n| n.rect);
+    let last = cells.map(|r| r.x + r.w).fold(0.0, f32::max);
+    assert!(last <= grid.0 + grid.2 && grid.0 + grid.2 <= after.0, "{grid:?} {last} {after:?}");
+  }
+
+  /// A knob padded 1.5 in a 16-point track, the track a fraction of a point down: at every
+  /// scale and offset the knob sits the same in its track, as far from its top as its bottom.
+  #[test]
+  fn a_box_draws_the_same_wherever_it_sits() {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+      let mut seen = None;
+      for off in [0.0, 0.25, 0.5, 0.75, 36.5] {
+        let t = run(200.0, 100.0, scale, |ui| {
+          ui.col(Style::new(), |ui| {
+            el(ui, "above", Style::new().w(px(10.0)).h(px(off)));
+            let track = Style::new().w(px(36.0)).h(px(16.0)).pad(1.5);
+            ui.id("track").row(track, |ui| el(ui, "knob", Style::new().w(px(21.0)).h(px(13.0))));
+          });
+        });
+
+        let (track, knob) = (rect(&t, "track"), rect(&t, "knob"));
+        // In pixels, which `f32` points at 1.25x don't give exactly.
+        let px = |v: f32| (v * scale).round();
+        let place = [knob.0 - track.0, knob.1 - track.1, knob.2, knob.3, track.3].map(px);
+        assert_eq!(*seen.get_or_insert(place), place, "at {scale}x, {off} down");
+      }
+    }
   }
 
   #[test]

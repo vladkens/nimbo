@@ -49,7 +49,10 @@ fn field(ui: &mut Ui, c: &DatePickerConfiguration) {
   // changes. The widest, for a font whose digits stay proportional; never cut.
   let text = t.label();
   let digits = text.font(text.get_font().monospaced_digit()).nowrap();
-  let digit = (0..10).map(|d| ui.measure(&d.to_string(), digits)).fold(0.0, f32::max);
+  // Each digit `n` times over, measured whole as the layout measures the text.
+  let room = |ui: &mut Ui, n: usize| {
+    (0..10).map(|d| ui.measure(&d.to_string().repeat(n), digits)).fold(0.0, f32::max)
+  };
   c.root(ui).row(frame, |ui| {
     for (i, s) in c.segments().iter().enumerate() {
       if i > 0 {
@@ -61,7 +64,8 @@ fn field(ui: &mut Ui, c: &DatePickerConfiguration) {
         false => ([0.0; 4], text.get_color()),
       };
 
-      let seg = Style::new().w(px(digit * s.digits as f32)).align(Align::Center, Align::Center);
+      let w = room(ui, s.digits);
+      let seg = Style::new().w(px(w)).align(Align::Center, Align::Center);
       ui.with_id(s.id).row(seg.bg(ground).radius(3.0), |ui| ui.text(&s.text, digits.color(ink)));
     }
   });
@@ -147,7 +151,8 @@ mod tests {
 
     let (digits, same) = (font.monospaced_digit(), |a: f32, b: f32| (a - b).abs() < 0.01);
     assert!(same(h.measure("11", digits), h.measure("27", digits)));
-    let digit = h.measure("0", digits);
-    assert!(near(month.w, digit * 2.0) && near(day.w, digit * 2.0) && near(year.w, digit * 4.0));
+    // Measured whole, as the layout does: a digit's width rounds up to a pixel once a segment.
+    let (two, four) = (h.measure("00", digits), h.measure("0000", digits));
+    assert!(near(month.w, two) && near(day.w, two) && near(year.w, four));
   }
 }

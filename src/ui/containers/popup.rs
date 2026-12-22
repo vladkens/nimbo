@@ -84,7 +84,7 @@ fn bordered(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   let frame = frame.pads(pads).gap((18.0 * k).round());
   ui.row(frame.w(rigid()).align(Align::Start, Align::Center), |ui| {
     label(ui, c, s.text.color(ink));
-    let cap = Style::new().w(px(7.5 * k)).h(px(10.5 * k));
+    let cap = Style::new().w(px((8.0 * k).round())).h(px((12.0 * k).round()));
     ui.canvas(cap, move |f, r| chevrons(f, r, k, ink));
   });
 }
@@ -101,8 +101,8 @@ fn borderless(ui: &mut Ui, t: &Theme, c: &PickerConfiguration, b: Behavior) {
   let fill = mix(t.raised, t.pressed, down);
   let frame = Style::new()
     .h(px(h))
-    .pads([0.0, 3.5, 0.0, 13.0])
-    .gap(13.0)
+    .pads([0.0, 4.0, 0.0, 12.0])
+    .gap(12.0)
     .align(Align::Start, Align::Center)
     .radius(t.radius)
     .bg(alpha(fill, fill[3] * hot));

@@ -71,7 +71,7 @@ pub use image::ImageSource;
 pub(crate) use input::drags_window;
 pub use input::{Click, Press, Scroll};
 pub use layout::ContentMode;
-pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree, strict_ids};
+pub(crate) use layout::{Flow, Kind, Measure, Node, Px, Sys, Tree, strict_ids};
 pub use menus::NativeMenu;
 pub use response::{InnerResponse, Response};
 pub use store::{Ease, Transition};
@@ -129,6 +129,9 @@ pub(crate) struct UiState {
   pub last: Tree,
   /// Text measures the layout keeps across frames.
   kept: layout::Kept,
+  /// The window's pixel grid, which the layout puts everything on: known while the view builds,
+  /// for what measures as the layout will ([Ui::measure_wrapped], a lazy column's guesses).
+  pub(crate) px: layout::Px,
   /// Open containers: node index and the number of children so far.
   stack: Vec<(u32, u32)>,
   pub(crate) input: Input,
@@ -255,6 +258,7 @@ impl Default for UiState {
       tree: Tree::default(),
       last: Tree::default(),
       kept: layout::Kept::default(),
+      px: layout::Px::default(),
       stack: Vec::new(),
       input: Input::default(),
       store: Store::default(),
@@ -705,20 +709,22 @@ impl<'a> Ui<'a> {
     &self.st.waker
   }
 
-  /// The advance width of `s` on one line in `style`'s font, in points, as the layout measures
-  /// it: to size things by their text while building (a display shrinking its font to fit, a
-  /// column as wide as its digits). 0 in a [Ui] the runtime didn't build.
+  /// The width of `s` on one line in `style`'s font, as the layout measures it (up to a pixel):
+  /// to size things by their text while building (a display shrinking its font to fit, a column
+  /// as wide as its digits). 0 in a [Ui] the runtime didn't build.
   pub fn measure(&mut self, s: &str, style: TextStyle) -> f32 {
-    self.text.as_mut().map_or(0.0, |t| t.measure(s, style.font))
+    let w = self.text.as_mut().map_or(0.0, |t| t.measure(s, style.font));
+    self.st.px.up(w.into()) as f32
   }
 
   /// The size of `s` in `style` wrapped at `width`, as the layout breaks and lays it out: its
   /// widest line, to fit a box to its wrapped text (a tooltip), as the layout sizes one by the
-  /// text's width before it wraps; and its lines' height. Zero in a [Ui] the runtime didn't build.
+  /// text's width before it wraps; and its lines' height, both on the window's pixel grid.
+  /// Zero in a [Ui] the runtime didn't build.
   pub fn measure_wrapped(&mut self, s: &str, style: TextStyle, width: f32) -> Size {
     let Some(text) = self.text.as_mut() else { return Size::default() };
     let mut m = Sys { text, images: &self.images, scale: 1.0 };
-    layout::wrapped_size(s, style, width, &mut m, &mut self.st.kept)
+    layout::wrapped_size(s, style, width, self.st.px, &mut m, &mut self.st.kept)
   }
 
   /// The distance between baselines of text in `style`, as the layout lays it out: its own
@@ -1340,6 +1346,7 @@ impl<'a> Ui<'a> {
   /// offsets from the store (clamped to the new content, and kept so). Texts' least widths and
   /// wrapped lines are kept across frames per font and text: `m` measures the same each frame.
   pub(crate) fn layout(&mut self, m: &mut dyn Measure, scale: f32) {
+    self.st.px = layout::Px::at(scale);
     let UiState { tree, store, kept, .. } = &mut self.st;
     for &i in &tree.scrolls {
       let n = &mut tree.nodes[i as usize];

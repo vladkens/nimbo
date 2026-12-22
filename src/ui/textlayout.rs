@@ -252,7 +252,7 @@ impl<'t> TextLayout<'t> {
 
 /// Scrolls the nearest scroll container of each editable text that asks for it the least that
 /// shows its caret inside the container's padding, moving what is inside it along.
-pub(super) fn reveal(t: &mut Tree, scale: f32) {
+pub(super) fn reveal(t: &mut Tree) {
   for k in 0..t.edits.len() {
     let e = t.edits[k];
     if e.reveal == 0 {
@@ -276,9 +276,10 @@ pub(super) fn reveal(t: &mut Tree, scale: f32) {
     let lo = [r.x + pad[3], r.y + pad[0]];
     let hi = [r.x + r.w - pad[1], r.y + r.h - pad[2]];
     let (clo, chi) = ([c.x, c.y], [c.x + 1.0, c.y + c.h]);
-    let snap = |v: f32| if scale > 0.0 { (v * scale).round() / scale } else { v };
-    // A text field's offset is small: in `f32`, as its rects.
-    let (mut d, mut scroll) = ([0.0; 2], [n.scroll[0] as f32, n.scroll[1] as f32]);
+    let snap = |v: f32| t.px.near(v.into()) as f32;
+    // A text field's offset is small: in `f32`, as its rects; on the grid, where the layout put
+    // what it scrolls.
+    let (mut d, mut scroll) = ([0.0; 2], [snap(n.scroll[0] as f32), snap(n.scroll[1] as f32)]);
     for ax in 0..2 {
       if !n.style.scroll.at(ax) {
         continue;

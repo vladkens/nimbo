@@ -675,7 +675,7 @@ fn a_row_footer_spans_its_row() {
     let on_plate = |x: f32, y: f32| diff(img.pixel(x, y), plate) <= 2;
     let y = slider.y + slider.h - 2.0;
     let pad = (1..40).find(|&d| !on_plate(slider.x - d as f32 + 0.5, y));
-    assert_eq!(pad, Some(11), "{look:?}: 10 points of the plate left of {slider:?}");
+    assert_eq!(pad, Some(13), "{look:?}: 12 points of the plate left of {slider:?}");
 
     let x = slider.x + slider.w / 2.0 + 30.0;
     for y in (toggle.y + toggle.h) as i32..slider.y as i32 + 6 {
