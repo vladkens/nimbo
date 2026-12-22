@@ -244,7 +244,9 @@ pub fn place(window: P, size: Size, anchor: Anchor, pointer: bool, zoom: f32) {
 
   // The work area in points at the zoom, the place back in GTK's units.
   let [x, y, w, h] = area.map(|v| v as f32 / z);
-  let at = anchor.at(Rect::new(x, y, w, h), size);
+  let area = Rect::new(x, y, w, h);
+  let at =
+    if super::panel::is_panel(window) { anchor.at(area, size) } else { anchor.flush(area, size) };
   let (x, y) = ((at.x * z).round() as c_int, (at.y * z).round() as c_int);
   // SAFETY: GTK's and GDK's calls on a window of ours.
   unsafe {

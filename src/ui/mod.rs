@@ -59,7 +59,7 @@ pub use behavior::{
 };
 pub use containers::{
   AutomaticDisclosureGroupStyle, DefaultMenuStyle, InsetGroupedListStyle, InsetListStyle,
-  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement,
+  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement, ToolbarTitleDisplayMode,
 };
 pub use dialog::{Answer, Dialog};
 pub(crate) use drag::DragOut;
@@ -71,7 +71,7 @@ pub use image::ImageSource;
 pub(crate) use input::drags_window;
 pub use input::{Click, Press, Scroll};
 pub use layout::ContentMode;
-pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree};
+pub(crate) use layout::{Flow, Kind, Measure, Node, Sys, Tree, strict_ids};
 pub use menus::NativeMenu;
 pub use response::{InnerResponse, Response};
 pub use store::{Ease, Transition};
@@ -199,6 +199,8 @@ pub(crate) struct UiState {
   pub(crate) selecting: Vec<(Id, EndSelection)>,
   /// The title bar over the content ([Ui::titlebar]).
   pub(crate) titlebar: Option<TitleBar>,
+  /// The tray icon the window is placed at ([Ui::tray_icon]).
+  pub(crate) tray_icon: Option<Rect>,
   /// The window as the OS told and what the app asked of it ([Ui::window]).
   pub(crate) window: WindowControl,
   /// The view asked for a toolbar's title bar ([Ui::window_toolbar_style]): the platform gives
@@ -285,6 +287,7 @@ impl Default for UiState {
       lent: Vec::new(),
       selecting: Vec::new(),
       titlebar: None,
+      tray_icon: None,
       window: WindowControl::default(),
       toolbar: false,
       pictures: Vec::new(),
@@ -646,6 +649,14 @@ impl<'a> Ui<'a> {
     self.st.titlebar.clone()
   }
 
+  /// The tray icon the window is placed at, an overlay at [crate::Anchor::Icon] or a tray window
+  /// ([crate::Config::tray_window]), in points from the content's top-left corner as the window
+  /// stands now: what a callout's arrow points at ([Ui::callout]). `None` for any other window,
+  /// and where the platform doesn't report it (Windows and Linux for now).
+  pub fn tray_icon(&self) -> Option<Rect> {
+    self.st.tray_icon
+  }
+
   /// The window the view runs in ([WindowControl]): its state, and what the app asks of it.
   pub fn window(&mut self) -> &mut WindowControl {
     &mut self.st.window
@@ -979,6 +990,12 @@ impl<'a> Ui<'a> {
     self
   }
 
+  /// Whether the next element moves the window ([Ui::drags_window]), taken for a widget to give
+  /// to its own element, as [Ui::take_id].
+  pub fn take_drags_window(&mut self) -> bool {
+    std::mem::take(&mut self.next_drag)
+  }
+
   /// The id the next element gets, taken for a widget to name its element with: the one set
   /// by [Ui::id] or [Ui::key], else its position among its siblings.
   pub fn take_id(&mut self) -> Id {
@@ -1081,8 +1098,8 @@ impl<'a> Ui<'a> {
     self.st.tree.styled(i, runs);
   }
 
-  /// A box whose `paint` draws into the frame within its laid-out rect (a plot). It draws in
-  /// its parent's layer: start one with `f.layer()` for order across primitive kinds.
+  /// A box whose `paint` draws into the frame within its laid-out rect (a plot), in the order of
+  /// its calls: a tooltip's box after the bars and labels goes over them.
   pub fn canvas(&mut self, style: Style, paint: impl FnOnce(&mut Frame, Rect) + 'a) -> Response {
     self.canvases.push(Some(Box::new(paint)));
     self.push(Kind::Canvas(self.canvases.len() as u32 - 1), style, Flow::Row).1

@@ -30,8 +30,9 @@ pub enum Anchor {
   Icon(Rect),
 }
 
-/// Points between a tray icon and the window at it, and between the window and the work area's
-/// edges.
+/// Points between a tray icon and the tray window at it, and between a window and the work area's
+/// edges. An overlay at an icon touches it: clear around what it draws (a shadow, an arrow), its
+/// drawing keeps the distance.
 const GAP: f32 = 4.0;
 
 impl Anchor {
@@ -48,33 +49,44 @@ impl Anchor {
       Self::Top(margin) => margin,
       Self::Center => (area.h - size.h) / 2.0,
       Self::Bottom(margin) => area.h - size.h - margin,
-      Self::Icon(icon) => return at_icon(icon, size, area),
+      Self::Icon(icon) => return at_icon(icon, size, area, GAP),
     };
 
     Point::new(area.x + ((area.w - size.w) / 2.0).round(), area.y + y.round())
   }
+
+  /// [Anchor::at] for an overlay: at an icon, right at its edge.
+  pub(crate) fn flush(self, area: Rect, size: Size) -> Point {
+    match self {
+      Self::Icon(icon) => at_icon(icon, size, area, 0.0),
+      _ => self.at(area, size),
+    }
+  }
 }
 
-/// The top-left corner of a window of `size` at icon `icon` in work area `area`: under an icon
-/// above it (a menu bar) at its left, above one below it (a taskbar) centred, beside one at a
-/// side; from a point inside (a panel's click), towards the middle.
-fn at_icon(icon: Rect, size: Size, area: Rect) -> Point {
+/// The top-left corner of a window of `size` `gap` off icon `icon` in work area `area`: centred
+/// under or over it (a menu bar, a taskbar), the icon's even pushed in from an edge; beside one
+/// at a side; from a point inside, towards the middle.
+fn at_icon(icon: Rect, size: Size, area: Rect, gap: f32) -> Point {
   let (right, bottom) = (area.x + area.w, area.y + area.h);
-  let under = Point::new(icon.x, icon.y + icon.h + GAP);
-  let above = Point::new(icon.x + (icon.w - size.w) / 2.0, icon.y - size.h - GAP);
-  let at = match () {
-    _ if icon.y + icon.h <= area.y + 1.0 => under,
-    _ if icon.y >= bottom - 1.0 => above,
-    _ if icon.x + icon.w <= area.x + 1.0 => Point::new(icon.x + icon.w + GAP, icon.y),
-    _ if icon.x >= right - 1.0 => Point::new(icon.x - size.w - GAP, icon.y),
-    _ if icon.y + icon.h / 2.0 < area.y + area.h / 2.0 => under,
-    _ => above,
+  let x = icon.x + (icon.w - size.w) / 2.0;
+  let under = Point::new(x, icon.y + icon.h + gap);
+  let above = Point::new(x, icon.y - size.h - gap);
+  let (at, side) = match () {
+    _ if icon.y + icon.h <= area.y + 1.0 => (under, false),
+    _ if icon.y >= bottom - 1.0 => (above, false),
+    _ if icon.x + icon.w <= area.x + 1.0 => (Point::new(icon.x + icon.w + gap, icon.y), true),
+    _ if icon.x >= right - 1.0 => (Point::new(icon.x - size.w - gap, icon.y), true),
+    _ if icon.y + icon.h / 2.0 < area.y + area.h / 2.0 => (under, false),
+    _ => (above, false),
   };
 
-  // Inside the area, its top-left corner first where the window is larger.
+  // Inside the area, its top-left corner first where the window is larger; `gap` off the edge
+  // the icon is on.
+  let (gx, gy) = if side { (gap, GAP) } else { (GAP, gap) };
   let fit = |v: f32, lo: f32, hi: f32| v.min(hi).max(lo);
-  let x = fit(at.x, area.x + GAP, right - size.w - GAP);
-  let y = fit(at.y, area.y + GAP, bottom - size.h - GAP);
+  let x = fit(at.x, area.x + gx, right - size.w - gx);
+  let y = fit(at.y, area.y + gy, bottom - size.h - gy);
   Point::new(x.round(), y.round())
 }
 
@@ -383,11 +395,11 @@ impl Config {
   }
 
   /// A window at a tray icon, as SwiftUI's `MenuBarExtra` with `.window` style: at `icon`, the
-  /// frame [Tray::on_click](crate::tray::Tray::on_click) gives, under a menu bar's icon, above a
-  /// taskbar's; no title bar, fixed, over the other windows, out of the Dock and the taskbar. It
-  /// takes the keys as it shows and closes as it loses them, as a menu does, the app keeping what
-  /// it shows. Wayland places no window: it opens on XWayland, else where the compositor puts it.
-  /// It replaces an overlay ([Config::overlay]) asked before: the later call wins.
+  /// frame [Tray::on_click](crate::tray::Tray::on_click) gives, centred under a menu bar's icon
+  /// (not at its left) or above a taskbar's; no title bar, fixed, over the other windows, out of
+  /// the Dock and the taskbar. It takes the keys as it shows and closes as it loses them, as a
+  /// menu does, the app keeping what it shows. Wayland places no window: it opens on XWayland,
+  /// else where the compositor puts it. It replaces an overlay asked before: the later call wins.
   pub const fn tray_window(self, icon: Rect) -> Self {
     Self { tray: Some(icon), overlay: None, resizable: false, ..self }
   }
@@ -556,22 +568,46 @@ mod tests {
     assert_eq!(Anchor::Top(8.0).at(area, size), Point::new(1840.0, 32.0));
     assert_eq!(Anchor::Bottom(44.0).at(area, size), Point::new(1840.0, 540.0));
     let icon = Rect::new(2200.0, 0.0, 30.0, 24.0);
-    assert_eq!(Anchor::Icon(icon).at(area, size), Point::new(2200.0, 28.0));
+    assert_eq!(Anchor::Icon(icon).at(area, size), Point::new(2115.0, 28.0));
     // From the area's own corner, as an offset.
     let icon = Rect::new(760.0, -24.0, 30.0, 24.0);
-    assert_eq!(Anchor::Icon(icon).offset(Size::new(1000.0, 600.0), size), Point::new(760.0, 4.0));
+    assert_eq!(Anchor::Icon(icon).offset(Size::new(1000.0, 600.0), size), Point::new(675.0, 4.0));
   }
 
   /// The menu bar's icon at 1000, 0 (24 high), the work area under it.
   const MAC: Rect = Rect::new(0.0, 24.0, 1440.0, 876.0);
 
   #[test]
-  fn under_a_menu_bar_as_a_menu() {
+  fn under_a_menu_bar_centred() {
     let icon = Rect::new(1000.0, 0.0, 30.0, 24.0);
-    assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(300.0, 200.0)), Point::new(1000.0, 28.0));
+    assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(300.0, 200.0)), Point::new(865.0, 28.0));
     // Near the screen's right edge it moves left, inside.
     let icon = Rect::new(1400.0, 0.0, 30.0, 24.0);
     assert_eq!(Anchor::Icon(icon).at(MAC, Size::new(300.0, 200.0)), Point::new(1136.0, 28.0));
+  }
+
+  /// A wide window at an icon near the right end of a 1920-wide menu bar, where one at the icon's
+  /// left wouldn't fit: its middle stays at the icon's, not where the screen's edge pushes it.
+  #[test]
+  fn wide_near_the_right_end_stays_on_its_icon() {
+    let area = Rect::new(0.0, 24.0, 1920.0, 1056.0);
+    let icon = Rect::new(1495.0, 0.0, 22.0, 24.0);
+    let at = Anchor::Icon(icon).at(area, Size::new(440.0, 160.0));
+    assert!((at.x + 220.0 - (icon.x + icon.w / 2.0)).abs() <= 2.0, "{at:?}");
+    assert_eq!(at.y, 28.0);
+  }
+
+  /// An overlay touches its icon, under a menu bar or above a taskbar; the edges keep their gap.
+  #[test]
+  fn an_overlay_touches_its_icon() {
+    let icon = Rect::new(1000.0, 0.0, 30.0, 24.0);
+    assert_eq!(Anchor::Icon(icon).flush(MAC, Size::new(300.0, 200.0)), Point::new(865.0, 24.0));
+    let area = Rect::new(0.0, 0.0, 1920.0, 1032.0);
+    let icon = Rect::new(1700.0, 1040.0, 24.0, 32.0);
+    assert_eq!(Anchor::Icon(icon).flush(area, Size::new(320.0, 240.0)), Point::new(1552.0, 792.0));
+    let at_the_corner = Rect::new(1900.0, 1040.0, 24.0, 32.0);
+    assert_eq!(Anchor::Icon(at_the_corner).flush(area, Size::new(320.0, 240.0)).x, 1596.0);
+    assert_eq!(Anchor::Top(8.0).flush(MAC, Size::new(300.0, 200.0)), Point::new(570.0, 32.0));
   }
 
   /// Windows: the taskbar at the bottom (the area ends at 1032 of 1080), on the left, on the right.
@@ -596,7 +632,7 @@ mod tests {
   fn from_a_point_inside_towards_the_middle() {
     let area = Rect::new(0.0, 32.0, 1920.0, 1048.0);
     let top = Rect::new(900.0, 40.0, 0.0, 0.0);
-    assert_eq!(Anchor::Icon(top).at(area, Size::new(200.0, 100.0)), Point::new(900.0, 44.0));
+    assert_eq!(Anchor::Icon(top).at(area, Size::new(200.0, 100.0)), Point::new(800.0, 44.0));
     let bottom = Rect::new(900.0, 1000.0, 0.0, 0.0);
     assert_eq!(Anchor::Icon(bottom).at(area, Size::new(200.0, 100.0)), Point::new(800.0, 896.0));
   }

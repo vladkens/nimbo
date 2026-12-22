@@ -757,6 +757,29 @@ impl Ui<'_> {
     })
   }
 
+  /// `content` on a form's plate ([FormStyle::group]), as SwiftUI's `GroupBox`: a card of figures,
+  /// a chart. Its `label`, unless empty, is its first line in a section header's style; all of it
+  /// inset as a row's text, [FormStyle::gap] apart. Plates side by side share their row.
+  pub fn group_box<'s, R>(
+    &mut self,
+    fs: &FormStyle,
+    label: impl Into<Content<'s>>,
+    content: impl FnOnce(&mut Self) -> R,
+  ) -> InnerResponse<R> {
+    let (fs, label) = (*fs, label.into());
+    let id = self.take_id();
+    let plate = fs.group.pad_xy(fs.inset[0], fs.pad_y).gap(fs.gap);
+    self.with_id(id).col(plate, |ui| {
+      if !label.is_empty() {
+        let line = ui.head_line(&fs);
+        let head = Style::new().w(grow()).min_h(line).align(Align::Start, Align::Center);
+        ui.row(head, |ui| label.build(ui.with_id(id.key("label")), fs.head));
+      }
+
+      content(ui)
+    })
+  }
+
   /// A section title's line height.
   fn head_line(&mut self, fs: &FormStyle) -> f32 {
     self.line_height(fs.head)
@@ -1150,7 +1173,7 @@ mod tests {
   use crate::keys::Key;
   use crate::scene::{Point, Size};
   use crate::ui::layout::Kind;
-  use crate::ui::{ControlSize, Icon, Id, LinePattern, SegmentedPickerStyle, Tone};
+  use crate::ui::{ControlSize, Icon, Id, LinePattern, SegmentedPickerStyle, Theme, Tone};
   use crate::{Harness, Modifiers, NamedKey};
 
   /// A section of one row, an ⓘ and a warning on its label, and a footer with the "?" alone,
@@ -1174,6 +1197,35 @@ mod tests {
         ui.form_footer(&fs, |_| {});
       });
     }
+  }
+
+  /// Two cards side by side, one labelled, over a form's section.
+  struct Cards;
+
+  impl App for Cards {
+    fn view(&mut self, ui: &mut Ui) {
+      let fs = FormStyle::plates(&ui.theme());
+      ui.col(fs.page, |ui| {
+        ui.row(Style::new().w(grow()).gap(fs.gap), |ui| {
+          ui.id("a").group_box(&fs, "Total", |ui| ui.id("v").label("7h 42m"));
+          ui.id("b").group_box(&fs, "", |ui| ui.id("w").label("No label"));
+        });
+        ui.form_section(&fs, "", |ui| ui.form_row(&fs, FormRow::new("Row"), |_| {}));
+      });
+    }
+  }
+
+  #[test]
+  fn group_boxes_share_a_row_inset_as_a_sections_rows() {
+    let h = Harness::new(Cards, Size::new(400.0, 300.0), 1.0);
+    let fs = FormStyle::plates(&Theme::PLATES_LIGHT);
+    let r = |s: &str| h.rect(Id::of(s)).unwrap();
+    assert_eq!(r("a").w, r("b").w, "halves of the row");
+    assert_eq!(r("a").y, r("b").y);
+    assert_eq!(r("v").x, r("a").x + fs.inset[0], "inset as a row's text");
+    assert_eq!(h.text(Id::of("a").key("label")), Some("Total"));
+    assert!(r("v").y > r("a").y + fs.pad_y, "under its label");
+    assert_eq!(r("w").y, r("b").y + fs.pad_y, "no label, no line");
   }
 
   #[test]

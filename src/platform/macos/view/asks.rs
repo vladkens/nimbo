@@ -19,7 +19,7 @@ use super::View;
 use crate::app::Event;
 use crate::scene::{Point, Size};
 use crate::shell::close_later;
-use crate::window::{Control, WindowState};
+use crate::window::{Anchor, Control, WindowState};
 
 impl View {
   /// Does what the app asked of its window in an event or a frame, in the order it asked.
@@ -31,9 +31,11 @@ impl View {
   }
 
   /// The window moved, resized, minimized, zoomed or went in or out of full screen: its state to
-  /// the app, once the runtime is free.
+  /// the app, once the runtime is free; where its tray icon is now ([crate::Ui::tray_icon]).
   pub fn window_changed(&self) {
     if let Some(window) = self.window() {
+      let icon = panel::icon_in(&window, self.ivars().overlay.get());
+      self.try_runtime(|rt| rt.set_tray_icon(icon));
       self.send(Event::Window(state(&window)));
     }
   }
@@ -159,6 +161,8 @@ impl View {
     };
 
     let Some(size) = want else { return };
+    // An overlay dragged off its anchor stays where it was put, its top edge kept.
+    let anchor = self.ivars().overlay.get().filter(|&a| at_anchor(&window, a));
     let old = window.frame();
     let content = window.contentRectForFrameRect(old);
     let rect = NSRect::new(content.origin, NSSize::new(size.w as f64, size.h as f64));
@@ -171,12 +175,19 @@ impl View {
     let (w, h) = (max.width.max(size.w as f64), max.height.max(size.h as f64));
     window.setContentMaxSize(NSSize::new(w, h));
     window.setFrame_display(frame, true);
-    if let Some(anchor) = self.ivars().overlay.get() {
+    if let Some(anchor) = anchor {
       overlay::place(&window, anchor, false);
     }
 
     panel::place(&window);
   }
+}
+
+/// Whether `window` stands where [overlay::place] puts it at `anchor`: not dragged away.
+fn at_anchor(window: &NSWindow, anchor: Anchor) -> bool {
+  let frame = panel::to_points(window.mtm(), window.frame());
+  overlay::placed(window, anchor, false)
+    .is_some_and(|p| (frame.x - p.x).abs() <= 1.0 && (frame.y - p.y).abs() <= 1.0)
 }
 
 /// The y of the main screen's top edge, where AppKit's coordinates go up from its bottom.

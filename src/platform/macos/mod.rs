@@ -4,10 +4,10 @@
 //! content our NSView ([view]: input, cursors, timers, occlusion, present through [surface]; its
 //! display link in [link]) and its nodes for assistive clients ([a11y]), the keyboard layout
 //! ([keyboard]), overlay panels ([overlay]), alerts ([alert]), tray windows ([panel]), the
-//! clipboard on NSPasteboard ([clipboard]), the CoreText text backend ([text]), the performance
-//! cores, the OS's version, the preferred languages, the short date's and the time's patterns and
-//! the UTC offset; the tray, global hotkeys and launch at login in [app]. macOS 11 or later, with
-//! the newer APIs behind run-time checks.
+//! clipboard on NSPasteboard ([clipboard]), the CoreText text backend ([text]), SIGTERM as a quit
+//! ([term]), the performance cores, the OS's version, the preferred languages, the short date's
+//! and the time's patterns and the UTC offset; the tray, global hotkeys and launch at login in
+//! [app]. macOS 11 or later, with the newer APIs behind run-time checks.
 
 mod view;
 
@@ -26,6 +26,7 @@ mod panel;
 mod queue;
 pub mod shell;
 mod surface;
+mod term;
 pub mod text;
 mod titlebar;
 

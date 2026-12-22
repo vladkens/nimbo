@@ -49,7 +49,7 @@ use crate::{
 /// (macOS: the Dock's Quit, logout, all `terminate:`; Windows: the session ends), the hook runs
 /// from the loop and the process exits after it, so `app` does not return. After [Main::quit]
 /// the hook runs once the loop has stopped, then `app` returns, as it does at Linux's session end
-/// and on SIGTERM.
+/// and on SIGTERM (macOS, Linux; a second one kills).
 pub fn app(info: AppInfo, start: impl FnOnce(&mut Main)) {
   defaults::start(paths::config_dir(info.id).join("defaults.json"));
   running(|| {
@@ -816,7 +816,8 @@ impl Main {
     hooks(|h| (h.warn, h.pressed) = (on, None));
   }
 
-  /// The system asked the app to quit: [Main::on_quit]'s hook runs next and the process exits.
+  /// The system asked the app to quit: [Main::on_quit]'s hook runs next and the process exits, or,
+  /// on SIGTERM (macOS, Linux) and at Linux's session end, [app] returns.
   pub fn terminating(&self) -> bool {
     imp::terminating()
   }

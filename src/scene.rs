@@ -134,6 +134,9 @@ pub struct ImageId(pub(crate) u32);
 #[derive(Default)]
 pub(crate) struct Layer {
   pub clip: Option<Rect>,
+  /// The last kind in that order it holds ([Rank]): in call order, what comes earlier in it
+  /// takes a new layer.
+  rank: Rank,
   pub quads: Vec<Quad>,
   pub images: Vec<Sprite>,
   /// The image of each sprite in `images`.
@@ -143,8 +146,19 @@ pub(crate) struct Layer {
   pub emoji: Vec<Sprite>,
 }
 
+/// A kind's place in a layer's drawing order; glyphs and emoji are one, as a text's never overlap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+  #[default]
+  Quad,
+  Image,
+  Line,
+  Glyph,
+}
+
 impl Layer {
   fn clear(&mut self) {
+    self.rank = Rank::Quad;
     self.quads.clear();
     self.images.clear();
     self.image_ids.clear();
@@ -189,6 +203,9 @@ pub(crate) struct Scene {
   layers: Vec<Layer>,
   len: usize,
   clips: Vec<Rect>,
+  /// Draws in the order of the calls ([Frame::in_order]): a kind after a later one in a
+  /// layer's order starts a new layer.
+  ordered: bool,
 }
 
 impl Scene {
@@ -238,34 +255,38 @@ impl Scene {
     self.layer();
   }
 
-  fn top(&mut self) -> &mut Layer {
-    if self.len == 0 {
+  /// The layer a kind of `rank` goes in: the top one, or a new one over it when drawing in call
+  /// order and the top one already has a kind drawn after it.
+  fn top(&mut self, rank: Rank) -> &mut Layer {
+    if self.len == 0 || (self.ordered && self.layers[self.len - 1].rank > rank) {
       self.layer();
     }
 
-    &mut self.layers[self.len - 1]
+    let top = &mut self.layers[self.len - 1];
+    top.rank = top.rank.max(rank);
+    top
   }
 
   pub fn quad(&mut self, q: Quad) {
-    self.top().quads.push(q);
+    self.top(Rank::Quad).quads.push(q);
   }
 
   pub fn image(&mut self, id: ImageId, s: Sprite) {
-    let top = self.top();
+    let top = self.top(Rank::Image);
     top.images.push(s);
     top.image_ids.push(id);
   }
 
   pub fn segment(&mut self, s: Segment) {
-    self.top().lines.push(s);
+    self.top(Rank::Line).lines.push(s);
   }
 
   pub fn glyph(&mut self, s: Sprite) {
-    self.top().glyphs.push(s);
+    self.top(Rank::Glyph).glyphs.push(s);
   }
 
   pub fn emoji(&mut self, s: Sprite) {
-    self.top().emoji.push(s);
+    self.top(Rank::Glyph).emoji.push(s);
   }
 
   #[cfg(test)]
@@ -388,11 +409,18 @@ impl Frame<'_> {
     self.mouse.is_some_and(|m| r.contains(m))
   }
 
-  /// Starts a new layer over everything drawn so far. Within a layer each kind draws in a fixed
-  /// order, not the order of the calls: quads, images, lines, glyphs, colour emoji; so a quad
-  /// drawn after a line (a label over a plot's lines) needs a layer of its own.
+  /// Starts a new layer over everything drawn so far. A canvas ([crate::Ui::canvas]) keeps its
+  /// calls' order without it; elsewhere a layer draws quads, images, lines, then glyphs.
   pub fn layer(&mut self) {
     self.scene.layer();
+  }
+
+  /// Runs `paint` drawing in the order of its calls: a box after a line or a text goes over
+  /// them, in a layer of its own only where it has to.
+  pub(crate) fn in_order(&mut self, paint: impl FnOnce(&mut Self)) {
+    let was = std::mem::replace(&mut self.scene.ordered, true);
+    paint(self);
+    self.scene.ordered = was;
   }
 
   /// Clips what follows to `r`, intersected with the current clip, until `pop_clip`.
@@ -757,5 +785,43 @@ mod tests {
     im.remove(a);
     assert_eq!((im.size(a), im.added.len(), im.removed.len()), (None, 1, 1));
     assert_eq!(im.add(1, 1, &[0; 4]), a);
+  }
+
+  /// A box drawn after a line and a text: under them by kind, over them in call order, which
+  /// takes a second layer only for the box.
+  #[test]
+  fn in_order_puts_a_later_box_over() {
+    let (mut scene, mut text, mut images) =
+      (Scene::default(), TextSystem::new(1.0), Images::default());
+    let mut f = Frame {
+      size: Size::new(100.0, 50.0),
+      scale: 1.0,
+      mouse: None,
+      now: Duration::ZERO,
+      scene: &mut scene,
+      text: &mut text,
+      images: &mut images,
+      animate: false,
+    };
+    let paint = |f: &mut Frame| {
+      f.rect(Rect::new(0.0, 0.0, 100.0, 50.0), [1.0; 4], 0.0);
+      f.line(Point::new(0.0, 10.0), Point::new(100.0, 10.0), 1.0, [0.5; 4]);
+      f.text(10.0, 30.0, "Hi", Font::ui(13.0), [0.0, 0.0, 0.0, 1.0]);
+      f.rect(Rect::new(20.0, 5.0, 40.0, 30.0), [0.2; 4], 4.0);
+    };
+
+    paint(&mut f);
+    assert_eq!((f.scene.layers().len(), f.scene.layers()[0].quads.len()), (1, 2));
+
+    f.scene.clear();
+    f.in_order(paint);
+    let l = f.scene.layers();
+    assert_eq!(l.len(), 2);
+    assert_eq!((l[0].quads.len(), l[0].lines.len(), l[0].glyphs.len()), (1, 1, 2));
+    assert_eq!((l[1].quads.len(), l[1].lines.len(), l[1].glyphs.len()), (1, 0, 0));
+
+    // Outside it the order is by kind again.
+    f.rect(Rect::new(0.0, 0.0, 10.0, 10.0), [1.0; 4], 0.0);
+    assert_eq!(f.scene.layers().len(), 2);
   }
 }

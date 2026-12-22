@@ -11,8 +11,8 @@ use crate::t;
 use crate::text::{Font, Weight};
 use crate::ui::icon::Icon;
 use crate::ui::{
-  ButtonConfiguration, ButtonStyle, ControlSize, Dim, Enabled, Float, Id, Response, Role, Style,
-  TextStyle, Theme, ToggleConfiguration, Ui, px,
+  ButtonConfiguration, ButtonStyle, ControlSize, Dim, Enabled, EnvironmentValue, Float, Id,
+  Response, Role, Style, TextStyle, Theme, ToggleConfiguration, Ui, px,
 };
 
 const WHITE: Color = [1.0; 4];
@@ -21,6 +21,17 @@ const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 /// How far below the middle of the line a mark ([Ui::info_button], [Ui::warning_button]) goes,
 /// while a form row builds its label ([crate::FormRow::new]): onto its capitals' middle.
 pub(crate) struct MarkShift(pub f32);
+
+/// Built on a popup's surface (a popover, a callout), lighter than a window's: a light theme's
+/// push button there is a deeper grey with an edge, or it would fade into the white.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct OnPopup(pub bool);
+
+impl EnvironmentValue for OnPopup {
+  fn default_value(_: &Ui) -> Self {
+    Self(false)
+  }
+}
 
 /// The theme's push button, as SwiftUI's `.bordered`: a raised grey fill (with the theme's border,
 /// if it has one), a destructive one's label red. The shell's default.
@@ -156,6 +167,11 @@ pub(crate) fn themed(
 ) {
   let t = ui.theme();
   let mut s = look(&t, v, role, ui.environment_value::<ControlSize>());
+  if matches!(v, Variant::Bordered) && ui.environment_value::<OnPopup>().0 && !t.scheme.is_dark() {
+    (s.bg, s.hover, s.pressed) = (alpha(BLACK, 0.09), alpha(BLACK, 0.13), alpha(BLACK, 0.18));
+    s.frame = s.frame.border(0.5, alpha(BLACK, 0.06));
+  }
+
   if c.icon_only {
     let h = s.frame.min[0];
     s.frame = s.frame.w(px(h)).pad(0.0);
