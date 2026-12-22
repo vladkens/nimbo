@@ -24,4 +24,4 @@ pub use menu::DefaultMenuStyle;
 pub use popup::MenuPickerStyle;
 pub use split::{Split, ThinSplitStyle};
 pub use tabs::Tabs;
-pub use toolbar::ToolbarItemPlacement;
+pub use toolbar::{ToolbarItemPlacement, ToolbarTitleDisplayMode};

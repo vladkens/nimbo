@@ -59,7 +59,7 @@ pub use behavior::{
 };
 pub use containers::{
   AutomaticDisclosureGroupStyle, DefaultMenuStyle, InsetGroupedListStyle, InsetListStyle,
-  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement,
+  MenuPickerStyle, Split, Tabs, ThinSplitStyle, ToolbarItemPlacement, ToolbarTitleDisplayMode,
 };
 pub use dialog::{Answer, Dialog};
 pub(crate) use drag::DragOut;

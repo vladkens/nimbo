@@ -43,7 +43,10 @@
 
 use crate::WindowToolbarStyle;
 use crate::scene::Rect;
-use crate::ui::{Align, ControlSize, Float, Id, Response, Style, Ui, grow, px};
+use crate::text::Weight;
+use crate::ui::{
+  Align, ControlSize, EnvironmentValue, Float, Id, Response, Style, TextStyle, Ui, grow, px,
+};
 
 /// Where a toolbar item sits ([Ui::toolbar_item]), as SwiftUI's `ToolbarItemPlacement`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +60,24 @@ pub enum ToolbarItemPlacement {
   /// In the centre of the bar: what the bar is about, a title, a location field, a chat's
   /// avatar and name.
   Principal,
+}
+
+/// How big the view's title shows in the toolbar ([Ui::navigation_title]), as SwiftUI's
+/// `ToolbarTitleDisplayMode` on macOS 26: put with [Ui::toolbar_title_display_mode].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ToolbarTitleDisplayMode {
+  /// A window title's size, 15 points bold: a document's or a list's name.
+  #[default]
+  Inline,
+  /// 20 points bold: a page that a sidebar picks, its title the page's heading.
+  InlineLarge,
+}
+
+impl EnvironmentValue for ToolbarTitleDisplayMode {
+  fn default_value(_: &Ui) -> Self {
+    Self::Inline
+  }
 }
 
 /// The band's height where the title bar is lower or none: macOS's unified toolbar's, measured on
@@ -186,6 +207,26 @@ impl Ui<'_> {
     self.group(|ui| here.then(|| content(ui)));
   }
 
+  /// The view's title at the toolbar's leading end, as SwiftUI's `navigationTitle`: bold, in the
+  /// theme's text colour, as big as [ToolbarTitleDisplayMode] says, its capitals on the middle of
+  /// the window's buttons and the items beside it. Outside a toolbar, nothing.
+  pub fn navigation_title(&mut self, title: &str) {
+    let size = match self.environment_value::<ToolbarTitleDisplayMode>() {
+      ToolbarTitleDisplayMode::Inline => 15.0,
+      ToolbarTitleDisplayMode::InlineLarge => 20.0,
+    };
+    let t = self.theme();
+    let style = TextStyle::new(t.font().size(size).weight(Weight::Bold), t.text()).nowrap();
+    self.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
+      ui.text(title, style);
+    });
+  }
+
+  /// The size of the next [Ui::navigation_title], or of every one in the next container.
+  pub fn toolbar_title_display_mode(&mut self, mode: ToolbarTitleDisplayMode) -> &mut Self {
+    self.environment(mode)
+  }
+
   /// The height of the band a toolbar takes over the top of the window ([Ui::toolbar]): the title
   /// bar's under a unified window's, at least 52 (macOS 27's). Content leaves it free at its
   /// top, or draws only its ground there.
@@ -257,6 +298,38 @@ mod tests {
     let add = h.rect(Id::of("add")).unwrap();
     assert_eq!((add.x + add.w, mid(add).y), (640.0 - TRAIL, mid(lights).y), "at the trailing end");
     assert!(h.rect(Id::of("stray")).is_none());
+  }
+
+  /// A page's title in the bar, inline or large, beside a button.
+  struct Titled(ToolbarTitleDisplayMode);
+
+  impl App for Titled {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.toolbar(|ui| {
+        ui.toolbar_title_display_mode(self.0).id("title").navigation_title("Activity");
+        ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
+          _ = ui.id("add").icon_button(Icon::X)
+        });
+      });
+    }
+  }
+
+  #[test]
+  fn the_title_leads_on_the_buttons_middle_in_its_size() {
+    let title = |mode| {
+      let mut h = Harness::new(Titled(mode), Size::new(640.0, 400.0), 2.0);
+      h.set_titlebar(Some(mac_titlebar("", true)));
+      h.frame();
+      let lights = h.rt.titlebar().and_then(|b| b.buttons).unwrap();
+      let r = h.rect(Id::of("title")).unwrap();
+      assert_eq!(h.text(Id::of("title")), Some("Activity"));
+      assert_eq!(r.x, lights.x + lights.w + AFTER_BUTTONS);
+      assert!((mid(r).y - mid(lights).y).abs() <= 0.5, "{r:?} beside {lights:?}");
+      r.h
+    };
+    let (inline, large) =
+      (title(ToolbarTitleDisplayMode::Inline), title(ToolbarTitleDisplayMode::InlineLarge));
+    assert!(large > inline, "{large} over {inline}");
   }
 
   #[test]
