@@ -436,6 +436,11 @@ pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &m
   root.end = n;
   root.style.size = [Dim::Px(win.w), Dim::Px(win.h)];
   t.px = Px::at(scale);
+  // Padding and gaps on the grid, so what they push is too.
+  let near = |v: f32| t.px.near(v.into()) as f32;
+  for n in &mut t.nodes {
+    (n.style.pad, n.style.gap) = (n.style.pad.map(near), near(n.style.gap));
+  }
 
   fit(t, 0, m, kept);
   grow(t, 0, win);
@@ -989,8 +994,8 @@ fn grid_grow(t: &mut Tree, i: usize, ax: usize, inner: f64, win: [f64; 2]) {
   let mut rows = std::mem::take(&mut t.rows);
   rows.clear();
   each_cell(t, i, |c, _, r, _| match rows.get_mut(r as usize) {
-    Some(h) => *h = h.max(c.size[1]),
-    None => rows.push(c.size[1]),
+    Some(h) => *h = h.max(px.up(c.size[1])),
+    None => rows.push(px.up(c.size[1])),
   });
   let n = rows.len().max(1) as f64;
   let free = inner - rows.iter().sum::<f64>() - gap * (n - 1.0);
@@ -1884,6 +1889,66 @@ pub(crate) mod tests {
     let ui = Ui::new(st, size, None, Duration::ZERO);
     assert_eq!(ui.rect(Id::of("a")), Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
     assert_eq!(ui.tree().nodes.len(), 1);
+  }
+
+  /// Odd values everywhere (half-point pads and gaps, thirds of a width, percents, centred
+  /// boxes in odd room, text, a grid, an overlay, a scroll offset): at every scale each box's
+  /// place and size are whole pixels before any snapping, so nothing rounds two ways.
+  #[test]
+  fn every_box_lands_on_the_pixel_grid() {
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+      // A window of whole pixels, as a screen gives.
+      let t = run(601.0 / scale, 423.0 / scale, scale, |ui| {
+        let s = Style::new().w(grow()).pad(1.5).gap(0.5).align(Align::Center, Align::Center);
+        ui.col(s, |ui| {
+          ui.row(Style::new().w(grow()).h(px(17.3)).gap(0.75), |ui| {
+            for _ in 0..3 {
+              el(ui, "third", Style::new().w(grow()).h(px(7.1)));
+            }
+
+            el(ui, "pct", Style::new().w(pct(13.0)).h(grow()));
+          });
+          ui.text("A quick brown fox", TextStyle::new(Font::ui(13.3), [0.0; 4]));
+          ui.grid(3, Style::new().w(grow()).gap(1.25), |ui| {
+            for _ in 0..5 {
+              el(ui, "cell", Style::new().w(px(9.3)).h(px(4.4)));
+            }
+          });
+          let over = Float::parent().attach(UnitPoint::CENTER).anchor(UnitPoint::CENTER);
+          ui.float(over).el(Style::new().w(px(10.5)).h(px(3.3)));
+        });
+      });
+      // Within `f32`'s noise: sizes set come in as `f32`.
+      let on = |v: f64| ((v * f64::from(scale)) - (v * f64::from(scale)).round()).abs() < 1e-3;
+      for n in &t.nodes {
+        let ok = on(n.pos[0]) && on(n.pos[1]) && on(n.size[0]) && on(n.size[1]);
+        assert!(ok, "at {scale}x: {:?} at {:?}, {:?}", n.kind, n.pos, n.size);
+      }
+    }
+  }
+
+  /// A knob padded 1.5 in a 16-point track, the track a fraction of a point down: at every
+  /// scale and offset the knob sits the same in its track, as far from its top as its bottom.
+  #[test]
+  fn a_box_draws_the_same_wherever_it_sits() {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+      let mut seen = None;
+      for off in [0.0, 0.25, 0.5, 0.75, 36.5] {
+        let t = run(200.0, 100.0, scale, |ui| {
+          ui.col(Style::new(), |ui| {
+            el(ui, "above", Style::new().w(px(10.0)).h(px(off)));
+            let track = Style::new().w(px(36.0)).h(px(16.0)).pad(1.5);
+            ui.id("track").row(track, |ui| el(ui, "knob", Style::new().w(px(21.0)).h(px(13.0))));
+          });
+        });
+
+        let (track, knob) = (rect(&t, "track"), rect(&t, "knob"));
+        // In pixels, which `f32` points at 1.25x don't give exactly.
+        let px = |v: f32| (v * scale).round();
+        let place = [knob.0 - track.0, knob.1 - track.1, knob.2, knob.3, track.3].map(px);
+        assert_eq!(*seen.get_or_insert(place), place, "at {scale}x, {off} down");
+      }
+    }
   }
 
   #[test]

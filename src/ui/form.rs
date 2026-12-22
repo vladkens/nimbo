@@ -1463,6 +1463,26 @@ mod tests {
     }
   }
 
+  /// At 1x, as on a Windows or Linux screen at 100%, and at 1.25x, 1.5x and 2x, the two switches
+  /// draw pixel for pixel the same: no knob nearer its track's top in one row.
+  #[test]
+  fn switches_draw_the_same_in_every_row() {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+      let mut h = Harness::new(Aligned, Size::new(400.0, 500.0), scale);
+      let img = h.render();
+      let (a, b) = (h.rect(Id::of("a")).unwrap(), h.rect(Id::of("b")).unwrap());
+      assert_eq!((a.w, a.h), (b.w, b.h), "at {scale}x");
+      // Each pixel's middle, from the rects' pixels: points at 1.25x aren't exact in `f32`.
+      let at = |v: f32, k: usize| ((v * scale).round() + k as f32 + 0.5) / scale;
+      for i in 0..(a.w * scale).round() as usize {
+        for j in 0..(a.h * scale).round() as usize {
+          let (p, q) = (img.pixel(at(a.x, i), at(a.y, j)), img.pixel(at(b.x, i), at(b.y, j)));
+          assert_eq!(p, q, "at {scale}x, pixel ({i}, {j}) in {a:?} and {b:?}");
+        }
+      }
+    }
+  }
+
   #[test]
   fn a_control_as_high_as_the_row_keeps_its_height() {
     let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
