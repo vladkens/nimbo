@@ -409,10 +409,8 @@ impl Frame<'_> {
     self.mouse.is_some_and(|m| r.contains(m))
   }
 
-  /// Starts a new layer over everything drawn so far. A canvas ([crate::Ui::canvas]) draws in
-  /// the order of its calls without it; elsewhere a layer draws each kind in a fixed order, not
-  /// the calls': quads, images, lines, glyphs, colour emoji, so a quad drawn after a line needs a
-  /// layer of its own.
+  /// Starts a new layer over everything drawn so far. A canvas ([crate::Ui::canvas]) keeps its
+  /// calls' order without it; elsewhere a layer draws quads, images, lines, then glyphs.
   pub fn layer(&mut self) {
     self.scene.layer();
   }

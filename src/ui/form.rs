@@ -757,11 +757,9 @@ impl Ui<'_> {
     })
   }
 
-  /// What `content` builds on a plate of the form's ([FormStyle::group]), as SwiftUI's
-  /// `GroupBox`: a card of figures, a chart, a table; [Ui::form_section] holds a form's rows. Its
-  /// `label`, unless empty, is the plate's first line in the section header's style; the content
-  /// goes under it, inset as the rows' text is, in a column `gap` apart ([FormStyle::gap]). As
-  /// wide as its parent: plates side by side share a row.
+  /// `content` on a form's plate ([FormStyle::group]), as SwiftUI's `GroupBox`: a card of figures,
+  /// a chart. Its `label`, unless empty, is its first line in a section header's style; all of it
+  /// inset as a row's text, [FormStyle::gap] apart. Plates side by side share their row.
   pub fn group_box<'s, R>(
     &mut self,
     fs: &FormStyle,

@@ -54,10 +54,10 @@ pub struct Harness<A> {
 impl<A: App> Harness<A> {
   /// The app at `size` and `scale`, its strings in English ([Harness::set_locale]) whatever the
   /// machine's language, its first frame built as a window shows one before any input: ready to
-  /// be clicked; what a test sets on it then shows in the next ([Self::frame]). Two elements with
-  /// one id panic, in every build profile.
+  /// be clicked; what a test sets on it then shows in the next ([Self::frame]).
   pub fn new(app: A, size: Size, scale: f32) -> Self {
     locale::set_thread(Locale::Tag("en"), "");
+    // Two elements with one id panic here in every build profile, so a test catches them.
     strict_ids();
     let clock = Clock::Virtual(Duration::ZERO);
     let mut rt = Runtime::new(app, size, scale, clock, Box::new(MemClipboard::default()));
