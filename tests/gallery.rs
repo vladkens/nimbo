@@ -1835,3 +1835,31 @@ fn monospaced_digits_line_up_their_amounts() {
   assert!((ones[1].x + ones[1].w - eights[1].x - eights[1].w).abs() < 0.01);
   assert!(cfg!(not(target_os = "macos")) || eights[0].w - ones[0].w > 2.0, "{ones:?} {eights:?}");
 }
+
+/// The bar under the pointer stands out with its figure over it; the line chart reads the time
+/// and the value where the pointer is on its axes.
+#[test]
+fn a_chart_shows_what_is_under_the_pointer() {
+  for (name, id) in [("Bar chart", "hours"), ("Line chart", "readings")] {
+    for (look, _) in LOOKS {
+      let mut h = on(name, look);
+      let r = h.rect(Id::of(id)).unwrap_or_else(|| panic!("no {id}"));
+      let before = h.render();
+
+      h.move_to(r.x + r.w * 0.62, r.y + r.h * 0.6);
+      h.frame();
+      let picked = if id == "hours" { h.app().hour } else { h.app().reading };
+      assert!(picked.is_some(), "{name}");
+
+      // A callout, or readings on the axes and a crosshair: more than a bar's dimming.
+      let after = h.render();
+      let (xs, ys) = ((0..r.w as usize).step_by(2), (0..r.h as usize).step_by(2));
+      let at = |x: usize, y: usize| (r.x + x as f32, r.y + y as f32);
+      let changed = ys
+        .flat_map(|y| xs.clone().map(move |x| at(x, y)))
+        .filter(|(x, y)| diff(after.pixel(*x, *y), before.pixel(*x, *y)) > 60)
+        .count();
+      assert!(changed > 40, "{name}: {changed}");
+    }
+  }
+}

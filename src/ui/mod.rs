@@ -84,7 +84,8 @@ pub use textlayout::TextInput;
 pub(crate) use textlayout::TextLayout;
 pub use theme::{ControlBorder, Sizes, SwitchSize, Theme, Tone};
 pub use widgets::{
-  BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle,
+  AnnotationPosition, AxisMarkPosition, AxisMarks, BorderedButtonStyle,
+  BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle, ChartContent, ChartMark,
   CheckboxToggleStyle, FieldDatePickerStyle, LinearSliderStyle, RadioGroupPickerStyle,
   RoundedBorderTextFieldStyle, SegmentedPickerStyle, StepperFieldDatePickerStyle,
   SwitchToggleStyle, TooltipHelpStyle,

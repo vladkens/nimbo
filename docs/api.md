@@ -14,7 +14,7 @@ SwiftUI: `HStack(alignment: .top, spacing: 8) { … }`
 ui.row(Style::new().gap(8.0).align(Align::Start, Align::Start), |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1424-L1437)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1525-L1538)
 
 ![Row](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/row.png)
 
@@ -26,7 +26,7 @@ SwiftUI: `VStack(alignment: .leading, spacing: 6) { … }`
 ui.col(Style::new().gap(6.0).align(Align::Start, Align::Start), |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1440-L1453)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1541-L1554)
 
 ![Column](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/column.png)
 
@@ -40,7 +40,7 @@ ui.grid(3, Style::new().w(px(132.0)).gap(6.0), |ui| {
 })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1456-L1467)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1557-L1568)
 
 ![Grid](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/grid.png)
 
@@ -54,7 +54,7 @@ ui.spacer();
 ui.button("Share");
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1470-L1488)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1571-L1589)
 
 ![Spacer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/spacer.png)
 
@@ -67,7 +67,7 @@ ui.row(…, |ui| { … ui.divider(); … })
 ui.col(…, |ui| { … ui.divider(); … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1491-L1509)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1592-L1610)
 
 ![Divider](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/divider.png)
 
@@ -79,7 +79,7 @@ SwiftUI: `ScrollView(.vertical) { … }`
 ui.scroll_area(Style::new().scroll(Axes::VERTICAL), |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1512-L1523)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1613-L1624)
 
 ![Scroll view](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/scroll-view.png)
 
@@ -91,7 +91,7 @@ SwiftUI: `ScrollView { LazyVStack { … } }.defaultScrollAnchor(.bottom)`
 ui.default_scroll_anchor(UnitPoint::BOTTOM).scroll_area(area, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1526-L1545)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1627-L1646)
 
 ![Scroll anchor](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/scroll-anchor.png)
 
@@ -105,7 +105,7 @@ if ui.button("Top").clicked {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1549-L1578)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1650-L1679)
 
 ![Scroll to](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/scroll-to.png)
 
@@ -118,7 +118,7 @@ ui.content_margins([28.0, 0.0, 8.0, 0.0], ContentMarginPlacement::Automatic)
   .scroll_area(area, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1580-L1595)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1681-L1696)
 
 ![Content margins](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/content-margins.png)
 
@@ -130,7 +130,7 @@ SwiftUI: `.overlay(alignment: .topTrailing) { … }`
 ui.float(Float::parent().attach(at).anchor(at).offset(-4.0, 4.0)).el(dot)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1597-L1605)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1698-L1706)
 
 ![Overlay](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/overlay.png)
 
@@ -143,7 +143,7 @@ let s = Style::new().w(px(180.0)).h(px(32.0)).pad_xy(12.0, 0.0).align(Align::Sta
 ui.row(s.radius(8.0).border(1.0, t.line()).bg(t.raised()), |ui| ui.text("Inbox", t.label()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1607-L1612)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1708-L1713)
 
 ![Box](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/box.png)
 
@@ -157,7 +157,7 @@ SwiftUI: `Text("Title").font(.headline).foregroundStyle(.secondary)`
 ui.text("Title", TextStyle::new(t.bold(), t.text()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2899-L2904)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3000-L3005)
 
 ![Text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/text.png)
 
@@ -170,7 +170,7 @@ ui.text(t!("Keep the history"), …)
 ui.text(t!("{name} is not on disk", name), …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2906-L2914)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3007-L3015)
 
 ![Localized text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/localized-text.png)
 
@@ -183,7 +183,7 @@ f.format_time(at, TimeStyle::Shortened)
 then.relative(now, RelativePresentation::Named)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2916-L2941)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3017-L3042)
 
 ![Time and relative date](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/time-and-relative-date.png)
 
@@ -195,7 +195,7 @@ SwiftUI: `Text(path).lineLimit(1).truncationMode(.middle)`
 ui.text(path, t.body().truncation(TruncationMode::Middle))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2943-L2951)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3044-L3052)
 
 ![Line limit](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/line-limit.png)
 
@@ -207,7 +207,7 @@ SwiftUI: `Text("WER").underline(pattern: .dot)`
 ui.text(n, t.label().underline(LinePattern::Dot))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2952-L2966)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3053-L3067)
 
 ![Underline](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/underline.png)
 
@@ -219,7 +219,7 @@ SwiftUI: `Text(amount).font(.body.monospacedDigit())`
 ui.text(amount, t.label().font(t.font().monospaced_digit()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2969-L2983)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3070-L3084)
 
 ![Monospaced digits](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/monospaced-digits.png)
 
@@ -232,7 +232,7 @@ prose.push("in bold", a.weight(Weight::Bold)).push("italic", a.italic());
 ui.text(&prose, t.body())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2987-L3022)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3088-L3123)
 
 ![Styled text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/styled-text.png)
 
@@ -245,7 +245,7 @@ ui.selectable_text("Select this text and copy it.", t.body())
 linked.push_link("docs", url, a.color(t.link()).underline(LinePattern::Solid))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3025-L3036)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3126-L3137)
 
 ![Selectable text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/selectable-text.png)
 
@@ -257,7 +257,7 @@ SwiftUI: `NSTextView(isEditable: false, textContainerInset: …), a press anywhe
 ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text("Drag from anywhere in the box.", t.body()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3040-L3046)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3141-L3147)
 
 ![Selection area](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/selection-area.png)
 
@@ -269,7 +269,7 @@ SwiftUI: `Link("Learn more", destination: url)`
 ui.link("Learn more…")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3048-L3050)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3149-L3151)
 
 ![Link](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/link.png)
 
@@ -281,7 +281,7 @@ SwiftUI: `Image(systemName: "gear")`
 ui.icon(icon.stroke(1.6), 20.0, t.text())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3051-L3056)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3152-L3157)
 
 ![Image](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/image.png)
 
@@ -294,7 +294,7 @@ let labels: [Content; 3] = [Icon::FOLDER.into(), "Data folder".into(), Icon::INF
 label.build(ui, t.label())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3059-L3067)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3160-L3168)
 
 ![Label content](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/label-content.png)
 
@@ -306,7 +306,7 @@ SwiftUI: `Image(nsImage: NSImage(data: file)!).resizable().aspectRatio(contentMo
 ui.aspect_ratio(ContentMode::Fill).image(photo, square)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3069-L3078)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3170-L3179)
 
 ![Photo](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/photo.png)
 
@@ -320,7 +320,7 @@ SwiftUI: `Button("Save") { … }.buttonStyle(.borderedProminent)`
 ui.button_style(&BorderedProminentButtonStyle).button("Prominent")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L764-L768)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L865-L869)
 
 ![Button](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/button.png)
 
@@ -332,7 +332,7 @@ SwiftUI: `Button("Delete", role: .destructive) { … }`
 Button::new("Delete").role(ButtonRole::Destructive).show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L769-L773)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L870-L874)
 
 ![Button role](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/button-role.png)
 
@@ -344,7 +344,7 @@ SwiftUI: `Button { Image(systemName: "trash") }.buttonStyle(.borderless)`
 ui.icon_button(Icon::TRASH)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L775-L778)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L876-L879)
 
 ![Icon button](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/icon-button.png)
 
@@ -357,7 +357,7 @@ const FETCH: Icon = Icon::new("M5 12a7 7 0 0 1 12.2-4.7…").label(t!("Fetch"));
 ui.icon_button(FETCH)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L781-L788)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L882-L889)
 
 ![Labeled icon](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/labeled-icon.png)
 
@@ -369,7 +369,7 @@ SwiftUI: `HStack { Button("Cut") { … }; Button("Copy") { … } }.buttonStyle(.
 ui.button_style(&BorderlessButtonStyle).row(row, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L791-L798)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L892-L899)
 
 ![Button style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/button-style.png)
 
@@ -383,7 +383,7 @@ impl ButtonStyle for Pill {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L799-L818)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L900-L919)
 
 ![Custom button style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-button-style.png)
 
@@ -395,7 +395,7 @@ SwiftUI: `Toggle("Live", isOn: $live)`
 ui.toggle(&mut self.live, "Live")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L820-L822)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L921-L923)
 
 ![Switch](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/switch.png)
 
@@ -407,7 +407,7 @@ SwiftUI: `Toggle("Wrap", isOn: $wrap).toggleStyle(.checkbox)`
 ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, "Wrap")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L823-L825)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L924-L926)
 
 ![Check box](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/check-box.png)
 
@@ -419,7 +419,7 @@ SwiftUI: `Toggle("Bold", isOn: $bold).toggleStyle(.button)`
 ui.toggle_style(&ButtonToggleStyle).toggle(&mut self.bold, "Bold")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L826-L829)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L927-L930)
 
 ![Button toggle](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/button-toggle.png)
 
@@ -431,7 +431,7 @@ SwiftUI: `VStack { Toggle("Wrap", …); Toggle("Numbers", …) }.toggleStyle(.ch
 ui.toggle_style(&CheckboxToggleStyle).col(Style::new().gap(6.0), |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L832-L838)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L933-L939)
 
 ![Toggle style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/toggle-style.png)
 
@@ -445,7 +445,7 @@ impl ToggleStyle for Dot {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L839-L863)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L940-L964)
 
 ![Custom toggle style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-toggle-style.png)
 
@@ -457,7 +457,7 @@ SwiftUI: `Slider(value: $zoom, in: 0...200)`
 ui.slider(&mut self.zoom, 0.0..=200.0)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L866-L869)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L967-L970)
 
 ![Slider](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/slider.png)
 
@@ -469,7 +469,7 @@ SwiftUI: `Slider(value: $level, in: 10...90, step: 10) { … } tick: { v in Slid
 Slider::new(&mut self.level, 10.0..=90.0).step(10.0).show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L870-L875)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L971-L976)
 
 ![Slider steps](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/slider-steps.png)
 
@@ -481,7 +481,7 @@ SwiftUI: `Slider(value: $zoom, in: 0...200) (SwiftUI has no slider style)`
 ui.slider_style(&PlainSliderStyle).col(Style::new().w(grow()), |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L878-L885)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L979-L986)
 
 ![Slider style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/slider-style.png)
 
@@ -495,7 +495,7 @@ impl SliderStyle for Meter {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L886-L914)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L987-L1015)
 
 ![Custom slider style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-slider-style.png)
 
@@ -507,7 +507,7 @@ SwiftUI: `Picker("Size", selection: $size) { …; Divider(); … }`
 Picker::new(&mut self.size).options(&SIZES).show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L916-L919)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1017-L1020)
 
 ![Picker](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/picker.png)
 
@@ -519,7 +519,7 @@ SwiftUI: `Picker(…) { … }.pickerStyle(.segmented)`
 ui.picker_style(&SegmentedPickerStyle).picker(&mut self.view, &views)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L920-L927)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1021-L1028)
 
 ![Segmented picker](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/segmented-picker.png)
 
@@ -532,7 +532,7 @@ ui.picker_style(&RadioGroupPickerStyle).picker(&mut self.size, &SIZES)
 ui.picker_style(&RadioGroupPickerStyle).horizontal_radio_group_layout().picker(…)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L930-L937)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1031-L1038)
 
 ![Radio group](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/radio-group.png)
 
@@ -544,7 +544,7 @@ SwiftUI: `VStack { Picker(…) { … } }.pickerStyle(.inline); Picker(…) { …
 ui.picker_style(&InlinePickerStyle).row(row, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L940-L946)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1041-L1047)
 
 ![Picker style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/picker-style.png)
 
@@ -558,7 +558,7 @@ impl PickerStyle for Chips {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L947-L976)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1048-L1077)
 
 ![Custom picker style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-picker-style.png)
 
@@ -570,7 +570,7 @@ SwiftUI: `TextField("Name", text: $name)`
 ui.text_field(&mut self.name, "Name")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L978-L980)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1079-L1081)
 
 ![Text field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/text-field.png)
 
@@ -582,7 +582,7 @@ SwiftUI: `TextField("Notes", text: $notes, axis: .vertical)`
 TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L982-L985)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1083-L1086)
 
 ![Multi-line field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/multi-line-field.png)
 
@@ -594,7 +594,7 @@ SwiftUI: `TextEditor(text: $draft) (checks by default; SwiftUI has no spell chec
 ui.spell_checking(true).text_field(&mut self.subject, "Subject")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L988-L994)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1089-L1095)
 
 ![Spell checking](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/spell-checking.png)
 
@@ -607,7 +607,7 @@ let error = port_error(&self.listen);
 ui.invalid(error).text_field(&mut self.listen, "Port")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L998-L1001)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1099-L1102)
 
 ![Invalid field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/invalid-field.png)
 
@@ -619,7 +619,7 @@ SwiftUI: `SecureField("Password", text: $key)`
 ui.secure_field(&mut self.key, "Password")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1003-L1005)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1104-L1106)
 
 ![Secure field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/secure-field.png)
 
@@ -633,7 +633,7 @@ keychain::get("com.example.gallery", "ann")
 keychain::delete("com.example.gallery", "ann")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1009-L1039)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1110-L1140)
 
 ![Keychain](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/keychain.png)
 
@@ -645,7 +645,7 @@ SwiftUI: `.searchable(text: $query)`
 ui.search_field(&mut self.query, "Search")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1041-L1043)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1142-L1144)
 
 ![Search field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/search-field.png)
 
@@ -657,7 +657,7 @@ SwiftUI: `TextField(…).overlay(alignment: .trailing) { Text("USD") } (SwiftUI 
 TextField::new(&mut self.amount, "Amount").leading("$").trailing("USD").show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1046-L1057)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1147-L1158)
 
 ![Field accessories](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/field-accessories.png)
 
@@ -669,7 +669,7 @@ SwiftUI: `DatePicker("Start", selection: $start, in: ...end, displayedComponents
 DatePicker::new(&mut self.start).range(..=end).show(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1061-L1064)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1162-L1165)
 
 ![Date picker](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/date-picker.png)
 
@@ -681,7 +681,7 @@ SwiftUI: `DatePicker(…).datePickerStyle(.field)`
 ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1065-L1069)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1166-L1170)
 
 ![Date picker style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/date-picker-style.png)
 
@@ -693,7 +693,7 @@ SwiftUI: `NSApp.orderFrontCharacterPalette(nil), Edit ▸ Emoji & Symbols (AppKi
 ui.character_palette()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1073-L1078)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1174-L1179)
 
 ![Character palette](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/character-palette.png)
 
@@ -705,7 +705,7 @@ SwiftUI: `VStack { TextField("Name", text: $name); TextField("City", text: $city
 ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1081-L1088)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1182-L1189)
 
 ![Text field style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/text-field-style.png)
 
@@ -719,7 +719,7 @@ impl TextFieldStyle for Underline {
 } // ui.text_field_style(&Underline).search_field(…) too
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1089-L1119)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1190-L1220)
 
 ![Custom text field style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-text-field-style.png)
 
@@ -731,7 +731,7 @@ SwiftUI: `ProgressView(value: 0.42)`
 ui.progress(Some(0.42))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1121-L1124)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1222-L1225)
 
 ![Progress](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/progress.png)
 
@@ -744,7 +744,7 @@ let display = ActivityOptions::IDLE_DISPLAY_SLEEP_DISABLED;
 self.awake = self.playing.then(|| activity::begin(display, "Playing a video"))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1127-L1132)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1228-L1233)
 
 ![Activity](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/activity.png)
 
@@ -756,7 +756,7 @@ SwiftUI: `ProgressView()`
 ui.spinner()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1134-L1136)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1235-L1237)
 
 ![Spinner](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/spinner.png)
 
@@ -768,7 +768,7 @@ SwiftUI: `.badge("New")`
 ui.badge("New", Tone::Accent)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1137-L1143)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1238-L1244)
 
 ![Badge](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/badge.png)
 
@@ -780,7 +780,7 @@ SwiftUI: `KeyboardShortcut (SwiftUI has no recorder)`
 ui.hotkey_recorder(&mut self.hotkey)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1145-L1152)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1246-L1253)
 
 ![Hotkey recorder](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/hotkey-recorder.png)
 
@@ -793,7 +793,7 @@ let b = ui.button_behavior(id);
 ui.control(&b).canvas(s, move |f, r| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1155-L1177)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1256-L1278)
 
 ![Control behavior](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/control-behavior.png)
 
@@ -806,7 +806,7 @@ ui.help(…).info_button()
 ui.help(…).help_button()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1179-L1183)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1280-L1284)
 
 ![Help marks](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/help-marks.png)
 
@@ -821,7 +821,7 @@ let section = Section::new(head).footer("Kept until you clear it.");
 ui.form_section(&fs, section, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1208-L1222)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1309-L1323)
 
 ![Section](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/section.png)
 
@@ -834,7 +834,7 @@ ui.group_box(&fs, "Screen time", |ui| { … });
 ui.group_box(&fs, "Most used", |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1224-L1238)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1325-L1339)
 
 ![Group box](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/group-box.png)
 
@@ -847,7 +847,7 @@ FormRow::new("Open at login").caption("Starts with your Mac, in the menu bar.")
 ui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1240-L1250)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1341-L1351)
 
 ![Form row](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/form-row.png)
 
@@ -861,7 +861,7 @@ let label = |ui: &mut Ui, s: TextStyle| {
 };
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1252-L1272)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1353-L1373)
 
 ![Composed label](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/composed-label.png)
 
@@ -874,7 +874,7 @@ let row = FormRow::new("Data folder").caption("~/Library/Application Support");
 ui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button("Show"))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1274-L1283)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1375-L1384)
 
 ![Row tile](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/row-tile.png)
 
@@ -887,7 +887,7 @@ let error = port_error(&self.listen);
 ui.invalid(error).form_row(&fs, FormRow::new("Port"), |ui| ui.text_field(&mut self.listen, ""))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1286-L1298)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1387-L1399)
 
 ![Invalid row](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/invalid-row.png)
 
@@ -901,7 +901,7 @@ let row = FormRow::new(&name).caption("Only on battery.").footer(footer);
 ui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1300-L1316)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1401-L1417)
 
 ![Row footer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/row-footer.png)
 
@@ -914,7 +914,7 @@ let row = FormRow::new("Other models").caption("2 more");
 ui.form_disclosure(&fs, row, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1318-L1329)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1419-L1430)
 
 ![Disclosure](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/disclosure.png)
 
@@ -927,7 +927,7 @@ let tabs = [Tag::new(0, "General").icon(Icon::GEAR), …];
 ui.toolbar_tabs(&fs, &mut self.tab, &tabs)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1331-L1337)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1432-L1438)
 
 ![Toolbar tabs](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/toolbar-tabs.png)
 
@@ -939,7 +939,7 @@ SwiftUI: `HelpLink { … } at a pane's end`
 ui.help("Help on these settings").form_footer(&fs, |ui| _ = ui.button("Reset All…"))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1338-L1347)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1439-L1448)
 
 ![Footer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/footer.png)
 
@@ -953,7 +953,7 @@ os::pretty_name(); os::version()
 paths::documents(); paths::logs_dir(id); paths::temp_dir()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1351-L1402)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1452-L1503)
 
 ![About](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/about.png)
 
@@ -968,7 +968,7 @@ let list = List::new(40, 22.0).multi().selection(&mut self.rows);
 list.show(ui, |ui, row| …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1634-L1639)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1735-L1740)
 
 ![List](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/list.png)
 
@@ -981,7 +981,7 @@ let list = List::new(CREW.len(), 22.0).key(&key).selection(&mut self.crew);
 if list.show(ui, |ui, row| …).changed { self.crew_name = …self.crew.selected()… }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1716-L1727)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1817-L1828)
 
 ![List selection](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/list-selection.png)
 
@@ -994,7 +994,7 @@ let list = List::new(6, 30.0).sections(&[0, 3], 24.0, &head);
 list.show(ui.list_style(&InsetGroupedListStyle), |ui, row| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1729-L1737)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1830-L1838)
 
 ![List sections](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/list-sections.png)
 
@@ -1007,7 +1007,7 @@ let plain = List::new(40, 22.0).style(frame).selection(plain_rows);
 plain.show(ui.list_style(&PlainListStyle), |ui, row| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1643-L1658)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1744-L1759)
 
 ![List style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/list-style.png)
 
@@ -1021,7 +1021,7 @@ impl ListStyle for Stripes {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1659-L1689)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1760-L1790)
 
 ![Custom list style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-list-style.png)
 
@@ -1034,9 +1034,39 @@ let b = ui.list_behavior(id, ListRows::new(40, 22.0), &mut self.own_rows, &key);
 ui.list_rows(&b, |ui, i, k| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1692-L1712)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1793-L1813)
 
 ![List behavior](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/list-behavior.png)
+
+## Charts
+
+### Bar chart
+
+SwiftUI: `Chart(hours) { BarMark(x: .value("Hour", $0.hour), y: .value("Minutes", $0.minutes)).annotation(position: .top) { … } }.chartXSelection(value: $hour)`
+
+```rust
+ui.chart(style, |c| { let at = c.x_selection(&mut self.hour); … })
+c.bar_mark(x..x + 1.0, m).opacity(0.45)
+c.bar_mark(…).annotation(AnnotationPosition::Top, …)
+```
+
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L409-L432)
+
+![Bar chart](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/bar-chart.png)
+
+### Line chart
+
+SwiftUI: `Chart(readings) { LineMark(x: .value("Hour", $0.hour), y: .value("°C", $0.celsius), series: …); RuleMark(x: selected).annotation(position: .bottom) { … } }.chartYAxis { AxisMarks(position: .leading) }`
+
+```rust
+c.x_scale(0.0..24.0).y_axis(AxisMarks::automatic().position(AxisMarkPosition::Leading));
+c.line_mark(x, y).series(part);
+c.rule_mark_x(x).annotation(AnnotationPosition::Bottom, …)
+```
+
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L434-L462)
+
+![Line chart](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/line-chart.png)
 
 ## Containers
 
@@ -1048,7 +1078,7 @@ SwiftUI: `TabView { … }`
 Tabs::new(&mut self.tab, &["General", "Advanced"]).show(ui, |ui, i| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L388-L394)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L489-L495)
 
 ![Tabs](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/tabs.png)
 
@@ -1060,7 +1090,7 @@ SwiftUI: `HSplitView { … }`
 Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L397-L415)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L498-L516)
 
 ![Split](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/split.png)
 
@@ -1073,7 +1103,7 @@ let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);
 split.max(180.0, f32::INFINITY).show(ui, |ui, pane| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L417-L434)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L518-L535)
 
 ![Navigation split](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/navigation-split.png)
 
@@ -1086,7 +1116,7 @@ ui.navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() { �
 if ui.navigation_bar(title, |ui| …).clicked { self.path.pop(); }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L438-L473)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L539-L574)
 
 ![Navigation stack](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/navigation-stack.png)
 
@@ -1100,7 +1130,7 @@ impl SplitStyle for Groove {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L475-L506)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L576-L607)
 
 ![Custom split style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-split-style.png)
 
@@ -1114,7 +1144,7 @@ ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label("Notes"))
 ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L511-L539)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L612-L640)
 
 ![Toolbar](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/toolbar.png)
 
@@ -1127,7 +1157,7 @@ ui.toolbar_title_display_mode(ToolbarTitleDisplayMode::InlineLarge)
   .navigation_title("Activity")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L541-L553)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L642-L654)
 
 ![Navigation title](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/navigation-title.png)
 
@@ -1139,7 +1169,7 @@ SwiftUI: `.windowToolbarStyle(.unified)`
 ui.window_toolbar_style(WindowToolbarStyle::Unified)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L556-L566)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L657-L667)
 
 ![Unified toolbar](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/unified-toolbar.png)
 
@@ -1151,7 +1181,7 @@ SwiftUI: `DisclosureGroup("Remotes", isExpanded: $open) { … }`
 DisclosureGroup::new("Remotes").expanded(&mut self.remotes).show(ui, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L582-L589)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L683-L690)
 
 ![Disclosure group](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/disclosure-group.png)
 
@@ -1165,7 +1195,7 @@ impl DisclosureGroupStyle for Caps {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L592-L621)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L693-L722)
 
 ![Custom disclosure style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-disclosure-style.png)
 
@@ -1179,7 +1209,7 @@ ui.menu("Actions", |ui| {
 })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L623-L628)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L724-L729)
 
 ![Menu](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/menu.png)
 
@@ -1193,7 +1223,7 @@ ui.menu(Icon::GEAR, |ui| {
 })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L629-L634)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L730-L735)
 
 ![Icon menu](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/icon-menu.png)
 
@@ -1207,7 +1237,7 @@ ui.menu_indicator(Visibility::Hidden).row(Style::new().gap(10.0), |ui| {
 })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L637-L642)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L738-L743)
 
 ![Menu indicator](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/menu-indicator.png)
 
@@ -1220,7 +1250,7 @@ impl MenuStyle for Flat { fn make_item(&self, ui: &mut Ui, c: MenuItemConfigurat
 ui.menu_style(&Flat).menu("Actions", |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L643-L679)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L744-L780)
 
 ![Custom menu style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-menu-style.png)
 
@@ -1232,7 +1262,7 @@ SwiftUI: `ScrollView { LazyVStack { ForEach(0..<1000) { i in … } } }`
 ui.lazy_col(Style::new(), 1000, |i| i, row)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L682-L692)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L783-L793)
 
 ![Lazy column](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/lazy-column.png)
 
@@ -1245,7 +1275,7 @@ let b = ui.scroll_behavior(id, Axes::VERTICAL);
 ui.with_id(b.thumb(Axis::Vertical)).float(at).el(thumb)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L695-L717)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L796-L818)
 
 ![Scroll behavior](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/scroll-behavior.png)
 
@@ -1258,7 +1288,7 @@ let red = ScrollerKnob::DARK.color(alpha(t.danger(), 0.6));
 ui.set_environment(Some(red))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L720-L734)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L821-L835)
 
 ![Scroll indicators](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/scroll-indicators.png)
 
@@ -1270,7 +1300,7 @@ SwiftUI: `Divider() follows its stack's axis (SwiftUI has no API for it)`
 let (axis, n) = (ui.parent_axis(), ui.child_count());
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L569-L579)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L670-L680)
 
 ![Stack queries](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/stack-queries.png)
 
@@ -1286,7 +1316,7 @@ alert.suppression_toggle("Don't ask again").show(ui, &mut self.closing)
 main.alert(alert, move |main, a| …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2422-L2446)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2523-L2547)
 
 ![Alert](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/alert.png)
 
@@ -1298,7 +1328,7 @@ SwiftUI: `.alert("Delete?", isPresented: $ask) { Button("Delete", role: .destruc
 Dialog::new("Delete the file?").button("Delete", ButtonRole::Destructive).show(ui, &mut self.ask)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2448-L2461)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2549-L2562)
 
 ![Dialog](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/dialog.png)
 
@@ -1312,7 +1342,7 @@ let d = d.button("Rename", ButtonRole::Confirm).disabled(off);
 d.show(ui.invalid(error), &mut self.renaming)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2464-L2487)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2565-L2588)
 
 ![Dialog field](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/dialog-field.png)
 
@@ -1324,7 +1354,7 @@ SwiftUI: `.fileImporter(isPresented: $pick, allowedContentTypes: [.folder], allo
 ui.file_dialog(FileDialog::folder("Add Folders").multiple(true))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2491-L2506)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2592-L2607)
 
 ![File importer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/file-importer.png)
 
@@ -1337,7 +1367,7 @@ let r = ui.button("Untitled");
 ui.popover(r.id, &mut self.naming, |ui| { ui.text_field(&mut self.new_name, "Name"); })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2508-L2524)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2609-L2625)
 
 ![Popover](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/popover.png)
 
@@ -1350,7 +1380,7 @@ let copy = Item::button(Action::Copy, "Copy").icon(Icon::COPY);
 ui.context_menu(r.id, || Menu::new(vec![copy, …]))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2526-L2542)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2627-L2643)
 
 ![Context menu](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/context-menu.png)
 
@@ -1362,7 +1392,7 @@ SwiftUI: `.commands { CommandMenu("Track") { Button("Play", systemImage: "play.f
 main.set_commands(&Gallery::menu_bar(), …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2577-L2584)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2678-L2685)
 
 ![Menu bar](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/menu-bar.png)
 
@@ -1375,7 +1405,7 @@ let r = main.request_attention(UserAttentionType::Critical);
 main.cancel_attention_request(r?)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2589-L2624)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2690-L2725)
 
 ![App attention](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/app-attention.png)
 
@@ -1387,7 +1417,7 @@ SwiftUI: `NSApp.dockTile.badgeLabel = "3" (AppKit; SwiftUI's .badge(3) is a tab'
 main.set_badge(Some(self.unread))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2627-L2646)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2728-L2747)
 
 ![App icon badge](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/app-icon-badge.png)
 
@@ -1400,7 +1430,7 @@ let n = Notification::new("Export finished").body("…").id("export");
 self.posted = match notification::post(n) { … }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2650-L2662)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2751-L2763)
 
 ![Notification](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/notification.png)
 
@@ -1413,7 +1443,7 @@ Event::CloseRequest if self.unsaved => { self.asking_close = true; true }
 if alert.show(ui, &mut self.asking_close)… { ui.window().close() }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2665-L2679)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2766-L2780)
 
 ![Close request](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/close-request.png)
 
@@ -1427,7 +1457,7 @@ main.quit() or main.cancel_quit()
 main.set_warn_before_quitting(on)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2682-L2700)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2783-L2801)
 
 ![Quit request](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/quit-request.png)
 
@@ -1439,7 +1469,7 @@ SwiftUI: `window.setFrameAutosaveName("gallery") (AppKit's NSWindow); .defaultPo
 Config::new("Gallery", w, h).frame_autosave_name("gallery").default_position(UnitPoint::TOP)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2702-L2711)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2803-L2812)
 
 ![Frame autosave](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/frame-autosave.png)
 
@@ -1453,7 +1483,7 @@ if ui.button("Zoom").clicked { ui.window().zoom(); }
 let s = ui.window().state();
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2715-L2751)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2816-L2852)
 
 ![Window control](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/window-control.png)
 
@@ -1466,7 +1496,7 @@ Config::new("Note", 240.0, 160.0).window_level(WindowLevel::Floating)
 ui.window().set_level(WindowLevel::Floating)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2754-L2765)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2855-L2866)
 
 ![Window level](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/window-level.png)
 
@@ -1478,7 +1508,7 @@ SwiftUI: `.onOpenURL { url in … }`
 main.on_open(|main, items: &[Opened]| …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2767-L2790)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2868-L2891)
 
 ![Open URL](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/open-url.png)
 
@@ -1491,7 +1521,7 @@ ui.clipboard().write(Transfer::new().png(SUNSET_PNG).html(COPIED_HTML).text(COPI
 let (image, html) = (cb.read_image(), cb.read_html());
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2793-L2821)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2894-L2922)
 
 ![Clipboard](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/clipboard.png)
 
@@ -1503,7 +1533,7 @@ SwiftUI: `.preferredColorScheme(.dark), NSApp.appearance = NSAppearance(named: .
 main.set_color_scheme(Some(ColorScheme::Dark))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2546-L2574)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2647-L2675)
 
 ![Preferred color scheme](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/preferred-color-scheme.png)
 
@@ -1515,7 +1545,7 @@ SwiftUI: `.help("Saves it")`
 ui.help("Saves it").button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2853-L2855)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2954-L2956)
 
 ![Tooltip](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/tooltip.png)
 
@@ -1527,7 +1557,7 @@ SwiftUI: `MenuBarExtra("Gallery", systemImage: "square.grid.2x2") { … }.menuBa
 tray.on_click(|main, _, icon| _ = main.open(&Config::new("Gallery", 260.0, 136.0).tray_window(icon), Extra));
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2823-L2829)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2924-L2930)
 
 ![Menu bar extra](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/menu-bar-extra.png)
 
@@ -1541,7 +1571,7 @@ main.open(&cfg.allows_hit_testing(true), Card)
 ui.drags_window().callout(ui.tray_icon().map(…), card)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2832-L2852)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2933-L2953)
 
 ![Overlay card](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/overlay-card.png)
 
@@ -1555,7 +1585,7 @@ ui.help_style(&Note);
 ui.help("Saves it").button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2858-L2874)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2959-L2975)
 
 ![Custom help style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-help-style.png)
 
@@ -1569,7 +1599,7 @@ SwiftUI: `.disabled(true)`
 ui.disabled(true).button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1849-L1852)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1950-L1953)
 
 ![Disabled](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/disabled.png)
 
@@ -1581,7 +1611,7 @@ SwiftUI: `.controlSize(.small)`
 ui.control_size(ControlSize::Small).button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1853-L1857)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1954-L1958)
 
 ![Control size](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/control-size.png)
 
@@ -1595,7 +1625,7 @@ ui.frame(px(90.0), None).text_field(&mut self.celsius, "")
 ui.max_frame(80.0, None).text_field(&mut self.name, "Name")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1861-L1866)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1962-L1967)
 
 ![Frame](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/frame.png)
 
@@ -1607,7 +1637,7 @@ SwiftUI: `.accessibilityLabel("Reset")`
 ui.a11y_label("Reset").icon_button(Icon::RESET)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1867-L1869)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1968-L1970)
 
 ![Accessibility label](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/accessibility-label.png)
 
@@ -1621,7 +1651,7 @@ ui.keymap(KEYS).with_id(id).row(…)
 if ui.command(id) == Some(Command::Action("count")) { … }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1872-L1886)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1973-L1987)
 
 ![Keyboard shortcut](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/keyboard-shortcut.png)
 
@@ -1635,7 +1665,7 @@ ui.environment(Tint(t.success())).row(row, |ui| …)
 ui.environment_value::<Tint>().0
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1889-L1909)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1990-L2010)
 
 ![Environment](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/environment.png)
 
@@ -1648,7 +1678,7 @@ const WRAP: AppStorage<bool> = AppStorage::new("wrap", true);
 ui.app_storage(&WRAP, |ui, on| ui.toggle(on, "Wrap lines"))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1913-L1919)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2014-L2020)
 
 ![App storage](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/app-storage.png)
 
@@ -1660,7 +1690,7 @@ SwiftUI: `Group { Button("Save"); Toggle(…) }.disabled(true)`
 ui.disabled(true).group(|ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1922-L1928)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2023-L2029)
 
 ![Group](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/group.png)
 
@@ -1672,7 +1702,7 @@ SwiftUI: `Box().id(item.id); .allowsHitTesting(false)`
 ui.with_id(id).row(tile, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1933-L1953)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2034-L2054)
 
 ![Identity](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/identity.png)
 
@@ -1684,7 +1714,7 @@ SwiftUI: `.focusable(); .pointerStyle(.link)`
 ui.focusable(true).pointer_style(Cursor::Pointer).row(tile, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1956-L1968)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2057-L2069)
 
 ![Focus and pointer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/focus-and-pointer.png)
 
@@ -1697,7 +1727,7 @@ ui.pointer_style(Cursor::Hidden).row(area, |ui| …)
 ui.hide_pointer_until_mouse_moves()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1972-L1981)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2073-L2082)
 
 ![Pointer visibility](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/pointer-visibility.png)
 
@@ -1710,7 +1740,7 @@ ui.environment(Enabled(true)).button("Undo")
 let tip = ui.help("Always enabled").take_help();
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1984-L1992)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2085-L2093)
 
 ![Widget parts](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/widget-parts.png)
 
@@ -1723,7 +1753,7 @@ ui.request_frame();
 let now = ui.now().as_secs_f32();
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L1995-L2010)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2096-L2111)
 
 ![Frame request](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/frame-request.png)
 
@@ -1737,7 +1767,7 @@ if self.counting {
 }
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2014-L2022)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2115-L2123)
 
 ![Timer](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/timer.png)
 
@@ -1750,7 +1780,7 @@ ui.a11y_labeled_pair(LabeledPairRole::Label, pair, |ui| ui.label("Volume"))
 ui.a11y_labeled_pair(LabeledPairRole::Content, pair, |ui| { … })
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2025-L2032)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2126-L2133)
 
 ![Accessibility pair](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/accessibility-pair.png)
 
@@ -1762,7 +1792,7 @@ SwiftUI: `AccessibilityNotification.Announcement("Sent").post()`
 AccessibilityNotification::Announcement("Sent".into()).post(ui)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2035-L2039)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2136-L2140)
 
 ![Accessibility announcement](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/accessibility-announcement.png)
 
@@ -1774,7 +1804,7 @@ SwiftUI: `.accessibilityAddTraits(.updatesFrequently)`
 ui.a11y_add_traits(AccessibilityTraits::UPDATES_FREQUENTLY).text(level, s)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2042-L2047)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2143-L2148)
 
 ![Updates frequently](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/updates-frequently.png)
 
@@ -1786,7 +1816,7 @@ SwiftUI: `@Environment(\.controlActiveState) var state`
 let c = ui.controls_theme();
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2050-L2054)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2151-L2155)
 
 ![Controls theme](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/controls-theme.png)
 
@@ -1798,7 +1828,7 @@ SwiftUI: `@Environment(\.colorScheme) var colorScheme`
 ui.color_scheme().is_dark()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2057-L2061)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2158-L2162)
 
 ![Color scheme](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/color-scheme.png)
 
@@ -1810,7 +1840,7 @@ SwiftUI: `@Environment(\.accessibilityReduceMotion) var reduceMotion`
 ui.accessibility_reduce_motion()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2064-L2069)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2165-L2170)
 
 ![Reduce motion](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/reduce-motion.png)
 
@@ -1823,7 +1853,7 @@ main.watch(&[Change::Sleep, Change::Wake, Change::ScreenLock, Change::Network], 
 Event::System(Change::Network) => self.online = system::online()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2072-L2088)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2173-L2189)
 
 ![System changes](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/system-changes.png)
 
@@ -1836,7 +1866,7 @@ for d in system::displays() { … d.visible_frame … }
 Event::System(Change::Displays) => self.displays = system::displays()
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2091-L2107)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2192-L2208)
 
 ![Displays](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/displays.png)
 
@@ -1850,6 +1880,6 @@ ui.draggable("Hello from nimbo").row(chip, |ui| …)
 ui.draggable(Transfer::new().png(SUNSET_PNG)).image(photo, …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2111-L2124)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2212-L2225)
 
 ![Draggable](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/draggable.png)

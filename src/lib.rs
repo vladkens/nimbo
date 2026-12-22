@@ -271,9 +271,10 @@ pub use shell::{
 pub use text::{Design, Font, Metrics, Weight};
 pub use transfer::Transfer;
 pub use ui::{
-  Align, Answer, AttributedString, Attributes, AutomaticDisclosureGroupStyle, Axes, Axis, Behavior,
-  BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle, Button,
-  ButtonConfiguration, ButtonStyle, ButtonToggleStyle, CheckboxToggleStyle, Click, Clip, Content,
+  Align, AnnotationPosition, Answer, AttributedString, Attributes, AutomaticDisclosureGroupStyle,
+  Axes, Axis, AxisMarkPosition, AxisMarks, Behavior, BorderedButtonStyle,
+  BorderedProminentButtonStyle, BorderlessButtonStyle, Button, ButtonConfiguration, ButtonStyle,
+  ButtonToggleStyle, ChartContent, ChartMark, CheckboxToggleStyle, Click, Clip, Content,
   ContentMarginPlacement, ContentMode, ControlBorder, ControlSize, CoordinateSpace, Cursor,
   DatePicker, DatePickerBehavior, DatePickerConfiguration, DatePickerStyle, DateSegment,
   DefaultMenuStyle, Dialog, DialogBehavior, Dim, DisclosureGroup, DisclosureGroupConfiguration,

@@ -53,8 +53,17 @@ mod blocks {
     Block { group, name, swiftui, call }
   }
 
-  pub const GROUPS: [&str; 8] =
-    ["Layout", "Text", "Controls", "Form", "List", "Containers", "Presentation", "Modifiers"];
+  pub const GROUPS: [&str; 9] = [
+    "Layout",
+    "Text",
+    "Controls",
+    "Form",
+    "List",
+    "Charts",
+    "Containers",
+    "Presentation",
+    "Modifiers",
+  ];
 
   #[rustfmt::skip]
 pub const BLOCKS: &[Block] = &[
@@ -139,6 +148,8 @@ pub const BLOCKS: &[Block] = &[
   b("List", "List style", "List(items, selection: $sel) { … }.listStyle(.plain)", "let plain = List::new(40, 22.0).style(frame).selection(plain_rows);\nplain.show(ui.list_style(&PlainListStyle), |ui, row| { … })"),
   b("List", "Custom list style", "struct Stripes: ListStyle (SwiftUI's has no public makeBody)", "impl ListStyle for Stripes {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) { … }\n}"),
   b("List", "List behavior", "List(rows, selection: $sel) { … }.listRowBackground(…)", "let b = ui.list_behavior(id, ListRows::new(40, 22.0), &mut self.own_rows, &key);\nui.list_rows(&b, |ui, i, k| { … })"),
+  b("Charts", "Bar chart", "Chart(hours) { BarMark(x: .value(\"Hour\", $0.hour), y: .value(\"Minutes\", $0.minutes)).annotation(position: .top) { … } }.chartXSelection(value: $hour)", "ui.chart(style, |c| { let at = c.x_selection(&mut self.hour); … })\nc.bar_mark(x..x + 1.0, m).opacity(0.45)\nc.bar_mark(…).annotation(AnnotationPosition::Top, …)"),
+  b("Charts", "Line chart", "Chart(readings) { LineMark(x: .value(\"Hour\", $0.hour), y: .value(\"°C\", $0.celsius), series: …); RuleMark(x: selected).annotation(position: .bottom) { … } }.chartYAxis { AxisMarks(position: .leading) }", "c.x_scale(0.0..24.0).y_axis(AxisMarks::automatic().position(AxisMarkPosition::Leading));\nc.line_mark(x, y).series(part);\nc.rule_mark_x(x).annotation(AnnotationPosition::Bottom, …)"),
   b("Containers", "Tabs", "TabView { … }", "Tabs::new(&mut self.tab, &[\"General\", \"Advanced\"]).show(ui, |ui, i| { … })"),
   b("Containers", "Split", "HSplitView { … }", "Split::new(Axis::Horizontal).ratio(&mut self.side).show(ui, |ui, pane| { … })"),
   b("Containers", "Navigation split", "NavigationSplitView { Sidebar().navigationSplitViewColumnWidth(min: 80, ideal: 104, max: 180) } detail: { … }", "let split = Split::navigation().ratio(&mut self.side).min(80.0, 80.0);\nsplit.max(180.0, f32::INFINITY).show(ui, |ui, pane| { … })"),
@@ -365,6 +376,96 @@ mod example;
 mod pages {
   //! The blocks built live, a module per group: [Gallery::demo] builds the one shown in its
   //! variants.
+
+  mod charts {
+    //! The chart blocks: minutes by the hour, the bar under the pointer with its figure; a day's
+    //! readings, broken where they stop and read on the axes where the pointer is.
+
+    use nimbo::{AnnotationPosition, AxisMarkPosition, AxisMarks, Style, Ui, grow, px};
+
+    use super::{Gallery, Shown};
+
+    /// Minutes of each hour of a day.
+    const MINUTES: [f32; 24] = [
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0, 38.0, 52.0, 47.0, 55.0, 20.0, 44.0, 58.0, 60.0,
+      51.0, 33.0, 18.0, 26.0, 41.0, 22.0, 8.0, 0.0,
+    ];
+
+    /// A reading each half hour, none from 13:00 to 17:00: the hour and °C.
+    fn readings() -> Vec<(f32, f32)> {
+      let at = |i: u16| f32::from(i) / 2.0;
+      let warm = |h: f32| 21.0 + 2.2 * ((h - 9.0) / 24.0 * std::f32::consts::TAU).sin();
+      (0..=48).map(at).filter(|h| !(13.0..=17.0).contains(h)).map(|h| (h, warm(h))).collect()
+    }
+
+    fn clock(h: f32) -> String {
+      format!("{:02}:{:02}", h as u32, (h.fract() * 60.0).round() as u32)
+    }
+
+    impl Gallery {
+      pub(super) fn charts(&mut self, ui: &mut Ui, name: &str) {
+        let style = Style::new().w(grow()).h(px(170.0));
+        match name {
+          "Bar chart" => Self::variants(ui, Shown::Alone, |ui| {
+            let hour = &mut self.hour;
+            ui.id("hours").chart(style, |c| {
+              let at = c.x_selection(hour).map(|x| x as usize);
+
+              let hours = AxisMarks::values([0.0, 6.0, 12.0, 18.0]);
+              c.x_axis(hours.format(|h| format!("{:02}", h as u32)));
+              let quarters = AxisMarks::values([0.0, 15.0, 30.0, 45.0, 60.0]);
+              c.y_axis(quarters.position(AxisMarkPosition::Leading));
+
+              for (i, m) in MINUTES.into_iter().enumerate() {
+                let x = i as f32;
+                let bar = c.bar_mark(x..x + 1.0, m);
+                if at.is_some_and(|a| a != i) {
+                  bar.opacity(0.45);
+                }
+
+                if at == Some(i) && m > 0.0 {
+                  let figure = format!("{i:02}:00 – {:02}:00\n{m:.0} min", (i + 1) % 24);
+                  bar.annotation(AnnotationPosition::Top, figure);
+                }
+              }
+            });
+          }),
+
+          "Line chart" => Self::variants(ui, Shown::Alone, |ui| {
+            let reading = &mut self.reading;
+            ui.id("readings").chart(style, |c| {
+              let at = c.x_selection(reading);
+              let hours = AxisMarks::values([0.0, 6.0, 12.0, 18.0, 24.0]).format(clock);
+              c.x_scale(0.0..24.0).x_axis(hours);
+              c.y_axis(AxisMarks::automatic().position(AxisMarkPosition::Leading));
+              let gap = c.rectangle_mark(13.0..17.0, ..).corner_radius(4.0);
+              gap.annotation(AnnotationPosition::Overlay, "No signal\n4h");
+
+              let points = readings();
+              let near = |x: f32| move |p: &&(f32, f32)| ((p.0 - x).abs() * 100.0) as u32;
+              let near = at.and_then(|x| points.iter().min_by_key(near(x)));
+              if let Some((x, y)) = near {
+                c.rule_mark_x(*x).annotation(AnnotationPosition::Bottom, clock(*x));
+                c.rule_mark_y(*y).annotation(AnnotationPosition::Leading, format!("{y:.1}"));
+              }
+
+              for (x, y) in &points {
+                // Before the gap and after it: two lines.
+                let part = u32::from(*x > 13.0);
+                c.line_mark(*x, *y).series(part);
+              }
+
+              if let Some((x, y)) = near {
+                c.point_mark(*x, *y).symbol_size(9.0);
+              }
+            });
+          }),
+
+          _ => {}
+        }
+      }
+    }
+  }
 
   mod containers {
     //! The container blocks, built live: tabs, splits and a split style of the gallery's, pages
@@ -3137,6 +3238,7 @@ mod pages {
         "Controls" => self.controls(ui, b.name),
         "Form" => self.form(ui, b.name),
         "List" => self.list(ui, b.name),
+        "Charts" => self.charts(ui, b.name),
         "Containers" => self.containers(ui, b.name),
         "Presentation" => self.presentation(ui, b.name),
         // Modifiers, the last group.
@@ -3507,6 +3609,9 @@ pub struct Gallery {
   /// The keyboard shortcut block's ⌘K presses.
   pub counted: usize,
   pub on: bool,
+  /// The chart blocks' x under the pointer: an hour's bar, a time of day.
+  pub hour: Option<f32>,
+  pub reading: Option<f32>,
   /// The activity block's switch and the activity it holds while on.
   pub playing: bool,
   pub awake: Option<Activity>,
@@ -3641,6 +3746,8 @@ impl Default for Gallery {
       naming: false,
       counted: 0,
       on: true,
+      hour: None,
+      reading: None,
       playing: false,
       awake: None,
       photo: Bitmap::decode(SUNSET, 240).ok(),
