@@ -215,6 +215,7 @@ impl Ui<'_> {
       ToolbarTitleDisplayMode::Inline => 15.0,
       ToolbarTitleDisplayMode::InlineLarge => 20.0,
     };
+
     let t = self.theme();
     let style = TextStyle::new(t.font().size(size).weight(Weight::Bold), t.text()).nowrap();
     self.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
