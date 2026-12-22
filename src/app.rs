@@ -22,9 +22,9 @@ use crate::ui::{
   Action, AutomaticDisclosureGroupStyle, BorderedButtonStyle, ButtonStyle, Click, Cursor,
   DatePickerStyle, DefaultMenuStyle, DisclosureGroupStyle, DragOut, DrawnEditMenu, Float,
   FocusDirection, FrameStats, HelpStyle, Id, InsetListStyle, LinearSliderStyle, ListStyle,
-  MenuPickerStyle, MenuStyle, OpenUrl, PickerStyle, Role, RoundedBorderTextFieldStyle, SliderStyle,
-  StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput, ToggleStyle,
-  TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
+  MenuPickerStyle, MenuStyle, OpenUrl, PickerStyle, Px, Role, RoundedBorderTextFieldStyle,
+  SliderStyle, StepperFieldDatePickerStyle, SwitchToggleStyle, Sys, TextFieldStyle, TextInput,
+  ToggleStyle, TooltipHelpStyle, Ui, UiState, UnitPoint, drags_window,
 };
 use crate::window::{Control, WindowControl, WindowState};
 use crate::{TitleBar, frame_autosave, open};
@@ -276,7 +276,7 @@ impl<A: App> Runtime<A> {
   pub fn new(app: A, size: Size, scale: f32, clock: Clock, clipboard: Box<dyn Clipboard>) -> Self {
     let waker = Waker::default();
     let mut ui = UiState::default();
-    ui.waker = waker.clone();
+    (ui.waker, ui.px) = (waker.clone(), Px::at(scale));
     ui.clipboard = clipboard;
 
     styled_defaults(&mut ui);
@@ -465,7 +465,7 @@ impl<A: App> Runtime<A> {
       return;
     }
 
-    (self.size, self.scale) = (size, scale);
+    (self.size, self.scale, self.ui.px) = (size, scale, Px::at(scale));
     self.text.set_scale(scale);
     // The tree is laid out again before the next key: its bindings may follow the size.
     self.redraw();

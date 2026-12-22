@@ -225,7 +225,8 @@ impl<'a> Ui<'a> {
     }
 
     if k > 0 && (lz.guess.is_none() || lz.fresh) {
-      (lz.guess, lz.fresh, changed) = (Some(sum / f64::from(k)), false, true);
+      let guess = self.st.px.near(sum / f64::from(k));
+      (lz.guess, lz.fresh, changed) = (Some(guess), false, true);
     }
 
     if changed {
@@ -314,7 +315,8 @@ impl<'a> Ui<'a> {
     // other alike, unlike a guess from far off), so a pass builds enough to fill it and those
     // it adds above are measured together.
     let y = off - top;
-    let near = if k > 0 { sum / f64::from(k) } else { lz.guess.unwrap_or(GUESS) };
+    // On the pixel grid, as the measured ones are.
+    let near = if k > 0 { self.st.px.near(sum / f64::from(k)) } else { lz.guess.unwrap_or(GUESS) };
     let at = lz.at(y).min(n);
     let top_at = lz.top(at) - y;
     let above = |room: f64| lz.reach(at, false, room + top_at, near);

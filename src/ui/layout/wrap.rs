@@ -9,7 +9,7 @@
 use std::hash::{Hash, Hasher};
 
 use super::{
-  ELLIPSIS, EPS, Elide, Kind, Line, Measure, Stop, TextLines, TextStyle, Tree, TruncationMode,
+  ELLIPSIS, EPS, Elide, Kind, Line, Measure, Px, Stop, TextLines, TextStyle, Tree, TruncationMode,
 };
 use crate::scene::Size;
 use crate::text::edit::graphemes;
@@ -377,9 +377,17 @@ pub fn elide(
 /// The size of `s` in `style` wrapped at `w`, as [wrap_text] breaks it: its widest line, and
 /// its lines (at most its limit) at its line height. Never narrower than its least width, as
 /// the layout gives it.
-pub fn wrapped_size(s: &str, style: TextStyle, w: f32, m: &mut dyn Measure, k: &mut Kept) -> Size {
+pub fn wrapped_size(
+  s: &str,
+  style: TextStyle,
+  w: f32,
+  px: Px,
+  m: &mut dyn Measure,
+  k: &mut Kept,
+) -> Size {
   let sp = Span::plain(s, style);
-  let w = w.max(text_width(sp, m, k).1);
+  let up = |v: f32| px.up(v.into()) as f32;
+  let w = w.max(up(text_width(sp, m, k).1));
   let mut lines = Vec::new();
   wrap_text(sp, 0, w, false, m, &mut k.lines, &mut lines);
   let n = match style.lines {
@@ -388,7 +396,7 @@ pub fn wrapped_size(s: &str, style: TextStyle, w: f32, m: &mut dyn Measure, k: &
   };
 
   let line_h = style.line_h.unwrap_or_else(|| m.metrics(style.font).line_height());
-  Size::new(lines.iter().fold(0.0, |w, l| w.max(l.width)), n as f32 * line_h)
+  Size::new(up(lines.iter().fold(0.0, |w, l| w.max(l.width))), up(n as f32 * line_h))
 }
 
 /// Breaks the text into lines no wider than `width`, `base` added to their offsets: at
