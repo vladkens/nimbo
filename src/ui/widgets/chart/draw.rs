@@ -24,6 +24,9 @@ pub(super) struct Ink {
   line: Color,
   bg: Color,
   shadow: Color,
+  /// A callout's fill and edge, a menu's: raised off the ground in the dark too.
+  menu: Color,
+  menu_line: Color,
   small: Font,
   bold: Font,
   /// The small font's metrics.
@@ -34,8 +37,14 @@ impl Ink {
   pub(super) fn of(t: &Theme, m: Metrics) -> Self {
     let (small, bold) = (t.small(), t.bold());
     let (accent, text, secondary, line) = (t.accent(), t.text(), t.secondary(), t.line());
-    Self { accent, text, secondary, line, bg: t.bg(), shadow: t.shadow(), small, bold, m }
+    let (bg, shadow, menu, menu_line) = (t.bg(), t.shadow(), t.menu(), t.menu_line());
+    Self { accent, text, secondary, line, bg, shadow, menu, menu_line, small, bold, m }
   }
+}
+
+/// `v` on the middle of a pixel at `k` pixels a point, so a line 1 point wide stays sharp.
+fn snap(v: f32, k: f32) -> f32 {
+  ((v * k).floor() + 0.5) / k
 }
 
 /// `c` with its opacity times `k`.
@@ -49,7 +58,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
     return;
   }
 
-  let ink = p.ink;
+  let (ink, k) = (p.ink, f.scale());
   let sx = |x: f32| plot.x + (x - p.x.0) / (p.x.1 - p.x.0) * plot.w;
   let sy = |y: f32| plot.y + plot.h - (y - p.y.0) / (p.y.1 - p.y.0) * plot.h;
   let shapes: Vec<Rect> = p.marks.iter().map(|m| shape(m.kind, plot, p.y, sx, sy)).collect();
@@ -63,16 +72,13 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
       let rect = match at {
         AnnotationPosition::Bottom => {
           let x = (s.x + s.w / 2.0 - w / 2.0).clamp(plot.x, (plot.x + plot.w - w).max(plot.x));
-          Rect::new(x, label_baseline(plot, ink) - ink.m.ascent - 2.0, w, h)
+          Rect::new(x, label_baseline(plot, ink) - ink.m.ascent - 1.0, w, h)
         }
         AnnotationPosition::Leading => {
-          let x = (plot.x - TICK - w).max(r.x);
-          Rect::new(x, s.y - h / 2.0, w, h)
+          // Past the chart's box where its labels are narrower: never over the plot.
+          Rect::new(plot.x - TICK - w, s.y - h / 2.0, w, h)
         }
-        AnnotationPosition::Trailing => {
-          let x = (plot.x + plot.w + TICK).min(r.x + r.w - w);
-          Rect::new(x, s.y - h / 2.0, w, h)
-        }
+        AnnotationPosition::Trailing => Rect::new(plot.x + plot.w + TICK, s.y - h / 2.0, w, h),
         _ => continue,
       };
 
@@ -95,7 +101,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
   };
 
   for (i, (v, s)) in p.y_ticks.iter().enumerate() {
-    let y = sy(*v);
+    let y = snap(sy(*v), k);
     let color = if i == 0 { ink.line } else { fade(ink.line, 0.5) };
     f.line(Point::new(gx0, y), Point::new(gx1, y), 1.0, color);
     let base = y + ink.m.cap_height / 2.0;
@@ -108,7 +114,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
   // The x axis: a tick under each value and its label, kept inside the chart.
   let base = label_baseline(plot, ink);
   for (v, s) in &p.x_ticks {
-    let x = sx(*v);
+    let x = snap(sx(*v), k);
     let bottom = plot.y + plot.h;
     f.line(Point::new(x, bottom), Point::new(x, bottom + TICK), 1.0, ink.line);
     let w = f.measure(s, ink.small);
@@ -134,7 +140,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
         f.polyline(&points, w, m.ink(ink.accent));
       }
       Kind::Line { .. } => {}
-      _ => mark(f, m, *s, ink),
+      _ => mark(f, m, *s, ink, k),
     }
   }
 
@@ -159,9 +165,14 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
     }
   }
 
-  for (_, rect, text) in &badges {
+  for (at, rect, text) in &badges {
     f.quad(Quad::new(*rect, ink.bg).radius(4.0).border(1.0, ink.line));
-    let base = rect.y + rect.h / 2.0 + ink.m.cap_height / 2.0;
+    // On the x axis, on its labels' baseline; beside the y axis, on the value's line.
+    let base = match at {
+      AnnotationPosition::Bottom => label_baseline(plot, ink),
+      _ => rect.y + rect.h / 2.0 + ink.m.cap_height / 2.0,
+    };
+
     f.text_at(rect.x + 6.0, base, text, ink.small, ink.text, 0.0);
   }
 
@@ -173,7 +184,7 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
 }
 
 /// A mark other than a line in its box `s`.
-fn mark(f: &mut Frame, m: &ChartMark, s: Rect, ink: Ink) {
+fn mark(f: &mut Frame, m: &ChartMark, s: Rect, ink: Ink, k: f32) {
   match m.kind {
     Kind::Bar { .. } => {
       let radius = m.radius.min(s.w / 2.0).min(s.h / 2.0);
@@ -186,8 +197,9 @@ fn mark(f: &mut Frame, m: &ChartMark, s: Rect, ink: Ink) {
     }
     Kind::RuleX(_) | Kind::RuleY(_) | Kind::Line { .. } => {
       let w = if m.width > 0.0 { m.width } else { 1.0 };
-      let end = Point::new(s.x + s.w, s.y + s.h);
-      f.line(Point::new(s.x, s.y), end, w, m.ink(fade(ink.secondary, 0.5)));
+      let (x, y) = if s.w == 0.0 { (snap(s.x, k), s.y) } else { (s.x, snap(s.y, k)) };
+      let end = Point::new(x + s.w, y + s.h);
+      f.line(Point::new(x, y), end, w, m.ink(fade(ink.secondary, 0.35)));
     }
   }
 }
@@ -229,6 +241,15 @@ fn shape(
         top.max(base + 1.0)
       };
 
+      // Clear of the baseline's half width, which stays whole under them.
+      let base = if top < base {
+        base - 0.5
+      } else if top > base {
+        base + 0.5
+      } else {
+        base
+      };
+
       let (y0, h) = span(top, base);
       Rect::new(left + inset, y0, w - 2.0 * inset, h)
     }
@@ -260,8 +281,8 @@ fn callout(f: &mut Frame, r: Rect, mark: Rect, text: &str, ink: Ink) {
   let rect = place(r, mark, w, h);
   let (x, y) = (rect.x, rect.y);
   f.shadow(rect, 6.0, 8.0, ink.shadow);
-  f.quad(Quad::new(rect, ink.bg).radius(6.0).border(1.0, ink.line));
-  let mut at = y + 7.0;
+  f.quad(Quad::new(rect, ink.menu).radius(6.0).border(1.0, ink.menu_line));
+  let mut at = y + 8.0;
   for l in rest {
     f.text_at(x + 10.0, at + ink.m.ascent, l, ink.small, ink.secondary, 0.0);
     at += small_h;

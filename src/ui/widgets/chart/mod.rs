@@ -356,10 +356,19 @@ impl Ui<'_> {
     let leading = y_marks.position == AxisMarkPosition::Leading;
     let bottom =
       if x_ticks.is_empty() { 0.0 } else { (draw::TICK + 3.0 + m.ascent + m.descent).ceil() };
+    // Room for half an x label on a tick at the domain's end, so it stays centred on it.
+    let mut half = |end: f32, tick: Option<&(f32, String)>| match tick {
+      Some((v, s)) if (v - end).abs() <= (x_dom.1 - x_dom.0).abs() * 1e-3 => {
+        (self.measure(s, label) / 2.0).ceil()
+      }
+      _ => 0.0,
+    };
+
+    let (first, last) = (half(x_dom.0, x_ticks.first()), half(x_dom.1, x_ticks.last()));
     let insets = Insets {
-      left: if leading { side } else { 0.0 },
+      left: if leading { side.max(first) } else { first },
       top: (m.cap_height / 2.0 + 2.0).ceil(),
-      right: if leading { 0.0 } else { side },
+      right: if leading { last } else { side.max(last) },
       bottom,
     };
 
