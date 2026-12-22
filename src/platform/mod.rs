@@ -253,6 +253,12 @@
 //!   `delete(service, account) -> Result<bool, Error>` (whether there was one), a generic password
 //!   by service and account (macOS `SecItem*`, Windows Credential Manager's generic credentials,
 //!   Linux the Secret Service on the session bus; [crate::Error::Unsupported] where it has none).
+//! - `pub mod notification` ([crate::notification]): `available() -> Result<(), String>`, and once
+//!   it is `Ok`, on the main thread: `post(title: &str, body: &str, id: Option<&str>) -> Result<(),
+//!   String>` (shown now, in place of the one with that id where the OS replaces; an answer the OS
+//!   gives later is written to stderr), `access() -> Access` (asks nothing) and
+//!   `request_access(Box<dyn FnOnce(bool) + Send>)` (`done` on the main thread; at once where
+//!   nothing asks).
 //! - `pub mod input_source` ([crate::input_source]), on the main thread: `available() -> bool`,
 //!   `current() -> Option<InputSource>`, `enabled() -> Vec<InputSource>`, and `watch() ->
 //!   Result<(), String>` / `unwatch()` for `hardware`'s [crate::system::Change::InputSource].
@@ -279,8 +285,8 @@
 //!   lock, the network: `app/session.rs` and `app/network.rs` on each OS), and `unwatch()` stops
 //!   them all. Either sleep kind watches both, as a sleep is over once its wake came.
 //!
-//!   `activity`, `hardware`, `keychain`, `open`, `post`, `paste`, `focus`, `permissions` and
-//!   `uninstall` live in `app/` on each OS too.
+//!   `activity`, `hardware`, `keychain`, `notification`, `open`, `post`, `paste`, `focus`,
+//!   `permissions` and `uninstall` live in `app/` on each OS too.
 //! - `pub mod image` ([crate::Bitmap]), from any thread: `decode(file: &[u8], side: u32) ->
 //!   Result<(u32, u32, Vec<u8>), String>`, the first image in `file` turned upright by its EXIF
 //!   orientation, its longer side shrunk to at most `side` as it is decoded (never grown): its size
@@ -419,8 +425,8 @@ pub(crate) mod permissions;
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
   activity, autostart, character_palette, clipboard, clock, date_pattern, desktop, focus, hardware,
-  hotkey, image, input_source, keychain, languages, open, os_version, paste, perf_cores, post,
-  shell, text, tray, uninstall, utc_offset,
+  hotkey, image, input_source, keychain, languages, notification, open, os_version, paste,
+  perf_cores, post, shell, text, tray, uninstall, utc_offset,
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{attach_console, known_folder};

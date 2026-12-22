@@ -2,7 +2,8 @@
 
 //! The app platform on Windows: the loop with no window and the windows on demand ([shell], over a
 //! hidden window of its own for posts, session end and the tray's messages), the windows' menu bar
-//! ([bar]), the notification area icon ([tray]) and the popup menus ([menu]), the count on the
+//! ([bar]), the notification area icon ([tray]), its balloons ([notification]) and the popup menus
+//! ([menu]), the count on the
 //! taskbar buttons ([badge]), global hotkeys on a thread of their own ([hotkey]), launch at login
 //! through the registry ([autostart]), links and files opened ([open]), shortcuts posted to the app
 //! in front ([post]), where the user types ([focus]) and the clipboard for a paste ([paste]); the
@@ -24,6 +25,7 @@ pub mod input_source;
 pub mod keychain;
 pub mod menu;
 mod network;
+pub mod notification;
 pub mod open;
 pub mod paste;
 pub mod post;

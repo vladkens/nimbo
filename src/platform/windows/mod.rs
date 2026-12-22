@@ -37,7 +37,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use app::post::character_palette;
 pub use app::{
   activity, attach_console, autostart, desktop, focus, hardware, hotkey, input_source, keychain,
-  known_folder, open, os_version, paste, post, shell, spell, tray, uninstall,
+  known_folder, notification, open, os_version, paste, post, shell, spell, tray, uninstall,
 };
 use control::apply_resize;
 pub use settings::{appearance, clock, date_pattern, languages, utc_offset};

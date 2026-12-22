@@ -5,17 +5,12 @@
 //! notification.
 
 use objc2::rc::Retained;
-use objc2_foundation::{NSBundle, NSError};
+use objc2_foundation::NSError;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
+use super::in_bundle;
 use crate::AppInfo;
 use crate::autostart::State;
-
-/// The process runs from an app bundle with an identifier.
-fn in_bundle() -> bool {
-  let bundle = NSBundle::mainBundle();
-  bundle.bundleIdentifier().is_some() && bundle.bundlePath().to_string().ends_with(".app")
-}
 
 pub fn available() -> Result<(), String> {
   if !objc2::available!(macos = 13.0) {

@@ -205,6 +205,13 @@ impl Tray {
     let menu = NSMenu::new(mtm);
     menu.setAppearance(NSApplication::sharedApplication(mtm).appearance().as_deref());
     menu.setAutoenablesItems(false);
+
+    // Digits of one width, as the title's: times in rows line up, a countdown keeps its place.
+    let size = NSFont::menuFontOfSize(0.0).pointSize();
+    // SAFETY: a static of the AppKit framework.
+    let font = NSFont::monospacedDigitSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular });
+    // SAFETY: a font of the system's, kept by the menu.
+    unsafe { menu.setFont(Some(&font)) };
     let delegate = Delegate::new(mtm);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     let inner = Inner {

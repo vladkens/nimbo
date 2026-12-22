@@ -48,8 +48,8 @@ use objc2_foundation::{
 };
 
 pub use self::app::{
-  activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, open, paste,
-  permissions, post, spell, tray, uninstall,
+  activity, autostart, desktop, focus, hardware, hotkey, input_source, keychain, notification,
+  open, paste, permissions, post, spell, tray, uninstall,
 };
 use self::clipboard::Pasteboard;
 pub use self::clipboard::clipboard;
