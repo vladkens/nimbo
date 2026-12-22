@@ -9,7 +9,7 @@
 //! ([Content]: a name and badges, an ⓘ with [Ui::help] on it), the controls at the right, a
 //! leading tile (letters or an icon) when it lists things, and a hairline above it inset from both
 //! sides of the plate. A footer row under the last plate holds the page's buttons and a round "?"
-//! that opens its help ([Ui::form_footer]). Rows pitch 37 points, 53 with a one-line
+//! that opens its help ([Ui::form_footer]). Rows pitch 36 points, 52 with a one-line
 //! description, over [super::Sizes::PLATES]; draw it with [super::Theme::PLATES_LIGHT] or
 //! [super::Theme::PLATES_DARK], or the OS's of the two ([super::Theme::system], the default).
 //!
@@ -158,8 +158,8 @@ impl FormStyle {
     Self { group, ..self }
   }
 
-  /// A row's box: least height (of a first row; the others add the hairline), padding at the
-  /// sides, gap between the tile, the label and the controls.
+  /// A row's box: least height (the hairline over its top), padding at the sides, gap between
+  /// the tile, the label and the controls.
   pub const fn row(&self) -> Style {
     self.row
   }
@@ -501,26 +501,24 @@ const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
 const ERROR_GAP: f32 = 4.0;
 
 impl FormStyle {
-  /// macOS 26 System Settings' plates under toolbar tabs, as measured:
-  /// bold 13-point titles 10 over plates of `#f8f8f8` (radius 12, no border), 10 apart, 30
-  /// from the plate above to the next title; rows padded 10 at the sides and around the label,
-  /// at least 36 high (37 with the hairline), 52 with a one-line 11-point description;
-  /// hairlines of black 4% (white 5%) inset 10; a 24-point tile at 12 with the label at 48; a
-  /// footer 20 under the last plate, and 20 under the page. The toolbar as an AppKit preferences
-  /// window's (Shottr's, macOS 26): the title bold 13 in the labels' grey, centred in the title
-  /// bar; tabs 48 high and at least 56 wide, right under the title bar (8 under the window's own)
-  /// and 8 over a half-point line, half a point apart; a 26-point icon 3 from the tab's top, the
-  /// label 11-point medium (AppKit's labels read that heavy) with its baseline at 40.5; the
-  /// selected tab on [Glass] in dark ([Theme::glass]).
+  /// macOS 26 System Settings' plates under toolbar tabs, as measured and put on the 4-point
+  /// grid: bold 13-point titles 8 over plates of `#f8f8f8` (radius 12, no border), 12 apart;
+  /// rows padded 12 at the sides and 8 around the label, at least 36 high with the hairline
+  /// over their top, 52 with a one-line 11-point description 4 under the label; hairlines of
+  /// black 4% (white 5%) inset 12; a 24-point tile at 12; a footer 12 under the last plate, and
+  /// 20 under the page. The toolbar as an AppKit preferences window's (Shottr's, macOS 26): the
+  /// title bold 13 in the labels' grey, centred in the title bar; tabs 48 high and at least 56
+  /// wide, right under the title bar (8 under the window's own) and 8 over a half-point line; a
+  /// 24-point icon 4 from the tab's top, the label 11-point medium (AppKit's labels read that
+  /// heavy); the selected tab on [Glass] in dark ([Theme::glass]).
   pub const fn plates(t: &Theme) -> Self {
     let h = t.sizes.control_h;
     let small = t.small;
     let tab = Style::new()
       .min_w(56.0)
       .h(px(48.0))
-      .pads([3.0, 7.0, 0.0, 7.0])
+      .pads([4.0, 8.0, 0.0, 8.0])
       .align(Align::Center, Align::Start)
-      .gap(0.5)
       .radius(8.0);
     let lift = Shadow::new(1.0, 2.5, alpha(t.shadow, t.shadow[3] * 0.7));
     let (ink, rim) = if t.scheme.is_dark() { (WHITE, 0.12) } else { (BLACK, 0.11) };
@@ -544,19 +542,19 @@ impl FormStyle {
     Self {
       head: TextStyle::new(t.bold, t.text).line_limit(1),
       note: TextStyle::new(small, t.secondary).nowrap(),
-      head_pad: [20.0, 10.0, 10.0, 10.0],
-      subtitle: TextStyle::new(small, t.secondary).line_h(14.0),
-      subtitle_gap: 1.5,
-      foot_pad: [6.0, 10.0, 0.0, 10.0],
+      head_pad: [20.0, 12.0, 8.0, 12.0],
+      subtitle: TextStyle::new(small, t.secondary).line_h(16.0),
+      subtitle_gap: 2.0,
+      foot_pad: [8.0, 12.0, 0.0, 12.0],
       group: Style::new().w(grow()).bg(t.plate).radius(12.0),
-      row: Style::new().w(grow()).min_h(36.0).pad_xy(10.0, 0.0).gap(10.0),
-      pad_y: 10.0,
+      row: Style::new().w(grow()).min_h(36.0).pad_xy(12.0, 0.0).gap(12.0),
+      pad_y: 8.0,
       gap: 8.0,
       divider,
       hairline: 1.0,
-      inset: [10.0, 10.0],
+      inset: [12.0, 12.0],
       label: TextStyle::new(t.font, t.text).line_h(16.0),
-      caption: TextStyle::new(small, t.secondary).line_h(14.0),
+      caption: TextStyle::new(small, t.secondary).line_h(16.0),
       tile: Style::new().w(px(h)).h(px(h)).center().radius(6.0).bg(t.raised),
       tile_x: 12.0,
       tile_text: TextStyle::new(
@@ -564,12 +562,11 @@ impl FormStyle {
         t.secondary,
       )
       .nowrap(),
-      tile_icon: (h * 0.6).round(),
-      page: Style::new().w(grow()).pads([12.0, 20.0, 20.0, 20.0]).gap(10.0),
+      tile_icon: 16.0,
+      page: Style::new().w(grow()).pads([12.0, 20.0, 20.0, 20.0]).gap(12.0),
       toolbar: Style::new()
         .w(grow())
-        .pads([8.0, 0.0, 8.5, 0.0])
-        .gap(0.5)
+        .pads([8.0, 0.0, 8.0, 0.0])
         .center()
         .bg(t.bg)
         .borders([0.0, 0.0, 0.5, 0.0], toolbar_line),
@@ -577,14 +574,14 @@ impl FormStyle {
       tab,
       tab_text: TextStyle::new(Font { size: 11.0, ..t.font }.weight(Weight::Medium), t.secondary)
         .nowrap(),
-      tab_icon: 26.0,
+      tab_icon: 24.0,
       tab_stroke: 1.4,
       tab_on,
       tab_glass,
       footer: Style::new()
         .w(grow())
-        .pads([10.0, 0.0, 0.0, 0.0])
-        .gap(10.0)
+        .pads([12.0, 0.0, 0.0, 0.0])
+        .gap(12.0)
         .align(Align::End, Align::Center),
       bg: t.bg,
       fade: 14.0,
@@ -846,7 +843,6 @@ impl Ui<'_> {
     // The tile dims as a disabled image does ([Ui::icon]), letters and icon alike; an icon is as
     // high as the text's line.
     let tile_text = fs.tile_text.color(self.dim(fs.tile_text.color, off)).line_h(fs.tile_icon);
-    let top = if first { 0.0 } else { fs.hairline };
 
     // Held down, a fill over its whole piece of the plate, as a grouped list's selection:
     // rounded at the plate's top when first, at its bottom when the plate ends with it (the
@@ -870,7 +866,8 @@ impl Ui<'_> {
       let end = end.as_ref().map_or(0.0, |e| e.get());
       Piece { radii: [corner, corner, end, end], ..piece }.paint(f, at)
     };
-    let style = fs.row.min_h(fs.row.min[1] + top).align(Align::Start, Align::Start);
+    // The hairline over the row's top, in its padding: rows pitch their height, on the grid.
+    let style = fs.row.align(Align::Start, Align::Start);
     // The first line's height: the least the controls' slot is, with the padding around it.
     let line_h = self.line_height(fs.label);
 
@@ -888,7 +885,7 @@ impl Ui<'_> {
       (true, None) => fs.pad_y,
     };
 
-    let over = top + fs.pad_y - below;
+    let over = fs.pad_y - below;
     let line = Style::new().w(grow()).min_h(style.min[1] - fs.pad_y + below).gap(style.gap);
     // Over a footer, a control taller than the label's line would leave the label above its
     // middle: the two centre on each other.
@@ -907,7 +904,7 @@ impl Ui<'_> {
           });
         }
 
-        let col = Style::new().w(grow()).gap(2.0).pads([top + fs.pad_y, 0.0, below, 0.0]);
+        let col = Style::new().w(grow()).gap(4.0).pads([fs.pad_y, 0.0, below, 0.0]);
         ui.col(col, |ui| {
           ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
             // A mark on the line sits on the capitals' middle.
@@ -935,7 +932,7 @@ impl Ui<'_> {
         let slot = Style::new()
           .w(rigid())
           .h(grow())
-          .min_h(top + fs.pad_y + below + line_h)
+          .min_h(fs.pad_y + below + line_h)
           .pads([over, 0.0, 0.0, 0.0])
           .align(Align::End, Align::Center);
         ui.a11y_labeled_pair(LabeledPairRole::Content, id, |ui| {
@@ -1176,7 +1173,7 @@ mod tests {
   use crate::keys::Key;
   use crate::scene::{Point, Size};
   use crate::ui::layout::Kind;
-  use crate::ui::{ControlSize, Icon, Id, LinePattern, SegmentedPickerStyle, Theme, Tone};
+  use crate::ui::{ControlSize, Dim, Icon, Id, LinePattern, SegmentedPickerStyle, Theme, Tone};
   use crate::{Harness, Modifiers, NamedKey};
 
   /// A section of one row, an ⓘ and a warning on its label, and a footer with the "?" alone,
@@ -1463,6 +1460,35 @@ mod tests {
     }
   }
 
+  /// The plates' layout lies on the 4-point grid, 2 only in tight spots: sizes, padding, gaps and
+  /// line heights, of the forms and of the controls in them. Radii, strokes, type sizes and
+  /// fades are drawing, not layout.
+  #[test]
+  fn the_plates_lie_on_the_four_point_grid() {
+    let px = |d: Dim| if let Dim::Px(v) = d { v } else { 0.0 };
+    let line = |s: TextStyle| s.line_h.unwrap_or(0.0);
+    let boxed =
+      |s: Style| [s.pad.as_slice(), &[s.gap, s.min[0], s.min[1]], &s.size.map(px)].concat();
+    for t in [Theme::PLATES_LIGHT, Theme::PLATES_DARK] {
+      let (fs, s) = (FormStyle::plates(&t), t.sizes);
+      let sw = [s.switch, s.switch_small, s.switch_large];
+      let mut all = vec![fs.subtitle_gap, fs.pad_y, fs.gap, fs.tile_x, fs.tile_icon, fs.tab_icon];
+      all.extend([line(fs.label), line(fs.caption), line(fs.subtitle), ERROR_GAP]);
+      all.extend(fs.head_pad.iter().chain(&fs.foot_pad).chain(&fs.inset));
+      for b in [fs.row, fs.tile, fs.page, fs.toolbar, fs.tab, fs.footer] {
+        all.extend(boxed(b));
+      }
+
+      all.extend([s.control_h, s.small_h, s.item_h, s.menu_w, s.check, s.badge_h]);
+      all.extend(s.knob.iter().chain(sw.iter().flat_map(|w| w.track.iter().chain(&w.knob))));
+      // A knob as far in from its track's ends as from its top, on the grid too.
+      all.extend(sw.map(|w| (w.track[1] - w.knob[1]) / 2.0));
+      for v in all {
+        assert!(v % 4.0 == 0.0 || v == 2.0, "{v} off the grid");
+      }
+    }
+  }
+
   /// At 1x, as on a Windows or Linux screen at 100%, and at 1.25x, 1.5x and 2x, the two switches
   /// draw pixel for pixel the same: no knob nearer its track's top in one row.
   #[test]
@@ -1485,10 +1511,9 @@ mod tests {
 
   #[test]
   fn a_control_as_high_as_the_row_keeps_its_height() {
-    let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
     let h = Harness::new(Tall, Size::new(400.0, 300.0), 2.0);
     let (switch, tall) = (h.rect(Id::of("switch")).unwrap(), h.rect(Id::of("tall")).unwrap());
-    assert_eq!(switch.h + hair, tall.h);
+    assert_eq!(switch.h, tall.h);
   }
 
   /// A footer starts under a control taller than the label and description; a slider in the
@@ -1507,13 +1532,11 @@ mod tests {
   /// of one with the name alone; a long name ends in "…" before them.
   #[test]
   fn badges_follow_the_label_on_its_line() {
-    // The plain row has the hairline over it.
-    let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
     let long = "A label long enough to run under the badges and the button at the right";
     for label in ["Row", long] {
       let mut h = Harness::new(Badged(label, Ctl::Use), Size::new(400.0, 300.0), 2.0);
       let (badged, plain) = (h.rect(Id::of("badged")).unwrap(), h.rect(Id::of("plain")).unwrap());
-      assert_eq!(badged.h + hair, plain.h, "{label}: one height");
+      assert_eq!(badged.h, plain.h, "{label}: one height");
 
       // The label's line as laid out: the text before its "…".
       let tree = &h.rt.ui.last;
@@ -1527,7 +1550,7 @@ mod tests {
       // the second badge ends before Use.
       let text = h.rect(text).unwrap();
       let new = h.rect(Id::of("new")).unwrap();
-      assert_eq!(new.h, 15.0, "{label}: small");
+      assert_eq!(new.h, 16.0, "{label}: small");
       let (img, y) = (h.render(), text.y - badged.y + text.h / 2.0);
       let at = |r: Rect| img.pixel(text.x + text.w + 12.0, r.y + y);
       let (tint, ground) = (at(badged), at(plain));
@@ -1623,12 +1646,11 @@ mod tests {
   #[test]
   fn a_caption_composed_reads_as_one() {
     let mut h = Harness::new(Composed, Size::new(400.0, 500.0), 2.0);
-    let hair = FormStyle::plates(&Theme::PLATES_LIGHT).hairline;
     let (whole, parts) = (h.rect(Id::of("whole")).unwrap(), h.rect(Id::of("parts")).unwrap());
-    assert_eq!(whole.h + hair, parts.h, "as high");
+    assert_eq!(whole.h, parts.h, "as high");
     let caption = h.rect(Id::of("whole").key("caption")).unwrap();
     let (a, b) = (h.rect(Id::of("wer")).unwrap(), h.rect(Id::of(("wer", "size"))).unwrap());
-    let at = (caption.x, caption.y - whole.y + hair);
+    let at = (caption.x, caption.y - whole.y);
     assert_eq!((a.x, a.y - parts.y), at, "where the caption is");
     assert!(a.x + a.w <= b.x && a.y == b.y, "on one line: {a:?} {b:?}");
     let read = r#"static text "WER 4.5%" desc "Errors per 100 words""#;
@@ -2009,10 +2031,10 @@ mod tests {
     let mut h = Harness::new(Bar(false), Size::new(300.0, 120.0), 2.0);
     let tab = h.rect(Id::of("bar").key(1)).unwrap();
     assert_eq!(tab.y, 8.0, "8 over the tabs");
-    // 8 under them the hairline, over the window's ground.
+    // The hairline the last half point of the 8 under them, over the window's ground.
     let img = h.render();
     let at = |dy: f32| img.pixel(5.0, tab.y + tab.h + dy)[0];
-    assert!(at(8.25) < at(4.0), "the hairline at {}, the ground at {}", at(8.25), at(4.0));
+    assert!(at(7.75) < at(4.0), "the hairline at {}, the ground at {}", at(7.75), at(4.0));
     assert!(!h.rt.drags_window(Point::new(5.0, 20.0)));
   }
 

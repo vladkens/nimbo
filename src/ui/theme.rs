@@ -630,12 +630,11 @@ pub struct SwitchSize {
 }
 
 impl Sizes {
-  /// macOS 26 System Settings': 24-point buttons in 13-point text, small ones 20 high; menus
-  /// of 24-point items in corners of 13 with a half-point edge, a pop-up's 220 wide at least;
-  /// 16-point check boxes, the small switch (36 × 16, a 21 × 12 knob) in rows, the mini one
-  /// (30 × 13, scaled as the small one is from the regular) in dense ones and the regular one
-  /// (44 × 20) by a big icon, a slider's 20 × 16 knob on a 6-point track, 18-point badges
-  /// in 11-point text.
+  /// macOS 26 System Settings' on the 4-point grid: 24-point buttons in 13-point text, small
+  /// ones 20 high; menus of 24-point items in corners of 13 with a half-point edge, a pop-up's
+  /// 220 wide at least; 16-point check boxes, the small switch (36 × 16, a 20 × 12 knob) in
+  /// rows, the mini one (28 × 12) in dense ones and the regular one (44 × 20) by a big icon, a
+  /// slider's 20 × 16 knob on a 6-point track, 20-point badges in 11-point text.
   pub const PLATES: Self = Self {
     control_h: 24.0,
     small_h: 20.0,
@@ -644,13 +643,13 @@ impl Sizes {
     menu_radius: 13.0,
     menu_edge: 0.5,
     check: 16.0,
-    switch: SwitchSize { track: [36.0, 16.0], knob: [21.0, 12.0] },
-    switch_small: SwitchSize { track: [30.0, 13.0], knob: [16.0, 9.0] },
-    switch_large: SwitchSize { track: [44.0, 20.0], knob: [26.0, 16.0] },
+    switch: SwitchSize { track: [36.0, 16.0], knob: [20.0, 12.0] },
+    switch_small: SwitchSize { track: [28.0, 12.0], knob: [16.0, 8.0] },
+    switch_large: SwitchSize { track: [44.0, 20.0], knob: [24.0, 16.0] },
     knob: [20.0, 16.0],
     rail: 6.0,
     badge: 11.0,
-    badge_h: 18.0,
+    badge_h: 20.0,
   };
 }
 

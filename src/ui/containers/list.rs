@@ -541,7 +541,7 @@ mod tests {
     let r: Vec<Rect> = (0..6).map(|k| h.rect(row(k)).unwrap()).collect();
     assert_eq!((r[0].x - list.x, list.x + list.w - r[0].x - r[0].w), (20.0, 20.0));
     let (h0, h3) = (h.rect(head(0)).unwrap(), h.rect(head(3)).unwrap());
-    assert_eq!((h0.y - list.y, r[0].y, h3.y, h3.h), (12.0, h0.y + 20.0, r[2].y + 20.0, 50.0));
+    assert_eq!((h0.y - list.y, r[0].y, h3.y, h3.h), (12.0, h0.y + 20.0, r[2].y + 20.0, 52.0));
     assert_eq!(r[3].y, h3.y + h3.h);
 
     // The plate under each section's rows, the ground between; rounded at a section's ends.

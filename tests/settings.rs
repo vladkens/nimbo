@@ -579,7 +579,7 @@ fn appearance_row_width_slider_and_look() {
   let (sw, row) = (rect(&h, MOTION), rect(&h, MOTION_ROW));
   let caption = h.rect(Id::of(MOTION_ROW).key("caption")).unwrap();
   assert_eq!(sw.w, Theme::PLATES_LIGHT.sizes().switch().track[0]);
-  assert!((row.x + row.w - 10.0 - (sw.x + sw.w)).abs() < 0.5, "{sw:?} in {row:?}");
+  assert!((row.x + row.w - 12.0 - (sw.x + sw.w)).abs() < 0.5, "{sw:?} in {row:?}");
   assert!(caption.h >= 28.0 && caption.x + caption.w < sw.x, "{caption:?}");
 
   // The slider takes a click between frames, drags to its ends and steps by a twentieth.
