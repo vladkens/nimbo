@@ -123,6 +123,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Control behavior", "Button(action:) { … }.buttonStyle(MyStyle()), a look of the app's own", "let b = ui.button_behavior(id);\nui.control(&b).canvas(s, move |f, r| { … })"),
   b("Controls", "Help marks", "Image(systemName: \"info.circle\").help(tip); HelpLink { … }", "ui.help(…).info_button()\nui.help(…).help_button()"),
   b("Form", "Section", "Section { … } header: { … } footer: { … }", "let section = Section::new(head).footer(\"Kept until you clear it.\");\nui.form_section(&fs, section, |ui| { … })"),
+  b("Form", "Group box", "HStack { GroupBox(\"Screen time\") { Text(\"7h 42m\") }; GroupBox(\"Most used\") { … } }", "ui.row(Style::new().w(grow()).gap(fs.gap()), |ui| {\n  ui.group_box(&fs, \"Screen time\", |ui| { … });\n  ui.group_box(&fs, \"Most used\", |ui| { … });\n})"),
   b("Form", "Form row", "LabeledContent { Toggle(isOn: $on) {} } label: { Text(title); Text(subtitle) }", "FormRow::new(\"Open at login\").caption(\"Starts with your Mac, in the menu bar.\")\nui.form_row(&fs, row, |ui| ui.toggle(&mut self.on, ()))"),
   b("Form", "Composed label", "label: { Text(name); Text(\"New\").badge(…) }", "let label = |ui: &mut Ui, s: TextStyle| {\n  ui.text(\"gigaam-v3\", s.line_limit(1)); … ui.badge(\"Recommended\", Tone::Accent);\n};"),
   b("Form", "Row tile", "Label { Text(title) } icon: { Image(systemName: \"folder\") }", "let row = FormRow::new(\"Data folder\").caption(\"~/Library/Application Support\");\nui.form_row(&fs, row.tile(Icon::FOLDER), |ui| ui.button(\"Show\"))"),
@@ -144,6 +145,7 @@ pub const BLOCKS: &[Block] = &[
   b("Containers", "Navigation stack", "NavigationStack(path: $path) { List { NavigationLink(name, value: i) }.navigationDestination(for: Int.self) { … } }", "ui.navigation_stack(&self.path.clone(), |ui| match self.path.last().copied() { … })\nif ui.navigation_bar(title, |ui| …).clicked { self.path.pop(); }"),
   b("Containers", "Custom split style", "struct Groove: SplitStyle (SwiftUI's split views have no style; AppKit's NSSplitView.dividerStyle)", "impl SplitStyle for Groove {\n  fn make_body(&self, ui: &mut Ui, c: SplitConfiguration) { … }\n}"),
   b("Containers", "Toolbar", "Detail().toolbar { ToolbarItem(placement: .principal) { … }; ToolbarItem(placement: .primaryAction) { … } } in a NavigationSplitView", "ui.toolbar(|ui| …)\nui.toolbar_item(ToolbarItemPlacement::Principal, |ui| ui.label(\"Notes\"))\nui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| { … })"),
+  b("Containers", "Navigation title", "Detail().navigationTitle(\"Activity\").toolbarTitleDisplayMode(.inlineLarge)", "ui.toolbar(|ui| {\n  ui.toolbar_title_display_mode(ToolbarTitleDisplayMode::InlineLarge).navigation_title(\"Activity\");\n  …\n})"),
   b("Containers", "Unified toolbar", ".windowToolbarStyle(.unified)", "ui.window_toolbar_style(WindowToolbarStyle::Unified)"),
   b("Containers", "Disclosure group", "DisclosureGroup(\"Remotes\", isExpanded: $open) { … }", "DisclosureGroup::new(\"Remotes\").expanded(&mut self.remotes).show(ui, |ui| { … })"),
   b("Containers", "Custom disclosure style", "struct Caps: DisclosureGroupStyle { func makeBody(configuration: Configuration) -> some View { … } }", "impl DisclosureGroupStyle for Caps {\n  fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: DisclosureGroupConfiguration<'_, 'a>) { … }\n}"),
@@ -372,7 +374,8 @@ mod pages {
       Align, Axes, Axis, DisclosureGroup, DisclosureGroupConfiguration, DisclosureGroupStyle,
       Float, FormRow, FormStyle, Icon, Id, MenuItemConfiguration, MenuStyle, ScrollBar,
       ScrollerKnob, Split, SplitConfiguration, SplitStyle, Style, Tabs, TextStyle,
-      ToolbarItemPlacement, Ui, UnitPoint, Visibility, Weight, WindowToolbarStyle, alpha, grow, px,
+      ToolbarItemPlacement, ToolbarTitleDisplayMode, Ui, UnitPoint, Visibility, Weight,
+      WindowToolbarStyle, alpha, grow, px,
     };
 
     use super::{Gallery, Shown};
@@ -529,6 +532,20 @@ mod pages {
                       });
                     }
                   });
+                });
+              });
+            });
+          }),
+
+          "Navigation title" => Self::variants(ui, Shown::Plain, |ui| {
+            let t = ui.theme();
+            let pane = Style::new().w(px(420.0)).h(px(52.0)).radius(8.0).bg(t.bg());
+            ui.col(pane.border(1.0, t.line()), |ui| {
+              ui.toolbar(|ui| {
+                ui.toolbar_title_display_mode(ToolbarTitleDisplayMode::InlineLarge)
+                  .navigation_title("Activity");
+                ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
+                  _ = ui.help("Share").icon_button(Icon::DOC)
                 });
               });
             });
@@ -1199,6 +1216,22 @@ mod pages {
               let section = Section::new(head).footer("Kept until you clear it.");
               ui.form_section(&fs, section, |ui| {
                 ui.form_row(&fs, FormRow::new("Keep the history"), |ui| ui.toggle(&mut self.on, ()))
+              });
+            });
+          }),
+
+          "Group box" => Self::variants(ui, Shown::Plain, |ui| {
+            let fs = FormStyle::plates(&ui.theme());
+            let page = Style::new().w(px(420.0)).pad(10.0).radius(12.0).bg(fs.bg());
+            ui.row(page.gap(fs.gap()), |ui| {
+              let figure = TextStyle::new(ui.theme().bold().size(20.0), ui.theme().text());
+              ui.group_box(&fs, "Screen time", |ui| {
+                ui.text("7h 42m", figure);
+                ui.text("over 6 days", fs.note());
+              });
+              ui.group_box(&fs, "Most used", |ui| {
+                ui.text("Notes", figure);
+                ui.text("2h 10m", fs.note());
               });
             });
           }),
