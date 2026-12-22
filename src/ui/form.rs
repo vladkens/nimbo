@@ -886,10 +886,10 @@ impl Ui<'_> {
     };
 
     let over = fs.pad_y - below;
+    // The label and the controls centre on each other: in a row's least height, beside a taller
+    // control, over a footer.
     let line = Style::new().w(grow()).min_h(style.min[1] - fs.pad_y + below).gap(style.gap);
-    // Over a footer, a control taller than the label's line would leave the label above its
-    // middle: the two centre on each other.
-    let line = if footer.is_empty() { line } else { line.align(Align::Start, Align::Center) };
+    let line = line.align(Align::Start, Align::Center);
 
     // Disabled as its own, it is the row's scope; a pop-up button in it is borderless.
     let r = self.environment(InFormRow(true)).with_id(id).allows_hit_testing(style.hit);
@@ -1486,6 +1486,18 @@ mod tests {
       for v in all {
         assert!(v % 4.0 == 0.0 || v == 2.0, "{v} off the grid");
       }
+    }
+  }
+
+  /// A row's label sits on its switch's middle, at every scale.
+  #[test]
+  fn a_label_centres_on_its_control() {
+    for scale in [1.0, 1.5, 2.0] {
+      let h = Harness::new(Aligned, Size::new(400.0, 500.0), scale);
+      let (label, switch) = (h.rect(Id::of("one").key("label")), h.rect(Id::of("a")));
+      let (label, switch) = (label.unwrap(), switch.unwrap());
+      let mid = |r: Rect| r.y + r.h / 2.0;
+      assert!((mid(label) - mid(switch)).abs() <= 0.5, "at {scale}x: {label:?} {switch:?}");
     }
   }
 

@@ -943,7 +943,7 @@ fn each_cell(t: &mut Tree, i: usize, mut f: impl FnMut(&mut Node, u32, u32, u32)
 /// A grid's content size and minimum: equal columns as wide as the widest child per column it
 /// spans, rows as high as their highest child.
 fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
-  let (cols, gap) = (t.nodes[i].flow.cols(), f64::from(t.nodes[i].style.gap));
+  let (cols, gap, px) = (t.nodes[i].flow.cols(), f64::from(t.nodes[i].style.gap), t.px);
   let (mut size, mut least) = (0.0f64, 0.0f64);
   if ax == 0 {
     each_cell(t, i, |c, _, _, s| {
@@ -960,7 +960,8 @@ fn grid_fit(t: &mut Tree, i: usize, ax: usize) -> (f64, f64) {
         (size, least, hi, lo, row) = (size + hi, least + lo, 0.0, 0.0, r);
       }
 
-      (hi, lo, rows) = (hi.max(c.size[1]), lo.max(c.min[1]), r + 1);
+      // Each row on the grid, as [grid_grow] lays it out.
+      (hi, lo, rows) = (hi.max(px.up(c.size[1])), lo.max(px.up(c.min[1])), r + 1);
     });
     let gaps = gap * rows.saturating_sub(1) as f64;
     (size, least) = (size + hi + gaps, least + lo + gaps);
@@ -1925,6 +1926,26 @@ pub(crate) mod tests {
         assert!(ok, "at {scale}x: {:?} at {:?}, {:?}", n.kind, n.pos, n.size);
       }
     }
+  }
+
+  /// A grid of rows a fraction of a pixel high fits them as laid out: what follows starts
+  /// under its last row.
+  #[test]
+  fn a_grid_fits_its_rows_on_the_grid() {
+    let t = run(400.0, 400.0, 1.5, |ui| {
+      ui.col(Style::new(), |ui| {
+        ui.id("grid").grid(1, Style::new(), |ui| {
+          for _ in 0..10 {
+            el(ui, "row", Style::new().w(px(10.0)).h(px(15.0)));
+          }
+        });
+        el(ui, "after", Style::new().w(px(10.0)).h(px(5.0)));
+      });
+    });
+    let (grid, after) = (rect(&t, "grid"), rect(&t, "after"));
+    let rows = t.nodes.iter().filter(|n| n.id == Id::of("row")).map(|n| n.rect);
+    let last = rows.map(|r| r.y + r.h).fold(0.0, f32::max);
+    assert!(last <= grid.1 + grid.3 && grid.1 + grid.3 <= after.1, "{grid:?} {last} {after:?}");
   }
 
   /// A knob padded 1.5 in a 16-point track, the track a fraction of a point down: at every
