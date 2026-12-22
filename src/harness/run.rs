@@ -108,6 +108,13 @@ impl<A: App> Harness<A> {
     self.rt.redraw();
   }
 
+  /// Plays the tray icon the window is placed at, in points from its content's top-left corner,
+  /// which [crate::Ui::tray_icon] reports from the next frame.
+  pub fn set_tray_icon(&mut self, icon: Option<Rect>) {
+    self.rt.set_tray_icon(icon);
+    self.rt.redraw();
+  }
+
   /// Whether a press at `x`, `y` moves the window instead of reaching the app, as a window asks
   /// before it sends one ([crate::Ui::drags_window]).
   pub fn drags_window(&self, x: f32, y: f32) -> bool {

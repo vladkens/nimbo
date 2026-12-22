@@ -31,9 +31,11 @@ impl View {
   }
 
   /// The window moved, resized, minimized, zoomed or went in or out of full screen: its state to
-  /// the app, once the runtime is free.
+  /// the app, once the runtime is free; where its tray icon is now ([crate::Ui::tray_icon]).
   pub fn window_changed(&self) {
     if let Some(window) = self.window() {
+      let icon = panel::icon_in(&window, self.ivars().overlay.get());
+      self.try_runtime(|rt| rt.set_tray_icon(icon));
       self.send(Event::Window(state(&window)));
     }
   }

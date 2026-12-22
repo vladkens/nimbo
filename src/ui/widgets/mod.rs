@@ -51,7 +51,7 @@ mod toggle;
 mod tooltip;
 
 pub use button::{BorderedButtonStyle, BorderedProminentButtonStyle, BorderlessButtonStyle};
-pub(crate) use button::{ButtonLook, Face, MarkShift, Variant, draw, look};
+pub(crate) use button::{ButtonLook, Face, MarkShift, OnPopup, Variant, draw, look};
 pub use checkbox::CheckboxToggleStyle;
 pub(crate) use checkbox::check;
 pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};

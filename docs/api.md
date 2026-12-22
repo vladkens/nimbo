@@ -157,7 +157,7 @@ SwiftUI: `Text("Title").font(.headline).foregroundStyle(.secondary)`
 ui.text("Title", TextStyle::new(t.bold(), t.text()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2847-L2852)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2848-L2853)
 
 ![Text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/text.png)
 
@@ -170,7 +170,7 @@ ui.text(t!("Keep the history"), …)
 ui.text(t!("{name} is not on disk", name), …)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2854-L2862)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2855-L2863)
 
 ![Localized text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/localized-text.png)
 
@@ -183,7 +183,7 @@ f.format_time(at, TimeStyle::Shortened)
 then.relative(now, RelativePresentation::Named)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2864-L2889)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2865-L2890)
 
 ![Time and relative date](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/time-and-relative-date.png)
 
@@ -195,7 +195,7 @@ SwiftUI: `Text(path).lineLimit(1).truncationMode(.middle)`
 ui.text(path, t.body().truncation(TruncationMode::Middle))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2891-L2899)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2892-L2900)
 
 ![Line limit](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/line-limit.png)
 
@@ -207,7 +207,7 @@ SwiftUI: `Text("WER").underline(pattern: .dot)`
 ui.text(n, t.label().underline(LinePattern::Dot))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2900-L2914)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2901-L2915)
 
 ![Underline](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/underline.png)
 
@@ -219,7 +219,7 @@ SwiftUI: `Text(amount).font(.body.monospacedDigit())`
 ui.text(amount, t.label().font(t.font().monospaced_digit()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2917-L2931)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2918-L2932)
 
 ![Monospaced digits](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/monospaced-digits.png)
 
@@ -232,7 +232,7 @@ prose.push("in bold", a.weight(Weight::Bold)).push("italic", a.italic());
 ui.text(&prose, t.body())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2935-L2970)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2936-L2971)
 
 ![Styled text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/styled-text.png)
 
@@ -245,7 +245,7 @@ ui.selectable_text("Select this text and copy it.", t.body())
 linked.push_link("docs", url, a.color(t.link()).underline(LinePattern::Solid))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2973-L2984)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2974-L2985)
 
 ![Selectable text](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/selectable-text.png)
 
@@ -257,7 +257,7 @@ SwiftUI: `NSTextView(isEditable: false, textContainerInset: …), a press anywhe
 ui.selection_area(area.border(1.0, t.line()), |ui| ui.selectable_text("Drag from anywhere in the box.", t.body()))
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2988-L2994)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2989-L2995)
 
 ![Selection area](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/selection-area.png)
 
@@ -269,7 +269,7 @@ SwiftUI: `Link("Learn more", destination: url)`
 ui.link("Learn more…")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2996-L2998)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2997-L2999)
 
 ![Link](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/link.png)
 
@@ -281,7 +281,7 @@ SwiftUI: `Image(systemName: "gear")`
 ui.icon(icon.stroke(1.6), 20.0, t.text())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2999-L3004)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3000-L3005)
 
 ![Image](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/image.png)
 
@@ -294,7 +294,7 @@ let labels: [Content; 3] = [Icon::FOLDER.into(), "Data folder".into(), Icon::INF
 label.build(ui, t.label())
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3007-L3015)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3008-L3016)
 
 ![Label content](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/label-content.png)
 
@@ -306,7 +306,7 @@ SwiftUI: `Image(nsImage: NSImage(data: file)!).resizable().aspectRatio(contentMo
 ui.aspect_ratio(ContentMode::Fill).image(photo, square)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3017-L3026)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L3018-L3027)
 
 ![Photo](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/photo.png)
 
@@ -1476,7 +1476,7 @@ SwiftUI: `.help("Saves it")`
 ui.help("Saves it").button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2801-L2803)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2802-L2804)
 
 ![Tooltip](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/tooltip.png)
 
@@ -1494,15 +1494,15 @@ tray.on_click(|main, _, icon| _ = main.open(&Config::new("Gallery", 260.0, 136.0
 
 ### Overlay card
 
-SwiftUI: `NSPanel(contentRect: …, styleMask: [.borderless, .nonactivatingPanel], …), its level .statusBar, ignoresMouseEvents false, under statusItem.button?.window?.frame (AppKit; SwiftUI's .allowsHitTesting is a view's)`
+SwiftUI: `NSPanel(contentRect: …, styleMask: [.borderless, .nonactivatingPanel], …), its level .statusBar, ignoresMouseEvents false, under statusItem.button?.window?.frame, an NSPopover's look, isMovableByWindowBackground (AppKit; SwiftUI's .allowsHitTesting is a view's)`
 
 ```rust
-let at = tray.frame().map_or(Anchor::Top(8.0), Anchor::Icon);
-let cfg = Config::new("Card", 372.0, 130.0).overlay(at);
+let cfg = Config::new("Card", 372.0, 130.0).overlay(Anchor::Icon(icon));
 main.open(&cfg.allows_hit_testing(true), Card)
+ui.drags_window().callout(ui.tray_icon().map(…), card)
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2781-L2800)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2781-L2801)
 
 ![Overlay card](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/overlay-card.png)
 
@@ -1516,7 +1516,7 @@ ui.help_style(&Note);
 ui.help("Saves it").button("Save")
 ```
 
-[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2806-L2822)
+[The block's code](https://github.com/vladkens/nimbo/blob/main/examples/gallery.rs#L2807-L2823)
 
 ![Custom help style](https://raw.githubusercontent.com/vladkens/nimbo/assets/api/custom-help-style.png)
 

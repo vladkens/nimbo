@@ -199,6 +199,8 @@ pub(crate) struct UiState {
   pub(crate) selecting: Vec<(Id, EndSelection)>,
   /// The title bar over the content ([Ui::titlebar]).
   pub(crate) titlebar: Option<TitleBar>,
+  /// The tray icon the window is placed at ([Ui::tray_icon]).
+  pub(crate) tray_icon: Option<Rect>,
   /// The window as the OS told and what the app asked of it ([Ui::window]).
   pub(crate) window: WindowControl,
   /// The view asked for a toolbar's title bar ([Ui::window_toolbar_style]): the platform gives
@@ -285,6 +287,7 @@ impl Default for UiState {
       lent: Vec::new(),
       selecting: Vec::new(),
       titlebar: None,
+      tray_icon: None,
       window: WindowControl::default(),
       toolbar: false,
       pictures: Vec::new(),
@@ -646,6 +649,14 @@ impl<'a> Ui<'a> {
     self.st.titlebar.clone()
   }
 
+  /// The tray icon the window is placed at, an overlay at [crate::Anchor::Icon] or a tray window
+  /// ([crate::Config::tray_window]), in points from the content's top-left corner as the window
+  /// stands now: what a callout's arrow points at ([Ui::callout]). `None` for any other window,
+  /// and where the platform doesn't report it (Windows and Linux for now).
+  pub fn tray_icon(&self) -> Option<Rect> {
+    self.st.tray_icon
+  }
+
   /// The window the view runs in ([WindowControl]): its state, and what the app asks of it.
   pub fn window(&mut self) -> &mut WindowControl {
     &mut self.st.window
@@ -977,6 +988,12 @@ impl<'a> Ui<'a> {
   pub fn drags_window(&mut self) -> &mut Self {
     self.next_drag = true;
     self
+  }
+
+  /// Whether the next element moves the window ([Ui::drags_window]), taken for a widget to give
+  /// to its own element, as [Ui::take_id].
+  pub fn take_drags_window(&mut self) -> bool {
+    std::mem::take(&mut self.next_drag)
   }
 
   /// The id the next element gets, taken for a widget to name its element with: the one set

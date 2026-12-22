@@ -45,7 +45,7 @@ use super::input::*;
 use super::link::{Link, Wake, refresh};
 use super::queue::post;
 use super::surface::Presenter;
-use super::{a11y, keyboard, overlay, titlebar};
+use super::{a11y, keyboard, overlay, panel, titlebar};
 use crate::Modifiers;
 use crate::app::{App, Event, Ime, Runtime, WHEEL_LINE};
 use crate::keys::{self, Command, KeyEvent};
@@ -1033,8 +1033,11 @@ impl View {
     let key = ns_string!("AppleActionOnDoubleClick");
     let action = NSUserDefaults::standardUserDefaults().stringForKey(key).map(|s| s.to_string());
     let fill = sel!(_zoomFill:);
+    // A window with no title bar (an overlay dragged by its card) moves, and nothing more.
+    let titled = window.styleMask().contains(NSWindowStyleMask::Titled);
     match (event.clickCount(), action.as_deref()) {
       (1, _) => window.performWindowDragWithEvent(event),
+      _ if !titled => {}
       (_, Some("Minimize")) => window.miniaturize(None),
       (_, Some("None")) => {}
       _ if !window.styleMask().contains(NSWindowStyleMask::Resizable) => {}
@@ -1072,6 +1075,11 @@ impl View {
     // full screen.
     if let (Some(_), Some(window)) = (st.rt.titlebar(), self.window()) {
       st.rt.set_titlebar(Some(titlebar::read(self, &window)));
+    }
+
+    // Where the tray icon is now: the window was placed at it, or moved with the screen.
+    if let Some(window) = self.window() {
+      st.rt.set_tray_icon(panel::icon_in(&window, self.ivars().overlay.get()));
     }
 
     st.rt.resize(size, scale);
