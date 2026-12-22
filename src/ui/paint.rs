@@ -220,7 +220,7 @@ fn node(
     Kind::Fade { color, len } => edge_fade(t, n.parent as usize, color, len, alpha, f),
     Kind::Canvas(k) => {
       if let Some(paint) = canvases[k as usize].take() {
-        paint(f, r);
+        f.in_order(|f| paint(f, r));
       }
 
       // Its children over all it drew: a layer draws its glyphs and lines over its quads.

@@ -1081,8 +1081,8 @@ impl<'a> Ui<'a> {
     self.st.tree.styled(i, runs);
   }
 
-  /// A box whose `paint` draws into the frame within its laid-out rect (a plot). It draws in
-  /// its parent's layer: start one with `f.layer()` for order across primitive kinds.
+  /// A box whose `paint` draws into the frame within its laid-out rect (a plot), in the order of
+  /// its calls: a tooltip's box after the bars and labels goes over them.
   pub fn canvas(&mut self, style: Style, paint: impl FnOnce(&mut Frame, Rect) + 'a) -> Response {
     self.canvases.push(Some(Box::new(paint)));
     self.push(Kind::Canvas(self.canvases.len() as u32 - 1), style, Flow::Row).1
