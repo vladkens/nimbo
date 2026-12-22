@@ -11,7 +11,8 @@
 //! panel mode, posted work included, until
 //! `replyToApplicationShouldTerminate:`; a yes there ends the process. So the app's answer
 //! ([Main::on_quit_request]), the hook and the windows' close run as posted work, then the
-//! reply: at once, or when the app answers a quit it held ([quit], [cancel_quit]).
+//! reply: at once, or when the app answers a quit it held ([quit], [cancel_quit]). SIGTERM (a
+//! `kill`, launchd's `launchctl bootout`) quits as [quit] does while the loop runs ([term]).
 //!
 //! All of it is in a thread local of the main thread. No borrow of it is held while app code
 //! runs (a callback, an app's `with`), so that code may open, close and front windows.
@@ -42,7 +43,7 @@ pub use super::app::{
   cancel_attention_request, is_main, post, request_attention, send, set_badge, set_presence,
 };
 use super::view::View;
-use super::{Pasteboard, activate, appearance, bar, mtm, overlay, panel, spell, titlebar};
+use super::{Pasteboard, activate, appearance, bar, mtm, overlay, panel, spell, term, titlebar};
 use crate::app::{App, Clock, ColorScheme, Event, Runtime};
 use crate::commands::{Bar, Commands};
 use crate::geom::Rect;
@@ -290,6 +291,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
     activate(mtm);
   }
 
+  term::catch_term();
   start(&mut Main::here());
   // After `start`: in the language it chose, from the translations its windows gave.
   if !shell(|s| s.commands) {
@@ -301,6 +303,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
     ns_app.run();
   }
 
+  term::let_term();
   // Posted work isn't run once the loop ends: the closed windows go now.
   shell::finish(close);
   release();
@@ -359,7 +362,7 @@ pub fn quit() {
 }
 
 pub fn terminating() -> bool {
-  shell(|s| s.terminating)
+  shell(|s| s.terminating) || term::ends()
 }
 
 /// The app's loop is asked to end ([quit]).
@@ -374,6 +377,7 @@ fn terminate() {
   }
 
   shell(|s| s.terminating = true);
+  term::let_term();
   shell::finish(close);
   release();
   NSApplication::sharedApplication(mtm()).replyToApplicationShouldTerminate(true);

@@ -13,7 +13,9 @@
 //!   noted):
 //!   - `run(info: &AppInfo, start: impl FnOnce(&mut Main))`: sets the app up, runs `start`, then
 //!     the loop until `quit` (not when the last window closes); `quit` in `start` skips the loop;
-//!     at the end `crate::shell::finish(close)`: the quit hook, then the windows close;
+//!     at the end `crate::shell::finish(close)`: the quit hook, then the windows close; from
+//!     `start` until the loop stops, SIGTERM quits as `quit` does, `terminating()` true (macOS,
+//!     Linux), and kills again after;
 //!   - `open(cfg: &Config, app: Box<dyn App>, ty: TypeId) -> u64`: a window, kept with
 //!     `crate::shell::opened(id, ty)` where the platform keeps it, shown in front unless
 //!     `cfg.hidden`; `front(id)`, `hide(id)` (off screen, no frames, its app kept: `front` shows it
