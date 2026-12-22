@@ -2056,7 +2056,8 @@ mod tests {
     h.rt.control(Control::Hint("Press ⌘Q again to quit".into(), Duration::from_millis(1500)));
     h.wait(Duration::from_millis(400));
     let r = h.rect(Id::of("nimbo.quit-hint")).expect("the hint shows");
-    assert_eq!((r.x + r.w / 2.0, r.y + r.h / 2.0), (200.0, 150.0));
+    // On the pixel grid: an odd width centres half a pixel off.
+    assert!((r.x + r.w / 2.0 - 200.0).abs() <= 0.5 && (r.y + r.h / 2.0 - 150.0).abs() <= 0.5);
     let shown = h.render().pixel(200.0, 150.0);
     assert_ne!(shown, ground);
     assert!(h.find(Role::StaticText, "Press ⌘Q again to quit").is_some());

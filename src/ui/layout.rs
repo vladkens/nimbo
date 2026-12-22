@@ -449,6 +449,10 @@ pub fn layout(t: &mut Tree, win: Size, scale: f32, m: &mut dyn Measure, kept: &m
   let fit_h = t.nodes[0].content[1] as f32;
   grow(t, 1, win);
   place(t, win, scale);
+  if STRICT.get() {
+    off_grid(t);
+  }
+
   reveal(t, scale);
 
   let nodes = &t.nodes;
@@ -486,10 +490,25 @@ thread_local! {
   static STRICT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// From now on a duplicate id panics on this thread: the harness's, so that a test catches one
-/// in every build profile alike.
+/// From now on a duplicate id, and a box off the pixel grid ([off_grid]), panics on this thread:
+/// the harness's, so that a test catches one in every build profile alike.
 pub(crate) fn strict_ids() {
   STRICT.set(true);
+}
+
+/// Panics on a box laid out between two pixels, in a window of whole pixels: under the harness,
+/// every test of nimbo and of the apps on it checks the grid on every frame it lays out.
+fn off_grid(t: &Tree) {
+  let (s, root) = (t.px.0, &t.nodes[0]);
+  let on = |v: f64| s <= 0.0 || (v * s - (v * s).round()).abs() < 1e-3;
+  if !root.size.into_iter().all(on) {
+    return;
+  }
+
+  for n in &t.nodes {
+    let all = n.pos.into_iter().chain(n.size);
+    assert!(all.into_iter().all(on), "{:?} off the pixel grid: {:?}, {:?}", n.id, n.pos, n.size);
+  }
 }
 
 /// Two elements with one id: input and state go to one of them, a bug in the view. The harness

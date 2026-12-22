@@ -212,7 +212,9 @@ impl Ui<'_> {
       // At the tip clear of the box's corners; a box too narrow for that, its middle.
       let room = RADIUS + Shape::new(0.0).cx;
       let (lo, hi) = (r.x + room, r.x + r.w - room);
+      // On a pixel's edge, its two sides alike.
       let m = if lo <= hi { tip.x.clamp(lo, hi) } else { r.x + r.w / 2.0 };
+      let m = (m * f.scale()).round() / f.scale();
       if edge > 0.0 {
         fill(f, m, y0, dir, Shape::new(0.0), 0.0, line);
         let e = edge.max(1.0 / f.scale());
