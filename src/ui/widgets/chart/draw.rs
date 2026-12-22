@@ -118,7 +118,10 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
     }
   }
 
-  // The marks, each line drawn whole where its series first appears.
+  // The marks, each line drawn whole where its series first appears; inside the plot, with room
+  // for a dot on its edge, so data off a given scale stays off the axes and the window.
+  let room = Rect::new(plot.x - 5.0, plot.y - 5.0, plot.w + 10.0, plot.h + 10.0).intersect(r);
+  f.push_clip(room);
   let mut drawn: Vec<u32> = vec![];
   for (m, s) in p.marks.iter().zip(&shapes) {
     match m.kind {
@@ -134,6 +137,8 @@ pub(super) fn paint(f: &mut Frame, r: Rect, p: &Plot) {
       _ => mark(f, m, *s, ink),
     }
   }
+
+  f.pop_clip();
 
   // Labels inside their marks, where they fit.
   for (m, s) in p.marks.iter().zip(&shapes) {

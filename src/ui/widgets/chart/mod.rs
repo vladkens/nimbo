@@ -433,7 +433,8 @@ fn labels(axis: &AxisMarks, dom: (f32, f32), n: f32) -> Vec<(f32, String)> {
     None => scale::ticks(lo, hi, n),
   };
 
-  let d = scale::decimals(step);
+  // Enough decimals for the step and for each value: 0.5, 1.5 and 2.5 a whole apart.
+  let d = values.iter().map(|v| scale::decimals(*v)).fold(scale::decimals(step), usize::max);
   let text = |v: f32| axis.format.as_ref().map_or_else(|| format!("{v:.d$}"), |f| f(v));
   values.into_iter().map(|v| (v, text(v))).collect()
 }
@@ -477,6 +478,29 @@ mod tests {
     assert_eq!(img.pixel(150.0, top + 14.0), accent);
     assert_ne!(img.pixel(100.0, 110.0), accent);
     assert_ne!(img.pixel(12.0, 110.0), accent);
+  }
+
+  /// A bar past its given scale, under room for something else.
+  struct Over;
+
+  impl App for Over {
+    fn view(&mut self, ui: &mut Ui) {
+      ui.col(Style::new().w(grow()).pad(40.0), |ui| {
+        ui.chart(Style::new().w(grow()).h(px(60.0)), |c| {
+          bare(c);
+          c.y_scale(0.0..1.0).bar_mark(0.0..1.0, 5.0);
+        })
+      });
+    }
+  }
+
+  #[test]
+  fn data_off_a_given_scale_stays_in_the_plot() {
+    let mut h = Harness::new(Over, Size::new(200.0, 140.0), 1.0);
+    let img = h.render();
+    let accent = Theme::system(h.rt.ui.appearance()).accent.map(|c| (c * 255.0).round() as u8);
+    assert_eq!(img.pixel(100.0, 80.0), accent);
+    assert_ne!(img.pixel(100.0, 20.0), accent);
   }
 
   struct Lines;
@@ -561,6 +585,11 @@ mod tests {
     assert_eq!(d, (0.0, 120.0));
     let read: Vec<String> = labels(&hours, d, 3.0).into_iter().map(|l| l.1).collect();
     assert_eq!(read, ["0h", "1h", "2h"]);
+
+    // Decimals as the values need them, though a whole apart.
+    let halves = AxisMarks::values([0.5, 1.5, 2.5]);
+    let read: Vec<String> = labels(&halves, (0.0, 3.0), 3.0).into_iter().map(|l| l.1).collect();
+    assert_eq!(read, ["0.5", "1.5", "2.5"]);
 
     // A given domain is the scale's, whatever the marks reach.
     assert_eq!(domain(Some((20.0, 24.0)), [30.0].into_iter(), &auto, true), (20.0, 24.0));

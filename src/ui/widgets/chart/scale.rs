@@ -31,10 +31,16 @@ pub(super) fn widened(lo: f32, hi: f32) -> (f32, f32) {
   }
 }
 
-/// The multiples of a round step for about `n` intervals that lie in `lo`..=`hi`, and the step.
+/// The multiples of a round step for about `n` intervals that lie in `lo`..=`hi`, and the step;
+/// none over an infinite span.
 pub(super) fn ticks(lo: f32, hi: f32, n: f32) -> (Vec<f32>, f32) {
   let s = step(hi - lo, n);
   let (a, b) = ((lo / s - 1e-3).ceil() as i64, (hi / s + 1e-3).floor() as i64);
+  // A span past f32's range has no round steps to show.
+  if !(hi - lo).is_finite() || b - a > 100 {
+    return (vec![], s);
+  }
+
   // `+ 0.0` turns -0 into 0, so no label reads "-0".
   ((a..=b).map(|i| (i as f64 * f64::from(s)) as f32 + 0.0).collect(), s)
 }
@@ -70,6 +76,8 @@ mod tests {
     assert_eq!(ticks(0.0, 60.0, 3.0), (vec![0.0, 20.0, 40.0, 60.0], 20.0));
     assert_eq!(ticks(-0.3, 0.7, 3.0), (vec![0.0, 0.5], 0.5));
     assert_eq!(format!("{:.0}", ticks(-1.0, 1.0, 2.0).0[1]), "0");
+    assert!(ticks(0.0, f32::INFINITY, 3.0).0.is_empty());
+    assert!(ticks(-f32::MAX, f32::MAX, 3.0).0.is_empty());
   }
 
   #[test]
