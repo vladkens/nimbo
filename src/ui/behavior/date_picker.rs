@@ -85,6 +85,9 @@ pub struct GridDay {
   pub today: bool,
   /// In the range: it can be picked.
   pub enabled: bool,
+  /// A real day: false past the calendar's ends (before [Date::MIN], after [Date::MAX]), a cell
+  /// left blank, `date` the nearest end.
+  pub real: bool,
 }
 
 impl DatePickerBehavior {
@@ -360,20 +363,22 @@ impl MonthGrid {
   /// The month of `first` around `date`, weeks from `first_weekday`, picking within `range`.
   fn new(id: Id, first: Date, date: Date, first_weekday: Weekday, (lo, hi): (Date, Date)) -> Self {
     let lead = (first.weekday() as i64 - first_weekday as i64).rem_euclid(7);
-    let start = first.adding_days(-lead);
     let today = Date::today();
     let days = (0..42)
       .map(|i| {
-        let d = start.adding_days(i);
-        let in_month = d.month() == first.month() && d.year() == first.year();
-        let (selected, enabled) = (d == date, lo <= d && d <= hi);
+        let n = first.days() - lead + i;
+        let real = (Date::MIN.days()..=Date::MAX.days()).contains(&n);
+        let d = Date::of_days(n);
+        let in_month = real && d.month() == first.month() && d.year() == first.year();
+        let (selected, enabled) = (real && d == date, real && lo <= d && d <= hi);
         GridDay {
           id: id.key(("day", i as usize)),
           date: d,
           in_month,
           selected,
-          today: d == today,
+          today: real && d == today,
           enabled,
+          real,
         }
       })
       .collect();

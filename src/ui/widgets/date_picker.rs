@@ -156,6 +156,12 @@ fn arrow(ui: &mut Ui, c: &DatePickerConfiguration, which: Arrow) {
 /// A day's cell, as macOS Calendar's: today on a red circle, the date picked on a grey one, the
 /// days off the month or the range faint, the weekend paler; the hover's circle under the pointer.
 fn day(ui: &mut Ui, c: &DatePickerConfiguration, d: &GridDay) {
+  let cell = Style::new().w(px(CELL_W)).h(px(CELL_H)).center();
+  if !d.real {
+    ui.el(cell);
+    return;
+  }
+
   let t = ui.theme();
   let weekend = d.date.weekday().is_weekend();
   let hot = c.is_enabled() && d.enabled && !d.selected && !d.today && ui.hovered(d.id);
@@ -178,7 +184,6 @@ fn day(ui: &mut Ui, c: &DatePickerConfiguration, d: &GridDay) {
 
   let font = if bold { t.font().weight(Weight::Semibold) } else { t.font() };
   let text = TextStyle::new(font, ink).nowrap();
-  let cell = Style::new().w(px(CELL_W)).h(px(CELL_H)).center();
   let circle = Style::new().w(px(DOT)).h(px(DOT)).radius(DOT / 2.0).bg(ground).center();
   let name = ui.environment_value::<DateFormat>().format(d.date);
   ui.a11y(d.id, Role::Button).name(&name);
@@ -409,6 +414,22 @@ mod tests {
     h.frame();
     let first = h.find_all(Role::Button).into_iter().find(|e| e.id == cell(0)).unwrap();
     assert_eq!(first.name, "2026-11-01");
+  }
+
+  /// At the calendar's ends the days past it are blank, the rest under their weekdays: 1 January
+  /// of the year 1, a Monday, in the second column of a week from Sunday.
+  #[test]
+  fn the_calendars_ends_leave_blank_days() {
+    let mut h = month(Date::MIN);
+    h.app_mut().format.first_weekday = Weekday::Sunday;
+    h.frame();
+    assert_eq!(h.find(Role::Button, "0001-01-01").map(|e| e.id), Some(cell(1)));
+    assert!(h.find_all(Role::Button).iter().all(|e| e.id != cell(0)));
+
+    h.app_mut().date = Date::MAX;
+    h.frame();
+    let shown = h.find_all(Role::Button).into_iter().filter(|e| e.name == "9999-12-31").count();
+    assert_eq!(shown, 1);
   }
 
   /// Today's dot picks today, and shows its month.
