@@ -379,7 +379,7 @@ impl MonthGrid {
       .collect();
 
     let weekdays = [0, 1, 2, 3, 4, 5, 6].map(|i| first_weekday.adding(i));
-    let last = first.adding_months(1).adding_days(-1);
+    let last = first.adding_days(first.days_in_month() as i64 - 1);
     let (has_previous, has_next) = (first > lo && first > Date::MIN, last < hi && last < Date::MAX);
     let has_today = lo <= today && today <= hi;
     Self { first, weekdays, days, has_previous, has_next, has_today }

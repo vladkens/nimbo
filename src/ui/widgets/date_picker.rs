@@ -158,7 +158,7 @@ fn arrow(ui: &mut Ui, c: &DatePickerConfiguration, which: Arrow) {
 fn day(ui: &mut Ui, c: &DatePickerConfiguration, d: &GridDay) {
   let t = ui.theme();
   let weekend = d.date.weekday().is_weekend();
-  let hot = d.enabled && !d.selected && !d.today && ui.hovered(d.id);
+  let hot = c.is_enabled() && d.enabled && !d.selected && !d.today && ui.hovered(d.id);
   let ink = match () {
     _ if d.today => t.on_accent(),
     _ if !d.enabled => alpha(t.tertiary(), 0.5),

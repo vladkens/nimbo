@@ -195,7 +195,8 @@ pub fn first_weekday() -> Option<usize> {
       return None;
     }
 
-    let week = nl_langinfo_l(WEEK_1STDAY, loc) as usize;
+    // A 32-bit word in the pointer's union: the rest may be anything.
+    let week = nl_langinfo_l(WEEK_1STDAY, loc) as usize as u32;
     let p = nl_langinfo_l(FIRST_WEEKDAY, loc);
     let n = if p.is_null() { 0 } else { *p as u8 as usize };
     freelocale(loc);
