@@ -221,16 +221,16 @@ impl Weekday {
     matches!(self, Self::Saturday | Self::Sunday)
   }
 
-  /// Its name in the app's language as short as a calendar's column heads it: "Mo", "Пн", "月".
+  /// Its name in the app's language as short as a calendar's column heads it: "M", "П", "月".
   pub fn short_name(self) -> String {
     let name = match self {
-      Self::Sunday => t!(context = "weekday", "Su"),
-      Self::Monday => t!(context = "weekday", "Mo"),
-      Self::Tuesday => t!(context = "weekday", "Tu"),
-      Self::Wednesday => t!(context = "weekday", "We"),
-      Self::Thursday => t!(context = "weekday", "Th"),
-      Self::Friday => t!(context = "weekday", "Fr"),
-      Self::Saturday => t!(context = "weekday", "Sa"),
+      Self::Sunday => t!(context = "Sunday", "S"),
+      Self::Monday => t!(context = "Monday", "M"),
+      Self::Tuesday => t!(context = "Tuesday", "T"),
+      Self::Wednesday => t!(context = "Wednesday", "W"),
+      Self::Thursday => t!(context = "Thursday", "T"),
+      Self::Friday => t!(context = "Friday", "F"),
+      Self::Saturday => t!(context = "Saturday", "S"),
     };
 
     name.to_string()

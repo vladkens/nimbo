@@ -48,8 +48,8 @@ impl DatePickerStyle for StepperFieldDatePickerStyle {
 
 /// The theme's month, as SwiftUI's `.graphical` in the look of macOS Calendar's month in its
 /// sidebar: the month and year, then the arrows to the months before and after with today
-/// between them; the week's days from the format's first ([crate::DateFormat::first_weekday]),
-/// the weekend paler; six weeks of days, those of the months around faint, today on a red circle,
+/// between them; the week's days from the format's first ([crate::DateFormat::first_weekday]);
+/// six weeks of days, those of the months around faint, today on a red circle,
 /// the date picked on a grey one. A click picks a day in the range; with focus the arrows move it
 /// a day and a week, Page Up and Page Down a month.
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,7 +64,9 @@ impl DatePickerStyle for GraphicalDatePickerStyle {
   fn make_body(&self, ui: &mut Ui<'_>, c: DatePickerConfiguration) {
     let t = ui.theme();
     let a = if c.is_enabled() { 1.0 } else { t.disabled() };
-    c.root(ui).col(Style::new().w(px(7.0 * CELL_W)).gap(4.0).opacity(a), |ui| {
+    // Padded, so the focus ring keeps clear of the days.
+    let root = Style::new().w(Dim::Fit).pad(4.0).gap(4.0).opacity(a);
+    c.root(ui).col(root, |ui| {
       header(ui, &c);
       weekdays(ui, &c);
       ui.col(Style::new().w(grow()), |ui| {
@@ -83,7 +85,7 @@ impl DatePickerStyle for GraphicalDatePickerStyle {
 /// The month and year, then the arrows with today's dot between them.
 fn header(ui: &mut Ui, c: &DatePickerConfiguration) {
   let t = ui.theme();
-  let row = Style::new().w(grow()).h(px(24.0)).pads([0.0, 0.0, 0.0, 8.0]);
+  let row = Style::new().w(px(7.0 * CELL_W)).h(px(24.0)).pads([0.0, 0.0, 0.0, 8.0]);
   ui.row(row.align(Align::Start, Align::Center), |ui| {
     let head = TextStyle::new(t.font().weight(Weight::Semibold), t.text()).nowrap();
     ui.text(c.month().first.month_and_year(), head);
@@ -92,15 +94,14 @@ fn header(ui: &mut Ui, c: &DatePickerConfiguration) {
   });
 }
 
-/// The week's days over the columns, the weekend paler.
+/// The week's days over the columns.
 fn weekdays(ui: &mut Ui, c: &DatePickerConfiguration) {
   let t = ui.theme();
   let small = TextStyle::new(t.small(), t.secondary()).nowrap();
   ui.row(Style::new().w(grow()).h(px(16.0)), |ui| {
     for d in c.month().weekdays {
-      let ink = if d.is_weekend() { t.tertiary() } else { t.secondary() };
       let cell = Style::new().w(px(CELL_W)).h(grow()).center();
-      ui.row(cell, |ui| ui.text(d.short_name(), small.color(ink)));
+      ui.row(cell, |ui| ui.text(d.short_name(), small));
     }
   });
 }
@@ -124,9 +125,12 @@ fn arrow(ui: &mut Ui, c: &DatePickerConfiguration, which: Arrow) {
 
   ui.a11y(id, Role::Button).name(&name);
 
+  // The root's opacity doesn't reach a canvas: dimmed here with the picker.
+  let on = on && c.is_enabled();
   let hot = on && ui.hovered(id);
-  let ground = if hot { alpha(t.text(), 0.08) } else { [0.0; 4] };
-  let ink = alpha(t.secondary(), if on { 1.0 } else { 0.4 });
+  let ground = if hot { alpha(t.text(), 0.1) } else { [0.0; 4] };
+  let dim = if c.is_enabled() { 1.0 } else { t.disabled() };
+  let ink = alpha(t.secondary(), dim * if on || !c.is_enabled() { 1.0 } else { 0.4 });
   let style = Style::new().w(px(24.0)).h(px(24.0));
   let part = match which {
     Arrow::Back => c.previous_month(ui),
@@ -165,8 +169,10 @@ fn day(ui: &mut Ui, c: &DatePickerConfiguration, d: &GridDay) {
 
   let (ground, bold) = match () {
     _ if d.today => (t.danger(), true),
-    _ if d.selected => (alpha(t.text(), 0.15), true),
-    _ if hot => (alpha(t.text(), 0.08), false),
+    _ if d.selected => {
+      (alpha(t.text(), if ui.color_scheme().is_dark() { 0.2 } else { 0.15 }), true)
+    }
+    _ if hot => (alpha(t.text(), 0.1), false),
     _ => ([0.0; 4], false),
   };
 
