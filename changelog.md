@@ -8,9 +8,11 @@
 - Added `ui.group_box`, SwiftUI's `GroupBox` (#203)
 - Added `ui.navigation_title` with `ui.toolbar_title_display_mode`, a view's title in the toolbar (#203)
 - Added callouts at a tray icon (`Ui::callout`, `Ui::tray_icon`) (#203)
+- Added `permissions::accessibility_prompts()`: whether macOS shows its dialog for Accessibility, so an app can explain the steps where it doesn't (#209)
 
 ### Fixes
 
+- Fixed Accessibility on macOS 27.3: checking it no longer makes macOS treat the app as denied and hide its dialog, it reads true only for control of every app (not Choose Apps), and `request_accessibility()` opens System & App Protection Override, as macOS shows no dialog there (#209)
 - Fixed boxes laid out between two pixels: the layout now runs on the window's pixel grid, so a switch's knob no longer sits off-centre at 1x (#202, by @zoom1fy, #205)
 - Fixed a canvas drawing quads, images, lines and glyphs by kind instead of in the order of its calls (#203)
 - Fixed SIGTERM killing a macOS app without running `on_quit` (#203)
