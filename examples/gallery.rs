@@ -179,6 +179,10 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
   b("Presentation", "Notification", "let c = UNMutableNotificationContent(); c.title = \"Export finished\"; c.body = \"…\"; UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: \"export\", content: c, trigger: nil)) (UserNotifications; SwiftUI has none)", "let n = Notification::new(\"Export finished\").body(\"…\").id(\"export\");\nself.posted = match notification::post(n) { … }"),
+  b("Presentation", "Permissions", "AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt: true]) (ApplicationServices); AVCaptureDevice.authorizationStatus(for: .audio) (AVFoundation); SwiftUI has none", "permissions::accessibility(); permissions::request_accessibility()\npermissions::microphone()\npermissions::open_pane(Pane::Microphone)"),
+  b("Presentation", "Global hotkey", "RegisterEventHotKey(…) (Carbon), an event tap (CGEvent.tapCreate) for a modifier alone; SwiftUI's .keyboardShortcut works only in the app", "let mut keys = Hotkeys::new(move |edge| { … });\nlet space = Hotkey::Shortcut(Shortcut::char(' ').option());\nkeys.set(&[Some(space)]).and_then(|()| keys.start())"),
+  b("Presentation", "Paste into an app", "NSPasteboard.general.setString(text, forType: .string); CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) with .maskCommand, posted (ApplicationServices; SwiftUI has none)", "let target = focus::current();\npaste::text(\"Hello from the gallery\", Paste::new(target))"),
+  b("Presentation", "Launch at login", "SMAppService.mainApp.register(); SMAppService.mainApp.status (ServiceManagement; SwiftUI has none)", "autostart::set(&APP, self.login)\nautostart::state(&APP)"),
   b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
   b("Presentation", "Frame autosave", "window.setFrameAutosaveName(\"gallery\") (AppKit's NSWindow); .defaultPosition(.top)", "Config::new(\"Gallery\", w, h).frame_autosave_name(\"gallery\").default_position(UnitPoint::TOP)"),
@@ -2258,15 +2262,19 @@ mod pages {
     use std::cell::Cell;
     use std::time::Duration;
 
+    use nimbo::hotkey::{Edge, Hotkeys};
     use nimbo::notification::{self, Notification};
     use nimbo::open::Opened;
+    use nimbo::paste::{self, Paste};
+    use nimbo::permissions::{self, Pane};
     use nimbo::tray::{Tray, TrayIcon};
     use nimbo::{
-      Alert, AlertAnswer, Align, Anchor, Answer, App, Bitmap, BorderedProminentButtonStyle,
-      ButtonRole, CheckboxToggleStyle, ColorScheme, CommandGroupPlacement, Commands, Config,
-      ContentMode, Dialog, FileDialog, Font, HelpConfiguration, HelpStyle, Icon, Id, Item, Main,
-      Menu, Point, SegmentedPickerStyle, Shortcut, Style, Tag, TextStyle, Transfer, TruncationMode,
-      Ui, UserAttentionType, Weight, WindowId, WindowLevel, grow, px,
+      Alert, AlertAnswer, Align, Anchor, Answer, App, AppInfo, Bitmap,
+      BorderedProminentButtonStyle, ButtonRole, CheckboxToggleStyle, ColorScheme,
+      CommandGroupPlacement, Commands, Config, ContentMode, Dialog, FileDialog, Font,
+      HelpConfiguration, HelpStyle, Hotkey, Icon, Id, Item, Main, Menu, Point,
+      SegmentedPickerStyle, Shortcut, Style, Tag, TextStyle, Transfer, TruncationMode, Ui,
+      UserAttentionType, Weight, WindowId, WindowLevel, autostart, focus, grow, px,
     };
 
     use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
@@ -2504,6 +2512,21 @@ mod pages {
           (self.page, self.code_open) = (page, false);
           // The sidebar's selection follows.
           self.sel.clear();
+        }
+      }
+
+      /// The global hotkey block's count of a press, from the listener's thread: one more in
+      /// this window, which redraws.
+      fn press_counter(&self) -> impl Fn() + Send + 'static {
+        let (proxy, id) = (self.proxy.clone(), self.window);
+        move || {
+          let (Some(p), Some(id)) = (&proxy, id) else { return };
+          p.post(move |main| {
+            if let Some(w) = main.window::<Gallery>(id) {
+              w.with(|g| g.presses += 1);
+              w.redraw();
+            }
+          });
         }
       }
 
@@ -2769,6 +2792,105 @@ mod pages {
             }
 
             ui.text(&self.posted, t.label());
+          }),
+
+          // Reading asks nothing; Allow… asks macOS (on 27.3+ it opens System Settings, where the
+          // user adds the app by hand), the microphone's pane opens from its button.
+          "Permissions" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let row = Style::new().gap(8.0).align(Align::Start, Align::Center);
+            ui.col(Style::new().gap(8.0), |ui| {
+              ui.row(row, |ui| {
+                let said = if permissions::accessibility() { "allowed" } else { "not yet" };
+                ui.text(format!("Accessibility: {said}"), t.label());
+                if ui.button("Allow…").clicked {
+                  permissions::request_accessibility();
+                }
+              });
+
+              ui.row(row, |ui| {
+                ui.text(format!("Microphone: {:?}", permissions::microphone()), t.label());
+                if ui.button("Open Settings…").clicked {
+                  let _ = permissions::open_pane(Pane::Microphone);
+                }
+              });
+            });
+          }),
+
+          // ⌥Space heard while any app has the keyboard, from Listen on; each press counted on the
+          // main thread ([Gallery::presses]).
+          "Global hotkey" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().gap(8.0), |ui| {
+              if self.hotkeys.is_none() && ui.button("Listen for ⌥Space").clicked {
+                let count = self.press_counter();
+                let mut keys = Hotkeys::new(move |edge| {
+                  if let Edge::Down { repeat: false, .. } = edge {
+                    count();
+                  }
+                });
+                let space = Hotkey::Shortcut(Shortcut::char(' ').option());
+                self.heard = match keys.set(&[Some(space)]).and_then(|()| keys.start()) {
+                  Ok(()) => {
+                    self.hotkeys = Some(keys);
+                    "Listening".into()
+                  }
+                  Err(e) => e.to_string(),
+                };
+              }
+
+              let said = format!("{} · pressed {} times", self.heard, self.presses);
+              ui.text(said, t.label());
+            });
+          }),
+
+          // Three seconds to click a text field in another app; the text lands there, and the
+          // clipboard the user had comes back.
+          "Paste into an app" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            ui.col(Style::new().gap(8.0), |ui| {
+              if ui.button("Paste in 3 s").clicked
+                && let (Some(p), Some(id)) = (&self.proxy, self.window)
+              {
+                self.paste_said = "Click a text field in another app".into();
+                p.after(Duration::from_secs(3), move |main| {
+                  let target = focus::current();
+                  let said = match paste::text("Hello from the gallery", Paste::new(target)) {
+                    Ok(()) => "Pasted".to_string(),
+                    Err(e) => e.to_string(),
+                  };
+
+                  if let Some(w) = main.window::<Gallery>(id) {
+                    w.with(|g| g.paste_said = said);
+                    w.redraw();
+                  }
+                });
+              }
+
+              ui.text(&self.paste_said, t.label());
+            });
+          }),
+
+          // The switch registers the app to open at login; a binary outside an app bundle says
+          // why it can't.
+          "Launch at login" => Self::variants(ui, Shown::Alone, |ui| {
+            const APP: AppInfo = AppInfo::new("com.example.gallery", "Gallery");
+            let t = ui.theme();
+            ui.col(Style::new().gap(8.0), |ui| {
+              let asked = self.login_said.is_empty().then(|| autostart::state(&APP));
+              let was = self.login;
+              ui.toggle(&mut self.login, "Open at login");
+              let asked =
+                asked.or_else(|| (self.login != was).then(|| autostart::set(&APP, self.login)));
+              if let Some(answer) = asked {
+                (self.login, self.login_said) = match answer {
+                  Ok(state) => (state.wanted(), format!("{state:?}")),
+                  Err(e) => (false, e.to_string()),
+                };
+              }
+
+              ui.text(&self.login_said, t.label());
+            });
           }),
 
           // The gallery's window asks before it closes while the switch is on ([Gallery::closing]).
@@ -3464,6 +3586,7 @@ use std::time::Duration;
 use nimbo::a11y::Role;
 use nimbo::activity::Activity;
 use nimbo::desktop::{self, DocumentType, Launcher};
+use nimbo::hotkey::Hotkeys;
 use nimbo::instance::{self, Claim};
 use nimbo::open::{OPEN_ARG, Opened};
 use nimbo::system::{Change, Display};
@@ -3585,6 +3708,15 @@ pub struct Gallery {
   pub unread: u32,
   /// The notification block's last answer.
   pub posted: String,
+  /// The global hotkey block's listener, from its first Listen; what came of it, and the presses.
+  pub hotkeys: Option<Hotkeys>,
+  pub heard: String,
+  pub presses: u32,
+  /// The paste block's last answer.
+  pub paste_said: String,
+  /// The launch at login block's switch, and what the OS said.
+  pub login: bool,
+  pub login_said: String,
   /// The close request block's: the gallery has unsaved changes, and asks before it closes.
   pub unsaved: bool,
   pub asking_close: bool,
@@ -3733,6 +3865,12 @@ impl Default for Gallery {
       proxy: None,
       unread: 0,
       posted: "Nothing posted yet".into(),
+      hotkeys: None,
+      heard: "Not listening".into(),
+      presses: 0,
+      paste_said: "Nothing pasted yet".into(),
+      login: false,
+      login_said: String::new(),
       unsaved: false,
       asking_close: false,
       ask_quit: false,
