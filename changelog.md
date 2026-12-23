@@ -1,3 +1,34 @@
+## v0.2.2 – 2026-12-23
+
+### Features
+
+- Added the OS's own notifications (`nimbo::notification`): a banner with a title and a body on macOS, Windows and Linux, replaced by its id (#200)
+- Added charts (`ui.chart`) in SwiftUI Charts' shape: bar, line, point, rectangle and rule marks over two axes with round ticks, annotations, and the x under the pointer shared between charts (#204)
+- Added a graphical date picker (`GraphicalDatePickerStyle`): a month to pick a day from, in macOS Calendar's look, with keys and a range; weeks start on the OS's first weekday (`DateFormat::first_weekday`), and `Date` gained weekday and month arithmetic (#207)
+- Added `ui.group_box`, SwiftUI's `GroupBox` (#203)
+- Added `ui.navigation_title` with `ui.toolbar_title_display_mode`, a view's title in the toolbar (#203)
+- Added callouts at a tray icon (`Ui::callout`, `Ui::tray_icon`) (#203)
+
+### Fixes
+
+- Fixed boxes laid out between two pixels: the layout now runs on the window's pixel grid, so a switch's knob no longer sits off-centre at 1x (#202, by @zoom1fy, #205)
+- Fixed a canvas drawing quads, images, lines and glyphs by kind instead of in the order of its calls (#203)
+- Fixed SIGTERM killing a macOS app without running `on_quit` (#203)
+- Fixed a wide window at a tray icon landing off its icon (#203)
+- Fixed a row's message moving a field taller than the theme's (#205)
+- Fixed short segments of a segmented picker shrinking to slivers (#203)
+
+### Improvements
+
+- Moved the theme's layout values onto a 4-point grid: form rows are 36 pt, menus 24 pt high, with the gaps and insets around them (#205, #206)
+- The harness now panics on a duplicate element id in every build profile, not only in debug (#203)
+- Gave the macOS tray menu's digits one width, so times in a column line up (#200)
+- Joined the popover's arrow to its box and lightened dark menus and popovers against the window (#203)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.1...v0.2.2
+
+---
+
 ## v0.2.1 – 2026-12-21
 
 ### Features

@@ -113,8 +113,8 @@ The same counter in each, built and run on macOS:
 | GPUI | 268 / 251 / 310 | 61 | 7.8 | – | 61 |
 | GPUI Kit | 387 / 362 / 499 | 111 | 16.2 | 186 | 46 |
 
-All of nimbo is **52k lines of code** you can read, 25k of them the systems' layers (macOS 7k,
-Windows 8k, Linux 10k), with 32k of tests. Versions, the method, features and OS integration, Qt
+All of nimbo is **54k lines of code** you can read, 26k of them the systems' layers (macOS 7k,
+Windows 8k, Linux 10k), with 33k of tests. Versions, the method, features and OS integration, Qt
 and SwiftUI: [docs/compare.md](docs/compare.md). How it was built, by agents in a month:
 [Wanted a Dictation App, Got Three Libraries](https://vladkens.me/wavo-agents/).
 
