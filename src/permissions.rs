@@ -16,7 +16,8 @@ use crate::{Error, open, platform};
 #[non_exhaustive]
 pub enum Pane {
   /// Controlling the computer: event taps that change events, posting keys, reading other apps'
-  /// windows.
+  /// windows. System & App Protection Override on macOS 27.3+ (Device Control and Data Access on
+  /// 27.0 to 27.2), at the same URL.
   Accessibility,
   Microphone,
   /// Listening to the keyboard while other apps have it (a listen-only event tap).
@@ -54,7 +55,10 @@ impl Pane {
   }
 }
 
-/// Whether the app has Accessibility access; always on Windows and Linux.
+/// Whether the app has Accessibility access; always on Windows and Linux. On macOS 27.3+ that is
+/// System & App Protection Override with Override System Protections, control of every app:
+/// Choose Apps, control of some, is not enough for an event tap or posted keys, and reads false.
+/// Asks nothing, and macOS notes nothing.
 pub fn accessibility() -> bool {
   platform::permissions::accessibility(false)
 }
@@ -62,8 +66,26 @@ pub fn accessibility() -> bool {
 /// [accessibility], and when the app has not got it, macOS shows its dialog pointing the user
 /// to System Settings (once per launch is enough: the answer comes later, in System Settings, and
 /// the next [accessibility] sees it).
+///
+/// macOS 27.3+ shows no dialog to an app that isn't an assistive technology, and notes it as
+/// recently denied: this opens System Settings at System & App Protection Override instead, where
+/// the user adds the app by hand. Not listed there, the app is under "+" › Recently Requested;
+/// they pick Override System Protections, not Choose Apps, confirm each of the four warnings with
+/// OK (all four are one grant), then Allow and their password. Call it from a button the user
+/// clicks, not at launch.
 pub fn request_accessibility() -> bool {
-  platform::permissions::accessibility(true)
+  let trusted = platform::permissions::accessibility(true);
+  if !trusted && !platform::permissions::accessibility_prompts() {
+    let _ = open_pane(Pane::Accessibility);
+  }
+
+  trusted
+}
+
+/// Whether [request_accessibility] shows the system's dialog: false on macOS 27.3+, where it
+/// opens System Settings and the user adds the app by hand, so an app says how; true elsewhere.
+pub fn accessibility_prompts() -> bool {
+  platform::permissions::accessibility_prompts()
 }
 
 /// Opens `pane` in System Settings, for the user to allow the app there; nothing elsewhere.

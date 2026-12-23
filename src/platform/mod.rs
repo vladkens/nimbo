@@ -244,9 +244,10 @@
 //! - Linux only, `startup_complete(token: &str)`: the launcher's busy cursor stops for a launch
 //!   whose command ([crate::Main::serve]) brought no window forward.
 //! - `pub mod permissions` ([crate::permissions]), macOS's own, Windows and Linux sharing
-//!   `permissions.rs`, where nothing asks: `accessibility(prompt: bool) -> bool`, `secure_input()
-//!   -> bool`, `microphone() -> Access`, `request_microphone(Box<dyn FnOnce(bool) + Send>)`,
-//!   `system_audio() -> Access`, `request_system_audio(Box<dyn FnOnce(bool) + Send>)`.
+//!   `permissions.rs`, where nothing asks: `accessibility(prompt: bool) -> bool`,
+//!   `accessibility_prompts() -> bool` (whether `prompt` shows a dialog), `secure_input() -> bool`,
+//!   `microphone() -> Access`, `request_microphone(Box<dyn FnOnce(bool) + Send>)`, `system_audio()
+//!   -> Access`, `request_system_audio(Box<dyn FnOnce(bool) + Send>)`.
 //! - `pub mod keychain` ([crate::keychain]), from any thread, each call waiting for the OS and the
 //!   prompt it shows, never a loop of the app's: `set(service, account, secret: &[u8]) ->
 //!   Result<(), Error>`, `get(service, account) -> Result<Option<Vec<u8>>, Error>` and
