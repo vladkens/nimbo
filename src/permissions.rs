@@ -82,6 +82,12 @@ pub fn request_accessibility() -> bool {
   trusted
 }
 
+/// Whether [request_accessibility] shows the system's dialog: false on macOS 27.3+, where it
+/// opens System Settings and the user adds the app by hand, so an app says how; true elsewhere.
+pub fn accessibility_prompts() -> bool {
+  platform::permissions::accessibility_prompts()
+}
+
 /// Opens `pane` in System Settings, for the user to allow the app there; nothing elsewhere.
 pub fn open_pane(pane: Pane) -> Result<(), Error> {
   match cfg!(target_os = "macos") {
