@@ -4,8 +4,9 @@
 //! date picker edits it ([crate::DatePicker]), today's in the user's time zone ([Date::today]);
 //! a moment on the user's clock ([DateTime]); and how the user's region writes them
 //! ([DateFormat]): a date in numbers, the order of day, month and year and the character between
-//! them, read from the system's short date, and the time of day in the user's 12- or 24-hour
-//! clock ([DateFormat::system]); a moment said from now, "5 minutes ago" ([DateTime::relative]).
+//! them, read from the system's short date, the day its weeks start on ([Weekday]), and the time
+//! of day in the user's 12- or 24-hour clock ([DateFormat::system]); a moment said from now, "5
+//! minutes ago" ([DateTime::relative]).
 //!
 //! ```ignore
 //! let start = Date::new(2026, 11, 27).unwrap();
@@ -30,7 +31,7 @@ pub use relative::RelativePresentation;
 pub use time::DateTime;
 use time::{civil_from_days, days_from_civil};
 
-use crate::platform;
+use crate::{platform, t};
 
 /// A day of the Gregorian calendar, years 1 to 9999: always a real one (no 31 April), ordered as
 /// days are. Shown as ISO 8601 (`2026-11-27`); [DateFormat::format] writes it the user's way.
@@ -76,6 +77,57 @@ impl Date {
   /// The days of its month: 28 to 31.
   pub const fn days_in_month(self) -> u32 {
     days_in(self.year(), self.month())
+  }
+
+  /// Its day of the week.
+  pub fn weekday(self) -> Weekday {
+    // 1970-01-01 was a Thursday.
+    Weekday::ALL[(self.days() + 4).rem_euclid(7) as usize]
+  }
+
+  /// The date `days` on (back where negative), held to [Date::MIN] and [Date::MAX].
+  pub fn adding_days(self, days: i64) -> Self {
+    Self::of_days(self.days() + days)
+  }
+
+  /// The same day `months` on (back where negative), the month's last where it has fewer days
+  /// (31 January and a month: 28 or 29 February), held to [Date::MIN] and [Date::MAX].
+  pub fn adding_months(self, months: i32) -> Self {
+    let at =
+      (self.year() as i64 * 12 + self.month() as i64 - 1 + months as i64).clamp(12, 9999 * 12 + 11);
+    Self::clamped((at / 12) as u32, (at % 12) as u32 + 1, self.day())
+  }
+
+  /// The month's first day.
+  pub const fn first_of_month(self) -> Self {
+    Self { day: 1, ..self }
+  }
+
+  /// The month's name in the app's language, as a calendar heads it: "December", "Декабрь".
+  pub fn month_name(self) -> String {
+    let name = match self.month {
+      1 => t!(context = "month", "January"),
+      2 => t!(context = "month", "February"),
+      3 => t!(context = "month", "March"),
+      4 => t!(context = "month", "April"),
+      5 => t!(context = "month", "May"),
+      6 => t!(context = "month", "June"),
+      7 => t!(context = "month", "July"),
+      8 => t!(context = "month", "August"),
+      9 => t!(context = "month", "September"),
+      10 => t!(context = "month", "October"),
+      11 => t!(context = "month", "November"),
+      _ => t!(context = "month", "December"),
+    };
+
+    name.to_string()
+  }
+
+  /// Its month and year as a calendar heads them in the app's language: "December 2026",
+  /// "2026年12月".
+  pub fn month_and_year(self) -> String {
+    let (month, year) = (self.month_name(), self.year());
+    t!(context = "month", "{month} {year}", month, year)
   }
 
   /// The real date nearest to `year`, `month` and `day`, each within its bounds: the 31st of
@@ -135,6 +187,56 @@ impl Date {
   }
 }
 
+/// A day of the week, as SwiftUI's `Locale.Weekday`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Weekday {
+  Sunday,
+  Monday,
+  Tuesday,
+  Wednesday,
+  Thursday,
+  Friday,
+  Saturday,
+}
+
+impl Weekday {
+  /// Sunday to Saturday.
+  pub const ALL: [Weekday; 7] = [
+    Self::Sunday,
+    Self::Monday,
+    Self::Tuesday,
+    Self::Wednesday,
+    Self::Thursday,
+    Self::Friday,
+    Self::Saturday,
+  ];
+
+  /// The day `n` after it (before where negative).
+  pub fn adding(self, n: i32) -> Self {
+    Self::ALL[(self as i32 + n).rem_euclid(7) as usize]
+  }
+
+  /// Saturday or Sunday.
+  pub fn is_weekend(self) -> bool {
+    matches!(self, Self::Saturday | Self::Sunday)
+  }
+
+  /// Its name in the app's language as short as a calendar's column heads it: "Mo", "Пн", "月".
+  pub fn short_name(self) -> String {
+    let name = match self {
+      Self::Sunday => t!(context = "weekday", "Su"),
+      Self::Monday => t!(context = "weekday", "Mo"),
+      Self::Tuesday => t!(context = "weekday", "Tu"),
+      Self::Wednesday => t!(context = "weekday", "We"),
+      Self::Thursday => t!(context = "weekday", "Th"),
+      Self::Friday => t!(context = "weekday", "Fr"),
+      Self::Saturday => t!(context = "weekday", "Sa"),
+    };
+
+    name.to_string()
+  }
+}
+
 /// ISO 8601, `2026-11-27`.
 impl fmt::Display for Date {
   fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -174,23 +276,28 @@ pub(crate) enum Part {
 /// How the user's region writes dates and times: a date in numbers, the day and the month in two
 /// digits, the year in four, in an [order](DateOrder) with a separator between them; and the time
 /// of day, its hours in the region's 12- or 24-hour clock ([HourCycle]) with its separators and
-/// its names of AM and PM. A date picker writes and edits the environment's
+/// its names of AM and PM; and the day its weeks start on. A date picker writes and edits the
+/// environment's
 /// ([crate::Ui::environment]): the system's in a window ([DateFormat::system]),
 /// [DateFormat::ISO] in the harness and with no shell, so tests read the same everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DateFormat {
   pub order: DateOrder,
   pub separator: char,
+  /// The day a calendar's weeks start on: Monday in most of the world, Sunday in the United
+  /// States.
+  pub first_weekday: Weekday,
   clock: Clock,
 }
 
 impl DateFormat {
-  /// ISO 8601's date, `2026-11-27`, and a 24-hour clock, `09:41`.
+  /// ISO 8601's date, `2026-11-27`, a 24-hour clock, `09:41`, and weeks from Monday.
   pub const ISO: Self = Self::new(DateOrder::YearMonthDay, '-', HourCycle::ZeroToTwentyThree);
 
-  /// Dates in `order` with `separator`, times on English's clock of `hours`: `9:41 AM`, `09:41`.
+  /// Dates in `order` with `separator`, times on English's clock of `hours`: `9:41 AM`, `09:41`;
+  /// weeks from Monday ([DateFormat::first_weekday]).
   pub const fn new(order: DateOrder, separator: char, hours: HourCycle) -> Self {
-    Self { order, separator, clock: Clock::of(hours) }
+    Self { order, separator, first_weekday: Weekday::Monday, clock: Clock::of(hours) }
   }
 
   /// The user's, read once: the system's short date (macOS: System Settings › General › Language
@@ -198,14 +305,17 @@ impl DateFormat {
   /// where it has none or one with no order of numbers to read; and its time of day with the
   /// user's 12- or 24-hour choice (macOS: System Settings › General › Date & Time; Windows: the
   /// regional format's short and long time; Linux: `LC_TIME`'s time, in GNOME's 12- or 24-hour
-  /// setting).
+  /// setting); its weeks from the region's first weekday (macOS: the current calendar's; Windows:
+  /// the regional format's; Linux: `LC_TIME`'s), Monday where it has none.
   pub fn system() -> Self {
     static SYSTEM: OnceLock<DateFormat> = OnceLock::new();
     *SYSTEM.get_or_init(|| {
       let date = platform::date_pattern().and_then(|p| Self::of(&p));
       let (order, separator) = date.unwrap_or((Self::ISO.order, Self::ISO.separator));
       let clock = platform::clock().map_or(Self::ISO.clock, Clock::from_os);
-      Self { order, separator, clock }
+      let first_weekday =
+        platform::first_weekday().map_or(Weekday::Monday, |n| Weekday::ALL[n % 7]);
+      Self { order, separator, first_weekday, clock }
     })
   }
 
@@ -297,6 +407,22 @@ mod tests {
 
   fn d(y: u32, m: u32, day: u32) -> Date {
     Date::new(y, m, day).unwrap()
+  }
+
+  /// Weekdays from 1970's Thursday on, either side of it; months on keep the day within the
+  /// month and the years' ends.
+  #[test]
+  fn weekdays_and_months_on() {
+    assert_eq!(d(1970, 1, 1).weekday(), Weekday::Thursday);
+    assert_eq!(d(2026, 11, 1).weekday(), Weekday::Sunday);
+    assert_eq!(d(1969, 12, 31).weekday(), Weekday::Wednesday);
+    assert_eq!(d(2026, 1, 31).adding_months(1), d(2026, 2, 28));
+    assert_eq!(d(2026, 12, 15).adding_months(1), d(2027, 1, 15));
+    assert_eq!(d(2026, 1, 15).adding_months(-13), d(2024, 12, 15));
+    assert_eq!(Date::MAX.adding_months(1), Date::MAX);
+    assert_eq!(d(2026, 2, 28).adding_days(1), d(2026, 3, 1));
+    assert_eq!(Weekday::Saturday.adding(2), Weekday::Monday);
+    assert_eq!(d(2026, 12, 1).month_and_year(), "December 2026");
   }
 
   #[test]

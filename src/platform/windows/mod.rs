@@ -40,7 +40,7 @@ pub use app::{
   known_folder, notification, open, os_version, paste, post, shell, spell, tray, uninstall,
 };
 use control::apply_resize;
-pub use settings::{appearance, clock, date_pattern, languages, utc_offset};
+pub use settings::{appearance, clock, date_pattern, first_weekday, languages, utc_offset};
 use windows_sys::Win32::Foundation::{
   CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };

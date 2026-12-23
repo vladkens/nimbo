@@ -174,6 +174,43 @@ pub fn date_pattern() -> Option<String> {
   d.filter(|s| s != "%m/%d/%y")
 }
 
+/// The first day of the user's week, 0 for Sunday: `LC_TIME`'s `first_weekday`, counted from 1
+/// at its `week` day (`19971130`, a Sunday, in most locales; `19971201`, a Monday, in some).
+pub fn first_weekday() -> Option<usize> {
+  // <langinfo.h>'s `_NL_TIME_WEEK_1STDAY`, an integer in the pointer, and
+  // `_NL_TIME_FIRST_WEEKDAY`, a pointer to a byte.
+  const WEEK_1STDAY: c_int = 0x20066;
+  const FIRST_WEEKDAY: c_int = 0x20068;
+  const LC_TIME_MASK: c_int = 1 << 2;
+  unsafe extern "C" {
+    fn newlocale(mask: c_int, locale: *const c_char, base: *mut c_void) -> *mut c_void;
+    fn nl_langinfo_l(item: c_int, locale: *mut c_void) -> *const c_char;
+    fn freelocale(locale: *mut c_void);
+  }
+
+  // SAFETY: a locale from the environment, freed here; the byte read while it lives.
+  let (week, n) = unsafe {
+    let loc = newlocale(LC_TIME_MASK, c"".as_ptr(), null_mut());
+    if loc.is_null() {
+      return None;
+    }
+
+    let week = nl_langinfo_l(WEEK_1STDAY, loc) as usize;
+    let p = nl_langinfo_l(FIRST_WEEKDAY, loc);
+    let n = if p.is_null() { 0 } else { *p as u8 as usize };
+    freelocale(loc);
+    (week, n)
+  };
+
+  let start = match week {
+    19971130 => 0,
+    19971201 => 1,
+    _ => return None,
+  };
+
+  (1..=7).contains(&n).then(|| (start + n - 1) % 7)
+}
+
 /// The user's clock: `T_FMT` (`%T`; `%r` is `T_FMT_AMPM`), with no short time (the C library
 /// has none), in GNOME's 12- or 24-hour setting where there is one (`clock-format` of
 /// `org.gnome.desktop.interface`, from the settings portal, which GNOME's own apps take over the

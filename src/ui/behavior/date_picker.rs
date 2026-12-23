@@ -27,7 +27,7 @@
 
 use std::ops::RangeBounds;
 
-use crate::date::{Date, DateFormat, Part, number};
+use crate::date::{Date, DateFormat, Part, Weekday, number};
 use crate::keys::{Command, Move};
 use crate::text::Font;
 use crate::ui::{
@@ -48,6 +48,43 @@ pub struct DatePickerBehavior {
   pub incrementing: bool,
   /// One held on [DatePickerBehavior::decrement].
   pub decrementing: bool,
+  /// The month a [DatePickerStyle] that shows one ([DatePickerStyle::shows_month]) draws.
+  pub month: MonthGrid,
+}
+
+/// A month to pick a day from, as SwiftUI's `.graphical` date picker draws it: six weeks from the
+/// format's first weekday ([DateFormat::first_weekday]) around the month shown, which follows the
+/// date and the arrows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MonthGrid {
+  /// The month's first day.
+  pub first: Date,
+  /// The week's days in the columns' order.
+  pub weekdays: [Weekday; 7],
+  /// Six weeks of seven days, the month's with the ends of the months around it.
+  pub days: Vec<GridDay>,
+  /// A month before it has a date in the range: [DatePickerBehavior::previous_month] goes there.
+  pub has_previous: bool,
+  pub has_next: bool,
+  /// Today is in the range: [DatePickerBehavior::today] picks it.
+  pub has_today: bool,
+}
+
+/// A day of a [MonthGrid].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GridDay {
+  /// The element to build it under: a click on it picks it.
+  pub id: Id,
+  pub date: Date,
+  /// Of the month shown, not one around it.
+  pub in_month: bool,
+  /// The date picked.
+  pub selected: bool,
+  pub today: bool,
+  /// In the range: it can be picked.
+  pub enabled: bool,
 }
 
 impl DatePickerBehavior {
@@ -59,6 +96,20 @@ impl DatePickerBehavior {
   /// The part a click on lowers it: a stepper's lower arrow.
   pub fn decrement(&self) -> Id {
     self.control.id.key("decrement")
+  }
+
+  /// The part a click on shows the month before ([MonthGrid]).
+  pub fn previous_month(&self) -> Id {
+    self.control.id.key("previous month")
+  }
+
+  pub fn next_month(&self) -> Id {
+    self.control.id.key("next month")
+  }
+
+  /// The part a click on picks today and shows its month.
+  pub fn today(&self) -> Id {
+    self.control.id.key("today")
   }
 }
 
@@ -92,6 +143,8 @@ struct Edit {
   day: Option<u32>,
   /// The date as the picker left it, which another means the app changed it.
   left: Option<Date>,
+  /// The first day of the month shown, for a style that shows one; none to show the date's.
+  month: Option<Date>,
 }
 
 impl Ui<'_> {
@@ -131,6 +184,7 @@ impl Ui<'_> {
     self.a11y(id, Role::TextField).text(&f.format(*date));
     let e = self.state::<Edit>(id);
     let (at, typed, on) = (e.at, e.typed.clone(), control.focused && !control.disabled);
+    let shown_month = e.month;
     // While typed, the date as typed: the app's is the range's nearest.
     let shown = e.draft.filter(|_| on).unwrap_or(*date);
     let segments = [0, 1, 2].map(|i| {
@@ -144,7 +198,10 @@ impl Ui<'_> {
     let (up, down) = (id.key("increment"), id.key("decrement"));
     let on = !control.disabled;
     let (incrementing, decrementing) = (on && self.pressed(up), on && self.pressed(down));
-    DatePickerBehavior { control, segments, separator: f.separator, incrementing, decrementing }
+    let first = shown_month.unwrap_or(date.first_of_month());
+    let month = MonthGrid::new(id, first, *date, f.first_weekday, (lo, hi));
+    let separator = f.separator;
+    DatePickerBehavior { control, segments, separator, incrementing, decrementing, month }
   }
 
   /// [Ui::date_picker_behavior]'s input, enabled.
@@ -157,14 +214,25 @@ impl Ui<'_> {
     let left = |p: &Press| p.button == MouseButton::Left;
     let ended = ours.into_iter().find(|&x| self.released(x).is_some_and(|(p, _)| left(&p)));
     let press = self.press().filter(left).map(|p| p.id).or(ended);
-    if press.is_some_and(|p| ours.contains(&p)) && !self.focused(id) {
+    // A month takes focus by Tab only, as a button: a click picks, no ring comes round it.
+    let month = self.environment_value::<&dyn DatePickerStyle>().shows_month();
+    if !month && press.is_some_and(|p| ours.contains(&p)) && !self.focused(id) {
       self.focus(Some(id));
     }
 
-    // A date the app changed meanwhile ends what was typed, before anything goes on from it.
+    // A date the app changed meanwhile ends what was typed, before anything goes on from it, and
+    // shows its month.
     if e.left.is_some_and(|d| d != *date) {
       (e.typed, e.moved) = (String::new(), false);
       e.drop_draft();
+      e.month = None;
+    }
+
+    if month {
+      self.pick_in_month(id, &mut e, date, f, range);
+      e.left = Some(*date);
+      *self.state::<Edit>(id) = e;
+      return self.pointer_state(id);
     }
 
     let focused = self.focused(id);
@@ -218,6 +286,103 @@ impl Ui<'_> {
     e.left = Some(*date);
     *self.state::<Edit>(id) = e;
     self.pointer_state(id)
+  }
+}
+
+impl Ui<'_> {
+  /// [Ui::date_picker_behavior]'s input in a style that shows a month: a click on a day in the
+  /// range picks it (one of a month around shows that month), the arrows show the month before
+  /// and after, and Today picks today; with focus Left and Right move the date a day, Up and Down
+  /// a week, Page Up and Page Down a month, and the month shown follows it.
+  fn pick_in_month(
+    &mut self,
+    id: Id,
+    e: &mut Edit,
+    date: &mut Date,
+    f: DateFormat,
+    range: (Date, Date),
+  ) {
+    let (lo, hi) = range;
+    let first = e.month.unwrap_or(date.first_of_month());
+    let grid = MonthGrid::new(id, first, *date, f.first_weekday, range);
+    let picked = grid.days.iter().find(|d| d.enabled && self.clicked(d.id)).map(|d| d.date);
+
+    let shift = |m: i32| Some(first.adding_months(m));
+    if grid.has_previous && self.clicked(id.key("previous month")) {
+      e.month = shift(-1);
+    }
+
+    if grid.has_next && self.clicked(id.key("next month")) {
+      e.month = shift(1);
+    }
+
+    let today = Date::today();
+    let mut to = picked.or((grid.has_today && self.clicked(id.key("today"))).then_some(today));
+    let by = match self.command(id) {
+      Some(Command::Move(Move::Left, _)) => Some((0, -1)),
+      Some(Command::Move(Move::Right, _)) => Some((0, 1)),
+      Some(Command::Move(Move::Up, _)) => Some((0, -7)),
+      Some(Command::Move(Move::Down, _)) => Some((0, 7)),
+      Some(Command::Move(Move::PageUp, _) | Command::ScrollPageUp) => Some((-1, 0)),
+      Some(Command::Move(Move::PageDown, _) | Command::ScrollPageDown) => Some((1, 0)),
+      Some(_) => {
+        self.pass(id);
+        None
+      }
+      None => None,
+    };
+
+    if let Some((months, days)) = by {
+      to = Some(date.adding_months(months).adding_days(days));
+    }
+
+    if self.typed(id).is_some() {
+      self.pass(id);
+    }
+
+    if let Some(d) = self.a11y_value(id).and_then(|s| f.parse(s)) {
+      to = Some(d);
+    }
+
+    if let Some(d) = to {
+      *date = d.clamp(lo, hi);
+      // Shown where it is, unless it is already.
+      if e.month != Some(date.first_of_month()) {
+        e.month = None;
+      }
+    }
+
+    (e.typed, e.moved, e.focused) = (String::new(), false, self.focused(id));
+  }
+}
+
+impl MonthGrid {
+  /// The month of `first` around `date`, weeks from `first_weekday`, picking within `range`.
+  fn new(id: Id, first: Date, date: Date, first_weekday: Weekday, (lo, hi): (Date, Date)) -> Self {
+    let lead = (first.weekday() as i64 - first_weekday as i64).rem_euclid(7);
+    let start = first.adding_days(-lead);
+    let today = Date::today();
+    let days = (0..42)
+      .map(|i| {
+        let d = start.adding_days(i);
+        let in_month = d.month() == first.month() && d.year() == first.year();
+        let (selected, enabled) = (d == date, lo <= d && d <= hi);
+        GridDay {
+          id: id.key(("day", i as usize)),
+          date: d,
+          in_month,
+          selected,
+          today: d == today,
+          enabled,
+        }
+      })
+      .collect();
+
+    let weekdays = [0, 1, 2, 3, 4, 5, 6].map(|i| first_weekday.adding(i));
+    let last = first.adding_months(1).adding_days(-1);
+    let (has_previous, has_next) = (first > lo && first > Date::MIN, last < hi && last < Date::MAX);
+    let has_today = lo <= today && today <= hi;
+    Self { first, weekdays, days, has_previous, has_next, has_today }
   }
 }
 
@@ -324,6 +489,12 @@ fn stepped(date: Date, part: Part, by: i32) -> Date {
 pub trait DatePickerStyle: 'static {
   /// Builds the date picker `config` describes.
   fn make_body(&self, ui: &mut Ui<'_>, config: DatePickerConfiguration);
+
+  /// Whether it shows a month to pick a day from ([DatePickerConfiguration::month]), as SwiftUI's
+  /// `.graphical`: the keys then move the date by days, weeks and months, not edit its segments.
+  fn shows_month(&self) -> bool {
+    false
+  }
 }
 
 /// What a [DatePickerStyle] draws: the date picker's segments and its state this frame.
@@ -346,6 +517,13 @@ impl DatePickerConfiguration {
   /// Between the segments: the format's.
   pub fn separator(&self) -> char {
     self.b.separator
+  }
+
+  /// The month to pick a day from, for a style that shows one ([DatePickerStyle::shows_month]):
+  /// each day to build under its id, the arrows under [DatePickerConfiguration::previous_month]
+  /// and [DatePickerConfiguration::next_month].
+  pub fn month(&self) -> &MonthGrid {
+    &self.b.month
   }
 
   pub fn is_hovered(&self) -> bool {
@@ -387,6 +565,29 @@ impl DatePickerConfiguration {
   /// [DatePickerConfiguration::increment]'s down.
   pub fn decrement<'u, 'a>(&self, ui: &'u mut Ui<'a>) -> &'u mut Ui<'a> {
     self.part(ui, self.b.decrement())
+  }
+
+  /// Makes the next element the part a click on shows the month before, the pointing hand over it
+  /// while there is one in the range.
+  pub fn previous_month<'u, 'a>(&self, ui: &'u mut Ui<'a>) -> &'u mut Ui<'a> {
+    let on = self.b.month.has_previous;
+    self.part(ui, self.b.previous_month()).disabled(!on)
+  }
+
+  pub fn next_month<'u, 'a>(&self, ui: &'u mut Ui<'a>) -> &'u mut Ui<'a> {
+    let on = self.b.month.has_next;
+    self.part(ui, self.b.next_month()).disabled(!on)
+  }
+
+  /// Makes the next element the part a click on picks today.
+  pub fn today<'u, 'a>(&self, ui: &'u mut Ui<'a>) -> &'u mut Ui<'a> {
+    let on = self.b.month.has_today;
+    self.part(ui, self.b.today()).disabled(!on)
+  }
+
+  /// Makes the next element `day`, a click on which picks it while it is in the range.
+  pub fn day<'u, 'a>(&self, ui: &'u mut Ui<'a>, day: &GridDay) -> &'u mut Ui<'a> {
+    self.part(ui, day.id).disabled(!day.enabled)
   }
 
   fn part<'u, 'a>(&self, ui: &'u mut Ui<'a>, id: Id) -> &'u mut Ui<'a> {

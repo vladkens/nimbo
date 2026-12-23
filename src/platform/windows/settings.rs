@@ -27,8 +27,8 @@ use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Globalization::{
-  GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE,
-  LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT, MUI_LANGUAGE_NAME,
+  GetLocaleInfoEx, GetUserPreferredUILanguages, LOCALE_IFIRSTDAYOFWEEK, LOCALE_S1159, LOCALE_S2359,
+  LOCALE_SSHORTDATE, LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT, MUI_LANGUAGE_NAME,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::{
@@ -210,6 +210,13 @@ pub fn languages() -> Vec<String> {
 /// `LOCALE_SSHORTDATE`, which Settings › Time & language › Region › Regional format sets.
 pub fn date_pattern() -> Option<String> {
   locale_info(LOCALE_SSHORTDATE)
+}
+
+/// The first day of the user's week, 0 for Sunday: the regional format's
+/// `LOCALE_IFIRSTDAYOFWEEK`, 0 for Monday.
+pub fn first_weekday() -> Option<usize> {
+  let n: usize = locale_info(LOCALE_IFIRSTDAYOFWEEK)?.parse().ok()?;
+  (n < 7).then(|| (n + 1) % 7)
 }
 
 /// The user's clock: the regional format's short and long time (`LOCALE_SSHORTTIME`, `h:mm tt`;
