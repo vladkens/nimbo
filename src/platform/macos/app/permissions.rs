@@ -1,6 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`) and Secure Input
+//! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`; on macOS 27.3+
+//! its all-applications target, looked up by name, and TCC's preflight) and Secure Input
 //! (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would add
 //! crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
 //! Recording, which has no public API, through the private TCC framework's `TCCAccessPreflight`
@@ -14,7 +15,7 @@ use std::time::Duration;
 use block2::{Block, RcBlock};
 use objc2::runtime::Bool;
 use objc2::{class, msg_send};
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use crate::permissions::Access;
@@ -37,15 +38,66 @@ unsafe extern "C" {
 }
 
 const RTLD_LAZY: c_int = 0x1;
+/// `RTLD_DEFAULT`: every image loaded, in load order.
+const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const RTLD_LOCAL: c_int = 0x4;
 
-/// Whether the process is trusted for Accessibility; `prompt` shows the system's dialog if not.
+/// Whether the process is trusted for Accessibility; `prompt` asks the system to show its dialog
+/// if not. On macOS 27.3+ that means trusted for all applications (Choose Apps passes plain AX),
+/// and the check asks TCC: any AX check of an untrusted app there notes it as recently denied.
 pub fn accessibility(prompt: bool) -> bool {
+  let Some(all) = all_apps() else { return ax_trusted(prompt, None) };
+  if prompt {
+    return ax_trusted(true, Some(all));
+  }
+
+  match tcc() {
+    // SAFETY: a service name and no options; it never prompts.
+    Some(tcc) => unsafe { (tcc.preflight)(&accessibility_service(), std::ptr::null()) == 0 },
+    None => ax_trusted(false, Some(all)),
+  }
+}
+
+/// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an
+/// app that isn't an assistive technology; the app is added in System Settings by hand there.
+pub fn accessibility_prompts() -> bool {
+  all_apps().is_none()
+}
+
+/// `AXIsProcessTrustedWithOptions` with `prompt` and, given, the target option and its value.
+fn ax_trusted(prompt: bool, target: Option<(&CFString, &CFString)>) -> bool {
   // SAFETY: a static of the framework.
   let key: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
-  let options = CFDictionary::from_slices(&[key], &[CFBoolean::new(prompt)]);
-  // SAFETY: a dictionary of the documented key to a CFBoolean, alive across the call.
+  let flag = CFBoolean::new(prompt);
+  let options = match target {
+    Some((option, all)) => {
+      CFDictionary::<CFString, CFType>::from_slices(&[key, option], &[flag.as_ref(), all.as_ref()])
+    }
+    None => CFDictionary::<CFString, CFType>::from_slices(&[key], &[flag.as_ref()]),
+  };
+  // SAFETY: a dictionary of the documented keys to a CFBoolean and a CFString, alive across the
+  // call.
   unsafe { AXIsProcessTrustedWithOptions((&raw const *options).cast()) != 0 }
+}
+
+/// macOS 27.3's `kAXTrustedCheckOptionTargetBundleIdentifier` and
+/// `kAXTrustedCheckTargetAllApplications`, looked up by name (linked, they would keep the app from
+/// starting on an older macOS); `None` before 27.3.
+fn all_apps() -> Option<(&'static CFString, &'static CFString)> {
+  static ALL: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+  let load = || {
+    // SAFETY: the pseudo-handle and NUL-terminated names; each symbol is a `CFStringRef const`,
+    // a constant of the framework, alive for the process.
+    let string = |name: &CStr| unsafe {
+      let p = dlsym(RTLD_DEFAULT, name.as_ptr()).cast::<*const CFString>();
+      Some(p).filter(|p| !p.is_null()).map(|p| *p).filter(|s| !s.is_null()).map(|s| s as usize)
+    };
+    let option = string(c"kAXTrustedCheckOptionTargetBundleIdentifier")?;
+    Some((option, string(c"kAXTrustedCheckTargetAllApplications")?))
+  };
+  let (option, all) = (*ALL.get_or_init(load))?;
+  // SAFETY: the framework's constants, never released.
+  Some(unsafe { (&*(option as *const CFString), &*(all as *const CFString)) })
 }
 
 pub fn secure_input() -> bool {
@@ -132,6 +184,12 @@ fn tcc() -> Option<&'static Tcc> {
   TCC.get_or_init(load).as_ref()
 }
 
+/// TCC's service of Accessibility; on macOS 27.3+ its grant is to control every app, Choose Apps'
+/// being `kTCCServiceAccessibilityPerTarget`.
+fn accessibility_service() -> CFRetained<CFString> {
+  CFString::from_static_str("kTCCServiceAccessibility")
+}
+
 /// TCC's service of System Audio Recording, new in macOS 14.4.
 fn audio_capture() -> CFRetained<CFString> {
   CFString::from_static_str("kTCCServiceAudioCapture")
@@ -170,6 +228,14 @@ pub fn request_system_audio(done: Box<dyn FnOnce(bool) + Send>) {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// macOS 27.3's target option and its all-applications value are found by name there, and not
+  /// before; only then does the request show no dialog.
+  #[test]
+  fn all_apps_from_27_3() {
+    assert_eq!(all_apps().is_some(), objc2::available!(macos = 27.3));
+    assert_eq!(accessibility_prompts(), all_apps().is_none());
+  }
 
   /// The private calls are still there; neither is called, so nothing prompts.
   #[test]

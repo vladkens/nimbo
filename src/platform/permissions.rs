@@ -9,6 +9,10 @@ pub fn accessibility(_prompt: bool) -> bool {
   true
 }
 
+pub fn accessibility_prompts() -> bool {
+  true
+}
+
 pub fn secure_input() -> bool {
   false
 }
