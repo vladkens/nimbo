@@ -89,8 +89,8 @@ mod toggle;
 pub use button::{Button, ButtonConfiguration, ButtonStyle, PlainButtonStyle};
 pub use content::Content;
 pub use date_picker::{
-  DatePicker, DatePickerBehavior, DatePickerConfiguration, DatePickerStyle, DateSegment,
-  PlainDatePickerStyle,
+  DatePicker, DatePickerBehavior, DatePickerConfiguration, DatePickerStyle, DateSegment, GridDay,
+  MonthGrid, PlainDatePickerStyle,
 };
 pub use dialog::DialogBehavior;
 pub use disclosure::{

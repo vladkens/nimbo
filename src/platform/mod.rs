@@ -314,6 +314,10 @@
 //!   as a pattern, read for its order of day, month and year and the separator between them (macOS
 //!   `dateFormatFromTemplate:` of `yMd`, `d.M.y`; Windows `LOCALE_SSHORTDATE`, `dd.MM.yyyy`; Linux
 //!   `nl_langinfo(D_FMT)`, `%d.%m.%Y`); `None` where it has none.
+//! - `pub fn first_weekday() -> Option<usize>` ([crate::DateFormat::system]): the first day of the
+//!   user's week, 0 for Sunday (macOS `NSCalendar.currentCalendar.firstWeekday`; Windows
+//!   `LOCALE_IFIRSTDAYOFWEEK`; Linux `LC_TIME`'s `_NL_TIME_FIRST_WEEKDAY` from its
+//!   `_NL_TIME_WEEK_1STDAY`); `None` where it has none.
 //! - `pub fn clock() -> Option<OsClock>` ([crate::DateFormat::system], [OsClock]): the user's time
 //!   of day as patterns of Unicode's date symbols (or Windows' `tt`) without and with the seconds,
 //!   in the user's 12- or 24-hour choice, the names of AM and PM, and what goes between a date and
@@ -424,9 +428,9 @@ pub(crate) mod permissions;
 #[cfg(target_os = "linux")]
 pub(crate) use imp::startup_complete;
 pub(crate) use imp::{
-  activity, autostart, character_palette, clipboard, clock, date_pattern, desktop, focus, hardware,
-  hotkey, image, input_source, keychain, languages, notification, open, os_version, paste,
-  perf_cores, post, shell, text, tray, uninstall, utc_offset,
+  activity, autostart, character_palette, clipboard, clock, date_pattern, desktop, first_weekday,
+  focus, hardware, hotkey, image, input_source, keychain, languages, notification, open,
+  os_version, paste, perf_cores, post, shell, text, tray, uninstall, utc_offset,
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{attach_console, known_folder};

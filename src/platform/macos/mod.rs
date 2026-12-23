@@ -38,7 +38,9 @@ use std::thread;
 use std::time::Duration;
 
 use block2::StackBlock;
-use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, class, msg_send};
 use objc2_app_kit::{
   NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationOptions,
   NSColor, NSColorSpace, NSRunningApplication, NSWorkspace,
@@ -142,6 +144,18 @@ pub fn date_pattern() -> Option<String> {
   let f =
     NSDateFormatter::dateFormatFromTemplate_options_locale(ns_string!("yMd"), 0, Some(&locale));
   f.map(|s| s.to_string())
+}
+
+/// The first day of the user's week, 0 for Sunday: the current calendar's `firstWeekday`, which
+/// System Settings › General › Language & Region sets.
+pub fn first_weekday() -> Option<usize> {
+  // SAFETY: Foundation's class method, returning its shared calendar; then an integer of it.
+  let n: usize = unsafe {
+    let calendar: Option<Retained<AnyObject>> = msg_send![class!(NSCalendar), currentCalendar];
+    msg_send![&*calendar?, firstWeekday]
+  };
+  // 1 for Sunday.
+  (1..=7).contains(&n).then(|| n - 1)
 }
 
 /// The user's clock: the formats `NSDateFormatter` makes of the templates `jmm` and `jmmss` for

@@ -121,6 +121,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Field accessories", "TextField(…).overlay(alignment: .trailing) { Text(\"USD\") } (SwiftUI has no accessory slot)", "TextField::new(&mut self.amount, \"Amount\").leading(\"$\").trailing(\"USD\").show(ui)"),
   b("Controls", "Date picker", "DatePicker(\"Start\", selection: $start, in: ...end, displayedComponents: .date)", "DatePicker::new(&mut self.start).range(..=end).show(ui)"),
   b("Controls", "Date picker style", "DatePicker(…).datePickerStyle(.field)", "ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)"),
+  b("Controls", "Graphical date picker", "DatePicker(\"Start\", selection: $start, in: ...end, displayedComponents: .date).datePickerStyle(.graphical)", "let picker = DatePicker::new(&mut self.start).range(..=end);\npicker.show(ui.date_picker_style(&GraphicalDatePickerStyle))"),
   b("Controls", "Character palette", "NSApp.orderFrontCharacterPalette(nil), Edit ▸ Emoji & Symbols (AppKit; SwiftUI has none)", "ui.character_palette()"),
   b("Controls", "Text field style", "VStack { TextField(\"Name\", text: $name); TextField(\"City\", text: $city) }.textFieldStyle(.plain)", "ui.text_field_style(&PlainTextFieldStyle).col(col, |ui| { … })"),
   b("Controls", "Custom text field style", "struct Underline: TextFieldStyle { func _body(configuration: TextField<_Label>) -> some View { configuration.padding(…).overlay(alignment: .bottom) { … } } }", "impl TextFieldStyle for Underline {\n  fn make_body(&self, ui: &mut Ui, mut c: TextFieldConfiguration) { … c.is_invalid() … f.get_invalid() … }\n} // ui.text_field_style(&Underline).search_field(…) too"),
@@ -847,12 +848,12 @@ mod pages {
     use nimbo::{
       Align, Axis, BorderedProminentButtonStyle, BorderlessButtonStyle, Button,
       ButtonConfiguration, ButtonRole, ButtonStyle, ButtonToggleStyle, CheckboxToggleStyle, Date,
-      DatePicker, FieldDatePickerStyle, FieldStyle, Icon, InlinePickerStyle, Picker,
-      PickerConfiguration, PickerStyle, PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle,
-      Quad, RadioGroupPickerStyle, Rect, SegmentedPickerStyle, Slider, SliderConfiguration,
-      SliderStyle, Style, Tag, TextField, TextFieldConfiguration, TextFieldStyle, TextStyle,
-      ToggleConfiguration, ToggleStyle, Tone, Ui, activity, alpha, character_palette, grow,
-      keychain, mix, px, t,
+      DatePicker, FieldDatePickerStyle, FieldStyle, GraphicalDatePickerStyle, Icon,
+      InlinePickerStyle, Picker, PickerConfiguration, PickerStyle, PlainSliderStyle,
+      PlainTextFieldStyle, PlainToggleStyle, Quad, RadioGroupPickerStyle, Rect,
+      SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag, TextField,
+      TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration, ToggleStyle, Tone,
+      Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
     };
 
     use super::super::port_error;
@@ -1167,6 +1168,14 @@ mod pages {
             ui.date_picker_style(&FieldDatePickerStyle)
               .a11y_label("Start")
               .date_picker(&mut self.start);
+          }),
+
+          // A month to pick a day from, as macOS Calendar's: the arrows and Page Up and Down
+          // show the months around, today between them, up to the end of next year.
+          "Graphical date picker" => Self::variants(ui, Shown::Plain, |ui| {
+            let end = Date::new(2027, 12, 31).unwrap();
+            let picker = DatePicker::new(&mut self.start).range(..=end);
+            picker.show(ui.date_picker_style(&GraphicalDatePickerStyle).a11y_label("Start"));
           }),
 
           // A message field and its emoji button where the OS has a picker; a button takes

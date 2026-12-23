@@ -57,7 +57,9 @@ pub(crate) use button::{ButtonLook, Face, MarkShift, OnPopup, Variant, draw, loo
 pub use chart::{AnnotationPosition, AxisMarkPosition, AxisMarks, ChartContent, ChartMark};
 pub use checkbox::CheckboxToggleStyle;
 pub(crate) use checkbox::check;
-pub use date_picker::{FieldDatePickerStyle, StepperFieldDatePickerStyle};
+pub use date_picker::{
+  FieldDatePickerStyle, GraphicalDatePickerStyle, StepperFieldDatePickerStyle,
+};
 pub use field::RoundedBorderTextFieldStyle;
 pub use radio::RadioGroupPickerStyle;
 pub use segmented::SegmentedPickerStyle;

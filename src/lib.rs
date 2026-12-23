@@ -252,7 +252,9 @@ pub use alert::{Alert, AlertAnswer, AlertButton};
 pub use app::{App, Appearance, ColorScheme, Cx, Event, Ime, MouseButton, Phase, Waker};
 pub use bitmap::Bitmap;
 pub use commands::{CommandGroupPlacement, Commands};
-pub use date::{Date, DateFormat, DateOrder, DateTime, HourCycle, RelativePresentation, TimeStyle};
+pub use date::{
+  Date, DateFormat, DateOrder, DateTime, HourCycle, RelativePresentation, TimeStyle, Weekday,
+};
 pub use error::Error;
 pub use file_dialog::{FileDialog, FileDialogKind};
 pub use harness::run::Harness;
@@ -280,16 +282,17 @@ pub use ui::{
   DefaultMenuStyle, Dialog, DialogBehavior, Dim, DisclosureGroup, DisclosureGroupConfiguration,
   DisclosureGroupStyle, Ease, EditMenu, Editing, Enabled, EnvironmentValue, FieldBehavior,
   FieldDatePickerStyle, FieldKind, FieldStyle, Float, Focus, FocusDirection, FocusRing, FormRow,
-  FormStyle, FrameStats, Glass, HelpConfiguration, HelpStyle, Icon, IconPaint, Id, ImageSource,
-  InlinePickerStyle, InnerResponse, InsetGroupedListStyle, InsetListStyle, IntoText, Invalid,
-  LinePattern, LinearSliderStyle, List, ListBehavior, ListConfiguration, ListLayout, ListResponse,
-  ListRowConfiguration, ListRows, ListStyle, MenuItemConfiguration, MenuPickerStyle, MenuPlacement,
-  MenuStyle, NativeMenu, OpenUrl, Picker, PickerConfiguration, PickerStyle, PlainButtonStyle,
-  PlainDatePickerStyle, PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle,
-  PlainSliderStyle, PlainTextFieldStyle, PlainToggleStyle, Press, RadioGroupPickerStyle,
-  ReduceMotion, Response, RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior,
-  ScrollerKnob, Section, SectionHeader, SegmentedPickerStyle, Selectable, Selection, Shadow, Sizes,
-  Slider, SliderConfiguration, SliderStyle, Split, SplitBehavior, SplitConfiguration, SplitStyle,
+  FormStyle, FrameStats, Glass, GraphicalDatePickerStyle, GridDay, HelpConfiguration, HelpStyle,
+  Icon, IconPaint, Id, ImageSource, InlinePickerStyle, InnerResponse, InsetGroupedListStyle,
+  InsetListStyle, IntoText, Invalid, LinePattern, LinearSliderStyle, List, ListBehavior,
+  ListConfiguration, ListLayout, ListResponse, ListRowConfiguration, ListRows, ListStyle,
+  MenuItemConfiguration, MenuPickerStyle, MenuPlacement, MenuStyle, MonthGrid, NativeMenu, OpenUrl,
+  Picker, PickerConfiguration, PickerStyle, PlainButtonStyle, PlainDatePickerStyle,
+  PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle, PlainSliderStyle,
+  PlainTextFieldStyle, PlainToggleStyle, Press, RadioGroupPickerStyle, ReduceMotion, Response,
+  RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior, ScrollerKnob, Section,
+  SectionHeader, SegmentedPickerStyle, Selectable, Selection, Shadow, Sizes, Slider,
+  SliderConfiguration, SliderStyle, Split, SplitBehavior, SplitConfiguration, SplitStyle,
   StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag, TextAlignment,
   TextField, TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme,
   ThinSplitStyle, ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement,

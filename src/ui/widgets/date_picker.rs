@@ -4,12 +4,19 @@
 //! ([DatePickerStyle]): [FieldDatePickerStyle], the date in a text field's box, its selected
 //! segment in the accent while focused; [StepperFieldDatePickerStyle], the same with a stepper
 //! beside it, as AppKit's `NSDatePicker` (`.textFieldAndStepper`) in System Settings › General ›
-//! Date & Time.
+//! Date & Time; [GraphicalDatePickerStyle], a month to pick a day from, as SwiftUI's `.graphical`
+//! in the look of macOS Calendar's month in its sidebar.
 
 use super::button::{Variant, look};
 use super::field::field_frame;
+use crate::date::DateFormat;
 use crate::scene::{Frame, Point, Rect, alpha};
-use crate::ui::{Align, ControlSize, DatePickerConfiguration, DatePickerStyle, Dim, Style, Ui, px};
+use crate::t;
+use crate::text::Weight;
+use crate::ui::{
+  Align, ControlSize, DatePickerConfiguration, DatePickerStyle, Dim, GridDay, Role, Style,
+  TextStyle, Ui, grow, px,
+};
 
 /// The theme's date field, as SwiftUI's `.field`: day, month and year in a text field's box
 /// ([crate::RoundedBorderTextFieldStyle]'s) as AppKit's, the separators tight, the digits
@@ -37,6 +44,152 @@ impl DatePickerStyle for StepperFieldDatePickerStyle {
       stepper(ui, &c);
     });
   }
+}
+
+/// The theme's month, as SwiftUI's `.graphical` in the look of macOS Calendar's month in its
+/// sidebar: the month and year, then the arrows to the months before and after with today
+/// between them; the week's days from the format's first ([crate::DateFormat::first_weekday]);
+/// six weeks of days, those of the months around faint, today on a red circle,
+/// the date picked on a grey one. A click picks a day in the range; with focus the arrows move it
+/// a day and a week, Page Up and Page Down a month.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GraphicalDatePickerStyle;
+
+/// A day's cell: its circle, 24 across, in the middle.
+const CELL_W: f32 = 32.0;
+const CELL_H: f32 = 28.0;
+const DOT: f32 = 24.0;
+
+impl DatePickerStyle for GraphicalDatePickerStyle {
+  fn make_body(&self, ui: &mut Ui<'_>, c: DatePickerConfiguration) {
+    let t = ui.theme();
+    let a = if c.is_enabled() { 1.0 } else { t.disabled() };
+    // Padded, so the focus ring keeps clear of the days.
+    let root = Style::new().w(Dim::Fit).pad(4.0).gap(4.0).opacity(a);
+    c.root(ui).col(root, |ui| {
+      header(ui, &c);
+      weekdays(ui, &c);
+      ui.col(Style::new().w(grow()), |ui| {
+        for week in c.month().days.chunks(7) {
+          ui.row(Style::new().w(grow()), |ui| week.iter().for_each(|d| day(ui, &c, d)));
+        }
+      });
+    });
+  }
+
+  fn shows_month(&self) -> bool {
+    true
+  }
+}
+
+/// The month and year, then the arrows with today's dot between them.
+fn header(ui: &mut Ui, c: &DatePickerConfiguration) {
+  let t = ui.theme();
+  let row = Style::new().w(px(7.0 * CELL_W)).h(px(24.0)).pads([0.0, 0.0, 0.0, 8.0]);
+  ui.row(row.align(Align::Start, Align::Center), |ui| {
+    let head = TextStyle::new(t.font().weight(Weight::Semibold), t.text()).nowrap();
+    ui.text(c.month().first.month_and_year(), head);
+    ui.spacer();
+    [Arrow::Back, Arrow::Today, Arrow::Next].into_iter().for_each(|a| arrow(ui, c, a));
+  });
+}
+
+/// The week's days over the columns.
+fn weekdays(ui: &mut Ui, c: &DatePickerConfiguration) {
+  let t = ui.theme();
+  let small = TextStyle::new(t.small(), t.secondary()).nowrap();
+  ui.row(Style::new().w(grow()).h(px(16.0)), |ui| {
+    for d in c.month().weekdays {
+      let cell = Style::new().w(px(CELL_W)).h(grow()).center();
+      ui.row(cell, |ui| ui.text(d.short_name(), small));
+    }
+  });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Arrow {
+  Back,
+  Today,
+  Next,
+}
+
+/// One of the header's parts: a chevron to the month before or after, or today's dot, on a
+/// circle of the hover while the pointer is on it.
+fn arrow(ui: &mut Ui, c: &DatePickerConfiguration, which: Arrow) {
+  let t = ui.theme();
+  let (id, on, name) = match which {
+    Arrow::Back => (c.id().key("previous month"), c.month().has_previous, t!("Previous Month")),
+    Arrow::Today => (c.id().key("today"), c.month().has_today, t!("Today")),
+    Arrow::Next => (c.id().key("next month"), c.month().has_next, t!("Next Month")),
+  };
+
+  ui.a11y(id, Role::Button).name(&name);
+
+  // The root's opacity doesn't reach a canvas: dimmed here with the picker.
+  let on = on && c.is_enabled();
+  let hot = on && ui.hovered(id);
+  let ground = if hot { alpha(t.text(), 0.1) } else { [0.0; 4] };
+  let dim = if c.is_enabled() { 1.0 } else { t.disabled() };
+  let ink = alpha(t.secondary(), dim * if on || !c.is_enabled() { 1.0 } else { 0.4 });
+  let style = Style::new().w(px(24.0)).h(px(24.0));
+  let part = match which {
+    Arrow::Back => c.previous_month(ui),
+    Arrow::Today => c.today(ui),
+    Arrow::Next => c.next_month(ui),
+  };
+
+  part.canvas(style, move |f: &mut Frame, r: Rect| {
+    f.rect(r, ground, r.w / 2.0);
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    match which {
+      Arrow::Today => f.rect(Rect::new(cx - 3.0, cy - 3.0, 6.0, 6.0), ink, 3.0),
+      _ => {
+        let dx = if which == Arrow::Back { 2.0 } else { -2.0 };
+        let pts =
+          [Point::new(cx + dx, cy - 4.0), Point::new(cx - dx, cy), Point::new(cx + dx, cy + 4.0)];
+        f.polyline(&pts, 1.5, ink);
+      }
+    }
+  });
+}
+
+/// A day's cell, as macOS Calendar's: today on a red circle, the date picked on a grey one, the
+/// days off the month or the range faint, the weekend paler; the hover's circle under the pointer.
+fn day(ui: &mut Ui, c: &DatePickerConfiguration, d: &GridDay) {
+  let cell = Style::new().w(px(CELL_W)).h(px(CELL_H)).center();
+  if !d.real {
+    ui.el(cell);
+    return;
+  }
+
+  let t = ui.theme();
+  let weekend = d.date.weekday().is_weekend();
+  let hot = c.is_enabled() && d.enabled && !d.selected && !d.today && ui.hovered(d.id);
+  let ink = match () {
+    _ if d.today => t.on_accent(),
+    _ if !d.enabled => alpha(t.tertiary(), 0.5),
+    _ if !d.in_month => t.tertiary(),
+    _ if weekend => t.secondary(),
+    _ => t.text(),
+  };
+
+  let (ground, bold) = match () {
+    _ if d.today => (t.danger(), true),
+    _ if d.selected => {
+      (alpha(t.text(), if ui.color_scheme().is_dark() { 0.2 } else { 0.15 }), true)
+    }
+    _ if hot => (alpha(t.text(), 0.1), false),
+    _ => ([0.0; 4], false),
+  };
+
+  let font = if bold { t.font().weight(Weight::Semibold) } else { t.font() };
+  let text = TextStyle::new(font, ink).nowrap();
+  let circle = Style::new().w(px(DOT)).h(px(DOT)).radius(DOT / 2.0).bg(ground).center();
+  let name = ui.environment_value::<DateFormat>().format(d.date);
+  ui.a11y(d.id, Role::Button).name(&name);
+  ui.row(cell, |ui| {
+    c.day(ui, d).row(circle, |ui| ui.text(d.date.day().to_string(), text));
+  });
 }
 
 /// The segments in the field's box, the root.
@@ -106,10 +259,11 @@ fn stepper(ui: &mut Ui, c: &DatePickerConfiguration) {
 
 #[cfg(test)]
 mod tests {
+  use super::GraphicalDatePickerStyle;
   use crate::app::App;
   use crate::scene::Size;
-  use crate::ui::{Id, Ui};
-  use crate::{Date, Harness, Theme};
+  use crate::ui::{DatePicker, Id, Role, Ui};
+  use crate::{Date, DateFormat, Harness, Modifiers, NamedKey, Theme, Weekday};
 
   struct One(Date);
 
@@ -154,5 +308,135 @@ mod tests {
     // Measured whole, as the layout does: a digit's width rounds up to a pixel once a segment.
     let (two, four) = (h.measure("00", digits), h.measure("0000", digits));
     assert!(near(month.w, two) && near(day.w, two) && near(year.w, four));
+  }
+
+  fn d(y: u32, m: u32, day: u32) -> Date {
+    Date::new(y, m, day).unwrap()
+  }
+
+  /// A month to pick from, in a format, within a range.
+  struct Month {
+    date: Date,
+    format: DateFormat,
+    range: (Date, Date),
+  }
+
+  impl App for Month {
+    fn view(&mut self, ui: &mut Ui) {
+      let ui = ui.date_picker_style(&GraphicalDatePickerStyle).environment(self.format);
+      DatePicker::new(&mut self.date).range(self.range.0..=self.range.1).show(ui.id("cal"));
+    }
+  }
+
+  fn month(date: Date) -> Harness<Month> {
+    let app = Month { date, format: DateFormat::ISO, range: (Date::MIN, Date::MAX) };
+    Harness::new(app, Size::new(400.0, 400.0), 1.0)
+  }
+
+  /// The day of the grid at `i`, 0 the first cell.
+  fn cell(i: usize) -> Id {
+    Id::of("cal").key(("day", i))
+  }
+
+  /// Weeks from Monday in ISO: November 2026 starts on a Sunday, so the grid opens on Monday 26
+  /// October and the 1st is the seventh cell; a click on the 18th picks it, focusing nothing.
+  #[test]
+  fn a_click_picks_a_day_of_the_month() {
+    let mut h = month(d(2026, 11, 27));
+    let first = h.find(Role::Button, "2026-10-26").unwrap();
+    assert_eq!(first.id, cell(0));
+    assert_eq!(h.find(Role::Button, "2026-11-01").unwrap().id, cell(6));
+    assert!(h.click_id(cell(23)));
+    assert_eq!(h.app().date, d(2026, 11, 18));
+    // Focus by Tab only, as a button's.
+    assert_eq!(h.focus_id(), None);
+  }
+
+  /// The arrows show the month before and after without changing the date; a day of a month
+  /// around picks it and shows its month.
+  #[test]
+  fn the_arrows_show_the_months_around() {
+    let mut h = month(d(2026, 11, 27));
+    assert!(h.click_id(Id::of("cal").key("next month")));
+    h.frame();
+    assert_eq!(h.app().date, d(2026, 11, 27));
+    // December 2026 starts on a Tuesday: the grid opens on Monday 30 November.
+    assert_eq!(h.find(Role::Button, "2026-11-30").unwrap().id, cell(0));
+    assert!(h.click_id(cell(0)));
+    h.frame();
+    assert_eq!(h.app().date, d(2026, 11, 30));
+    assert_eq!(h.find(Role::Button, "2026-10-26").unwrap().id, cell(0));
+  }
+
+  /// With focus the arrows move the date a day and a week, Page Down a month, and the month
+  /// shown follows it.
+  #[test]
+  fn the_keys_move_the_date() {
+    let none = Modifiers::empty();
+    let mut h = month(d(2026, 11, 27));
+    h.key(NamedKey::Tab, none);
+    assert_eq!(h.focus_id(), Some(Id::of("cal")));
+
+    h.key(NamedKey::ArrowRight, none);
+    assert_eq!(h.app().date, d(2026, 11, 28));
+    h.key(NamedKey::ArrowDown, none);
+    assert_eq!(h.app().date, d(2026, 12, 5));
+    h.key(NamedKey::ArrowUp, none);
+    h.key(NamedKey::ArrowLeft, none);
+    assert_eq!(h.app().date, d(2026, 11, 27));
+
+    h.key(NamedKey::PageDown, none);
+    h.frame();
+    assert_eq!(h.app().date, d(2026, 12, 27));
+    assert_eq!(h.find(Role::Button, "2026-11-30").unwrap().id, cell(0));
+  }
+
+  /// Days out of the range can't be picked, and no arrow goes to a month wholly out of it.
+  #[test]
+  fn the_range_bounds_the_days_and_the_months() {
+    let mut h = month(d(2026, 11, 27));
+    h.app_mut().range = (d(2026, 11, 10), d(2026, 11, 30));
+    h.frame();
+    assert!(!h.click_id(cell(7)) || h.app().date == d(2026, 11, 27));
+    assert_eq!(h.app().date, d(2026, 11, 27));
+    for arrow in ["previous month", "next month"] {
+      h.click_id(Id::of("cal").key(arrow));
+      h.frame();
+      assert_eq!(h.find(Role::Button, "2026-10-26").map(|e| e.id), Some(cell(0)), "{arrow}");
+    }
+  }
+
+  /// Weeks from Sunday where the format says so: the grid opens on Sunday 1 November.
+  #[test]
+  fn the_formats_first_weekday_leads_the_weeks() {
+    let mut h = month(d(2026, 11, 27));
+    h.app_mut().format.first_weekday = Weekday::Sunday;
+    h.frame();
+    let first = h.find_all(Role::Button).into_iter().find(|e| e.id == cell(0)).unwrap();
+    assert_eq!(first.name, "2026-11-01");
+  }
+
+  /// At the calendar's ends the days past it are blank, the rest under their weekdays: 1 January
+  /// of the year 1, a Monday, in the second column of a week from Sunday.
+  #[test]
+  fn the_calendars_ends_leave_blank_days() {
+    let mut h = month(Date::MIN);
+    h.app_mut().format.first_weekday = Weekday::Sunday;
+    h.frame();
+    assert_eq!(h.find(Role::Button, "0001-01-01").map(|e| e.id), Some(cell(1)));
+    assert!(h.find_all(Role::Button).iter().all(|e| e.id != cell(0)));
+
+    h.app_mut().date = Date::MAX;
+    h.frame();
+    let shown = h.find_all(Role::Button).into_iter().filter(|e| e.name == "9999-12-31").count();
+    assert_eq!(shown, 1);
+  }
+
+  /// Today's dot picks today, and shows its month.
+  #[test]
+  fn today_picks_today() {
+    let mut h = month(d(2001, 2, 3));
+    assert!(h.click_id(Id::of("cal").key("today")));
+    assert_eq!(h.app().date, Date::today());
   }
 }
