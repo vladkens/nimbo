@@ -2831,10 +2831,12 @@ mod pages {
                 });
                 let space = Hotkey::Shortcut(Shortcut::char(' ').option());
                 self.heard = match keys.set(&[Some(space)]).and_then(|()| keys.start()) {
-                  Ok(()) => "Listening".into(),
+                  Ok(()) => {
+                    self.hotkeys = Some(keys);
+                    "Listening".into()
+                  }
                   Err(e) => e.to_string(),
                 };
-                self.hotkeys = Some(keys);
               }
 
               let said = format!("{} · pressed {} times", self.heard, self.presses);
@@ -2847,23 +2849,22 @@ mod pages {
           "Paste into an app" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             ui.col(Style::new().gap(8.0), |ui| {
-              if ui.button("Paste in 3 s").clicked {
-                self.paste_at = Some(ui.now() + Duration::from_secs(3));
+              if ui.button("Paste in 3 s").clicked
+                && let (Some(p), Some(id)) = (&self.proxy, self.window)
+              {
                 self.paste_said = "Click a text field in another app".into();
-              }
-
-              if let Some(at) = self.paste_at {
-                if ui.now() >= at {
-                  self.paste_at = None;
+                p.after(Duration::from_secs(3), move |main| {
                   let target = focus::current();
-                  self.paste_said = match paste::text("Hello from the gallery", Paste::new(target))
-                  {
-                    Ok(()) => "Pasted".into(),
+                  let said = match paste::text("Hello from the gallery", Paste::new(target)) {
+                    Ok(()) => "Pasted".to_string(),
                     Err(e) => e.to_string(),
                   };
-                } else {
-                  ui.request_frame();
-                }
+
+                  if let Some(w) = main.window::<Gallery>(id) {
+                    w.with(|g| g.paste_said = said);
+                    w.redraw();
+                  }
+                });
               }
 
               ui.text(&self.paste_said, t.label());
@@ -2876,19 +2877,15 @@ mod pages {
             const APP: AppInfo = AppInfo::new("com.example.gallery", "Gallery");
             let t = ui.theme();
             ui.col(Style::new().gap(8.0), |ui| {
+              let asked = self.login_said.is_empty().then(|| autostart::state(&APP));
               let was = self.login;
               ui.toggle(&mut self.login, "Open at login");
-              if self.login != was {
-                self.login_said = match autostart::set(&APP, self.login) {
-                  Ok(state) => format!("{state:?}"),
-                  Err(e) => e.to_string(),
-                };
-              }
-
-              if self.login_said.is_empty() {
-                self.login_said = match autostart::state(&APP) {
-                  Ok(state) => format!("{state:?}"),
-                  Err(e) => e.to_string(),
+              let asked =
+                asked.or_else(|| (self.login != was).then(|| autostart::set(&APP, self.login)));
+              if let Some(answer) = asked {
+                (self.login, self.login_said) = match answer {
+                  Ok(state) => (state.wanted(), format!("{state:?}")),
+                  Err(e) => (false, e.to_string()),
                 };
               }
 
@@ -3715,8 +3712,7 @@ pub struct Gallery {
   pub hotkeys: Option<Hotkeys>,
   pub heard: String,
   pub presses: u32,
-  /// The paste block's moment to paste, and its last answer.
-  pub paste_at: Option<Duration>,
+  /// The paste block's last answer.
   pub paste_said: String,
   /// The launch at login block's switch, and what the OS said.
   pub login: bool,
@@ -3872,7 +3868,6 @@ impl Default for Gallery {
       hotkeys: None,
       heard: "Not listening".into(),
       presses: 0,
-      paste_at: None,
       paste_said: "Nothing pasted yet".into(),
       login: false,
       login_said: String::new(),
