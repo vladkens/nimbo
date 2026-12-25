@@ -281,6 +281,9 @@ struct State {
   /// What the writer has to say, logged by whoever takes it with no lock held: the app's logger
   /// may open a store, which waits for the write.
   said: Vec<String>,
+  /// Writers logging their lines now: only [finish] waits for them, since the logger may open a
+  /// store.
+  telling: usize,
   watchers: Vec<Weak<dyn Fn() + Send + Sync>>,
 }
 
@@ -475,16 +478,30 @@ pub(crate) fn finish() {
   let open: Vec<_> = lock(&OPEN).iter().filter_map(|o| o.store.upgrade()).collect();
   for s in open {
     let flushed = s.flush();
-    let lines = std::mem::take(&mut lock(&s.state).said);
-    tell(lines);
+    let mut st = lock(&s.state);
+    while st.telling > 0 {
+      st = s.wrote.wait(st).unwrap_or_else(PoisonError::into_inner);
+    }
+
+    drop(st);
     if let Err(e) = flushed {
       say!(Warn, "settings: {e}");
     }
   }
 }
 
-/// The writer's lines ([State::said]).
-fn tell(lines: Vec<String>) {
+/// A writer's lines ([State::said]) logged, then its [State::telling] lowered, also when the
+/// logger panics.
+fn tell(shared: &Shared, lines: Vec<String>) {
+  struct Told<'a>(&'a Shared);
+  impl Drop for Told<'_> {
+    fn drop(&mut self) {
+      lock(&self.0.state).telling -= 1;
+      self.0.wrote.notify_all();
+    }
+  }
+
+  let _told = Told(shared);
   lines.iter().for_each(|why| say!(Warn, "settings: {why}"));
 }
 
@@ -512,10 +529,11 @@ fn writer(shared: &Shared) {
       let mut st = lock(&shared.state);
       if st.dirty.is_empty() {
         st.writing = false;
-        shared.wrote.notify_all();
+        st.telling += 1;
         let lines = std::mem::take(&mut st.said);
+        shared.wrote.notify_all();
         drop(st);
-        return tell(lines);
+        return tell(shared, lines);
       }
 
       std::mem::take(&mut st.dirty)
