@@ -69,8 +69,13 @@ func isSelected(_ s: TISInputSource) -> Bool {
 func insert(_ text: String) -> String {
   guard let c = current, let client = c.client() else { return "error=no-client" }
   let t0 = now()
+  // The length before and after tells whether the text arrived: IMK reports nothing.
+  let before = client.length()
+  let sel = client.selectedRange()
   client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
-  return "client=\(c.clientID()) insert=\(ms(t0, now()))"
+  let t1 = now()
+  let grew = client.length() - before
+  return "client=\(c.clientID()) insert=\(ms(t0, t1)) grew=\(grew)/\(text.utf16.count) sel=\(sel.location)"
 }
 
 // Keyboard-type flow: select self, insert once IMK activates us for the client, select the

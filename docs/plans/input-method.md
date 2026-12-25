@@ -16,8 +16,20 @@ Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` 
 - [x] Switch flow: timing, flicker shots, previous layout (Russian) intact
 - [x] Palette flow: insert with the layout untouched
 - [x] Apps: TextEdit, Notes, Safari, Chrome, Terminal, Electron/VS Code; multi-line, Enter, ⌘Z, secure fields
-- [ ] Permissions: TCC asks nothing; the whole Wavo flow for a non-admin
-- [ ] Verdict
+- [x] Permissions: TCC asks nothing; the whole Wavo flow for a non-admin
+- [x] Verdict
+
+## Verdict
+
+Ship the **palette** path, not the switch path. A hidden palette input method (`InputMethodType = palette`, `ComponentInvisibleInSystemUI = true`, the same keys as Apple's own `DictationIM.app`) stays selected beside the person's layout and inserts into the focused field with the layout, the menu bar and the clipboard untouched; it needs no Accessibility, no Input Monitoring, no admin and no logout. Its one visible cost is a single consent sheet in System Settings at setup. What it still needs before shipping: delivery confirmation and a fallback for the cases where IMK's session to an app is stale (see "Palette flow"), and newline handling per app (a `\n` runs the line in Terminal).
+
+The switch path (a keyboard-type IM selected per dictation) works when IMK cooperates (9–11 ms) but often doesn't (no activation until the next key press), flickers the menu-bar indicator, turns the Input menu on for ABC-only accounts, and as an enabled ASCII-capable source can be picked by password fields instead of ABC. yappy needs focus-stealing panels to make it hold.
+
+### Setup a person sees (palette only)
+
+1. Wavo copies the bundle into `~/Library/Input Methods` (no admin) and calls `TISEnableInputSource`.
+2. System Settings › Keyboard opens with "Allow “Wavo” to enable “…”? The developer of the input source will be able to access anything you type with this input source…" [Don't Allow] [Allow]. No password.
+3. Wavo calls `TISSelectInputSource` on it once: no dialog, nothing in the menu bar (checked on an ABC-only account: no Input menu appears), not listed under Input Sources. The selection persists in `com.apple.HIToolbox` `AppleSelectedInputSources` (palette + layout), so it should survive a logout (not tested).
 
 ## Findings
 
@@ -58,3 +70,22 @@ Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` 
 | VS Code (Electron) | ✓ inline chat and editor | ✓ | newline | ✓ per word (Monaco) | – |
 
 - A password field forces an ASCII-capable keyboard source: Chrome switched to ABC and back to Russian after the field; Safari switched to the keyboard-type WavoIM (enabled, Latin repertoire) and stayed on it after leaving the field. So a keyboard-type IM left enabled can capture the person's layout; a palette-only install avoids that.
+
+### Permissions
+
+- TCC prompted nothing during install, enable, select, insert or the keyboard-type switch. `tccd`'s log shows only `kTCCServiceListenEvent` preflights (`preflight=yes`, no prompt) for the IM processes and `ctl`, the same routine checks WindowServer makes for every GUI process (sshd's own included); no Accessibility, PostEvent or Input Monitoring request. The system TCC.db gained no entry for them.
+- The consent sheet is the input-method enable confirmation, not TCC; it asked an admin account for no password.
+- nimbo's global hotkey (`src/platform/macos/app/hotkey.rs`): an active session `CGEventTap` (`CGEventTapOptions::Default`), which needs Accessibility, is the primary source and the only one for a modifier-alone hotkey (`right_option`, `fn`) and for swallowing Escape via the tap. Without Accessibility the Carbon `RegisterEventHotKey` fallback (`hotkey/carbon.rs`) works with no permission at all: chords with press and release (so hold-to-talk works), Escape registered while on, even under Secure Input. A listen-only tap would need Input Monitoring instead, which on standard accounts also asks for an admin (not tested here).
+- So a non-admin flow: microphone (a TCC prompt any user can answer) + a chord hotkey through Carbon + the palette IM's one consent sheet. Lost for non-admins: a modifier-alone hotkey.
+
+### Not verified
+
+- A standard (non-admin) account: the guest user is an admin, SIP off. The enable sheet asked no password, which points to user-level consent, but a standard user and an MDM that restricts input sources were not tried.
+- Logout or reboot with the palette selected; macOS other than 27.2; apps beyond the six above (Slack, Word, Java, Qt, terminal emulators other than Terminal).
+- Delivery confirmation: `client.length()` before and after the insert is useless in Safari (it stayed 0 while the text did land, WebKit applies it later); needs another signal (reading back `attributedSubstring` after a delay, as yappy does).
+- One unexplained Enter keydown logged by the Safari page once, during inserts that held no newline.
+- The spike is Swift; a Rust/objc2 port (an `IMKInputController` subclass via `define_class!`, `IMKServer`, CFMessagePort) was not written.
+
+## Rerun
+
+`SIGN="Developer ID Application: …" spikes/input-method/build.sh`, copy `target/*.app` into the guest's `~/Library/Input Methods`, then in the guest (TIS calls need the GUI session: `sudo launchctl asuser 501 sudo -u user ./ctl …`): `ctl enable me.vladkens.inputmethod.wavopalettehidden` (quit System Settings first, click Allow), `ctl select …`, `ctl send me.vladkens.wavo.wavopalettehidden insert 'text\nmore'`. Logs: `~/Library/Logs/me.vladkens.inputmethod.*.log`. Cleanup: `ctl deselect`, `ctl disable`, delete the bundles; the VM is back to ABC + Character Viewer.
