@@ -492,37 +492,36 @@ impl Shared {
   }
 }
 
-/// Writes what is dirty until nothing is, then ends.
+/// Writes what is dirty until nothing is, then ends. What failed is logged once it no longer
+/// writes, since the app's logger may open a store, which waits for this write.
 fn writer(shared: &Shared) {
   let Some(path) = &shared.path else { return };
+  let mut said = Vec::new();
   loop {
     let dirty = {
       let mut st = lock(&shared.state);
       if st.dirty.is_empty() {
         st.writing = false;
         shared.wrote.notify_all();
-        return;
+        drop(st);
+        return said.iter().for_each(|why| say!(Warn, "settings: {why}"));
       }
 
       std::mem::take(&mut st.dirty)
     };
 
-    let mut done = write(path, &dirty);
+    let mut done = write(path, &dirty, &mut said);
     for _ in 0..RETRIES {
       if done.is_ok() {
         break;
       }
 
       std::thread::sleep(RETRY);
-      done = write(path, &dirty);
+      done = write(path, &dirty, &mut said);
     }
 
-    // Logged with the lock released: the app's logger may use this store.
     let failed = done.err().map(|e| (e.kind(), format!("{}: {e}", path.display())));
-    if let Some((_, why)) = &failed {
-      say!(Warn, "settings: {why}");
-    }
-
+    said.extend(failed.as_ref().map(|(_, why)| why.clone()));
     lock(&shared.state).error = failed;
     shared.wrote.notify_all();
   }
@@ -539,11 +538,15 @@ fn read(path: &Path) -> io::Result<BTreeMap<String, Value>> {
 
 /// `dirty` put over the file as it is now (another process's keys kept; a file that can't be
 /// read as settings moved aside to `<name>.unreadable`, not lost), written to a file of its own
-/// beside it, flushed to the disk, then renamed over it.
-fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()> {
+/// beside it, flushed to the disk, then renamed over it; a file moved aside is told in `said`.
+fn write(
+  path: &Path,
+  dirty: &BTreeMap<String, Option<Value>>,
+  said: &mut Vec<String>,
+) -> io::Result<()> {
   let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
   let mut values = match read(path) {
-    Err(e) if e.kind() == io::ErrorKind::InvalidData => aside(path, &name, &e)?,
+    Err(e) if e.kind() == io::ErrorKind::InvalidData => aside(path, &name, &e, said)?,
     read => read?,
   };
 
@@ -569,8 +572,13 @@ fn write(path: &Path, dirty: &BTreeMap<String, Option<Value>>) -> io::Result<()>
 
 /// The values to write over the file at `path` that read as no store (`e`): it is moved aside
 /// whole to the first free `<name>.unreadable`, `.unreadable.1`, …, so one kept before stays.
-/// Another writer may have moved it first: then its store goes on.
-fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, Value>> {
+/// Another writer may have moved it first: then its store goes on; a move is told in `said`.
+fn aside(
+  path: &Path,
+  name: &str,
+  e: &io::Error,
+  said: &mut Vec<String>,
+) -> io::Result<BTreeMap<String, Value>> {
   let to = (0..)
     .map(|n| match n {
       0 => path.with_file_name(format!("{name}.unreadable")),
@@ -590,7 +598,7 @@ fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, 
     return Ok(values);
   }
 
-  say!(Warn, "settings: {}: {e}; moved to {}", path.display(), to.display());
+  said.push(format!("{}: {e}; moved to {}", path.display(), to.display()));
   Ok(BTreeMap::new())
 }
 
