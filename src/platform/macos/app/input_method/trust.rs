@@ -19,7 +19,7 @@ use objc2_security::{
   kSecCodeInfoFlags, kSecCodeInfoIdentifier, kSecCodeInfoTeamIdentifier, kSecGuestAttributeAudit,
 };
 
-use crate::input_method::wire::{Signer, trusts};
+use super::wire::{Signer, trusts};
 
 /// `<sys/un.h>`: the level of a local socket's options, and the peer's audit token.
 const SOL_LOCAL: i32 = 0;
@@ -74,6 +74,38 @@ fn peer_token(stream: &UnixStream) -> Option<Token> {
 /// The signer of the process with audit token `token`, or of this one for `None`; `Err` when its
 /// signature isn't valid.
 fn signer(token: Option<Token>) -> Result<Signer, String> {
+  let code = code(token)?;
+  // SAFETY: a code object, no requirement.
+  let valid = unsafe { code.check_validity(SecCSFlags::empty(), None) };
+  if valid != 0 {
+    return Err(format!("its signature isn't valid ({valid})"));
+  }
+
+  let info = signing_info(&code)?;
+  let text = |key: &CFString| {
+    info.get(key).and_then(|v| v.downcast_ref::<CFString>().map(|s| s.to_string()))
+  };
+  // SAFETY: CFString constants of the framework.
+  let (team, id, flags, entitlements) = unsafe {
+    let flags = info.get(kSecCodeInfoFlags).and_then(|v| v.downcast_ref::<CFNumber>()?.as_i64());
+    let entitlements = info.get(kSecCodeInfoEntitlementsDict);
+    (text(kSecCodeInfoTeamIdentifier), text(kSecCodeInfoIdentifier), flags, entitlements)
+  };
+
+  // SAFETY: an entitlements dictionary has string keys.
+  let entitlements: Option<CFRetained<CFDictionary<CFString, CFType>>> =
+    entitlements.map(|e| unsafe { CFRetained::cast_unchecked(e) });
+  let granted = |key: &str| {
+    let value = entitlements.as_ref().and_then(|e| e.get(&CFString::from_str(key)));
+    value.and_then(|v| v.downcast_ref::<CFBoolean>().map(|b| b.as_bool())).unwrap_or(false)
+  };
+  let injectable = INJECTING.iter().any(|&key| granted(key));
+  let hardened = flags.is_some_and(|f| f & RUNTIME != 0);
+  Ok(Signer { team, id: id.unwrap_or_default(), hardened, injectable })
+}
+
+/// The code of the process with audit token `token`, or of this one for `None`.
+fn code(token: Option<Token>) -> Result<CFRetained<SecCode>, String> {
   let mut code: *mut SecCode = ptr::null_mut();
   let flags = SecCSFlags::empty();
   // SAFETY: an attributes dictionary of the audit token's data, or this process; `code` receives
@@ -85,60 +117,33 @@ fn signer(token: Option<Token>) -> Result<Signer, String> {
         let data = CFData::from_bytes(bytes);
         let attrs =
           CFDictionary::<CFString, CFType>::from_slices(&[kSecGuestAttributeAudit], &[&*data]);
-        SecCode::copy_guest_with_attributes(
-          None,
-          Some(attrs.as_opaque()),
-          flags,
-          NonNull::from(&mut code),
-        )
+        let attrs = Some(attrs.as_opaque());
+        SecCode::copy_guest_with_attributes(None, attrs, flags, NonNull::from(&mut code))
       }
       None => SecCode::copy_self(flags, NonNull::from(&mut code)),
     }
   };
+
   // SAFETY: a Copy function's +1 reference, or null.
   let code = NonNull::new(code).filter(|_| err == 0).map(|c| unsafe { CFRetained::from_raw(c) });
-  let code = code.ok_or_else(|| format!("its code can't be found ({err})"))?;
-  // SAFETY: a code object, no requirement.
-  let valid = unsafe { code.check_validity(flags, None) };
-  if valid != 0 {
-    return Err(format!("its signature isn't valid ({valid})"));
-  }
+  code.ok_or_else(|| format!("its code can't be found ({err})"))
+}
 
+/// What `code`'s signature says: its Team ID, identifier, flags and entitlements among the rest.
+fn signing_info(code: &SecCode) -> Result<CFRetained<CFDictionary<CFString, CFType>>, String> {
   let mut info: *const CFDictionary = ptr::null();
+  let what = SecCSFlags(kSecCSSigningInformation);
   // SAFETY: a SecCode is a SecStaticCode where the call takes one (Apple documents both); `info`
   // receives a +1 dictionary.
   let err = unsafe {
-    let static_code = &*CFRetained::as_ptr(&code).as_ptr().cast::<SecStaticCode>();
-    SecCode::copy_signing_information(
-      static_code,
-      SecCSFlags(kSecCSSigningInformation),
-      NonNull::from(&mut info),
-    )
+    let static_code = &*(code as *const SecCode).cast::<SecStaticCode>();
+    SecCode::copy_signing_information(static_code, what, NonNull::from(&mut info))
   };
+
   // SAFETY: a Copy function's +1 reference, or null.
   let info =
     NonNull::new(info.cast_mut()).filter(|_| err == 0).map(|i| unsafe { CFRetained::from_raw(i) });
   let info = info.ok_or_else(|| format!("its signature can't be read ({err})"))?;
   // SAFETY: the signing information's keys are strings.
-  let info: CFRetained<CFDictionary<CFString, CFType>> =
-    unsafe { CFRetained::cast_unchecked(info) };
-  let text = |key: &CFString| {
-    info.get(key).and_then(|v| v.downcast_ref::<CFString>().map(|s| s.to_string()))
-  };
-  // SAFETY: CFString constants of the framework.
-  let (team, id, flags, entitlements) = unsafe {
-    let flags = info.get(kSecCodeInfoFlags).and_then(|v| v.downcast_ref::<CFNumber>()?.as_i64());
-    let entitlements = info.get(kSecCodeInfoEntitlementsDict);
-    (text(kSecCodeInfoTeamIdentifier), text(kSecCodeInfoIdentifier), flags, entitlements)
-  };
-  // SAFETY: an entitlements dictionary has string keys.
-  let entitlements: Option<CFRetained<CFDictionary<CFString, CFType>>> =
-    entitlements.map(|e| unsafe { CFRetained::cast_unchecked(e) });
-  let granted = |key: &str| {
-    let value = entitlements.as_ref().and_then(|e| e.get(&CFString::from_str(key)));
-    value.and_then(|v| v.downcast_ref::<CFBoolean>().map(|b| b.as_bool())).unwrap_or(false)
-  };
-  let injectable = INJECTING.iter().any(|&key| granted(key));
-  let hardened = flags.is_some_and(|f| f & RUNTIME != 0);
-  Ok(Signer { team, id: id.unwrap_or_default(), hardened, injectable })
+  Ok(unsafe { CFRetained::cast_unchecked(info) })
 }

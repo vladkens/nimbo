@@ -1,14 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! What the app and its input method say to each other ([super]) over a Unix socket in the user's
-//! temporary folder ([socket_name]), each side checking first that the other is signed as it is
-//! ([trusts]); and how the input method tells that a field showed the text ([judge]). A request is
-//! a kind, its length and the text; an answer is its length and lines of `key=value`, which a
-//! later version may add to (an unknown key is skipped).
+//! What the app and its input method say to each other ([crate::input_method]) over a Unix socket
+//! in the user's temporary folder ([socket_name]), each side checking first that the other is
+//! signed as it is ([trusts]); and how the input method tells that a field showed the text
+//! ([judge]). A request is a kind, its length and the text; an answer is its length and lines of
+//! `key=value`, which a later version may add to (an unknown key is skipped).
 
 use std::io::{self, Read, Write};
 
-use super::Client;
+use crate::input_method::Client;
 
 /// The most a request or an answer may carry.
 const MAX: usize = 1 << 20;
@@ -132,6 +132,7 @@ impl Reply {
       Self::Client(c) => format!("outcome=client\n{}", client(c)),
       Self::Untrusted(why) => format!("outcome=untrusted\nwhy={}\n", why.replace('\n', " ")),
     };
+
     if let Some(trace) = trace {
       out += &format!("trace={}\n", trace.replace('\n', " "));
     }
@@ -217,11 +218,13 @@ pub(crate) fn judge(before: Probe, now: Probe, n: usize) -> Shown {
     (Some((at, _)), Some((then, 0))) => then == at + n,
     _ => false,
   };
+
   let replaced = before.selection.map_or(0, |(_, len)| len);
   let grown = match (before.length, now.length) {
     (Some(was), Some(is)) => is != was && is + replaced == was + n,
     _ => false,
   };
+
   match (caret || grown, now == before) {
     (true, _) => Shown::Yes,
     (false, false) => Shown::Changed,
@@ -243,6 +246,7 @@ mod tests {
       let (id, data) = r.encode();
       assert_eq!(Request::decode(id, data), Some(r));
     }
+
     assert_eq!(Request::decode(1, &[0xff, 0xfe]), None, "not UTF-8");
     assert_eq!(Request::decode(9, b""), None, "unknown");
   }
@@ -264,6 +268,7 @@ mod tests {
       assert_eq!(Reply::trace(&text), Some("sel 3+0 -> 8+0 len 0"));
       assert_eq!(Reply::decode(&format!("later=1\n{}", r.encode(None))), Some(r));
     }
+
     assert_eq!(Reply::decode("outcome=inserted\n"), None, "no client");
     assert_eq!(Reply::decode("outcome=what\n"), None);
     assert_eq!(Reply::decode(""), None);
@@ -328,6 +333,7 @@ mod tests {
       hardened: true,
       injectable: false,
     };
+
     let app = signer(Some("TEAM1"), "com.example.app");
     let im = signer(Some("TEAM1"), "com.example.inputmethod.app");
     assert_eq!(trusts(&im, &app, None), Ok(()));
@@ -335,6 +341,7 @@ mod tests {
     assert!(trusts(&app, &im, Some("com.example.inputmethod.other")).is_err(), "another id");
     assert!(trusts(&im, &signer(Some("TEAM2"), "x"), None).is_err(), "another team");
     assert!(trusts(&im, &signer(None, "x"), None).is_err(), "ad hoc");
+
     let soft = Signer { hardened: false, ..app.clone() };
     assert!(trusts(&im, &soft, None).unwrap_err().contains("hardened"));
     let open = Signer { injectable: true, ..app.clone() };

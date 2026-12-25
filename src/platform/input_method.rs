@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Error;
 use crate::input_method::bundle::Plist;
-use crate::input_method::{NotInserted, Reply, Request, Status};
+use crate::input_method::{Client, Inserted, NotInserted, Status};
 
 const WHY: &str = "an input method of the app's is macOS's";
 
@@ -47,7 +47,15 @@ pub fn restart(_path: &Path, _id: &str) {}
 
 pub fn unquarantine(_path: &Path) {}
 
-pub fn request(_id: &str, _request: Request) -> Result<Reply, NotInserted> {
+pub fn symlink(_target: &Path, _at: &Path) -> std::io::Result<()> {
+  Err(std::io::Error::other(WHY))
+}
+
+pub fn insert(_id: &str, _text: &str) -> Result<Inserted, NotInserted> {
+  Err(NotInserted::NotRunning)
+}
+
+pub fn client(_id: &str) -> Result<Client, NotInserted> {
   Err(NotInserted::NotRunning)
 }
 

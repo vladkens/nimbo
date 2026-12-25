@@ -7,9 +7,9 @@
 //! main thread, where InputMethodKit calls in.
 //!
 //! An insert reads the field's selection and length, inserts, and reads them again until they
-//! moved by the text ([judge]) or [WAIT] passed; the field's app answers each read from its own
-//! main thread, so the answer to an asynchronous insert (Safari, Chrome) comes while this one
-//! waits.
+//! moved by the text ([judge]) or [WAIT](crate::input_method::WAIT) passed; the field's app answers
+//! each read from its own main thread, so the answer to an asynchronous insert (Safari, Chrome)
+//! comes while this one waits.
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -28,10 +28,10 @@ use objc2_foundation::{NSBundle, NSRange, NSString, ns_string};
 
 use super::super::permissions;
 use super::trust;
+use super::wire::{Probe, Reply, Request, Shown, judge, read_frame, write_frame};
 use crate::Error;
 use crate::input_method::bundle::{self, Bundle};
-use crate::input_method::wire::{Shown, read_frame, write_frame};
-use crate::input_method::{CONTROLLER, Client, Probe, Reply, Request, judge};
+use crate::input_method::{CONTROLLER, Client};
 
 /// `NSNotFound`, a range's location when it has none.
 const NOT_FOUND: usize = isize::MAX as usize;
@@ -117,6 +117,7 @@ fn run() -> Result<std::convert::Infallible, Error> {
   if Controller::class().name().to_str() != Ok(CONTROLLER) {
     return Err(Error::System("the controller class has another name".into()));
   }
+
   let name = NSString::from_str(&format!("{}_Connection", me.id));
   let id = NSString::from_str(&me.id);
   // SAFETY: IMKServer's initializer: a connection name and the bundle id.
@@ -175,6 +176,7 @@ fn serve_on(listener: &UnixListener) {
         Some(request) => answer(request),
         None => "outcome=unknown\n".into(),
       };
+
       let _ = tx.send(text);
     };
     super::super::post(Duration::ZERO, Box::new(answer));
@@ -236,6 +238,7 @@ fn insert(client: &AnyObject, about: Client, text: &str) -> String {
     Shown::Blind | Shown::Changed => Reply::Inserted { client: about, confirmed: false },
     Shown::NotYet => Reply::Lost(about),
   };
+
   reply.encode(Some(&trace))
 }
 

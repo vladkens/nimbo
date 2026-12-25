@@ -11,16 +11,12 @@ use std::{fs, io};
 use super::CONTROLLER;
 use crate::platform;
 
-/// An Info.plist's values that [check] reads: text and flags; anything else is `Other`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Value {
-  Text(String),
-  Flag(bool),
-  Other,
+/// An Info.plist's top-level text and flag values, the ones [check] reads.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Plist {
+  pub texts: BTreeMap<String, String>,
+  pub flags: BTreeMap<String, bool>,
 }
-
-/// An Info.plist's top-level keys.
-pub(crate) type Plist = BTreeMap<String, Value>;
 
 /// The input method's bundle in the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,7 +121,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     if kind.is_dir() {
       copy_tree(&src, &dst)?;
     } else if kind.is_symlink() {
-      symlink(&fs::read_link(&src)?, &dst)?;
+      platform::input_method::symlink(&fs::read_link(&src)?, &dst)?;
     } else {
       fs::copy(&src, &dst)?;
       let modified = e.metadata()?.modified()?;
@@ -137,21 +133,8 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
   Ok(())
 }
 
-#[cfg(unix)]
-fn symlink(target: &Path, at: &Path) -> io::Result<()> {
-  std::os::unix::fs::symlink(target, at)
-}
-
-#[cfg(not(unix))]
-fn symlink(_target: &Path, _at: &Path) -> io::Result<()> {
-  Err(io::Error::other("a symlink in an input method bundle"))
-}
-
 fn text<'a>(plist: &'a Plist, key: &str) -> Option<&'a str> {
-  match plist.get(key) {
-    Some(Value::Text(s)) => Some(s),
-    _ => None,
-  }
+  plist.texts.get(key).map(String::as_str)
 }
 
 /// Why an Info.plist is not an input method nimbo runs: the first key [info_plist] writes that
@@ -177,7 +160,7 @@ pub(crate) fn check(plist: &Plist) -> Result<(), String> {
   }
 
   for key in ["ComponentInvisibleInSystemUI", "LSBackgroundOnly"] {
-    if plist.get(key) != Some(&Value::Flag(true)) {
+    if plist.flags.get(key) != Some(&true) {
       return Err(format!("{key} is not true"));
     }
   }
@@ -224,24 +207,24 @@ pub fn info_plist(id: &str, name: &str, executable: &str, version: &str) -> Stri
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::paths;
 
   /// The keys of an XML plist as [info_plist] writes it: a key, then a string or a flag.
   fn parse(xml: &str) -> Plist {
-    let mut out = Plist::new();
+    let mut out = Plist::default();
     for line in xml.lines() {
       let Some(rest) = line.trim().strip_prefix("<key>") else { continue };
       let (key, value) = rest.split_once("</key>").unwrap();
-      let value = match value {
-        "<true/>" => Value::Flag(true),
-        "<false/>" => Value::Flag(false),
-        v => v
-          .strip_prefix("<string>")
-          .and_then(|v| v.strip_suffix("</string>"))
-          .map_or(Value::Other, |v| {
-            Value::Text(v.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
-          }),
-      };
-      out.insert(key.to_string(), value);
+      let text = value.strip_prefix("<string>").and_then(|v| v.strip_suffix("</string>"));
+      match (value, text) {
+        ("<true/>", _) => _ = out.flags.insert(key.into(), true),
+        ("<false/>", _) => _ = out.flags.insert(key.into(), false),
+        (_, Some(v)) => {
+          let v = v.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+          out.texts.insert(key.into(), v);
+        }
+        _ => {}
+      }
     }
 
     out
@@ -263,26 +246,35 @@ mod tests {
   #[test]
   fn the_check_names_the_wrong_key() {
     let good = parse(&info_plist("com.example.inputmethod.x", "X", "x", "1"));
-    let with = |key: &str, value: Option<Value>| {
+    let set_text = |key: &str, value: Option<&str>| {
       let mut p = good.clone();
       match value {
-        Some(v) => p.insert(key.into(), v),
-        None => p.remove(key),
+        Some(v) => p.texts.insert(key.into(), v.into()),
+        None => p.texts.remove(key),
       };
+
       check(&p).unwrap_err()
     };
-    let flag = |b| Some(Value::Flag(b));
-    let s = |v: &str| Some(Value::Text(v.into()));
-    assert!(with("CFBundleIdentifier", s("com.example.x")).contains(".inputmethod."));
-    assert!(
-      with("TISInputSourceID", s("com.example.inputmethod.y")).starts_with("TISInputSourceID")
-    );
-    assert!(with("InputMethodType", None).starts_with("InputMethodType"));
-    assert!(with("InputMethodServerControllerClass", s("Mine")).contains(CONTROLLER));
-    assert!(with("InputMethodConnectionName", s("x_Connection")).starts_with("InputMethodConn"));
-    assert!(with("ComponentInvisibleInSystemUI", flag(false)).starts_with("ComponentInvisible"));
-    assert!(with("LSBackgroundOnly", s("1")).starts_with("LSBackgroundOnly"));
-    assert!(with("CFBundleExecutable", None).contains("CFBundleExecutable"));
+    let set_flag = |key: &str, value: Option<bool>| {
+      let mut p = good.clone();
+      match value {
+        Some(v) => p.flags.insert(key.into(), v),
+        None => p.flags.remove(key),
+      };
+
+      check(&p).unwrap_err()
+    };
+    assert!(set_text("CFBundleIdentifier", Some("com.example.x")).contains(".inputmethod."));
+    let id = Some("com.example.inputmethod.y");
+    assert!(set_text("TISInputSourceID", id).starts_with("TISInputSourceID"));
+    assert!(set_text("InputMethodType", None).starts_with("InputMethodType"));
+    assert!(set_text("InputMethodServerControllerClass", Some("Mine")).contains(CONTROLLER));
+    let name = Some("x_Connection");
+    assert!(set_text("InputMethodConnectionName", name).starts_with("InputMethodConn"));
+    let invisible = set_flag("ComponentInvisibleInSystemUI", Some(false));
+    assert!(invisible.starts_with("ComponentInvisible"));
+    assert!(set_flag("LSBackgroundOnly", None).starts_with("LSBackgroundOnly"));
+    assert!(set_text("CFBundleExecutable", None).contains("CFBundleExecutable"));
   }
 
   fn bundle_in(dir: &Path, exe: &[u8]) -> Bundle {
@@ -295,7 +287,7 @@ mod tests {
 
   #[test]
   fn a_copy_is_the_same_until_the_app_changes() {
-    let tmp = crate::paths::temp_dir().join(format!("nimbo-im-{}", std::process::id()));
+    let tmp = paths::temp_dir().join(format!("nimbo-im-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let ours = bundle_in(&tmp.join("app"), b"one");
     let installed = tmp.join("Input Methods/X Input.app");

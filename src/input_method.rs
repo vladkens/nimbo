@@ -102,12 +102,10 @@ use std::time::Duration;
 use crate::{Error, platform};
 
 pub(crate) mod bundle;
-pub(crate) mod wire;
 
 pub(crate) use bundle::Bundle;
 use bundle::check;
 pub use bundle::info_plist;
-pub(crate) use wire::{Probe, Reply, Request, judge};
 
 /// The input method's controller class, in every bundle's `InputMethodServerControllerClass`.
 pub(crate) const CONTROLLER: &str = "NimboInputController";
@@ -292,27 +290,12 @@ impl InputMethod {
   /// module docs); from any thread, best not the main one, which waits that long. An empty text
   /// changes nothing (the selection stays) and is confirmed.
   pub fn insert(&self, text: &str) -> Result<Inserted, NotInserted> {
-    let start = std::time::Instant::now();
-    let reply = platform::input_method::request(&self.0.id, Request::Insert(text))?;
-    match reply {
-      Reply::Inserted { client, confirmed } => {
-        Ok(Inserted { client, confirmed, took: start.elapsed() })
-      }
-      Reply::Lost(client) => Err(NotInserted::Lost(client)),
-      Reply::NoClient => Err(NotInserted::NoClient),
-      Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
-      Reply::Client(_) => Err(NotInserted::NoAnswer("a client for an insert".into())),
-    }
+    platform::input_method::insert(&self.0.id, text)
   }
 
   /// The app whose field has the focus for the input method, without typing; from any thread.
   pub fn client(&self) -> Result<Client, NotInserted> {
-    match platform::input_method::request(&self.0.id, Request::Client)? {
-      Reply::Client(client) => Ok(client),
-      Reply::NoClient => Err(NotInserted::NoClient),
-      Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
-      _ => Err(NotInserted::NoAnswer("an insert for a client".into())),
-    }
+    platform::input_method::client(&self.0.id)
   }
 }
 

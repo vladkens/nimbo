@@ -7,6 +7,7 @@
 
 mod server;
 mod trust;
+mod wire;
 
 use std::cell::Cell;
 use std::os::unix::net::UnixStream;
@@ -22,13 +23,13 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFStri
 use objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
 
 pub use self::server::serve;
+use self::wire::{Reply, Request, read_frame, socket_name, write_frame};
 use super::super::keyboard::{
   CFTypeRef, TISCreateInputSourceList, TISGetInputSourceProperty, kTISPropertyInputSourceID,
 };
-use crate::Error;
-use crate::input_method::bundle::{Plist, Value};
-use crate::input_method::wire::{read_frame, socket_name, write_frame};
-use crate::input_method::{NotInserted, Reply, Request, Status, WAIT};
+use crate::input_method::bundle::Plist;
+use crate::input_method::{Client, Inserted, NotInserted, Status, WAIT};
+use crate::{Error, paths};
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -91,17 +92,16 @@ pub fn info(path: &Path) -> Result<Plist, Error> {
 
 /// An Info.plist dictionary's text and flag values.
 pub(super) fn plist(dict: &NSDictionary<NSString, AnyObject>) -> Plist {
-  let mut out = Plist::new();
+  let mut out = Plist::default();
   for key in dict.allKeys() {
     let Some(value) = dict.objectForKey(&key) else { continue };
     // SAFETY: property-list objects are CF types, toll-free bridged.
     let cf: &CFType = unsafe { &*(Retained::as_ptr(&value).cast::<CFType>()) };
-    let value = match (cf.downcast_ref::<CFString>(), cf.downcast_ref::<CFBoolean>()) {
-      (Some(s), _) => Value::Text(s.to_string()),
-      (_, Some(b)) => Value::Flag(b.as_bool()),
-      _ => Value::Other,
-    };
-    out.insert(key.to_string(), value);
+    if let Some(s) = cf.downcast_ref::<CFString>() {
+      out.texts.insert(key.to_string(), s.to_string());
+    } else if let Some(b) = cf.downcast_ref::<CFBoolean>() {
+      out.flags.insert(key.to_string(), b.as_bool());
+    }
   }
 
   out
@@ -269,6 +269,10 @@ fn reselect_once_up(id: String, start: Instant) {
   super::post(RESELECT_GAP, Box::new(select));
 }
 
+pub fn symlink(target: &Path, at: &Path) -> std::io::Result<()> {
+  std::os::unix::fs::symlink(target, at)
+}
+
 /// Drops the download's quarantine mark from a copied file.
 pub fn unquarantine(path: &Path) {
   let Ok(path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else { return };
@@ -289,15 +293,37 @@ fn user_temp_dir() -> PathBuf {
   // SAFETY: a buffer of its length; confstr writes a C string into it.
   let n = unsafe { confstr(USER_TEMP_DIR, buf.as_mut_ptr().cast(), buf.len()) };
   if n == 0 || n > buf.len() {
-    return crate::paths::temp_dir();
+    return paths::temp_dir();
   }
 
   buf.truncate(n - 1);
   PathBuf::from(String::from_utf8_lossy(&buf).into_owned())
 }
 
+pub fn insert(id: &str, text: &str) -> Result<Inserted, NotInserted> {
+  let start = Instant::now();
+  match request(id, Request::Insert(text))? {
+    Reply::Inserted { client, confirmed } => {
+      Ok(Inserted { client, confirmed, took: start.elapsed() })
+    }
+    Reply::Lost(client) => Err(NotInserted::Lost(client)),
+    Reply::NoClient => Err(NotInserted::NoClient),
+    Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
+    Reply::Client(_) => Err(NotInserted::NoAnswer("a client for an insert".into())),
+  }
+}
+
+pub fn client(id: &str) -> Result<Client, NotInserted> {
+  match request(id, Request::Client)? {
+    Reply::Client(client) => Ok(client),
+    Reply::NoClient => Err(NotInserted::NoClient),
+    Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
+    _ => Err(NotInserted::NoAnswer("an insert for a client".into())),
+  }
+}
+
 /// Sends `request` to input method `id` once its signature is the app's, and reads its answer.
-pub fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
+fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
   let mut stream = UnixStream::connect(socket_path(id)).map_err(|_| NotInserted::NotRunning)?;
   trust::check(&stream, Some(id)).map_err(NotInserted::Untrusted)?;
   let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
@@ -312,6 +338,7 @@ pub fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
     (Err(_), Err(_)) => return Err(NotInserted::NotRunning),
     (Ok(()), Err(e)) => return Err(NotInserted::NoAnswer(e.to_string())),
   };
+
   let text = String::from_utf8_lossy(&answer);
   if std::env::var_os("NIMBO_INPUT_METHOD_TRACE").is_some() {
     eprintln!("nimbo: input method: {}", Reply::trace(&text).unwrap_or("-"));
