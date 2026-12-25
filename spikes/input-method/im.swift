@@ -33,7 +33,8 @@ class Controller: IMKInputController {
     current = self
     activations += 1
     log("activate \(clientID())")
-    if let p = pending { finish(insert(p.text)) }
+    // Only into the app that was in front when the text came.
+    if let p = pending { finish(clientID() == p.target ? insert(p.text) : "error=other-client") }
   }
 
   override func deactivateServer(_ sender: Any!) {
@@ -75,27 +76,30 @@ func insert(_ text: String) -> String {
 // Keyboard-type flow: select self, insert once IMK activates us for the client, select the
 // previous source again. Asynchronous: IMK's activation never arrives inside the port callback
 // (a nested run loop there waits the whole timeout), so the result goes to the log.
-struct Pending { let text: String; let prev: TISInputSource; let prevID: String; let t0: Double; let t1: Double; let st: OSStatus }
+struct Pending { let text: String; let target: String?; let prev: TISInputSource; let prevID: String; let t0: Double; let t1: Double; let st: OSStatus }
 var pending: Pending?
 var generation = 0
 let warmWait = 0.03
 
 func switchInsert(_ text: String) -> String {
+  // One at a time: a second one would capture the IM itself as the layout to restore.
+  if pending != nil { return "error=busy" }
   let t0 = now()
+  let target = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
   let prev = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
   let prevID = sourceID(prev)
   guard let me = source(srcID) else { return "error=no-self" }
   // Already selected: no new activation comes.
   if prevID == srcID || isSelected(me), current != nil { return insert(text) }
   let st = TISSelectInputSource(me)
-  pending = Pending(text: text, prev: prev, prevID: prevID, t0: t0, t1: now(), st: st)
+  pending = Pending(text: text, target: target, prev: prev, prevID: prevID, t0: t0, t1: now(), st: st)
   generation += 1
   let g = generation
   // IMK often skips the activation after a quick reselect and keeps the old session alive
   // (yappy reuses such a "warm" controller too): use it if it belongs to the frontmost app.
   DispatchQueue.main.asyncAfter(deadline: .now() + warmWait) {
     guard g == generation, pending != nil, let c = current,
-      c.clientID() == NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return }
+      c.clientID() == target else { return }
     finish("warm " + insert(text))
   }
   DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if g == generation { finish("error=no-activation") } }
