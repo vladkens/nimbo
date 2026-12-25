@@ -33,6 +33,7 @@ class Controller: IMKInputController {
     current = self
     activations += 1
     log("activate \(clientID())")
+    if let p = pending { finish(insert(p.text)) }
   }
 
   override func deactivateServer(_ sender: Any!) {
@@ -64,16 +65,6 @@ func isSelected(_ s: TISInputSource) -> Bool {
   return CFBooleanGetValue(v)
 }
 
-// Spins the run loop until `done` or the timeout; IMK's messages arrive meanwhile.
-func wait(_ timeout: Double, _ done: () -> Bool) -> Bool {
-  let end = now() + timeout
-  while !done() {
-    if now() > end { return false }
-    CFRunLoopRunInMode(.defaultMode, 0.002, true)
-  }
-  return true
-}
-
 func insert(_ text: String) -> String {
   guard let c = current, let client = c.client() else { return "error=no-client" }
   let t0 = now()
@@ -81,7 +72,14 @@ func insert(_ text: String) -> String {
   return "client=\(c.clientID()) insert=\(ms(t0, now()))"
 }
 
-// Keyboard-type flow: select self, wait for the client's activation, insert, select the previous one.
+// Keyboard-type flow: select self, insert once IMK activates us for the client, select the
+// previous source again. Asynchronous: IMK's activation never arrives inside the port callback
+// (a nested run loop there waits the whole timeout), so the result goes to the log.
+struct Pending { let text: String; let prev: TISInputSource; let prevID: String; let t0: Double; let t1: Double; let st: OSStatus }
+var pending: Pending?
+var generation = 0
+let warmWait = 0.03
+
 func switchInsert(_ text: String) -> String {
   let t0 = now()
   let prev = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
@@ -89,18 +87,31 @@ func switchInsert(_ text: String) -> String {
   guard let me = source(srcID) else { return "error=no-self" }
   // Already selected: no new activation comes.
   if prevID == srcID || isSelected(me), current != nil { return insert(text) }
-  let before = activations
   let st = TISSelectInputSource(me)
-  let t1 = now()
-  let ok = wait(1000) { activations > before && current != nil }
+  pending = Pending(text: text, prev: prev, prevID: prevID, t0: t0, t1: now(), st: st)
+  generation += 1
+  let g = generation
+  // IMK often skips the activation after a quick reselect and keeps the old session alive
+  // (yappy reuses such a "warm" controller too): use it if it belongs to the frontmost app.
+  DispatchQueue.main.asyncAfter(deadline: .now() + warmWait) {
+    guard g == generation, pending != nil, let c = current,
+      c.clientID() == NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return }
+    finish("warm " + insert(text))
+  }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if g == generation { finish("error=no-activation") } }
+  return "queued select=\(ms(t0, now()))(\(st))"
+}
+
+func finish(_ r: @autoclosure () -> String) {
+  guard let p = pending, let me = source(srcID) else { return }
+  pending = nil
   let t2 = now()
-  let r = ok ? insert(text) : "error=no-activation"
+  let res = r()
   let t3 = now()
-  // A palette sits beside the layout: deselect it instead of reselecting the layout.
-  let st2 = isPalette ? TISDeselectInputSource(me) : TISSelectInputSource(prev)
+  let st2 = isPalette ? TISDeselectInputSource(me) : TISSelectInputSource(p.prev)
   let t4 = now()
   let after = sourceID(TISCopyCurrentKeyboardInputSource().takeRetainedValue())
-  return "\(r) select=\(ms(t0, t1))(\(st)) activate=\(ms(t1, t2)) restore=\(ms(t3, t4))(\(st2)) total=\(ms(t0, t4)) prev=\(prevID) now=\(after)"
+  log("switch \(res) select=\(ms(p.t0, p.t1))(\(p.st)) activate=\(ms(p.t1, t2)) restore=\(ms(t3, t4))(\(st2)) total=\(ms(p.t0, t4)) prev=\(p.prevID) now=\(after)")
 }
 
 func handleCommand(_ msg: String) -> String {
