@@ -1,12 +1,18 @@
-# Input method insertion, a spike
+# Input method insertion
 
-A macOS input method (InputMethodKit) that commits dictated text into the focused field, so an app can insert text with no Accessibility permission, no admin and no clipboard. A spike to measure, not toolkit code yet.
+A macOS input method (InputMethodKit) that commits dictated text into the focused field, so an app can insert text with no Accessibility permission, no admin and no clipboard. First a Swift spike to measure (removed, in this branch's history), then the nimbo feature in Rust.
 
-Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` keyboard type, `WavoPalette.app` palette type, `WavoPaletteHidden.app` palette type with `ComponentInvisibleInSystemUI`, and `ctl`, which registers, enables, selects, lists sources and sends text over CFMessagePort `me.vladkens.wavo.<id>`). Tested on trivm `nimbo-mac` (macOS 27.2, admin user, SIP off).
+Done: 2026-12-25
 
-## The nimbo feature (in progress)
+## Result
 
-Rust, objc2, no Swift: `src/input_method.rs` (API, docs), `src/input_method/{bundle,wire}.rs` (Info.plist, install copy, the app↔IM protocol, the delivery judge; unit tests), `src/platform/macos/app/input_method.rs` (TIS, CFMessagePort client) and `input_method/server.rs` (the IM process: IMK loaded at run time, `NimboInputController` via `define_class!`), `src/platform/input_method.rs` (none elsewhere), `examples/input_method.rs` (the IM binary + a CLI), `scripts/input-method.py` (builds `target/release/examples/Gallery Input.app`).
+`nimbo::input_method` (macOS; elsewhere every call says unsupported or not installed). An app ships a hidden palette input method, the same kind as Apple's `DictationIM.app`, built from its own Rust binary: `input_method::serve()` is the IM's `main`, `info_plist()` writes its Info.plist, the bundle sits in the app's `Contents/Library/Input Methods/`. `InputMethod::bundled()` finds it; `status()` (`NotInstalled`, `Outdated`, `Disabled`, `Unselected`, `Ready`), `install()` (copies into `~/Library/Input Methods`, no admin; an update replaces the old process, starts the new one and reselects it, or apps keep dead sessions), `enable()` (quits System Settings, one consent sheet, selects once allowed), `uninstall()`; `client()` (the focused app's bundle id and whether its field is secure, for the caller's newline policy) and `insert(text)`.
+
+`insert` confirms delivery: the IM reads the client's selection and length before and after `insertText:` for up to 250 ms. `Inserted { confirmed }`, or `NotInserted`: `NotRunning`, `Untrusted`, `NoClient` (no field, or a dead session: selection `NSNotFound` and length `i32::MAX`, refused before sending, which is what both losses below were), `Lost` (sent, nothing showed); all of them safe to paste instead, except `NoAnswer` (the text may be in the field). The app↔IM socket checks the code signature both ways (same Team ID, hardened runtime, no injection entitlements). Verified on `nimbo-mac` (macOS 27.2) in TextEdit, Notes, Safari, Chrome, Terminal and VS Code, and the gallery's "Insert into an app" block; not verified: a standard account, logout or reboot, other macOS versions, other apps (below).
+
+## The nimbo feature
+
+Rust, objc2, no Swift: `src/input_method.rs` (API, docs), `src/input_method/bundle.rs` (Info.plist, install copy; unit tests), `src/platform/macos/app/input_method.rs` (TIS, the socket client), `input_method/wire.rs` (the app↔IM protocol, the delivery judge, trust rules; unit tests), `input_method/trust.rs` (the peer's signature), `input_method/server.rs` (the IM process: IMK loaded at run time, `NimboInputController` via `define_class!`), `src/platform/input_method.rs` (none elsewhere), `examples/input_method.rs` (the IM binary + a CLI), `scripts/input-method.py` (builds and signs `target/release/examples/Gallery Input.app`).
 
 - [x] API, bundle, protocol, server, example, script build
 - [x] VM: install, enable (sheet, no icon key needed), select, insert in the six apps
@@ -17,8 +23,8 @@ Rust, objc2, no Swift: `src/input_method.rs` (API, docs), `src/input_method/{bun
 - [x] VM: dead sessions refused before sending (Safari autofocus pages ×3 → `NoClient`); one typed key revives the session, so a paste reaches the field
 - [x] VM: System Settings open on another pane (Microphone): the sheet shows; open on Keyboard after a Don't Allow: no sheet. `enable` quits it first: sheet, Allow, Ready
 - [x] VM: an ad hoc CLI → `Untrusted` (no team); a Developer ID CLI without the hardened runtime → `Untrusted`
-- [ ] Gallery block, tests, `make check`
-- [ ] Remove the Swift spike; plan → result; PR
+- [x] Gallery block, tests, `make check`; VM: the gallery block typed into TextEdit, the final build updated the installed one in place
+- [x] Remove the Swift spike; plan → result; PR
 
 ### Probes per app (Rust IM, 2026-12-25, `before → after`, sel `loc+len`, len)
 
@@ -112,10 +118,10 @@ The switch path (a keyboard-type IM selected per dictation) works when IMK coope
 
 - A standard (non-admin) account: the guest user is an admin, SIP off. The enable sheet asked no password, which points to user-level consent, but a standard user and an MDM that restricts input sources were not tried.
 - Logout or reboot with the palette selected; macOS other than 27.2; apps beyond the six above (Slack, Word, Java, Qt, terminal emulators other than Terminal).
-- Delivery confirmation: `client.length()` before and after the insert is useless in Safari (it stayed 0 while the text did land, WebKit applies it later); needs another signal (reading back `attributedSubstring` after a delay, as yappy does).
+- Delivery confirmation in the spike: `client.length()` is useless in Safari (it stays 0 while the text lands); the feature reads the selection too, which Safari moves (see the probes table), and polls for 250 ms.
 - One unexplained Enter keydown logged by the Safari page once, during inserts that held no newline.
-- The spike is Swift; a Rust/objc2 port (an `IMKInputController` subclass via `define_class!`, `IMKServer`, CFMessagePort) was not written.
+- Chrome password fields: the session is dead (refused, `NoClient`); whether a paste works there was not checked.
 
 ## Rerun
 
-`SIGN="Developer ID Application: …" spikes/input-method/build.sh`, copy `target/*.app` into the guest's `~/Library/Input Methods`, then in the guest (TIS calls need the GUI session: `sudo launchctl asuser 501 sudo -u user ./ctl …`): `ctl enable me.vladkens.inputmethod.wavopalettehidden` (quit System Settings first, click Allow), `ctl select …`, `ctl send me.vladkens.wavo.wavopalettehidden insert 'text\nmore'`. Logs: `~/Library/Logs/me.vladkens.inputmethod.*.log`. Cleanup: `ctl deselect`, `ctl disable`, delete the bundles; the VM is back to ABC + Character Viewer.
+`SIGN="Developer ID Application: …" uv run scripts/input-method.py`, copy `target/release/examples/Gallery Input.app` and `input_method` into the guest, then there (TIS calls need the GUI session: `sudo launchctl asuser 501 sudo -u user ./input_method "Gallery Input.app" …`): `install`, `enable` (click Allow), `status`, `client`, `insert 'text'`; `NIMBO_INPUT_METHOD_TRACE=1` prints the IM's probes. `uninstall` puts the VM back to ABC + Character Viewer.
