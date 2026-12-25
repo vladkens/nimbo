@@ -6,7 +6,8 @@
 //! clipboard the user had comes back half a second after the read (some apps read more than
 //! once), or 8 seconds after the paste when nothing reads it; only while the clipboard still holds
 //! the text: what the user copied meanwhile stays, unless it is the same text (with a Windows PC's
-//! line ends: a remote desktop's clipboard sync writes it back), which counts as the paste's. A
+//! line ends: a remote desktop's clipboard sync writes it back), which counts as the paste's (that
+//! check reads the clipboard, up to a second on macOS for an app that gives its text late). A
 //! restore still waiting runs when the app quits. The clipboard is read before the offer, waiting
 //! up to 5 s for an app that gives its data at the read (Universal Clipboard, a remote desktop),
 //! less while the caller's deadline needs it; a clipboard given back in part or not at all says
@@ -390,9 +391,10 @@ fn settle_tries(sys: Sys, id: Option<u64>, tries: u32) {
   let Some(mut pending) = pending else { return };
   // A remote desktop's clipboard sync writes the text back (folding a Windows PC's line ends):
   // still the paste's.
+  // The read waits for an owner that renders late (on macOS up to a second).
   let held = (sys.holds)(pending.offer);
-  let text = || (sys.read)().map(|now| now.replace("\r\n", "\n"));
-  let echo = !held && text().is_some_and(|now| now == pending.text);
+  let fold = |text: &str| text.replace("\r\n", "\n");
+  let echo = !held && (sys.read)().is_some_and(|now| fold(&now) == fold(&pending.text));
   if !held && !echo {
     (sys.log)(match pending.failed {
       // A try before emptied it (Windows): it is not another app's.

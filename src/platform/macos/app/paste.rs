@@ -198,6 +198,10 @@ fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<Vec<String>, St
     return Err("the pasteboard took none of its items".into());
   }
 
+  if refused.len() == snapshot.items.iter().map(Vec::len).sum::<usize>() {
+    return Err(format!("the pasteboard refused every type: {}", refused.join(", ")));
+  }
+
   Ok(refused)
 }
 

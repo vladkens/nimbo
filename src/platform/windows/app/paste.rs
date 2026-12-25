@@ -4,7 +4,8 @@
 //! shell's hidden window ([super::shell]): its formats as one item, registered ones by name and
 //! the rest as `#<n>`; GDI handles (bitmaps, metafiles, palettes) and private formats aren't
 //! memory and count as missing, and the ones the system makes from another (ANSI text from
-//! Unicode, `CF_DIB` from `CF_DIBV5`) are left for it to make again. The window's plain text
+//! Unicode, `CF_DIB` from `CF_DIBV5`, the bitmap and its palette from a DIB) are left for it to
+//! make again. The window's plain text
 //! ([super::super::clipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
 //! with a callback is delayed rendering: the text set as null and rendered at `WM_RENDERFORMAT`
 //! (the first read: the system keeps it then), or at `WM_RENDERALLFORMATS` as the app quits;
@@ -121,8 +122,14 @@ pub fn snapshot(_wait: Duration) -> Result<Snapshot, String> {
 pub fn restore(snapshot: Snapshot) -> Result<Vec<String>, String> {
   let _open = Open::new().ok_or(BUSY)?;
   unsafe { EmptyClipboard() };
-  let types = snapshot.items.into_iter().flatten();
-  Ok(types.filter(|(name, data)| !set(format(name), data)).map(|t| t.0).collect())
+  let types: Vec<_> = snapshot.items.into_iter().flatten().collect();
+  let n = types.len();
+  let refused: Vec<String> =
+    types.into_iter().filter(|(name, data)| !set(format(name), data)).map(|t| t.0).collect();
+  match n > 0 && refused.len() == n {
+    true => Err(format!("the clipboard refused every format: {}", refused.join(", "))),
+    false => Ok(refused),
+  }
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
@@ -174,11 +181,12 @@ pub(super) fn destroyed() {
 }
 
 /// The system makes `format` from another of `all`: ANSI and OEM text from Unicode, a DIB from a
-/// DIBV5.
+/// DIBV5, `CF_BITMAP` and `CF_PALETTE` (GDI handles) from either.
 fn synthesized(format: u32, all: &[u32]) -> bool {
   match format {
     1 | 7 => all.contains(&CF_TEXT_UTF16),
     8 => all.contains(&17),
+    2 | 9 => all.contains(&8) || all.contains(&17),
     _ => false,
   }
 }
@@ -263,5 +271,6 @@ mod tests {
     assert!(!memory(2) && !memory(0x200) && !memory(0x3FF));
     assert!(synthesized(1, &[13, 1, 7]) && !synthesized(1, &[1]));
     assert!(synthesized(8, &[17, 8]) && !synthesized(17, &[17, 8]));
+    assert!(synthesized(2, &[2, 8, 17]) && synthesized(9, &[9, 8]) && !synthesized(2, &[2]));
   }
 }
