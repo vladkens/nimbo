@@ -225,11 +225,12 @@
 //!   ([crate::SystemClipboard]), `None` while the platform can't reach it (no app running).
 //! - `pub mod paste` ([crate::clipboard], called on the main thread, which a read may leave for a
 //!   while: macOS): `change_count() -> Option<u64>`, `readable() -> bool`, `offer_only() -> bool`
-//!   (an app in the background reaches the clipboard only through an offer: Wayland), `snapshot()
-//!   -> Option<Snapshot>`, `restore(Snapshot) -> bool`, `offer(&str, Option<Box<dyn FnMut()>>) ->
-//!   Option<u64>` (the text marked for clipboard managers to skip, handed out at a read that runs
-//!   the callback when there is one) and `holds(u64) -> bool` (nothing was written since that
-//!   offer).
+//!   (an app in the background reaches the clipboard only through an offer: Wayland),
+//!   `snapshot(Duration) -> Result<Snapshot, String>` (read within the wait where the OS lets it
+//!   wait; why none), `restore(Snapshot) -> Result<Vec<String>, String>` (the types the OS refused;
+//!   why it took none), `offer(&str, Option<Box<dyn FnMut()>>) -> Option<u64>` (the text marked for
+//!   clipboard managers to skip, handed out at a read that runs the callback when there is one) and
+//!   `holds(u64) -> bool` (nothing was written since that offer).
 //! - `pub mod focus` ([crate::focus]): `current() -> Option<Focused>`, `hidden() -> bool` (the OS
 //!   hides the focus: `current` is always `None`) and `Window: Clone + Debug + PartialEq + Send +
 //!   Sync`, another app's window by identity.

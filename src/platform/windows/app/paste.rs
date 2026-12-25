@@ -4,7 +4,8 @@
 //! shell's hidden window ([super::shell]): its formats as one item, registered ones by name and
 //! the rest as `#<n>`; GDI handles (bitmaps, metafiles, palettes) and private formats aren't
 //! memory and count as missing, and the ones the system makes from another (ANSI text from
-//! Unicode, `CF_DIB` from `CF_DIBV5`) are left for it to make again. The window's plain text
+//! Unicode, `CF_DIB` from `CF_DIBV5`, the bitmap and its palette from a DIB) are left for it to
+//! make again. The window's plain text
 //! ([super::super::clipboard]) reads and writes through [Open], [bytes] and [set] too. An offer
 //! with a callback is delayed rendering: the text set as null and rendered at `WM_RENDERFORMAT`
 //! (the first read: the system keeps it then), or at `WM_RENDERALLFORMATS` as the app quits;
@@ -39,6 +40,7 @@ const MARKERS: [&str; 3] = [
 ];
 
 type OnRead = Box<dyn FnMut()>;
+const BUSY: &str = "another app holds the clipboard open";
 
 /// The offer on the clipboard: its number, and the text with its callback until rendered.
 struct Offered {
@@ -93,8 +95,10 @@ pub fn offer_only() -> bool {
   false
 }
 
-pub fn snapshot() -> Option<Snapshot> {
-  let _open = Open::new()?;
+/// Waits as long as an owner that renders late takes (`GetClipboardData`): `wait` is the other
+/// systems'.
+pub fn snapshot(_wait: Duration) -> Result<Snapshot, String> {
+  let _open = Open::new().ok_or(BUSY)?;
   let mut formats = Vec::new();
   let mut format = unsafe { EnumClipboardFormats(0) };
   while format != 0 {
@@ -102,23 +106,30 @@ pub fn snapshot() -> Option<Snapshot> {
     format = unsafe { EnumClipboardFormats(format) };
   }
 
-  let (mut types, mut missing) = (Vec::new(), 0);
+  let (mut types, mut missing) = (Vec::new(), Vec::new());
   for &format in formats.iter().filter(|&&f| !synthesized(f, &formats)) {
     match memory(format).then(|| bytes(format)).flatten() {
       Some(data) => types.push((name(format), data)),
-      None => missing += 1,
+      None => missing.push(name(format)),
     }
   }
 
   let items = if types.is_empty() { Vec::new() } else { vec![types] };
-  Some(Snapshot { items, missing })
+  Ok(Snapshot { items, missing })
 }
 
-pub fn restore(snapshot: Snapshot) -> bool {
-  let Some(_open) = Open::new() else { return false };
+/// The formats the clipboard refused, or why it took none.
+pub fn restore(snapshot: Snapshot) -> Result<Vec<String>, String> {
+  let _open = Open::new().ok_or(BUSY)?;
   unsafe { EmptyClipboard() };
-  let types = snapshot.items.iter().flatten();
-  types.fold(true, |all, (name, data)| set(format(name), data) && all)
+  let types: Vec<_> = snapshot.items.into_iter().flatten().collect();
+  let n = types.len();
+  let refused: Vec<String> =
+    types.into_iter().filter(|(name, data)| !set(format(name), data)).map(|t| t.0).collect();
+  match n > 0 && refused.len() == n {
+    true => Err(format!("the clipboard refused every format: {}", refused.join(", "))),
+    false => Ok(refused),
+  }
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
@@ -170,11 +181,12 @@ pub(super) fn destroyed() {
 }
 
 /// The system makes `format` from another of `all`: ANSI and OEM text from Unicode, a DIB from a
-/// DIBV5.
+/// DIBV5, `CF_BITMAP` and `CF_PALETTE` (GDI handles) from either.
 fn synthesized(format: u32, all: &[u32]) -> bool {
   match format {
     1 | 7 => all.contains(&CF_TEXT_UTF16),
     8 => all.contains(&17),
+    2 | 9 => all.contains(&8) || all.contains(&17),
     _ => false,
   }
 }
@@ -259,5 +271,6 @@ mod tests {
     assert!(!memory(2) && !memory(0x200) && !memory(0x3FF));
     assert!(synthesized(1, &[13, 1, 7]) && !synthesized(1, &[1]));
     assert!(synthesized(8, &[17, 8]) && !synthesized(17, &[17, 8]));
+    assert!(synthesized(2, &[2, 8, 17]) && synthesized(9, &[9, 8]) && !synthesized(2, &[2]));
   }
 }

@@ -52,13 +52,12 @@ const CLIPBOARD: &str = "org.freedesktop.portal.Clipboard";
 const KEYBOARD: u32 = 1;
 const MS: c_int = 2000;
 /// How long a request may take (the user's answer to the desktop's question), how soon a
-/// session that failed is tried again, how long the owner may take to give a type, and how long
-/// a session that serves nothing stays after its last use (a paste's steps come within it).
+/// session that failed is tried again, and how long a session that serves nothing stays after
+/// its last use (a paste's steps come within it).
 const WAIT: Duration = Duration::from_secs(60);
 // A caller off the main thread waits out the desktop's question ([PORTAL_WAIT]).
 const _: () = assert!(WAIT.as_secs() < PORTAL_WAIT.as_secs());
 const RETRY: Duration = Duration::from_secs(2);
-const READ: Duration = Duration::from_millis(500);
 const LINGER: Duration = Duration::from_secs(1);
 /// The pause after each key's press or release: GNOME 42 passes a key through the input method
 /// (IBus) after it applied the modifiers' changes, so a shortcut posted at once reaches the app as
@@ -301,31 +300,32 @@ pub(super) fn offer(s: &State, types: Vec<String>) -> bool {
 
 /// What the clipboard holds: what the app serves, else each of the owner's types read (text
 /// when they are not known).
-pub(super) fn snapshot(s: &State) -> Snapshot {
+pub(super) fn snapshot(s: &State, deadline: Instant) -> Snapshot {
   let (mut snapshot, served) = (Snapshot::default(), paste::served());
   let text = || ["text/plain;charset=utf-8", "text/plain"].map(String::from).to_vec();
   let types =
     if served.is_some() { Vec::new() } else { s.owner.borrow().clone().unwrap_or_else(text) };
   let mut item = served.unwrap_or_default();
-  for kind in types.into_iter().filter(|t| !paste::META.contains(&t.as_str())) {
-    match read(s, &kind) {
+  for kind in paste::by_use(&types) {
+    // Past it, the owner isn't asked to make a type for nothing.
+    match (Instant::now() < deadline).then(|| read(s, &kind, deadline)).flatten() {
       Some(bytes) => item.push((kind, bytes)),
-      None => snapshot.missing += 1,
+      None => snapshot.missing.push(kind),
     }
   }
 
+  paste::in_order(&mut item, &types);
   snapshot.items.extend(Some(item).filter(|i| !i.is_empty()));
   snapshot
 }
 
 /// The owner's bytes of `kind`, read as they come while the main loop turns (the owner may be
-/// the app, GTK serving it there); `None` unless they ended within [READ]. The descriptor closes
+/// the app, GTK serving it there); `None` unless they ended by `deadline`. The descriptor closes
 /// either way, which ends the transfer.
-fn read(s: &State, kind: &str) -> Option<Vec<u8>> {
+fn read(s: &State, kind: &str, deadline: Instant) -> Option<Vec<u8>> {
   let args = V::Tuple(vec![path(s), V::s(kind)]);
   let fd = dbus::call_fd(s.bus, PORTAL, PATH, CLIPBOARD, "SelectionRead", args, MS).ok()?;
   let (mut file, mut bytes, mut buf) = (file(fd, true), Vec::new(), [0; 16384]);
-  let deadline = Instant::now() + READ;
   while Instant::now() < deadline {
     match file.read(&mut buf) {
       Ok(0) => return Some(bytes),
