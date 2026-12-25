@@ -278,6 +278,9 @@ struct State {
   writing: bool,
   /// Why the last write failed, until one succeeds.
   error: Option<(io::ErrorKind, String)>,
+  /// What the writer has to say, logged by whoever takes it with no lock held: the app's logger
+  /// may open a store, which waits for the write.
+  said: Vec<String>,
   watchers: Vec<Weak<dyn Fn() + Send + Sync>>,
 }
 
@@ -471,10 +474,18 @@ pub(crate) fn start(path: PathBuf) {
 pub(crate) fn finish() {
   let open: Vec<_> = lock(&OPEN).iter().filter_map(|o| o.store.upgrade()).collect();
   for s in open {
-    if let Err(e) = s.flush() {
+    let flushed = s.flush();
+    let lines = std::mem::take(&mut lock(&s.state).said);
+    tell(lines);
+    if let Err(e) = flushed {
       say!(Warn, "settings: {e}");
     }
   }
+}
+
+/// The writer's lines ([State::said]).
+fn tell(lines: Vec<String>) {
+  lines.iter().for_each(|why| say!(Warn, "settings: {why}"));
 }
 
 impl Shared {
@@ -492,19 +503,19 @@ impl Shared {
   }
 }
 
-/// Writes what is dirty until nothing is, then ends. What failed is logged once it no longer
-/// writes, since the app's logger may open a store, which waits for this write.
+/// Writes what is dirty until nothing is, then ends, logging what it has to say.
 fn writer(shared: &Shared) {
   let Some(path) = &shared.path else { return };
-  let mut said = Vec::new();
   loop {
+    let mut said = Vec::new();
     let dirty = {
       let mut st = lock(&shared.state);
       if st.dirty.is_empty() {
         st.writing = false;
         shared.wrote.notify_all();
+        let lines = std::mem::take(&mut st.said);
         drop(st);
-        return said.iter().for_each(|why| say!(Warn, "settings: {why}"));
+        return tell(lines);
       }
 
       std::mem::take(&mut st.dirty)
@@ -522,7 +533,10 @@ fn writer(shared: &Shared) {
 
     let failed = done.err().map(|e| (e.kind(), format!("{}: {e}", path.display())));
     said.extend(failed.as_ref().map(|(_, why)| why.clone()));
-    lock(&shared.state).error = failed;
+    let mut st = lock(&shared.state);
+    st.said.append(&mut said);
+    st.error = failed;
+    drop(st);
     shared.wrote.notify_all();
   }
 }
