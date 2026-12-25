@@ -9,6 +9,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -118,30 +119,36 @@ fn may_read(pasteboard: &NSPasteboard) -> bool {
     || !matches!(pasteboard.accessBehavior(), Behavior::Ask | Behavior::AlwaysDeny)
 }
 
-/// As [read]: `None` when an app that promised its data doesn't answer within [READ_WAIT], so the
-/// paste goes without a restore.
-pub fn snapshot() -> Option<Snapshot> {
-  read(|| take(&general()))
+/// As [read], within `wait`: none when an app that promised its data (Universal Clipboard, a
+/// remote desktop's shared clipboard) doesn't give all of it in time.
+pub fn snapshot(wait: Duration) -> Result<Snapshot, String> {
+  let late = || format!("the app that copied it gave no data within {:.1} s", wait.as_secs_f32());
+  read_within(wait, || take(&general())).ok_or_else(late)
+}
+
+/// `f`'s read of the general pasteboard, as [read_within] within [READ_WAIT].
+pub(crate) fn read<T: Send + 'static>(f: fn() -> T) -> Option<T> {
+  read_within(READ_WAIT, f)
 }
 
 /// `f`'s read of the general pasteboard: on the main thread while it holds the app's own promise,
 /// whose owner answers there (AppKit's objects aren't for other threads), and in process, never
-/// waiting on another app; off it within [READ_WAIT] otherwise.
-pub(crate) fn read<T: Send + 'static>(f: fn() -> T) -> Option<T> {
+/// waiting on another app; off it within `wait` otherwise.
+fn read_within<T: Send + 'static>(wait: Duration, f: fn() -> T) -> Option<T> {
   match PROMISED.get() == change_count() {
     true => Some(f()),
-    false => within(READ_WAIT, f),
+    false => within(wait, f),
   }
 }
 
-pub fn restore(snapshot: Snapshot) -> bool {
+pub fn restore(snapshot: Snapshot) -> Result<(), String> {
   put(&general(), &snapshot)
 }
 
 /// Replaces the general pasteboard's contents with `items`, each its types (UTIs with their
 /// bytes), none to empty it: a window's typed write ([super::super::clipboard]).
 pub(crate) fn write(items: Vec<Vec<(String, Vec<u8>)>>) {
-  put(&general(), &Snapshot { items, missing: 0 });
+  _ = put(&general(), &Snapshot { items, missing: Vec::new() });
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
@@ -155,7 +162,7 @@ fn take(pasteboard: &NSPasteboard) -> Snapshot {
     for kind in item.types().iter() {
       match item.dataForType(&kind) {
         Some(data) => types.push((kind.to_string(), data.to_vec())),
-        None => snapshot.missing += 1,
+        None => snapshot.missing.push(kind.to_string()),
       }
     }
 
@@ -167,23 +174,34 @@ fn take(pasteboard: &NSPasteboard) -> Snapshot {
   snapshot
 }
 
-fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> bool {
+/// Puts `snapshot` on `pasteboard`; what it did not take, said.
+fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<(), String> {
   pasteboard.clearContents();
   if snapshot.items.is_empty() {
-    return true;
+    return Ok(());
   }
 
+  let mut refused = Vec::new();
   let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = (snapshot.items.iter())
     .map(|types| {
       let item = NSPasteboardItem::new();
       for (kind, data) in types {
-        item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
+        if !item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind)) {
+          refused.push(kind.as_str());
+        }
       }
 
       ProtocolObject::from_retained(item)
     })
     .collect();
-  pasteboard.writeObjects(&NSArray::from_retained_slice(&items))
+  if !pasteboard.writeObjects(&NSArray::from_retained_slice(&items)) {
+    return Err("the pasteboard took none of its items".into());
+  }
+
+  match refused.is_empty() {
+    true => Ok(()),
+    false => Err(format!("the pasteboard refused {}", refused.join(", "))),
+  }
 }
 
 /// Puts `text` with the markers on `pasteboard`, promised when there is `on_read`; the change
@@ -260,9 +278,9 @@ mod tests {
         item(&[("public.utf8-plain-text", "текст ✓".as_bytes()), ("public.html", b"<b>x</b>")]),
         item(&[("public.png", &png), ("com.example.private", &[])]),
       ],
-      missing: 0,
+      missing: Vec::new(),
     };
-    assert!(put(&pb.0, &want));
+    assert_eq!(put(&pb.0, &want), Ok(()));
     assert_eq!(take(&pb.0), want, "byte for byte");
     let name = pb.0.name().to_string();
     let off_main = within(READ_WAIT, move || {
@@ -275,12 +293,24 @@ mod tests {
     offer_on(&pb.0, "other", None);
     assert_ne!(pb.0.changeCount(), before);
     assert_ne!(take(&pb.0), want);
-    assert!(put(&pb.0, &want));
+    assert_eq!(put(&pb.0, &want), Ok(()));
     assert_eq!(take(&pb.0), want);
 
     // An empty pasteboard comes back empty.
-    assert!(put(&pb.0, &Snapshot::default()));
+    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(()));
     assert_eq!(take(&pb.0), Snapshot::default());
+  }
+
+  /// A type the pasteboard doesn't take (not a UTI) is named; the rest comes back.
+  #[test]
+  fn a_refused_type_is_named() {
+    let pb = Private::new("refused");
+    let types = [("NSStringPboardType", b"x"), ("public.utf8-plain-text", b"y")];
+    let items = vec![types.iter().map(|(t, d)| (t.to_string(), d.to_vec())).collect()];
+    let put = put(&pb.0, &Snapshot { items, missing: Vec::new() });
+    assert_eq!(put, Err("the pasteboard refused NSStringPboardType".into()));
+    let back = take(&pb.0);
+    assert_eq!(back.items, [vec![("public.utf8-plain-text".to_string(), b"y".to_vec())]]);
   }
 
   /// The text is handed out at the read, which the callback hears; the markers come along.
@@ -309,7 +339,7 @@ mod tests {
     let types = pb.0.types().unwrap().iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert!(MARKERS.iter().all(|m| types.iter().any(|t| t == m)), "{types:?}");
 
-    assert!(put(&pb.0, &Snapshot::default()));
+    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(()));
     assert_eq!(pb.0.stringForType(string), None);
     assert!(owner.ivars().on_read.borrow().is_none(), "the promise went with the restore");
   }

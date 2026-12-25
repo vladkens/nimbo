@@ -79,6 +79,7 @@ struct Request {
 pub(super) const META: [&str; 5] = ["TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "DELETE"];
 
 type OnRead = Box<dyn FnMut()>;
+const UNREACHED_WHY: &str = "the clipboard can't be reached: GTK isn't running";
 /// Targets with their bytes.
 type Types = Vec<(String, Vec<u8>)>;
 
@@ -143,21 +144,24 @@ pub fn offer_only() -> bool {
   display::wayland()
 }
 
-pub fn snapshot() -> Option<Snapshot> {
+/// Another app's types read within `wait`, those apps paste first ([by_use]); GTK's own waits as
+/// long as it waits.
+pub fn snapshot(wait: Duration) -> Result<Snapshot, String> {
+  let deadline = Instant::now() + wait;
   if let Some(r) = remote::clipboard() {
-    return Some(remote::snapshot(&r));
+    return Ok(remote::snapshot(&r, deadline));
   }
 
   if datactl::available() {
-    return Some(datactl::snapshot());
+    return Ok(datactl::snapshot(deadline));
   }
 
-  let (s, _, c) = clip()?;
+  let (s, _, c) = clip().ok_or(UNREACHED_WHY)?;
   let mut snapshot = Snapshot::default();
   // No targets: empty, or an owner that did not answer, which a restore must not empty.
   let Some(targets) = targets_of(s, c) else {
-    snapshot.missing = 1;
-    return Some(snapshot);
+    snapshot.missing.push("TARGETS".into());
+    return Ok(snapshot);
   };
 
   let mut types = Vec::new();
@@ -167,7 +171,7 @@ pub fn snapshot() -> Option<Snapshot> {
     SNAPSHOT.set(false);
     match data {
       Some(data) => types.push((kind, data)),
-      None => snapshot.missing += 1,
+      None => snapshot.missing.push(kind),
     }
   }
 
@@ -175,7 +179,24 @@ pub fn snapshot() -> Option<Snapshot> {
     snapshot.items.push(types);
   }
 
-  Some(snapshot)
+  Ok(snapshot)
+}
+
+/// `types` (the owner's order) with those apps paste first: text, HTML, PNG and files, so a
+/// snapshot that runs out of time keeps them (a GTK app encodes an image into each of its ~20
+/// types at the read, 44 MB of BMP for 5K, in its own order, PNG last).
+pub(super) fn by_use(mut types: Vec<String>) -> Vec<String> {
+  const FIRST: [&str; 7] = [
+    "UTF8_STRING",
+    "text/plain;charset=utf-8",
+    "text/plain",
+    "text/html",
+    "image/png",
+    "text/uri-list",
+    "x-special/gnome-copied-files",
+  ];
+  types.sort_by_key(|t| FIRST.iter().position(|f| f == t).unwrap_or(FIRST.len()));
+  types
 }
 
 /// The targets of clipboard `c` but [META]'s, by name and atom, waited for; `None` when the
@@ -266,40 +287,38 @@ fn contents(s: &Selection, c: P, target: P) -> Option<Vec<u8>> {
 
 /// Served by the app until another owner takes the selection, and kept after it quits where a
 /// clipboard manager stores it.
-pub fn restore(snapshot: Snapshot) -> bool {
+pub fn restore(snapshot: Snapshot) -> Result<(), String> {
   let types: Vec<_> = snapshot.items.into_iter().flatten().collect();
+  let served = |types| serve(types, None).map(|_| ()).ok_or("the clipboard did not take it");
   if remote::clipboard().is_none() && datactl::available() {
     if types.is_empty() {
       SERVED.set(None);
-      return datactl::clear();
+      return datactl::clear().then_some(()).ok_or("the compositor did not empty it".into());
     }
 
-    return serve(types, None).is_some();
+    return Ok(served(types)?);
   }
 
   if remote::clipboard().is_some() {
     // The portal can't empty the clipboard: what it asks for of the app's own is not there.
     if types.is_empty() {
       SERVED.set(None);
-      return false;
+      return Err("the portal can't empty the clipboard".into());
     }
 
-    return serve(types, None).is_some();
+    return Ok(served(types)?);
   }
 
-  let Some((s, _, c)) = clip() else { return false };
+  let (s, _, c) = clip().ok_or(UNREACHED_WHY)?;
   if types.is_empty() {
     // What the app owns goes (an offer, its plain text); GTK leaves another owner's alone.
     unsafe { (s.gtk_clipboard_clear)(c) };
-    return true;
+    return Ok(());
   }
 
-  let served = serve(types, None).is_some();
-  if served {
-    unsafe { (s.gtk_clipboard_set_can_store)(c, null(), 0) };
-  }
-
-  served
+  served(types)?;
+  unsafe { (s.gtk_clipboard_set_can_store)(c, null(), 0) };
+  Ok(())
 }
 
 /// Plain text as if copied, through data control where the compositor has it ([datactl]): GTK's

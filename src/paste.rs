@@ -5,8 +5,12 @@
 //! ([SystemClipboard::offer]), the paste shortcut goes to the app in focus ([post]), and the
 //! clipboard the user had comes back half a second after the read (some apps read more than
 //! once), or 8 seconds after the paste when nothing reads it; only while the clipboard still holds
-//! the text: what the user copied meanwhile stays. A restore still waiting runs when the app quits.
-//! Ported from wavo-app's `src/app.rs` (same author, MIT).
+//! the text: what the user copied meanwhile stays (but not the text written back by a remote
+//! desktop's clipboard sync, which comes back as the user's). A restore still waiting runs when the
+//! app quits. The clipboard is read before the offer within 5 seconds (5 s wait for an app that
+//! gives its data at the read, such as Universal Clipboard), less while the caller's deadline
+//! needs it; a clipboard given back in part or not at all says so on stderr, one `nimbo: paste:`
+//! line, with why. Ported from wavo-app's `src/app.rs` (same author, MIT).
 //!
 //! The shortcut is ⌘V on macOS and Ctrl+V elsewhere, Ctrl+Shift+V into a terminal on Linux (Ctrl+V
 //! is the shell's quoted insert there), known by its `/proc/<pid>/comm` where the focus is known
@@ -32,7 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::clipboard::{Clipboard, Offer, Snapshot, SystemClipboard};
+use crate::clipboard::{Clipboard, Offer, READ, Snapshot, SystemClipboard};
 use crate::focus::{self, Focused};
 use crate::keys::{CMD, Key, Shortcut};
 pub use crate::keys::{post, ready};
@@ -42,6 +46,10 @@ use crate::{Error, Modifiers, keys, permissions, platform, runloop};
 pub(crate) const RESTORE: Duration = Duration::from_millis(500);
 /// How long after the paste the clipboard comes back when nothing reads the offer.
 pub(crate) const CAP: Duration = Duration::from_secs(8);
+/// How long the clipboard's read may take at least, whatever the deadline; and what the focus
+/// check and the shortcut keep of the time to the deadline.
+const READ_LEAST: Duration = Duration::from_secs(1);
+const MARGIN: Duration = Duration::from_millis(300);
 /// How long a caller off the main thread waits for [text] on Wayland ([crate::focus::hidden]),
 /// where the first paste waits for the user's answer to the desktop's dialog (nimbo gives it 60 s).
 pub const PORTAL_WAIT: Duration = Duration::from_secs(65);
@@ -157,16 +165,28 @@ pub(crate) fn finish() {
 
 type OnRead = Box<dyn FnMut()>;
 
+/// What became of a restore ([Sys::give_back]).
+#[derive(Clone, Debug, PartialEq)]
+enum Back {
+  Done,
+  /// Another app wrote to the clipboard since the offer: what it wrote stays.
+  Moved,
+  /// The clipboard did not take it all, and why.
+  Failed(String),
+}
+
 /// What a paste reaches outside the app: the system's, or a test's.
 #[derive(Clone, Copy)]
 struct Sys {
-  /// The clipboard's contents, `None` also where it may not be read without asking.
-  snapshot: fn() -> Option<Snapshot>,
+  /// The clipboard's contents, read within the wait; why not, also where it may not be read
+  /// without asking.
+  snapshot: fn(Duration) -> Result<Snapshot, String>,
   offer: fn(&str, Option<OnRead>) -> Option<Offer>,
   /// Writes the text as if copied; `false` when the clipboard doesn't hold it after.
   write: fn(&str) -> bool,
-  /// Puts the snapshot back if the clipboard still holds the offer; `false` when it couldn't.
-  give_back: fn(Offer, &Snapshot) -> bool,
+  /// Puts the snapshot back if the clipboard still holds the offer, or only its text (`&str`) as
+  /// another app wrote it back.
+  give_back: fn(Offer, &str, &Snapshot) -> Back,
   /// Other apps can paste the offer.
   reaches: fn(Offer) -> bool,
   post: fn(Shortcut) -> Result<(), Error>,
@@ -178,10 +198,15 @@ struct Sys {
   secure_input: fn() -> bool,
   /// Runs a closure on the main thread after a delay.
   after: fn(Duration, Box<dyn FnOnce() + Send>),
+  /// Says what became of the user's clipboard, one line.
+  log: fn(String),
 }
 
 const SYSTEM: Sys = Sys {
-  snapshot: || SystemClipboard.readable().then(|| SystemClipboard.snapshot()).flatten(),
+  snapshot: |wait| match SystemClipboard.readable() {
+    true => platform::paste::snapshot(wait),
+    false => Err("Paste from Other Apps doesn't let the app read it".into()),
+  },
   offer: |text, on_read| SystemClipboard.offer(text, on_read),
   // Windows' write does nothing while another app holds the clipboard open: the count changed,
   // or where the OS keeps none (Linux) the text reads back.
@@ -193,7 +218,15 @@ const SYSTEM: Sys = Sys {
       None => SystemClipboard.read().as_deref() == Some(text),
     }
   },
-  give_back: |offer, old| !SystemClipboard.holds(offer) || SystemClipboard.restore(old.clone()),
+  // A remote desktop's clipboard sync writes the text back: still the paste's.
+  give_back: |offer, text, old| {
+    let echo = || SystemClipboard.read().is_some_and(|now| now.replace("\r\n", "\n") == text);
+    if !SystemClipboard.holds(offer) && !echo() {
+      return Back::Moved;
+    }
+
+    platform::paste::restore(old.clone()).map_or_else(Back::Failed, |()| Back::Done)
+  },
   reaches: |offer| SystemClipboard.reaches(offer),
   post: keys::post,
   focus: focus::current,
@@ -202,11 +235,21 @@ const SYSTEM: Sys = Sys {
   accessibility: permissions::accessibility,
   secure_input: permissions::secure_input,
   after: |delay, f| runloop::after(delay, f),
+  log: |line| eprintln!("nimbo: paste: {line}"),
 };
 
+/// The paste whose clipboard has yet to come back: its id, offer, text and the snapshot to put
+/// back, and why its last try failed.
+struct Pending {
+  id: u64,
+  offer: Offer,
+  text: String,
+  snapshot: Snapshot,
+  failed: Option<String>,
+}
+
 thread_local! {
-  /// The paste whose clipboard has yet to come back: its id, offer and the snapshot to put back.
-  static PENDING: RefCell<Option<(u64, Offer, Snapshot)>> = const { RefCell::new(None) };
+  static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
 }
 
 /// How often a clipboard that can't be put back (another app has it open: Windows) is tried, a
@@ -243,10 +286,17 @@ fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
   // The user's clipboard, not the text of a paste still waiting for its restore: one that can't
   // be put back yet (another app holds the clipboard open) keeps its snapshot for this paste.
   settle(sys, None);
-  let waiting = PENDING.with_borrow(|p| p.as_ref().map(|p| p.2.clone()));
-  // Nothing of it could be read (Paste from Other Apps not allowed): a restore would empty it.
-  let snapshot = restore.then(|| waiting.or_else(sys.snapshot)).flatten();
-  let snapshot = snapshot.filter(|s| !s.unreadable());
+  let waiting = PENDING.with_borrow(|p| p.as_ref().map(|p| p.snapshot.clone()));
+  let snapshot = match (restore, waiting) {
+    (false, _) => Err(None),
+    (true, Some(waiting)) => Ok(waiting),
+    (true, None) => (sys.snapshot)(read_wait(deadline)).map_err(Some),
+  };
+  // Nothing of it could be read (an owner that answers nothing): a restore would empty it.
+  let snapshot = snapshot.and_then(|s| match s.unreadable() {
+    true => Err(Some(format!("none of its types could be read: {}", s.missing.join(", ")))),
+    false => Ok(s),
+  });
 
   // Right before the paste: the snapshot may take a while.
   if let Some(target) = &target {
@@ -261,10 +311,11 @@ fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
   let id = NEXT.fetch_add(1, Ordering::Relaxed);
   let after = move |delay| (sys.after)(delay, Box::new(move || settle(sys, Some(id))));
   match snapshot {
-    Some(snapshot) => {
+    Ok(snapshot) => {
       let offer = (sys.offer)(text, Some(Box::new(move || after(RESTORE))));
       let offer = offer.ok_or(NotPasted::NoClipboard)?;
-      PENDING.set(Some((id, offer, snapshot)));
+      let text = text.to_owned();
+      PENDING.set(Some(Pending { id, offer, text, snapshot, failed: None }));
       if !(sys.reaches)(offer) {
         settle(sys, Some(id));
         return Err(NotPasted::NoClipboard);
@@ -274,13 +325,16 @@ fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
     }
     // On Wayland only the paste's own way (the portal's clipboard) reaches the clipboard of an app
     // in the background.
-    None if !restore && !(sys.offer_only)() => {
+    Err(None) if !(sys.offer_only)() => {
       (sys.write)(text).then_some(()).ok_or(NotPasted::NoClipboard)?
     }
     // Nothing to restore: the text stays, marked for clipboard managers to skip.
-    None => {
+    Err(why) => {
       let offer = (sys.offer)(text, None).ok_or(NotPasted::NoClipboard)?;
-      (sys.reaches)(offer).then_some(()).ok_or(NotPasted::NoClipboard)?
+      (sys.reaches)(offer).then_some(()).ok_or(NotPasted::NoClipboard)?;
+      if let Some(why) = why {
+        (sys.log)(format!("the clipboard is not given back, the text stays on it: {why}"));
+      }
     }
   }
 
@@ -295,6 +349,13 @@ fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
     settle(sys, Some(id));
     NotPasted::NotSent { key: key.label(), why: why.to_string() }
   })
+}
+
+/// How long the clipboard's read may take: [READ], less while the deadline needs it, but at least
+/// [READ_LEAST] (the deadline then refuses a paste whose read took too long).
+fn read_wait(deadline: Option<Instant>) -> Duration {
+  let left = deadline.map(|d| d.saturating_duration_since(Instant::now()).saturating_sub(MARGIN));
+  left.unwrap_or(READ).clamp(READ_LEAST, READ)
 }
 
 /// Whether the paste may go where `target` was: the focus is still there and not in a password
@@ -335,14 +396,37 @@ fn settle(sys: Sys, id: Option<u64>) {
 }
 
 /// [settle], tried again `tries - 1` more times while the clipboard can't be put back, unless a
-/// paste or the quit settles it first.
+/// paste or the quit settles it first. Says what of the user's clipboard did not come back.
 fn settle_tries(sys: Sys, id: Option<u64>, tries: u32) {
-  let pending = PENDING.with_borrow_mut(|p| p.take_if(|p| id.is_none_or(|id| p.0 == id)));
-  let Some((id, offer, snapshot)) = pending else { return };
-  if !(sys.give_back)(offer, &snapshot) && tries > 1 {
-    PENDING.set(Some((id, offer, snapshot)));
+  let pending = PENDING.with_borrow_mut(|p| p.take_if(|p| id.is_none_or(|id| p.id == id)));
+  let Some(mut pending) = pending else { return };
+  let back = (sys.give_back)(pending.offer, &pending.text, &pending.snapshot);
+  if let Back::Failed(why) = &back
+    && tries > 1
+  {
+    let id = pending.id;
+    pending.failed = Some(why.clone());
+    PENDING.set(Some(pending));
     (sys.after)(RESTORE, Box::new(move || settle_tries(sys, Some(id), tries - 1)));
+    return;
   }
+
+  let missing = &pending.snapshot.missing;
+  let line = match back {
+    Back::Done if missing.is_empty() => return,
+    Back::Done => {
+      let (n, names) = (missing.len(), missing.join(", "));
+      format!("the clipboard came back without {n} types it couldn't read: {names}")
+    }
+    // A try before emptied it (Windows): it is not another app's.
+    Back::Moved => match pending.failed {
+      Some(why) => format!("the clipboard is not given back: {why}"),
+      None => "the clipboard is not given back: another app wrote to it since".into(),
+    },
+    Back::Failed(why) => format!("the clipboard is not given back whole: {why}"),
+  };
+
+  (sys.log)(line);
 }
 
 #[cfg(test)]
@@ -371,9 +455,17 @@ mod tests {
     /// The clipboard can't be put back this many more times (another app has it open).
     busy: usize,
     nested: Option<Result<(), NotPasted>>,
-    /// The snapshot takes this long, or `None` comes of it (an app that doesn't answer: macOS).
+    /// The snapshot takes this long, or none comes of it (an app that doesn't answer: macOS).
     slow: Duration,
     no_snapshot: bool,
+    /// Types the snapshot couldn't read, and whether it read the text too.
+    missing: Vec<String>,
+    unread: bool,
+    /// The wait the snapshot got.
+    wait: Option<Duration>,
+    /// The clipboard doesn't take the restore, why.
+    refuse: Option<String>,
+    logged: Vec<String>,
   }
 
   thread_local! {
@@ -389,10 +481,16 @@ mod tests {
   }
 
   const FAKE: Sys = Sys {
-    snapshot: || {
+    snapshot: |wait| {
       std::thread::sleep(world(|w| w.slow));
-      let clip = world(|w| (!w.no_snapshot).then(|| w.clip.clone().into_bytes()))?;
-      Some(Snapshot { items: vec![vec![("text".into(), clip)]], missing: 0 })
+      world(|w| w.wait = Some(wait));
+      if world(|w| w.no_snapshot) {
+        return Err("no answer".into());
+      }
+
+      let (clip, missing) = world(|w| (w.clip.clone().into_bytes(), w.missing.clone()));
+      let items = if world(|w| w.unread) { vec![] } else { vec![vec![("text".into(), clip)]] };
+      Ok(Snapshot { items, missing })
     },
     offer: |text, on_read| {
       world(|w| {
@@ -409,17 +507,22 @@ mod tests {
 
       free
     },
-    give_back: |offer, snapshot| {
+    give_back: |offer, text, snapshot| {
       if world(|w| w.busy.checked_sub(1).map(|b| w.busy = b)).is_some() {
-        return false;
+        return Back::Failed("busy".into());
       }
 
-      if world(|w| w.holder == Some(offer.0)) {
-        write(&String::from_utf8(snapshot.items[0][0].1.clone()).unwrap());
-        world(|w| w.restored += 1);
+      if !world(|w| w.holder == Some(offer.0) || w.clip == text) {
+        return Back::Moved;
       }
 
-      true
+      if let Some(why) = world(|w| w.refuse.clone()) {
+        return Back::Failed(why);
+      }
+
+      write(&String::from_utf8(snapshot.items[0][0].1.clone()).unwrap());
+      world(|w| w.restored += 1);
+      Back::Done
     },
     reaches: |_| world(|w| !w.unreached),
     post: |key| {
@@ -437,6 +540,7 @@ mod tests {
     accessibility: || world(|w| !w.denied),
     secure_input: || false,
     after: |delay, f| world(|w| w.timers.push((delay, f))),
+    log: |line| world(|w| w.logged.push(line)),
   };
 
   fn app(pid: u32, name: &str) -> Focused {
@@ -534,7 +638,7 @@ mod tests {
     assert_eq!(world(|w| w.posted.len()), 1);
   }
 
-  /// No snapshot in time: the paste goes, and the text stays.
+  /// No snapshot in time: the paste goes, and the text stays, which is said.
   #[test]
   fn pastes_without_a_snapshot() {
     let opts = setup("TextEdit");
@@ -542,6 +646,87 @@ mod tests {
     assert_eq!(paste(FAKE, "hello", opts), Ok(()));
     let w = world(|w| (w.posted.len(), w.on_read.is_some(), w.timers.len(), w.clip.clone()));
     assert_eq!(w, (1, false, 0, "hello".into()));
+    let said = "the clipboard is not given back, the text stays on it: no answer";
+    assert_eq!(world(|w| w.logged.clone()), [said]);
+
+    // Nothing of it read: a restore would empty it.
+    let opts = setup("TextEdit");
+    world(|w| (w.unread, w.missing) = (true, vec!["public.png".into(), "public.tiff".into()]));
+    assert_eq!(paste(FAKE, "hello", opts), Ok(()));
+    fire(CAP);
+    assert_eq!(clip(), ("hello".into(), 0));
+    let said = "the clipboard is not given back, the text stays on it: none of its types could be \
+                read: public.png, public.tiff";
+    assert_eq!(world(|w| w.logged.clone()), [said]);
+
+    // Nor refused before the clipboard changes.
+    let opts = setup("TextEdit");
+    world(|w| (w.no_snapshot, w.focus) = (true, Some(app(8, "Mail"))));
+    assert!(paste(FAKE, "hello", opts).is_err());
+    assert!(world(|w| w.logged.is_empty()));
+  }
+
+  /// The snapshot waits for an app that gives its data at the read up to [READ], less while the
+  /// caller's deadline needs it.
+  #[test]
+  fn the_read_waits_up_to_the_deadline() {
+    let opts = setup("TextEdit");
+    paste(FAKE, "hello", opts.clone()).unwrap();
+    assert_eq!(world(|w| w.wait), Some(READ));
+
+    let wait = |left: Duration| {
+      let opts = Paste { deadline: Some(Instant::now() + left), ..setup("TextEdit") };
+      paste(FAKE, "hello", opts).unwrap();
+      world(|w| w.wait.unwrap())
+    };
+    let three = wait(Duration::from_secs(3));
+    assert!(
+      three <= Duration::from_millis(2700) && three > Duration::from_millis(2600),
+      "{three:?}"
+    );
+    assert_eq!(wait(Duration::from_secs(60)), READ);
+    assert_eq!(wait(Duration::from_millis(500)), READ_LEAST);
+  }
+
+  /// A part of it read: the rest comes back, the part not, said.
+  #[test]
+  fn a_partial_restore_is_said() {
+    let opts = setup("TextEdit");
+    world(|w| w.missing = vec!["public.tiff".into()]);
+    paste(FAKE, "hello", opts).unwrap();
+    read();
+    fire(RESTORE);
+    assert_eq!(clip(), ("mine".into(), 1));
+    let said = "the clipboard came back without 1 types it couldn't read: public.tiff";
+    assert_eq!(world(|w| w.logged.clone()), [said]);
+  }
+
+  /// The text written back by another app (a remote desktop's clipboard sync) is still the
+  /// paste's: the clipboard comes back.
+  #[test]
+  fn restores_over_the_text_written_back() {
+    let opts = setup("TextEdit");
+    paste(FAKE, "hello", opts).unwrap();
+    write("hello");
+    fire(CAP);
+    assert_eq!(clip(), ("mine".into(), 1));
+    assert!(world(|w| w.logged.is_empty()));
+  }
+
+  /// A clipboard that doesn't take the restore, at any try, is said once.
+  #[test]
+  fn a_refused_restore_is_said() {
+    let opts = setup("TextEdit");
+    world(|w| w.refuse = Some("the clipboard refused public.png".into()));
+    paste(FAKE, "hello", opts).unwrap();
+    fire(CAP);
+    for _ in 1..TRIES {
+      fire(RESTORE);
+    }
+
+    assert!(world(|w| w.timers.is_empty()));
+    let said = "the clipboard is not given back whole: the clipboard refused public.png";
+    assert_eq!(world(|w| w.logged.clone()), [said]);
   }
 
   #[test]
@@ -561,6 +746,8 @@ mod tests {
     write("copied");
     fire(CAP);
     assert_eq!(clip(), ("copied".into(), 0));
+    let said = "the clipboard is not given back: another app wrote to it since";
+    assert_eq!(world(|w| w.logged.clone()), [said]);
   }
 
   #[test]
@@ -633,10 +820,10 @@ mod tests {
   fn one_paste_at_a_time() {
     let opts = setup("TextEdit");
     let nested = Sys {
-      snapshot: || {
+      snapshot: |wait| {
         let inner = paste(FAKE, "inner", Paste { restore: true, target: None, deadline: None });
         world(|w| w.nested = Some(inner));
-        (FAKE.snapshot)()
+        (FAKE.snapshot)(wait)
       },
       ..FAKE
     };

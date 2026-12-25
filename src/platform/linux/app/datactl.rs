@@ -7,7 +7,7 @@
 //! and XWayland's doesn't reach on them. On the app's own Wayland client ([super::wl]), for
 //! [super::paste] where the portal has no clipboard: an offer is a source of the types, each
 //! `send` answered with the bytes [super::paste::read] gives; a snapshot reads every type of the
-//! selection's offer through a pipe, all within [READ] (the owner is another app: one of the
+//! selection's offer through a pipe, all by one deadline (the owner is another app: one of the
 //! app's own is what it serves); the source's `cancelled` is another owner's taking it.
 
 use std::cell::{Cell, RefCell};
@@ -16,7 +16,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::super::{Fp, P};
 use super::paste::{self, META};
@@ -24,8 +24,6 @@ use super::remote;
 use super::wl::{self, Arg, Client, Interface};
 use crate::clipboard::Snapshot;
 
-/// How long the selection's owner may take to give its types.
-const READ: Duration = Duration::from_millis(500);
 /// The manager's, the device's, the source's and the offer's requests.
 const CREATE_SOURCE: u32 = 0;
 const GET_DEVICE: u32 = 1;
@@ -266,8 +264,9 @@ pub(super) fn clear() -> bool {
 }
 
 /// The clipboard's contents now: the app's own as it serves them, else each type of the
-/// selection's offer as its owner gives it within [READ] (one it didn't give counts as missing).
-pub(super) fn snapshot() -> Snapshot {
+/// selection's offer as its owner gives it by `deadline`, those apps paste first
+/// ([paste::by_use]); one it didn't give is missing.
+pub(super) fn snapshot(deadline: Instant) -> Snapshot {
   let mut snapshot = Snapshot::default();
   let Some(client) = with(|d| d.client) else { return snapshot };
   client.roundtrip();
@@ -282,17 +281,17 @@ pub(super) fn snapshot() -> Snapshot {
   });
   let Some((offer, kinds)) = offer else { return snapshot };
   // One wait for them all: an owner that doesn't answer one type answers none.
-  let (mut types, deadline) = (Vec::new(), Instant::now() + READ);
-  for kind in kinds.into_iter().filter(|k| !META.contains(&k.as_str())) {
+  let mut types = Vec::new();
+  for kind in paste::by_use(kinds).into_iter().filter(|k| !META.contains(&k.as_str())) {
     // The loop turns while it reads: another owner may have taken the selection, its offer gone.
     if STATE.with_borrow(|s| s.selection) != Some(offer) {
-      snapshot.missing += 1;
+      snapshot.missing.push(kind);
       continue;
     }
 
     match receive(client, offer as P, &kind, deadline) {
       Some(bytes) => types.push((kind, bytes)),
-      None => snapshot.missing += 1,
+      None => snapshot.missing.push(kind),
     }
   }
 

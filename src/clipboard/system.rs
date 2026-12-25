@@ -4,6 +4,8 @@
 //! whole clipboard taken and put back ([Snapshot]) around text that tells when it is read
 //! ([SystemClipboard::offer]); see the parent module.
 
+use std::time::Duration;
+
 use super::{Clipboard, Sealed};
 use crate::platform::{clipboard, paste as imp};
 use crate::transfer::Transfer;
@@ -43,9 +45,10 @@ impl Clipboard for SystemClipboard {
 pub struct Snapshot {
   /// Each item's types (the OS's names: see the module docs) with their bytes.
   pub items: Vec<Vec<(String, Vec<u8>)>>,
-  /// Types whose bytes could not be read: the owner gave none, the OS did not let the app read
-  /// them ([SystemClipboard::readable]), or they are not bytes (Windows' GDI handles).
-  pub missing: usize,
+  /// The types whose bytes could not be read, by name: the owner gave none in time, the OS did
+  /// not let the app read them ([SystemClipboard::readable]), or they are not bytes (Windows' GDI
+  /// handles). A restore puts back the rest.
+  pub missing: Vec<String>,
 }
 
 impl Snapshot {
@@ -56,9 +59,13 @@ impl Snapshot {
 
   /// The clipboard had contents but none could be read: restoring this would empty it.
   pub fn unreadable(&self) -> bool {
-    self.items.is_empty() && self.missing > 0
+    self.items.is_empty() && !self.missing.is_empty()
   }
 }
+
+/// How long [SystemClipboard::snapshot] waits for an app that gives its data at the read (Universal
+/// Clipboard, a remote desktop, a GTK app encoding an image into each of its types), at most.
+pub(crate) const READ: Duration = Duration::from_secs(5);
 
 /// Text [SystemClipboard::offer] put on the clipboard, for [SystemClipboard::holds].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,18 +87,17 @@ impl SystemClipboard {
     imp::readable()
   }
 
-  /// The clipboard's contents now; it may take a while (an app that provides its data lazily).
-  /// `None` where it can't be reached (no app running on Windows and Linux) or, on macOS, when it
-  /// takes over a second (an app that promised its data and doesn't answer); an owner that does
-  /// not answer counts as [missing](Snapshot::missing) elsewhere.
+  /// The clipboard's contents, read within 5 s; `None` where it can't be reached (no app running,
+  /// another app holding it open on Windows) or not read in time (macOS); a type not read in time
+  /// is [missing](Snapshot::missing) on Linux.
   pub fn snapshot(&self) -> Option<Snapshot> {
-    imp::snapshot()
+    imp::snapshot(READ).ok()
   }
 
   /// Replaces the clipboard's contents with `snapshot`'s (an empty one empties it); false if the
   /// OS did not take them all. Linux keeps serving them from the app.
   pub fn restore(&self, snapshot: Snapshot) -> bool {
-    imp::restore(snapshot)
+    imp::restore(snapshot).is_ok()
   }
 
   /// Puts `text` on the clipboard for a paste of the app's own, marked so clipboard managers and
@@ -130,11 +136,11 @@ mod tests {
     };
     let snapshot = Snapshot {
       items: vec![item(&[("a", b"xyz"), ("b", b"")]), item(&[("c", b"12")])],
-      missing: 1,
+      missing: vec!["d".into()],
     };
     assert_eq!(snapshot.bytes(), 5);
     assert!(!snapshot.unreadable());
-    assert!(Snapshot { missing: 2, ..Snapshot::default() }.unreadable());
+    assert!(Snapshot { missing: vec!["a".into()], ..Snapshot::default() }.unreadable());
     assert!(!Snapshot::default().unreadable(), "an empty clipboard comes back empty");
   }
 }

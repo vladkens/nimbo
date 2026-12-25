@@ -38,6 +38,7 @@
 mod system;
 
 pub(crate) use sealed::Sealed;
+pub(crate) use system::READ;
 pub use system::{Offer, Snapshot, SystemClipboard};
 
 use crate::transfer::Transfer;

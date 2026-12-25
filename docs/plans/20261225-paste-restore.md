@@ -22,10 +22,21 @@ Ubuntu 26.04 GNOME (nimbo-gnome, Wayland, the RemoteDesktop portal's clipboard),
 - with the 500 ms per type: 4.8 s, 6 types missing (tiff, the bmps), the rest restored; png comes last in the owner's list.
 - An empty clipboard whose owner the portal never told: both text types missing, `unreadable`, so the text stays.
 
+A real paste (⌘V into a Safari text area, a 2.9 s deadline as the dictation app gives, nimbo 0.2.2 against this branch), with stand-ins for the apps that hand their data out late:
+
+| Clipboard | 0.2.2 | This branch |
+|---|---|---|
+| 5K PNG promised, given 1.5 s after the read (Universal Clipboard, a remote desktop) | snapshot `None` at 1.0 s: the image gone, the text stays, nothing said | read in 1.5 s, the image back byte for byte |
+| the same, given after 2.4 s | (as above) | read in 2.4 s, the image back |
+| the same, given after 8 s | (as above) | `nimbo: paste: the clipboard is not given back, the text stays on it: the app that copied it gave no data within 2.6 s` |
+| a screenshot, and the pasted text written back 0.3 s after it appears (a remote desktop's clipboard sync) | the restore sees another app's write and skips it: the image gone, the text stays, nothing said | the text written back is the paste's: the image back |
+
+So both symptoms are one path each, silent: the snapshot's 1 s limit (an app that answers later), and the restore skipped when an app writes the text back.
+
 ## Checklist
 
-- [ ] Slow promise (as Universal Clipboard, a remote desktop) and an echo of the text (a remote desktop's clipboard sync) on nimbo-mac
-- [ ] `Snapshot::missing` names the types; each skip and partial restore logged
-- [ ] The read waits up to the caller's deadline, not a fixed 1 s / 500 ms
+- [x] Slow promise (as Universal Clipboard, a remote desktop) and an echo of the text (a remote desktop's clipboard sync) on nimbo-mac
+- [x] `Snapshot::missing` names the types; each skip and partial restore logged
+- [x] The read waits up to the caller's deadline, not a fixed 1 s / 500 ms
 - [ ] Windows and Linux: same skip paths, same fix
 - [ ] make check, make test, VM runs, pr-gate, PR

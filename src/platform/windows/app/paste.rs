@@ -39,6 +39,7 @@ const MARKERS: [&str; 3] = [
 ];
 
 type OnRead = Box<dyn FnMut()>;
+const BUSY: &str = "another app holds the clipboard open";
 
 /// The offer on the clipboard: its number, and the text with its callback until rendered.
 struct Offered {
@@ -93,8 +94,10 @@ pub fn offer_only() -> bool {
   false
 }
 
-pub fn snapshot() -> Option<Snapshot> {
-  let _open = Open::new()?;
+/// Waits as long as an owner that renders late takes (`GetClipboardData`): `wait` is the other
+/// systems'.
+pub fn snapshot(_wait: Duration) -> Result<Snapshot, String> {
+  let _open = Open::new().ok_or(BUSY)?;
   let mut formats = Vec::new();
   let mut format = unsafe { EnumClipboardFormats(0) };
   while format != 0 {
@@ -102,23 +105,28 @@ pub fn snapshot() -> Option<Snapshot> {
     format = unsafe { EnumClipboardFormats(format) };
   }
 
-  let (mut types, mut missing) = (Vec::new(), 0);
+  let (mut types, mut missing) = (Vec::new(), Vec::new());
   for &format in formats.iter().filter(|&&f| !synthesized(f, &formats)) {
     match memory(format).then(|| bytes(format)).flatten() {
       Some(data) => types.push((name(format), data)),
-      None => missing += 1,
+      None => missing.push(name(format)),
     }
   }
 
   let items = if types.is_empty() { Vec::new() } else { vec![types] };
-  Some(Snapshot { items, missing })
+  Ok(Snapshot { items, missing })
 }
 
-pub fn restore(snapshot: Snapshot) -> bool {
-  let Some(_open) = Open::new() else { return false };
+pub fn restore(snapshot: Snapshot) -> Result<(), String> {
+  let _open = Open::new().ok_or(BUSY)?;
   unsafe { EmptyClipboard() };
   let types = snapshot.items.iter().flatten();
-  types.fold(true, |all, (name, data)| set(format(name), data) && all)
+  let refused: Vec<&str> =
+    types.filter(|(name, data)| !set(format(name), data)).map(|t| t.0.as_str()).collect();
+  match refused.is_empty() {
+    true => Ok(()),
+    false => Err(format!("the clipboard refused {}", refused.join(", "))),
+  }
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
