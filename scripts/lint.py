@@ -822,7 +822,8 @@ LAYERS += ("root",)
 SERVICES = (
     *("activity", "autostart", "character_palette", "desktop", "file_dialog", "focus"),
     *("hardware", "hotkey"),
-    *("input_source", "instance", "keychain", "notification", "open", "os", "paste", "paths"),
+    *("input_method", "input_source", "instance", "keychain", "notification", "open", "os"),
+    *("paste", "paths"),
     *("permissions", "runloop", "spell", "system", "uninstall"),
 )
 PLACES = {
@@ -838,6 +839,7 @@ PLACES = {
     **{x: "render" for x in ("bitmap.rs", "cpu", "png.rs", "scene.rs", "svg.rs")},
     **{f"{x}.rs": "service" for x in SERVICES},
     "date": "service",
+    "input_method": "service",
     "event.rs": "ui",
     "window.rs": "ui",
     "ui": "ui",
@@ -857,6 +859,8 @@ PLACES = {
     **{f"platform/{x}/image.rs": "render" for x in ("linux", "macos", "windows")},
     **{f"platform/{x}/clipboard.rs": "service" for x in ("linux", "macos", "windows")},
     "platform/permissions.rs": "service",
+    "platform/input_method.rs": "service",
+    "platform/macos/app/input_method": "service",
     **{
         f"platform/{os}/app/{x}": "service"
         for os, names in (
@@ -868,6 +872,7 @@ PLACES = {
             ("linux", "notification vkbd wl write"),
             ("macos", "activity autostart desktop displays focus hardware hotkey hotkey/carbon"),
             ("macos", "input_source keychain network open paste permissions post session uninstall"),
+            ("macos", "input_method"),
             ("macos", "notification"),
             ("windows", "activity autostart desktop displays focus hardware hotkey input_source"),
             ("windows", "instance"),

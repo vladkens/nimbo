@@ -423,7 +423,10 @@ use std::time::Duration;
 use std::time::Instant;
 
 #[cfg(target_os = "macos")]
-pub(crate) use imp::permissions;
+pub(crate) use imp::{input_method, permissions};
+/// Windows and Linux have no input method of the app's ([crate::input_method]).
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod input_method;
 /// Windows and Linux ask nothing ([crate::permissions]).
 #[cfg(not(target_os = "macos"))]
 pub(crate) mod permissions;

@@ -19,6 +19,7 @@ mod displays;
 pub mod focus;
 pub mod hardware;
 pub mod hotkey;
+pub mod input_method;
 pub mod input_source;
 pub mod keychain;
 pub mod menu;

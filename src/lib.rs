@@ -221,6 +221,7 @@ pub mod harness;
 pub mod hotkey;
 mod icon;
 mod info;
+pub mod input_method;
 pub mod input_source;
 pub mod instance;
 pub mod keychain;

@@ -182,6 +182,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Permissions", "AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt: true]) (ApplicationServices); AVCaptureDevice.authorizationStatus(for: .audio) (AVFoundation); SwiftUI has none", "permissions::accessibility(); permissions::request_accessibility()\npermissions::microphone()\npermissions::open_pane(Pane::Microphone)"),
   b("Presentation", "Global hotkey", "RegisterEventHotKey(…) (Carbon), an event tap (CGEvent.tapCreate) for a modifier alone; SwiftUI's .keyboardShortcut works only in the app", "let mut keys = Hotkeys::new(move |edge| { … });\nlet space = Hotkey::Shortcut(Shortcut::char(' ').option());\nkeys.set(&[Some(space)]).and_then(|()| keys.start())"),
   b("Presentation", "Paste into an app", "NSPasteboard.general.setString(text, forType: .string); CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) with .maskCommand, posted (ApplicationServices; SwiftUI has none)", "let target = focus::current();\npaste::text(\"Hello from the gallery\", Paste::new(target))"),
+  b("Presentation", "Insert into an app", "IMKServer(name: connection, bundleIdentifier: id); client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) in an IMKInputController (InputMethodKit); TISEnableInputSource(source) (Carbon); SwiftUI has none", "let im = InputMethod::bundled()?;\nim.install(); im.enable()\nim.insert(\"Hello from the gallery\")"),
   b("Presentation", "Launch at login", "SMAppService.mainApp.register(); SMAppService.mainApp.status (ServiceManagement; SwiftUI has none)", "autostart::set(&APP, self.login)\nautostart::state(&APP)"),
   b("Presentation", "Close request", "func windowShouldClose(_ sender: NSWindow) -> Bool { !edited } (AppKit's NSWindowDelegate; SwiftUI has none); window.close()", "Event::CloseRequest if self.unsaved => { self.asking_close = true; true }\nif alert.show(ui, &mut self.asking_close)… { ui.window().close() }"),
   b("Presentation", "Quit request", "func applicationShouldTerminate(_:) -> NSApplication.TerminateReply { .terminateLater }; NSApp.reply(toApplicationShouldTerminate: false) (AppKit; SwiftUI has none)", "main.on_quit_request(move |main| { main.alert(alert, |main, a| …); false })\nmain.quit() or main.cancel_quit()\nmain.set_warn_before_quitting(on)"),
@@ -2263,6 +2264,7 @@ mod pages {
     use std::time::Duration;
 
     use nimbo::hotkey::{Edge, Hotkeys};
+    use nimbo::input_method::{InputMethod, Status};
     use nimbo::notification::{self, Notification};
     use nimbo::open::Opened;
     use nimbo::paste::{self, Paste};
@@ -2868,6 +2870,65 @@ mod pages {
               }
 
               ui.text(&self.paste_said, t.label());
+            });
+          }),
+
+          // The input method in the gallery's bundle, or beside its binary (`uv run
+          // scripts/input-method.py` builds it there): Install copies it into ~/Library/Input
+          // Methods, Allow… asks macOS (its sheet in System Settings), and three seconds later the
+          // text goes into the field clicked meanwhile, as typed, with no clipboard.
+          "Insert into an app" => Self::variants(ui, Shown::Alone, |ui| {
+            let t = ui.theme();
+            let row = Style::new().gap(8.0).align(Align::Start, Align::Center);
+            ui.col(Style::new().gap(8.0), |ui| {
+              let beside =
+                || std::env::current_exe().ok()?.parent().map(|d| d.join("Gallery Input.app"));
+              let im = InputMethod::bundled().or_else(|| InputMethod::at(&beside()?).ok());
+              let Some(im) = im else {
+                let none = "No input method in the gallery (scripts/input-method.py builds one)";
+                return ui.text(none, t.label());
+              };
+
+              let status = im.status();
+              ui.row(row, |ui| {
+                ui.text(format!("Input method: {status:?}"), t.label());
+                let installs = matches!(status, Status::NotInstalled | Status::Outdated);
+                if installs && ui.button("Install").clicked {
+                  self.insert_said =
+                    im.install().map_or_else(|e| e.to_string(), |()| "Installed".into());
+                }
+
+                let allows = matches!(status, Status::Disabled | Status::Unselected);
+                if allows && ui.button("Allow…").clicked {
+                  self.insert_said =
+                    im.enable().map_or_else(|e| e.to_string(), |s| format!("{s:?}"));
+                }
+              });
+
+              if ui.button("Insert in 3 s").clicked
+                && let (Some(p), Some(id)) = (self.proxy.clone(), self.window)
+              {
+                self.insert_said = "Click a text field in another app".into();
+                // Off the main thread: an insert waits for the field to show the text.
+                p.clone().after(Duration::from_secs(3), move |_| {
+                  std::thread::spawn(move || {
+                    let said = match im.insert("Hello from the gallery") {
+                      Ok(done) if done.confirmed => format!("Typed into {}", done.client.bundle_id),
+                      Ok(done) => format!("Sent to {}, not confirmed", done.client.bundle_id),
+                      Err(e) => e.to_string(),
+                    };
+
+                    p.post(move |main| {
+                      if let Some(w) = main.window::<Gallery>(id) {
+                        w.with(|g| g.insert_said = said);
+                        w.redraw();
+                      }
+                    });
+                  });
+                });
+              }
+
+              ui.text(&self.insert_said, t.label());
             });
           }),
 
@@ -3714,6 +3775,8 @@ pub struct Gallery {
   pub presses: u32,
   /// The paste block's last answer.
   pub paste_said: String,
+  /// The insert block's last answer.
+  pub insert_said: String,
   /// The launch at login block's switch, and what the OS said.
   pub login: bool,
   pub login_said: String,
@@ -3869,6 +3932,7 @@ impl Default for Gallery {
       heard: "Not listening".into(),
       presses: 0,
       paste_said: "Nothing pasted yet".into(),
+      insert_said: "Nothing typed yet".into(),
       login: false,
       login_said: String::new(),
       unsaved: false,
