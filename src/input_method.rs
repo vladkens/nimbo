@@ -43,7 +43,7 @@
 //!    fail in some places, where the caller pastes instead ([NotInserted]).
 //!
 //! ```no_run
-//! use nimbo::input_method::{InputMethod, Status};
+//! use nimbo::input_method::{InputMethod, NotInserted, Status};
 //!
 //! let Some(im) = InputMethod::bundled() else { return };
 //! // At launch: a new build of the app brings a new build of it.
@@ -58,8 +58,9 @@
 //! // Later, the text of a dictation:
 //! match im.insert("Hello") {
 //!   Ok(done) if done.confirmed => {}
-//!   Ok(_) => { /* sent, but the app's field tells nothing back (a terminal) */ }
-//!   Err(e) => eprintln!("paste instead: {e}"),
+//!   Ok(_) => { /* sent; the field told nothing back, or took a part */ }
+//!   Err(NotInserted::NoAnswer(e)) => eprintln!("maybe typed, so no paste: {e}"),
+//!   Err(e) => eprintln!("nothing typed, paste instead: {e}"),
 //! }
 //! ```
 //!
@@ -169,11 +170,14 @@ pub enum NotInserted {
   /// The input method isn't the app's, or the app isn't the input method's: signed by another
   /// team (an ad hoc build trusts any). Nothing was typed.
   Untrusted(String),
-  /// No field has the focus for it: nothing focused, or an app that takes no input methods.
+  /// No field has a live session with it, so nothing was sent: nothing focused, an app that
+  /// takes no input methods, or a session macOS hasn't connected (it tells neither a selection
+  /// nor a length): a page Safari just opened with its field focused and no click in it yet,
+  /// Chrome's password fields. A paste reaches the field there.
   NoClient,
-  /// Sent, and nothing in the field moved within the wait: the field dropped it (Chrome's password
-  /// field) or the session to it was stale. Nothing landed, unless the app shows it later than
-  /// the wait.
+  /// Sent, and nothing in the field moved within the wait: the field dropped it. Nothing landed,
+  /// unless the app shows it later than the wait. Not seen in the six apps tried, where every
+  /// loss was a dead session ([NotInserted::NoClient]).
   Lost(Client),
   /// Sent, and the answer didn't come in time or didn't read: the text may be in the field, so a
   /// paste may type it twice.

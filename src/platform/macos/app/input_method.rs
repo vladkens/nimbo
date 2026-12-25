@@ -45,6 +45,8 @@ unsafe extern "C" {
 unsafe extern "C" {
   fn removexattr(path: *const std::ffi::c_char, name: *const std::ffi::c_char, options: i32)
   -> i32;
+  fn confstr(name: i32, buf: *mut std::ffi::c_char, len: usize) -> usize;
+  fn kill(pid: i32, signal: i32) -> i32;
 }
 
 /// How long after [enable] nimbo still looks for the person's Allow, to select it then.
@@ -210,8 +212,20 @@ pub fn disable(id: &str) {
 /// Ends the input method's running process, if any: macOS starts the installed one again at the
 /// next change of focus.
 pub fn ended(id: &str) {
+  let mut pids = Vec::new();
   for app in running(id) {
+    // SAFETY: a `pid_t`.
+    pids.push(unsafe { msg_send![&app, processIdentifier] });
     app.forceTerminate();
+  }
+
+  // Gone before the new build starts: a socket of the old one would pass for the new one's.
+  let start = Instant::now();
+  // SAFETY: signal 0 only asks whether the process is there.
+  while pids.iter().any(|&pid: &i32| unsafe { kill(pid, 0) } == 0)
+    && start.elapsed() < Duration::from_secs(2)
+  {
+    std::thread::sleep(Duration::from_millis(5));
   }
 }
 
@@ -262,9 +276,24 @@ pub fn unquarantine(path: &Path) {
   unsafe { removexattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), 0) };
 }
 
-/// Where input method `id` listens: a socket in the user's temporary folder.
+/// Where input method `id` listens: a socket in the user's own temporary folder, as the system
+/// names it (`confstr`), not by `TMPDIR`, which an app may be started with another of.
 pub(super) fn socket_path(id: &str) -> PathBuf {
-  crate::paths::temp_dir().join(socket_name(id))
+  user_temp_dir().join(socket_name(id))
+}
+
+/// `_CS_DARWIN_USER_TEMP_DIR`: `/var/folders/…/T/`, the user's alone.
+fn user_temp_dir() -> PathBuf {
+  const USER_TEMP_DIR: i32 = 65537;
+  let mut buf = vec![0u8; 1024];
+  // SAFETY: a buffer of its length; confstr writes a C string into it.
+  let n = unsafe { confstr(USER_TEMP_DIR, buf.as_mut_ptr().cast(), buf.len()) };
+  if n == 0 || n > buf.len() {
+    return crate::paths::temp_dir();
+  }
+
+  buf.truncate(n - 1);
+  PathBuf::from(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// Sends `request` to input method `id` once its signature is the app's, and reads its answer.
@@ -274,8 +303,15 @@ pub fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
   let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
   let _ = stream.set_read_timeout(Some(WAIT + Duration::from_secs(1)));
   let (kind, data) = request.encode();
-  write_frame(&mut stream, kind, data).map_err(|e| NotInserted::NoAnswer(e.to_string()))?;
-  let (_, answer) = read_frame(&mut stream).map_err(|e| NotInserted::NoAnswer(e.to_string()))?;
+  let sent = write_frame(&mut stream, kind, data);
+  // A refusal may come before the write (which then breaks): it is read either way.
+  let answer = read_frame(&mut stream).map(|(_, answer)| answer);
+  let answer = match (sent, answer) {
+    (_, Ok(answer)) => answer,
+    // The input method acts only on a whole request: nothing was typed.
+    (Err(_), Err(_)) => return Err(NotInserted::NotRunning),
+    (Ok(()), Err(e)) => return Err(NotInserted::NoAnswer(e.to_string())),
+  };
   let text = String::from_utf8_lossy(&answer);
   if std::env::var_os("NIMBO_INPUT_METHOD_TRACE").is_some() {
     eprintln!("nimbo: input method: {}", Reply::trace(&text).unwrap_or("-"));

@@ -9,10 +9,30 @@ Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` 
 Rust, objc2, no Swift: `src/input_method.rs` (API, docs), `src/input_method/{bundle,wire}.rs` (Info.plist, install copy, the app↔IM protocol, the delivery judge; unit tests), `src/platform/macos/app/input_method.rs` (TIS, CFMessagePort client) and `input_method/server.rs` (the IM process: IMK loaded at run time, `NimboInputController` via `define_class!`), `src/platform/input_method.rs` (none elsewhere), `examples/input_method.rs` (the IM binary + a CLI), `scripts/input-method.py` (builds `target/release/examples/Gallery Input.app`).
 
 - [x] API, bundle, protocol, server, example, script build
-- [ ] VM: install, enable (sheet; System Settings already open), select, insert in the six apps
-- [ ] VM: delivery check per app (selection/length probes), Safari after a page load, Chrome password
+- [x] VM: install, enable (sheet, no icon key needed), select, insert in the six apps
+- [x] VM: update path: old process killed, apps keep dead sessions (typing doesn't revive them) until deselect, 150 ms pause, select (0 ms pause does nothing); `install` starts the new build itself and reselects once its socket answers
+- [x] VM: delivery probes per app (below); the two losses (Safari autofocus page with no click, Chrome password) both show `selectedRange` NSNotFound + `length` 2147483647 before the insert: refuse, nothing sent
+- [x] Socket with signature checks both ways (review: CFMessagePort let any process type)
+- [x] Review 2 fixes: socket in confstr temp dir, fail closed, hardened runtime + no injecting entitlements, trust before reading, wait for the old process
+- [x] VM: dead sessions refused before sending (Safari autofocus pages ×3 → `NoClient`); one typed key revives the session, so a paste reaches the field
+- [x] VM: System Settings open on another pane (Microphone): the sheet shows; open on Keyboard after a Don't Allow: no sheet. `enable` quits it first: sheet, Allow, Ready
+- [x] VM: an ad hoc CLI → `Untrusted` (no team); a Developer ID CLI without the hardened runtime → `Untrusted`
 - [ ] Gallery block, tests, `make check`
 - [ ] Remove the Swift spike; plan → result; PR
+
+### Probes per app (Rust IM, 2026-12-25, `before → after`, sel `loc+len`, len)
+
+| app | field | before | after | verdict |
+|---|---|---|---|---|
+| TextEdit | doc | 1+0 / 1 | 5+0 / 5 at 1 ms | confirmed |
+| Notes | note | 0+0 / 0 | 15+0 / 15 at 20 ms | confirmed |
+| Safari | input, textarea, password | 0+0 / 0 | 12+0 / 0 at 2–22 ms | confirmed (len stays 0) |
+| Safari | autofocus input, page just opened, no click | – / 2147483647 | unchanged 250 ms | lost, nothing landed |
+| Safari | input in 9 tabs just opened, clicked | 0+0 / 0 | 11+0 / 0 at 5–15 ms | confirmed |
+| Chrome | input, textarea | 0+0 / 0 | 12+0 / 0 at 0.4–8 ms | confirmed |
+| Chrome | password | – / 2147483647 | unchanged | lost, field empty |
+| Terminal | prompt | 74+0 / 103 | 76+0 / 116 at 6 ms | confirmed by length (sel moves oddly) |
+| VS Code | editor | 0+0 / 0 | 15+0 / 0 at 0.5 ms | confirmed |
 
 ## Leads
 

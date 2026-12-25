@@ -47,17 +47,20 @@ pub(crate) fn read_frame(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
   Ok((head[0], data))
 }
 
-/// Who signed a process: its Team ID (`None` ad hoc or unsigned) and its signing identifier
-/// (a bundle's id).
+/// Who signed a process: its Team ID (`None` ad hoc or unsigned), its signing identifier (a
+/// bundle's id), whether it runs with the hardened runtime, and whether another process can put
+/// code into it (an entitlement that lets `DYLD_` variables in, or a debugger attach).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Signer {
   pub team: Option<String>,
   pub id: String,
+  pub hardened: bool,
+  pub injectable: bool,
 }
 
 /// Whether a process signed by `ours` talks to one signed by `theirs` (and, when given, with that
-/// identifier): the same Team ID. An ad hoc build (no team: a developer's) trusts any; nothing
-/// else is ever trusted by a signed one.
+/// identifier): the same Team ID, the hardened runtime, nothing that lets code in. An ad hoc
+/// build (no team: a developer's) trusts any; nothing else is ever trusted by a signed one.
 pub(crate) fn trusts(ours: &Signer, theirs: &Signer, id: Option<&str>) -> Result<(), String> {
   let Some(team) = &ours.team else { return Ok(()) };
   if theirs.team.as_ref() != Some(team) {
@@ -67,6 +70,8 @@ pub(crate) fn trusts(ours: &Signer, theirs: &Signer, id: Option<&str>) -> Result
 
   match id {
     Some(id) if theirs.id != id => Err(format!("{} is not {id}", theirs.id)),
+    _ if !theirs.hardened => Err(format!("{} has no hardened runtime", theirs.id)),
+    _ if theirs.injectable => Err(format!("{} lets other code in", theirs.id)),
     _ => Ok(()),
   }
 }
@@ -161,7 +166,8 @@ impl Reply {
 }
 
 /// What a field tells of its text at one moment, in UTF-16 units: its selection (`None` when it
-/// has none to tell) and its length (`None` likewise; Safari's web pages say 0).
+/// has none to tell) and its length (`None` likewise, the 2147483647 a dead session answers;
+/// Safari's web pages say 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Probe {
   pub selection: Option<(usize, usize)>,
@@ -172,6 +178,13 @@ impl Probe {
   /// It tells nothing that could move: no selection, no length past 0.
   pub fn blind(self) -> bool {
     self.selection.is_none() && self.length.unwrap_or(0) == 0
+  }
+
+  /// Neither a selection nor a length: macOS's session to the field isn't live (a page Safari
+  /// just opened, its field focused with no click yet; Chrome's password fields), and an insert
+  /// there is lost.
+  pub fn dead(self) -> bool {
+    self.selection.is_none() && self.length.is_none()
   }
 }
 
@@ -309,8 +322,12 @@ mod tests {
 
   #[test]
   fn only_the_same_team_is_trusted() {
-    let signer =
-      |team: Option<&str>, id: &str| Signer { team: team.map(Into::into), id: id.into() };
+    let signer = |team: Option<&str>, id: &str| Signer {
+      team: team.map(Into::into),
+      id: id.into(),
+      hardened: true,
+      injectable: false,
+    };
     let app = signer(Some("TEAM1"), "com.example.app");
     let im = signer(Some("TEAM1"), "com.example.inputmethod.app");
     assert_eq!(trusts(&im, &app, None), Ok(()));
@@ -318,8 +335,18 @@ mod tests {
     assert!(trusts(&app, &im, Some("com.example.inputmethod.other")).is_err(), "another id");
     assert!(trusts(&im, &signer(Some("TEAM2"), "x"), None).is_err(), "another team");
     assert!(trusts(&im, &signer(None, "x"), None).is_err(), "ad hoc");
+    let soft = Signer { hardened: false, ..app.clone() };
+    assert!(trusts(&im, &soft, None).unwrap_err().contains("hardened"));
+    let open = Signer { injectable: true, ..app.clone() };
+    assert!(trusts(&im, &open, None).unwrap_err().contains("other code"));
     // A developer's ad hoc build trusts any.
     assert_eq!(trusts(&signer(None, "x"), &signer(Some("TEAM2"), "y"), Some("z")), Ok(()));
+  }
+
+  #[test]
+  fn a_dead_session_tells_neither_a_selection_nor_a_length() {
+    assert!(probe(None, None).dead());
+    assert!(!probe(None, Some(0)).dead() && !probe(Some((0, 0)), None).dead());
   }
 
   #[test]

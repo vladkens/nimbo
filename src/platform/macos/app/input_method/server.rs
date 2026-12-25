@@ -161,13 +161,14 @@ fn serve_on(listener: &UnixListener) {
     let Ok(mut stream) = stream else { continue };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-    // The request read first, so the asker reads the refusal rather than a broken pipe.
-    let Ok((kind, data)) = read_frame(&mut stream) else { continue };
+    // Checked before the request is read: an untrusted asker holds the thread no longer than the
+    // check; it reads the refusal after its write.
     if let Err(why) = trust::check(&stream, None) {
       let _ = write_frame(&mut stream, 0, Reply::Untrusted(why).encode(None).as_bytes());
       continue;
     }
 
+    let Ok((kind, data)) = read_frame(&mut stream) else { continue };
     let (tx, rx) = mpsc::channel();
     let answer = move || {
       let text = match Request::decode(kind, &data) {
@@ -204,6 +205,10 @@ fn insert(client: &AnyObject, about: Client, text: &str) -> String {
 
   let n = text.encode_utf16().count();
   let before = probe(client);
+  if before.dead() {
+    return Reply::NoClient.encode(Some("a dead session: nothing sent"));
+  }
+
   let start = Instant::now();
   let ns = NSString::from_str(text);
   // SAFETY: IMKTextInput's insert: a string and a range, `NSNotFound` for the selection.
@@ -250,7 +255,9 @@ fn probe(client: &AnyObject) -> Probe {
   let (range, length): (NSRange, isize) =
     unsafe { (msg_send![client, selectedRange], msg_send![client, length]) };
   let selection = (range.location != NOT_FOUND).then_some((range.location, range.length));
-  Probe { selection, length: usize::try_from(length).ok() }
+  // A dead session answers 2147483647 (or NSNotFound), as no field is ever that long.
+  let length = usize::try_from(length).ok().filter(|&l| l < i32::MAX as usize);
+  Probe { selection, length }
 }
 
 /// The client's app: its bundle id, and whether it holds Secure Input.
