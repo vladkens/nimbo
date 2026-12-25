@@ -315,7 +315,15 @@ impl UserDefaults {
   /// harness, tests) one in memory per thread, so tests running side by side don't share values.
   pub fn standard() -> Self {
     match STANDARD.get() {
-      Some(path) => APP.get_or_init(|| Self::open(path)).clone(),
+      Some(path) => {
+        let mut unread = None;
+        let store = APP.get_or_init(|| Self::opened(path, &mut unread)).clone();
+        if let Some(why) = unread {
+          say!(Warn, "settings: {why}");
+        }
+
+        store
+      }
       None => MEMORY.with(Self::clone),
     }
   }
@@ -324,6 +332,18 @@ impl UserDefaults {
   /// as SwiftUI's `UserDefaults(suiteName:)`. A path opened again while a handle to it lives is
   /// that same store; once none does, the file is read again, after the last write.
   pub fn open(path: impl Into<PathBuf>) -> Self {
+    let mut unread = None;
+    let store = Self::opened(path.into(), &mut unread);
+    if let Some(why) = unread {
+      say!(Warn, "settings: {why}");
+    }
+
+    store
+  }
+
+  /// [UserDefaults::open], with why its file didn't read in `unread`: logged by the caller once
+  /// it holds no lock, since the app's logger may open a store.
+  fn opened(path: impl Into<PathBuf>, unread: &mut Option<String>) -> Self {
     let path = path.into();
     let mut open = lock(&OPEN);
     open.retain(|o| o.store.strong_count() > 0);
@@ -339,7 +359,7 @@ impl UserDefaults {
     }
 
     let values = read(&path).unwrap_or_else(|e| {
-      say!(Warn, "settings: {}: {e}", path.display());
+      *unread = Some(format!("{}: {e}", path.display()));
       BTreeMap::new()
     });
     let state = Mutex::new(State { values, ..State::default() });
@@ -497,15 +517,13 @@ fn writer(shared: &Shared) {
       done = write(path, &dirty);
     }
 
-    let mut st = lock(&shared.state);
-    match done {
-      Ok(()) => st.error = None,
-      Err(e) => {
-        say!(Warn, "settings: {}: {e}", path.display());
-        st.error = Some((e.kind(), format!("{}: {e}", path.display())));
-      }
+    // Logged with the lock released: the app's logger may use this store.
+    let failed = done.err().map(|e| (e.kind(), format!("{}: {e}", path.display())));
+    if let Some((_, why)) = &failed {
+      say!(Warn, "settings: {why}");
     }
 
+    lock(&shared.state).error = failed;
     shared.wrote.notify_all();
   }
 }

@@ -11,7 +11,8 @@ use log::{Level, Metadata};
 /// Whether the app's logger takes a line at `level` from `target`: no logger, or one that leaves
 /// the level or the target out, sends it to stderr instead.
 pub(crate) fn logged(level: Level, target: &str) -> bool {
-  level <= log::max_level()
+  level <= log::STATIC_MAX_LEVEL
+    && level <= log::max_level()
     && log::logger().enabled(&Metadata::builder().level(level).target(target).build())
 }
 

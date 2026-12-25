@@ -39,6 +39,7 @@ pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   let _ = MAIN.set(thread::current().id());
   if let Err(e) = super::super::init(info.id) {
     say!(Error, "{e}");
+    log::logger().flush();
     std::process::exit(1);
   }
 
