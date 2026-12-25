@@ -38,6 +38,8 @@ def main() -> None:
   shutil.copy2(out / "input_method", app / "Contents/MacOS" / EXE)
   sign = os.environ.get("SIGN", "-")
   subprocess.run(["codesign", "--force", "--options", "runtime", "--sign", sign, app], check=True)
+  # The command line too: the input method answers only what is signed as it is.
+  subprocess.run(["codesign", "--force", "--options", "runtime", "--sign", sign, out / "input_method"], check=True)
   print(app, file=sys.stderr)
 
 

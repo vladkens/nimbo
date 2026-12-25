@@ -38,19 +38,24 @@
 //!    Settings is open already, macOS shows no sheet: `enable` asks it to quit first. Once allowed,
 //!    nimbo selects it (also on the next `enable`, [Status::Unselected]), with no sheet; it stays
 //!    selected.
-//! 3. [InputMethod::insert] sends the text; the focused field gets it as typed text (one undo
-//!    step in most apps), and the answer says whether it [arrived](Inserted::confirmed). It is
-//!    known to fail in some places, where the caller pastes instead ([NotInserted]).
+//! 3. [InputMethod::insert] sends the text; the focused field gets it as typed text (one undo step
+//!    in most apps), and the answer says whether it [arrived](Inserted::confirmed). It is known to
+//!    fail in some places, where the caller pastes instead ([NotInserted]).
 //!
 //! ```no_run
 //! use nimbo::input_method::{InputMethod, Status};
 //!
 //! let Some(im) = InputMethod::bundled() else { return };
-//! match im.status() {
-//!   Status::NotInstalled | Status::Outdated => im.install().unwrap(),
-//!   Status::Disabled | Status::Unselected => _ = im.enable(),
-//!   _ => {}
+//! // At launch: a new build of the app brings a new build of it.
+//! if im.status() == Status::Outdated {
+//!   im.install().unwrap();
 //! }
+//! // From the person's click on "Allow typing":
+//! if matches!(im.status(), Status::NotInstalled) {
+//!   im.install().unwrap();
+//! }
+//! let _ = im.enable();
+//! // Later, the text of a dictation:
 //! match im.insert("Hello") {
 //!   Ok(done) if done.confirmed => {}
 //!   Ok(_) => { /* sent, but the app's field tells nothing back (a terminal) */ }
@@ -63,9 +68,17 @@
 //! The text goes as is, newlines too: a field decides what they mean, as for typed text. A
 //! multi-line field takes them, a single-line one turns each into a space and submits nothing,
 //! but a terminal runs the line (Terminal executes `echo hi\n`, a paste's bracketing doesn't
-//! guard it), so a caller that keeps newlines checks [Client::bundle_id] first ([InputMethod::client]
-//! asks without sending). A password field ([Client::secure]) may drop the text: Chrome's does,
-//! silently, Safari's takes it.
+//! guard it), so a caller that keeps newlines checks [Client::bundle_id] first
+//! ([InputMethod::client] asks without sending). A password field ([Client::secure]) may drop the
+//! text: Chrome's does, silently, Safari's takes it.
+//!
+//! ## Who may type
+//!
+//! An input method types where Accessibility would be needed otherwise, so it takes requests only
+//! from a process signed with its own Team ID, and the app sends only to one signed with the
+//! app's, as the input method's bundle id: each side reads the other's signature from the
+//! socket's peer (`LOCAL_PEERTOKEN`, the code signature by its audit token). An ad hoc build (a
+//! developer's, no Team ID) trusts any: ship it signed.
 //!
 //! ## Delivery
 //!
@@ -79,7 +92,7 @@
 //!
 //! | | |
 //! |---|---|
-//! | macOS | InputMethodKit: `IMKServer`, an `IMKInputController` subclass, `insertText:replacementRange:` on its client; the app talks to it over a `CFMessagePort`; Text Input Sources to register, enable and select it |
+//! | macOS | InputMethodKit: `IMKServer`, an `IMKInputController` subclass, `insertText:replacementRange:` on its client; the app talks to it over a Unix socket in the user's temporary folder; Text Input Sources to register, enable and select it |
 //! | Windows, Linux | none: [InputMethod::bundled] is `None`, [InputMethod::at] and [serve] say why (a TSF text service and an IBus engine could, later) |
 
 use std::path::{Path, PathBuf};
@@ -137,27 +150,33 @@ pub struct Client {
 pub struct Inserted {
   /// Where it went.
   pub client: Client,
-  /// The field showed the text (its selection or length moved by it); false when the field tells
-  /// neither (Terminal), where it most likely arrived but nothing says so.
+  /// The field showed the text: its caret moved past it, or its length grew by it. False when the
+  /// field tells neither (Terminal), where it most likely arrived but nothing says so, or when
+  /// it changed by another length (it took a part: a length limit).
   pub confirmed: bool,
   /// From the request to the answer.
   pub took: Duration,
 }
 
-/// Why [InputMethod::insert] or [InputMethod::client] got no text in.
+/// Why [InputMethod::insert] or [InputMethod::client] got no text in. Each but
+/// [NotInserted::NoAnswer] leaves the field as it was, so the caller pastes instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NotInserted {
   /// The input method isn't running: not [Status::Ready], or macOS hasn't started it again yet
   /// after an install (it does at the next change of focus).
   NotRunning,
+  /// The input method isn't the app's, or the app isn't the input method's: signed by another
+  /// team (an ad hoc build trusts any). Nothing was typed.
+  Untrusted(String),
   /// No field has the focus for it: nothing focused, or an app that takes no input methods.
   NoClient,
-  /// Sent, but the field never showed it within the wait: the field dropped it (Chrome's password
-  /// field) or the session to it was stale (a page just loaded in Safari). Nothing landed, unless
-  /// the app shows it later than the wait.
+  /// Sent, and nothing in the field moved within the wait: the field dropped it (Chrome's password
+  /// field) or the session to it was stale. Nothing landed, unless the app shows it later than
+  /// the wait.
   Lost(Client),
-  /// The input method didn't answer, or answered what this version doesn't read.
+  /// Sent, and the answer didn't come in time or didn't read: the text may be in the field, so a
+  /// paste may type it twice.
   NoAnswer(String),
 }
 
@@ -165,6 +184,7 @@ impl std::fmt::Display for NotInserted {
   fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
     match self {
       Self::NotRunning => write!(f, "the input method isn't running"),
+      Self::Untrusted(why) => write!(f, "not the app's input method: {why}"),
       Self::NoClient => write!(f, "no text field has the focus"),
       Self::Lost(c) => write!(f, "{} did not show the text", c.bundle_id),
       Self::NoAnswer(why) => write!(f, "the input method did not answer: {why}"),
@@ -179,7 +199,8 @@ impl InputMethod {
   /// `None` without one, or off macOS.
   pub fn bundled() -> Option<Self> {
     let dir = platform::input_method::bundle_path()?.join("Contents/Library/Input Methods");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    let mut found: Vec<PathBuf> =
+      std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
     found.sort();
     found.into_iter().find_map(|p| Self::at(&p).ok())
   }
@@ -217,23 +238,29 @@ impl InputMethod {
     }
   }
 
-  /// Copies the bundle into `~/Library/Input Methods` over any other build there, ends that
-  /// build's process and registers it with macOS; nothing to copy when it is there already. On
-  /// the main thread.
+  /// Copies the bundle into `~/Library/Input Methods` over any other build there and registers it
+  /// with macOS; nothing to copy when it is there already. Over another build it ends that build's
+  /// process and, when selected, starts the new one and selects it again once it listens (within
+  /// a second, after this returns), so the apps open sessions with it (they stay disconnected from
+  /// an ended one otherwise). On the main thread.
   pub fn install(&self) -> Result<(), Error> {
     let to = self.installed_path();
-    if self.0.same_as(&to) != Some(true) {
-      bundle::copy(&self.0.path, &to).map_err(|e| Error::System(format!("{}: {e}", to.display())))?;
-      platform::input_method::ended(&self.0.id);
+    if self.0.same_as(&to) == Some(true) {
+      return platform::input_method::register(&to);
     }
 
-    platform::input_method::register(&to)
+    bundle::copy(&self.0.path, &to).map_err(|e| Error::System(format!("{}: {e}", to.display())))?;
+    platform::input_method::ended(&self.0.id);
+    platform::input_method::register(&to)?;
+    platform::input_method::restart(&to, &self.0.id);
+    Ok(())
   }
 
   /// Allows and selects it, the status after: [Status::Disabled] while the consent sheet waits for
   /// the person (System Settings opens with it; nimbo selects the input method once they allow
   /// it, up to ten minutes later), [Status::Ready] once selected. [Error::Invalid] when it isn't
-  /// installed. On the main thread.
+  /// installed. Call it from the person's click: each call (but one within 3 s of the last) quits
+  /// System Settings and asks again. On the main thread.
   pub fn enable(&self) -> Result<Status, Error> {
     match self.status() {
       Status::NotInstalled | Status::Outdated => Err(Error::Invalid("not installed".into())),
@@ -258,25 +285,28 @@ impl InputMethod {
   }
 
   /// Types `text` into the focused field, waiting up to [WAIT] for it to show there (see the
-  /// module docs); from any thread, best not the main one, which waits that long.
+  /// module docs); from any thread, best not the main one, which waits that long. An empty text
+  /// changes nothing (the selection stays) and is confirmed.
   pub fn insert(&self, text: &str) -> Result<Inserted, NotInserted> {
     let start = std::time::Instant::now();
-    let reply = platform::input_method::request(&self.0.port(), Request::Insert(text))?;
+    let reply = platform::input_method::request(&self.0.id, Request::Insert(text))?;
     match reply {
       Reply::Inserted { client, confirmed } => {
         Ok(Inserted { client, confirmed, took: start.elapsed() })
       }
       Reply::Lost(client) => Err(NotInserted::Lost(client)),
       Reply::NoClient => Err(NotInserted::NoClient),
+      Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
       Reply::Client(_) => Err(NotInserted::NoAnswer("a client for an insert".into())),
     }
   }
 
   /// The app whose field has the focus for the input method, without typing; from any thread.
   pub fn client(&self) -> Result<Client, NotInserted> {
-    match platform::input_method::request(&self.0.port(), Request::Client)? {
+    match platform::input_method::request(&self.0.id, Request::Client)? {
       Reply::Client(client) => Ok(client),
       Reply::NoClient => Err(NotInserted::NoClient),
+      Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
       _ => Err(NotInserted::NoAnswer("an insert for a client".into())),
     }
   }

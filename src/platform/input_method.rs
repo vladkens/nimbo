@@ -43,9 +43,11 @@ pub fn disable(_id: &str) {}
 
 pub fn ended(_id: &str) {}
 
+pub fn restart(_path: &Path, _id: &str) {}
+
 pub fn unquarantine(_path: &Path) {}
 
-pub fn request(_port: &str, _request: Request) -> Result<Reply, NotInserted> {
+pub fn request(_id: &str, _request: Request) -> Result<Reply, NotInserted> {
   Err(NotInserted::NotRunning)
 }
 

@@ -2,8 +2,9 @@
 
 //! The input method's own process on macOS ([crate::input_method::serve]): an InputMethodKit
 //! server (the framework loaded here, never linked into the app) whose controller takes no keys
-//! and keeps the session macOS activated last, the focused app's; and the message port the app
-//! sends its requests to, answered on the main thread, where InputMethodKit calls in.
+//! and keeps the session macOS activated last, the focused app's; and the socket the app sends
+//! its requests to, read on a thread of its own, from apps [trust] passes, and answered on the
+//! main thread, where InputMethodKit calls in.
 //!
 //! An insert reads the field's selection and length, inserts, and reads them again until they
 //! moved by the text ([judge]) or [WAIT] passed; the field's app answers each read from its own
@@ -11,24 +12,25 @@
 //! waits.
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::fmt::Write as _;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
 use objc2::{ClassType, MainThreadMarker, define_class, extern_class, msg_send};
 use objc2_app_kit::{NSApplication, NSRunningApplication};
-use objc2_core_foundation::{
-  CFData, CFDictionary, CFMessagePort, CFNumber, CFRetained, CFRunLoop, CFString, CFType,
-  kCFRunLoopCommonModes,
-};
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_graphics::CGSessionCopyCurrentDictionary;
 use objc2_foundation::{NSBundle, NSRange, NSString, ns_string};
 
 use super::super::permissions;
+use super::trust;
 use crate::Error;
 use crate::input_method::bundle::{self, Bundle};
+use crate::input_method::wire::{Shown, read_frame, write_frame};
 use crate::input_method::{CONTROLLER, Client, Probe, Reply, Request, judge};
 
 /// `NSNotFound`, a range's location when it has none.
@@ -91,7 +93,8 @@ pub fn serve() -> Error {
 }
 
 fn run() -> Result<std::convert::Infallible, Error> {
-  let mtm = MainThreadMarker::new().ok_or(Error::Unsupported("serve runs on the main thread".into()))?;
+  let mtm =
+    MainThreadMarker::new().ok_or(Error::Unsupported("serve runs on the main thread".into()))?;
   let main = NSBundle::mainBundle();
   let path = std::path::PathBuf::from(main.bundlePath().to_string());
   let dict = main.infoDictionary().ok_or(Error::Unsupported("not in a bundle".into()))?;
@@ -101,14 +104,19 @@ fn run() -> Result<std::convert::Infallible, Error> {
   bundle::check(&plist).map_err(|e| Error::Unsupported(format!("not an input method: {e}")))?;
   let me = Bundle::new(&path, &plist).map_err(Error::Unsupported)?;
 
-  let kit = NSBundle::bundleWithPath(ns_string!("/System/Library/Frameworks/InputMethodKit.framework"));
+  let kit =
+    NSBundle::bundleWithPath(ns_string!("/System/Library/Frameworks/InputMethodKit.framework"));
   // SAFETY: a system framework, whose initializers are Apple's.
   if !kit.is_some_and(|k| unsafe { k.load() }) {
     return Err(Error::Unsupported("InputMethodKit doesn't load".into()));
   }
 
-  let server_class = AnyClass::get(c"IMKServer").ok_or(Error::Unsupported("no IMKServer".into()))?;
-  debug_assert_eq!(Controller::class().name().to_str(), Ok(CONTROLLER));
+  let server_class =
+    AnyClass::get(c"IMKServer").ok_or(Error::Unsupported("no IMKServer".into()))?;
+  // Registered with the runtime here, before IMKServer looks it up by name.
+  if Controller::class().name().to_str() != Ok(CONTROLLER) {
+    return Err(Error::System("the controller class has another name".into()));
+  }
   let name = NSString::from_str(&format!("{}_Connection", me.id));
   let id = NSString::from_str(&me.id);
   // SAFETY: IMKServer's initializer: a connection name and the bundle id.
@@ -118,36 +126,61 @@ fn run() -> Result<std::convert::Infallible, Error> {
   };
   let server = server.ok_or(Error::System("IMKServer did not start".into()))?;
 
-  let port_name = CFString::from_str(&me.port());
-  // SAFETY: a callback of the port's type, no context.
-  let port = unsafe {
-    CFMessagePort::new_local(None, Some(&port_name), Some(received), std::ptr::null_mut(), std::ptr::null_mut())
+  let listener = listen(&super::socket_path(&me.id))?;
+  // Answering once the run loop turns: the app selects the input method again when it answers,
+  // and macOS's sessions reach it only from then on.
+  let start = move || {
+    let spawned = std::thread::Builder::new()
+      .name("nimbo-input-method".into())
+      .spawn(move || serve_on(&listener));
+    if let Err(e) = spawned {
+      eprintln!("nimbo: input method: no thread: {e}");
+    }
   };
-  let port = port.ok_or_else(|| Error::System(format!("port {} is taken", me.port())))?;
-  let source = CFMessagePort::new_run_loop_source(None, Some(&port), 0);
-  let main_loop = CFRunLoop::main().ok_or(Error::System("no main run loop".into()))?;
-  // SAFETY: the common modes constant.
-  main_loop.add_source(source.as_deref(), unsafe { kCFRunLoopCommonModes });
-
+  super::super::post(Duration::ZERO, Box::new(start));
   NSApplication::sharedApplication(mtm).run();
-  drop((server, port, source));
+  drop(server);
   Err(Error::System("the run loop ended".into()))
 }
 
-/// The port's callback: a request in, its answer out (+1, released by the port).
-unsafe extern "C-unwind" fn received(
-  _port: *mut CFMessagePort,
-  id: i32,
-  data: *const CFData,
-  _info: *mut c_void,
-) -> *const CFData {
-  // SAFETY: the port passes its message's data or null.
-  let bytes = unsafe { data.as_ref() }.map(|d| d.to_vec()).unwrap_or_default();
-  let text = match Request::decode(id, &bytes) {
-    Some(request) => answer(request),
-    None => "outcome=unknown\n".into(),
-  };
-  CFRetained::into_raw(CFData::from_bytes(text.as_bytes())).as_ptr().cast_const()
+/// Listens at `path`: a file left there by a process that ended is replaced; one that answers is
+/// another copy running.
+fn listen(path: &Path) -> Result<UnixListener, Error> {
+  if UnixStream::connect(path).is_ok() {
+    return Err(Error::System(format!("{} is taken: another copy runs", path.display())));
+  }
+
+  let _ = std::fs::remove_file(path);
+  UnixListener::bind(path).map_err(|e| Error::System(format!("{}: {e}", path.display())))
+}
+
+/// Answers the requests on `listener` one at a time, from apps [trust] passes, on the main thread,
+/// where InputMethodKit calls in.
+fn serve_on(listener: &UnixListener) {
+  for stream in listener.incoming() {
+    let Ok(mut stream) = stream else { continue };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    // The request read first, so the asker reads the refusal rather than a broken pipe.
+    let Ok((kind, data)) = read_frame(&mut stream) else { continue };
+    if let Err(why) = trust::check(&stream, None) {
+      let _ = write_frame(&mut stream, 0, Reply::Untrusted(why).encode(None).as_bytes());
+      continue;
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let answer = move || {
+      let text = match Request::decode(kind, &data) {
+        Some(request) => answer(request),
+        None => "outcome=unknown\n".into(),
+      };
+      let _ = tx.send(text);
+    };
+    super::super::post(Duration::ZERO, Box::new(answer));
+    if let Ok(text) = rx.recv_timeout(Duration::from_secs(2)) {
+      let _ = write_frame(&mut stream, 0, text.as_bytes());
+    }
+  }
 }
 
 fn answer(request: Request) -> String {
@@ -162,21 +195,27 @@ fn answer(request: Request) -> String {
   }
 }
 
-/// Inserts `text` and looks until the field shows it ([LOOKS]).
+/// Inserts `text` and looks until the field shows it ([LOOKS]); nothing for an empty text, which
+/// would delete the selection.
 fn insert(client: &AnyObject, about: Client, text: &str) -> String {
+  if text.is_empty() {
+    return Reply::Inserted { client: about, confirmed: true }.encode(None);
+  }
+
   let n = text.encode_utf16().count();
   let before = probe(client);
   let start = Instant::now();
   let ns = NSString::from_str(text);
   // SAFETY: IMKTextInput's insert: a string and a range, `NSNotFound` for the selection.
-  let () = unsafe { msg_send![client, insertText: &*ns, replacementRange: NSRange::new(NOT_FOUND, 0)] };
+  let () =
+    unsafe { msg_send![client, insertText: &*ns, replacementRange: NSRange::new(NOT_FOUND, 0)] };
   let sent = start.elapsed();
 
   let mut trace = format!("before {} sent {:.1}ms", show(before), ms(sent));
   let mut now = before;
   let mut shown = judge(before, before, n);
   for at in LOOKS {
-    if shown != crate::input_method::wire::Shown::NotYet {
+    if matches!(shown, Shown::Yes | Shown::Blind) {
       break;
     }
 
@@ -188,9 +227,9 @@ fn insert(client: &AnyObject, about: Client, text: &str) -> String {
 
   let _ = write!(trace, " after {} at {:.1}ms", show(now), ms(start.elapsed()));
   let reply = match shown {
-    crate::input_method::wire::Shown::Yes => Reply::Inserted { client: about, confirmed: true },
-    crate::input_method::wire::Shown::Blind => Reply::Inserted { client: about, confirmed: false },
-    crate::input_method::wire::Shown::NotYet => Reply::Lost(about),
+    Shown::Yes => Reply::Inserted { client: about, confirmed: true },
+    Shown::Blind | Shown::Changed => Reply::Inserted { client: about, confirmed: false },
+    Shown::NotYet => Reply::Lost(about),
   };
   reply.encode(Some(&trace))
 }
@@ -227,11 +266,13 @@ fn client_of(client: &AnyObject) -> Client {
 fn secure_holder() -> Option<String> {
   let dict = CGSessionCopyCurrentDictionary()?;
   // SAFETY: the session's dictionary has string keys.
-  let dict: CFRetained<CFDictionary<CFString, CFType>> = unsafe { CFRetained::cast_unchecked(dict) };
+  let dict: CFRetained<CFDictionary<CFString, CFType>> =
+    unsafe { CFRetained::cast_unchecked(dict) };
   let pid = dict.get(&CFString::from_static_str("kCGSSessionSecureInputPID"))?;
   let pid = pid.downcast_ref::<CFNumber>()?.as_i32()?;
   // SAFETY: a pid of any value: a dead one finds no app.
-  let app: Option<Retained<NSRunningApplication>> =
-    unsafe { msg_send![NSRunningApplication::class(), runningApplicationWithProcessIdentifier: pid] };
+  let app: Option<Retained<NSRunningApplication>> = unsafe {
+    msg_send![NSRunningApplication::class(), runningApplicationWithProcessIdentifier: pid]
+  };
   app?.bundleIdentifier().map(|s| s.to_string())
 }

@@ -36,7 +36,11 @@ fn main() {
 fn run(im: &InputMethod, command: &[&str]) {
   match command {
     ["status"] => println!("{:?}", im.status()),
-    ["install"] => im.install().unwrap_or_else(|e| fail(&e.to_string())),
+    ["install"] => {
+      im.install().unwrap_or_else(|e| fail(&e.to_string()));
+      // Over a running build, nimbo starts the new one and selects it again from the run loop.
+      turn(Duration::from_secs(2));
+    }
     ["enable"] => enable(im),
     ["uninstall"] => im.uninstall().unwrap_or_else(|e| fail(&e.to_string())),
     ["client"] => match im.client() {
@@ -46,7 +50,10 @@ fn run(im: &InputMethod, command: &[&str]) {
     ["insert", text] => match im.insert(&text.replace("\\n", "\n")) {
       Ok(i) => {
         let took = i.took.as_secs_f64() * 1000.0;
-        println!("{} confirmed={} secure={} {took:.1}ms", i.client.bundle_id, i.confirmed, i.client.secure)
+        println!(
+          "{} confirmed={} secure={} {took:.1}ms",
+          i.client.bundle_id, i.confirmed, i.client.secure
+        )
       }
       Err(e) => fail(&format!("{e:?}")),
     },

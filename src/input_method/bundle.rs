@@ -5,9 +5,8 @@
 //! it and renamed into place, so macOS never sees half a bundle.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use super::CONTROLLER;
 use crate::platform;
@@ -42,11 +41,6 @@ impl Bundle {
   /// Its folder's name, `Example Input.app`, which its installed copy keeps.
   pub fn dir_name(&self) -> &std::ffi::OsStr {
     self.path.file_name().unwrap_or_default()
-  }
-
-  /// The name of the message port the input method listens on.
-  pub fn port(&self) -> String {
-    format!("{}.port", self.id)
   }
 
   /// Whether the bundle at `other` has the same files, by their paths, sizes and times (the copy
@@ -104,11 +98,21 @@ pub(crate) fn copy(from: &Path, to: &Path) -> io::Result<()> {
   }
 
   copy_tree(from, &fresh)?;
-  if fs::symlink_metadata(to).is_ok() {
+  let had = fs::symlink_metadata(to).is_ok();
+  if had {
     fs::rename(to, &old)?;
   }
 
-  fs::rename(&fresh, to)?;
+  if let Err(e) = fs::rename(&fresh, to) {
+    // The old one back in place: an install that failed leaves the one that worked.
+    if had {
+      let _ = fs::rename(&old, to);
+    }
+
+    let _ = fs::remove_dir_all(&fresh);
+    return Err(e);
+  }
+
   let _ = fs::remove_dir_all(&old);
   Ok(())
 }
@@ -204,7 +208,8 @@ pub fn info_plist(id: &str, name: &str, executable: &str, version: &str) -> Stri
     ("TISInputSourceID", &id),
     ("TISIntendedLanguage", "en"),
   ];
-  let mut keys: String = texts.iter().map(|(k, v)| format!("  <key>{k}</key><string>{v}</string>\n")).collect();
+  let mut keys: String =
+    texts.iter().map(|(k, v)| format!("  <key>{k}</key><string>{v}</string>\n")).collect();
   for k in ["ComponentInvisibleInSystemUI", "LSBackgroundOnly"] {
     keys += &format!("  <key>{k}</key><true/>\n");
   }
@@ -229,10 +234,12 @@ mod tests {
       let value = match value {
         "<true/>" => Value::Flag(true),
         "<false/>" => Value::Flag(false),
-        v => v.strip_prefix("<string>").and_then(|v| v.strip_suffix("</string>")).map_or(
-          Value::Other,
-          |v| Value::Text(v.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")),
-        ),
+        v => v
+          .strip_prefix("<string>")
+          .and_then(|v| v.strip_suffix("</string>"))
+          .map_or(Value::Other, |v| {
+            Value::Text(v.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+          }),
       };
       out.insert(key.to_string(), value);
     }
@@ -246,7 +253,10 @@ mod tests {
     let plist = parse(&xml);
     assert_eq!(check(&plist), Ok(()));
     assert_eq!(text(&plist, "CFBundleName"), Some("X & Y <Input>"));
-    assert_eq!(text(&plist, "InputMethodConnectionName"), Some("com.example.inputmethod.x_Connection"));
+    assert_eq!(
+      text(&plist, "InputMethodConnectionName"),
+      Some("com.example.inputmethod.x_Connection")
+    );
     assert_eq!(text(&plist, "CFBundleVersion"), Some("1.2.3"));
   }
 
@@ -264,7 +274,9 @@ mod tests {
     let flag = |b| Some(Value::Flag(b));
     let s = |v: &str| Some(Value::Text(v.into()));
     assert!(with("CFBundleIdentifier", s("com.example.x")).contains(".inputmethod."));
-    assert!(with("TISInputSourceID", s("com.example.inputmethod.y")).starts_with("TISInputSourceID"));
+    assert!(
+      with("TISInputSourceID", s("com.example.inputmethod.y")).starts_with("TISInputSourceID")
+    );
     assert!(with("InputMethodType", None).starts_with("InputMethodType"));
     assert!(with("InputMethodServerControllerClass", s("Mine")).contains(CONTROLLER));
     assert!(with("InputMethodConnectionName", s("x_Connection")).starts_with("InputMethodConn"));
@@ -305,7 +317,8 @@ mod tests {
     fs::create_dir_all(tmp.join("Input Methods/.X Input.app.new/junk")).unwrap();
     copy(&ours.path, &installed).unwrap();
     assert_eq!(ours.same_as(&installed), Some(true));
-    let names: Vec<_> = fs::read_dir(tmp.join("Input Methods")).unwrap().flatten().map(|e| e.file_name()).collect();
+    let names: Vec<_> =
+      fs::read_dir(tmp.join("Input Methods")).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(names, ["X Input.app"], "nothing left beside it");
     fs::remove_dir_all(&tmp).unwrap();
   }

@@ -2,12 +2,14 @@
 
 //! The app's side of its input method on macOS ([crate::input_method]): Text Input Sources to
 //! register, enable, select and disable it (HIToolbox, on the main thread), its process ended
-//! after an update, and a `CFMessagePort` to send it requests from any thread; the input method's
-//! own side is [server].
+//! after an update, and its socket to send it requests from any thread once [trust] says it is
+//! the app's; the input method's own side is [server].
 
 mod server;
+mod trust;
 
 use std::cell::Cell;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
@@ -15,10 +17,8 @@ use std::time::{Duration, Instant};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
-use objc2_app_kit::NSRunningApplication;
-use objc2_core_foundation::{
-  CFArray, CFBoolean, CFData, CFDictionary, CFMessagePort, CFRetained, CFString, CFType, Type,
-};
+use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, Type};
 use objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
 
 pub use self::server::serve;
@@ -27,6 +27,7 @@ use super::super::keyboard::{
 };
 use crate::Error;
 use crate::input_method::bundle::{Plist, Value};
+use crate::input_method::wire::{read_frame, socket_name, write_frame};
 use crate::input_method::{NotInserted, Reply, Request, Status, WAIT};
 
 #[link(name = "Carbon", kind = "framework")]
@@ -42,19 +43,26 @@ unsafe extern "C" {
 
 #[link(name = "System")]
 unsafe extern "C" {
-  fn removexattr(path: *const std::ffi::c_char, name: *const std::ffi::c_char, options: i32) -> i32;
+  fn removexattr(path: *const std::ffi::c_char, name: *const std::ffi::c_char, options: i32)
+  -> i32;
 }
 
 /// How long after [enable] nimbo still looks for the person's Allow, to select it then.
 const ALLOW_WAIT: Duration = Duration::from_secs(600);
 /// System Settings, which shows the consent sheet only when it starts with it.
 const SETTINGS: &str = "com.apple.systempreferences";
-/// The run-loop mode a request on the main thread waits for its answer in: nothing else runs.
-const REPLY_MODE: &str = "NimboInputMethodReply";
+
+/// The pause between deselecting and selecting it again after an update: with none the apps keep
+/// their dead sessions; 50 ms was enough in a VM.
+const RESELECT_GAP: Duration = Duration::from_millis(150);
+/// How long after [enable] asked another call asks nothing: one click, one sheet.
+const DEBOUNCE: Duration = Duration::from_secs(3);
 
 thread_local! {
   /// The generation of the latest [enable]'s wait for the Allow; an older one stops.
   static ASKED: Cell<u32> = const { Cell::new(0) };
+  /// When [enable] asked last.
+  static ASKED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 pub fn bundle_path() -> Option<PathBuf> {
@@ -121,6 +129,11 @@ pub fn register(path: &Path) -> Result<(), Error> {
 /// it starts with it), opens on Keyboard with the consent sheet; then the input method is selected
 /// once the person allows it, looked for every half second.
 pub fn enable(id: &str) -> Result<(), Error> {
+  if ASKED_AT.get().is_some_and(|at| at.elapsed() < DEBOUNCE) {
+    return Ok(());
+  }
+
+  ASKED_AT.set(Some(Instant::now()));
   let generation = ASKED.get() + 1;
   ASKED.set(generation);
   let settings = running(SETTINGS);
@@ -202,6 +215,46 @@ pub fn ended(id: &str) {
   }
 }
 
+/// After a new build replaced a selected one: starts it (macOS starts an input method only as it
+/// selects it or another app takes the focus) and, once it listens, deselects and selects it
+/// again after a pause, so the apps that had a session with the ended process open one with the
+/// new (they stay disconnected otherwise, typing included).
+pub fn restart(path: &Path, id: &str) {
+  if status(id) != Status::Ready {
+    return;
+  }
+
+  let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+  let config = NSWorkspaceOpenConfiguration::configuration();
+  config.setActivates(false);
+  NSWorkspace::sharedWorkspace()
+    .openApplicationAtURL_configuration_completionHandler(&url, &config, None);
+  reselect_once_up(id.to_string(), Instant::now());
+}
+
+/// Selects `id` again once its socket answers, looking every 50 ms up to 5 s.
+fn reselect_once_up(id: String, start: Instant) {
+  if UnixStream::connect(socket_path(&id)).is_err() {
+    if start.elapsed() < Duration::from_secs(5) {
+      super::post(Duration::from_millis(50), Box::new(move || reselect_once_up(id, start)));
+    }
+
+    return;
+  }
+
+  let Some(src) = source(&id) else { return };
+  // SAFETY: a live source.
+  unsafe { TISDeselectInputSource(raw(&src)) };
+  // Selected again in the same turn, it stays as it was for the apps: they take a pause.
+  let select = move || {
+    if let Some(src) = source(&id) {
+      // SAFETY: a live source.
+      unsafe { TISSelectInputSource(raw(&src)) };
+    }
+  };
+  super::post(RESELECT_GAP, Box::new(select));
+}
+
 /// Drops the download's quarantine mark from a copied file.
 pub fn unquarantine(path: &Path) {
   let Ok(path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else { return };
@@ -209,31 +262,21 @@ pub fn unquarantine(path: &Path) {
   unsafe { removexattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), 0) };
 }
 
-/// Sends `request` to the input method listening on `port` and reads its answer.
-pub fn request(port: &str, request: Request) -> Result<Reply, NotInserted> {
-  let remote = CFMessagePort::new_remote(None, Some(&CFString::from_str(port)));
-  let remote = remote.ok_or(NotInserted::NotRunning)?;
-  let (id, data) = request.encode();
-  let data = CFData::from_bytes(data);
-  let mode = CFString::from_static_str(REPLY_MODE);
-  let mut out: *const CFData = ptr::null();
-  let wait = (WAIT + Duration::from_secs(1)).as_secs_f64();
-  // SAFETY: a remote port, data and a mode; `out` receives a +1 reference or stays null.
-  let err = unsafe { remote.send_request(id, Some(&data), 1.0, wait, Some(&mode), &mut out) };
-  // SAFETY: the reply is owned by the caller (Create rule).
-  let out = NonNull::new(out.cast_mut()).map(|p| unsafe { CFRetained::from_raw(p) });
-  let why = match err {
-    0 => None,
-    -1 => Some("the request timed out"),
-    -2 => Some("the answer timed out"),
-    -3 | -5 => return Err(NotInserted::NotRunning),
-    _ => Some("transport error"),
-  };
-  if let Some(why) = why {
-    return Err(NotInserted::NoAnswer(why.into()));
-  }
+/// Where input method `id` listens: a socket in the user's temporary folder.
+pub(super) fn socket_path(id: &str) -> PathBuf {
+  crate::paths::temp_dir().join(socket_name(id))
+}
 
-  let text = out.map(|d| String::from_utf8_lossy(&d.to_vec()).into_owned()).unwrap_or_default();
+/// Sends `request` to input method `id` once its signature is the app's, and reads its answer.
+pub fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
+  let mut stream = UnixStream::connect(socket_path(id)).map_err(|_| NotInserted::NotRunning)?;
+  trust::check(&stream, Some(id)).map_err(NotInserted::Untrusted)?;
+  let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+  let _ = stream.set_read_timeout(Some(WAIT + Duration::from_secs(1)));
+  let (kind, data) = request.encode();
+  write_frame(&mut stream, kind, data).map_err(|e| NotInserted::NoAnswer(e.to_string()))?;
+  let (_, answer) = read_frame(&mut stream).map_err(|e| NotInserted::NoAnswer(e.to_string()))?;
+  let text = String::from_utf8_lossy(&answer);
   if std::env::var_os("NIMBO_INPUT_METHOD_TRACE").is_some() {
     eprintln!("nimbo: input method: {}", Reply::trace(&text).unwrap_or("-"));
   }
@@ -252,7 +295,8 @@ fn source(id: &str) -> Option<CFRetained<CFType>> {
   // by it.
   unsafe {
     let key = &*kTISPropertyInputSourceID.cast::<CFString>();
-    let filter = CFDictionary::<CFString, CFString>::from_slices(&[key], &[&*CFString::from_str(id)]);
+    let filter =
+      CFDictionary::<CFString, CFString>::from_slices(&[key], &[&*CFString::from_str(id)]);
     let list = TISCreateInputSourceList((&raw const *filter).cast(), 1);
     let list: CFRetained<CFArray> = CFRetained::from_raw(NonNull::new(list.cast_mut().cast())?);
     if list.count() == 0 {
