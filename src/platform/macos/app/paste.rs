@@ -141,7 +141,7 @@ fn read_within<T: Send + 'static>(wait: Duration, f: fn() -> T) -> Option<T> {
   }
 }
 
-pub fn restore(snapshot: Snapshot) -> Result<(), String> {
+pub fn restore(snapshot: Snapshot) -> Result<Vec<String>, String> {
   put(&general(), &snapshot)
 }
 
@@ -174,11 +174,11 @@ fn take(pasteboard: &NSPasteboard) -> Snapshot {
   snapshot
 }
 
-/// Puts `snapshot` on `pasteboard`; what it did not take, said.
-fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<(), String> {
+/// Puts `snapshot` on `pasteboard`: the types it refused (not UTIs), or why it took nothing.
+fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<Vec<String>, String> {
   pasteboard.clearContents();
   if snapshot.items.is_empty() {
-    return Ok(());
+    return Ok(Vec::new());
   }
 
   let mut refused = Vec::new();
@@ -187,7 +187,7 @@ fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<(), String> {
       let item = NSPasteboardItem::new();
       for (kind, data) in types {
         if !item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind)) {
-          refused.push(kind.as_str());
+          refused.push(kind.clone());
         }
       }
 
@@ -198,10 +198,7 @@ fn put(pasteboard: &NSPasteboard, snapshot: &Snapshot) -> Result<(), String> {
     return Err("the pasteboard took none of its items".into());
   }
 
-  match refused.is_empty() {
-    true => Ok(()),
-    false => Err(format!("the pasteboard refused {}", refused.join(", "))),
-  }
+  Ok(refused)
 }
 
 /// Puts `text` with the markers on `pasteboard`, promised when there is `on_read`; the change
@@ -280,7 +277,7 @@ mod tests {
       ],
       missing: Vec::new(),
     };
-    assert_eq!(put(&pb.0, &want), Ok(()));
+    assert_eq!(put(&pb.0, &want), Ok(vec![]));
     assert_eq!(take(&pb.0), want, "byte for byte");
     let name = pb.0.name().to_string();
     let off_main = within(READ_WAIT, move || {
@@ -293,11 +290,11 @@ mod tests {
     offer_on(&pb.0, "other", None);
     assert_ne!(pb.0.changeCount(), before);
     assert_ne!(take(&pb.0), want);
-    assert_eq!(put(&pb.0, &want), Ok(()));
+    assert_eq!(put(&pb.0, &want), Ok(vec![]));
     assert_eq!(take(&pb.0), want);
 
     // An empty pasteboard comes back empty.
-    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(()));
+    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(vec![]));
     assert_eq!(take(&pb.0), Snapshot::default());
   }
 
@@ -308,7 +305,7 @@ mod tests {
     let types = [("NSStringPboardType", b"x"), ("public.utf8-plain-text", b"y")];
     let items = vec![types.iter().map(|(t, d)| (t.to_string(), d.to_vec())).collect()];
     let put = put(&pb.0, &Snapshot { items, missing: Vec::new() });
-    assert_eq!(put, Err("the pasteboard refused NSStringPboardType".into()));
+    assert_eq!(put, Ok(vec!["NSStringPboardType".into()]));
     let back = take(&pb.0);
     assert_eq!(back.items, [vec![("public.utf8-plain-text".to_string(), b"y".to_vec())]]);
   }
@@ -339,7 +336,7 @@ mod tests {
     let types = pb.0.types().unwrap().iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert!(MARKERS.iter().all(|m| types.iter().any(|t| t == m)), "{types:?}");
 
-    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(()));
+    assert_eq!(put(&pb.0, &Snapshot::default()), Ok(vec![]));
     assert_eq!(pb.0.stringForType(string), None);
     assert!(owner.ivars().on_read.borrow().is_none(), "the promise went with the restore");
   }

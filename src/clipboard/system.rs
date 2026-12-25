@@ -97,7 +97,7 @@ impl SystemClipboard {
   /// Replaces the clipboard's contents with `snapshot`'s (an empty one empties it); false if the
   /// OS did not take them all. Linux keeps serving them from the app.
   pub fn restore(&self, snapshot: Snapshot) -> bool {
-    imp::restore(snapshot).is_ok()
+    imp::restore(snapshot).is_ok_and(|refused| refused.is_empty())
   }
 
   /// Puts `text` on the clipboard for a paste of the app's own, marked so clipboard managers and

@@ -306,13 +306,15 @@ pub(super) fn snapshot(s: &State, deadline: Instant) -> Snapshot {
   let types =
     if served.is_some() { Vec::new() } else { s.owner.borrow().clone().unwrap_or_else(text) };
   let mut item = served.unwrap_or_default();
-  for kind in paste::by_use(types).into_iter().filter(|t| !paste::META.contains(&t.as_str())) {
-    match read(s, &kind, deadline) {
+  for kind in paste::by_use(&types) {
+    // Past it, the owner isn't asked to make a type for nothing.
+    match (Instant::now() < deadline).then(|| read(s, &kind, deadline)).flatten() {
       Some(bytes) => item.push((kind, bytes)),
       None => snapshot.missing.push(kind),
     }
   }
 
+  paste::in_order(&mut item, &types);
   snapshot.items.extend(Some(item).filter(|i| !i.is_empty()));
   snapshot
 }

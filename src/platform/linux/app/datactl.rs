@@ -19,9 +19,8 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use super::super::{Fp, P};
-use super::paste::{self, META};
-use super::remote;
 use super::wl::{self, Arg, Client, Interface};
+use super::{paste, remote};
 use crate::clipboard::Snapshot;
 
 /// The manager's, the device's, the source's and the offer's requests.
@@ -282,9 +281,10 @@ pub(super) fn snapshot(deadline: Instant) -> Snapshot {
   let Some((offer, kinds)) = offer else { return snapshot };
   // One wait for them all: an owner that doesn't answer one type answers none.
   let mut types = Vec::new();
-  for kind in paste::by_use(kinds).into_iter().filter(|k| !META.contains(&k.as_str())) {
-    // The loop turns while it reads: another owner may have taken the selection, its offer gone.
-    if STATE.with_borrow(|s| s.selection) != Some(offer) {
+  for kind in paste::by_use(&kinds) {
+    // The loop turns while it reads: another owner may have taken the selection, its offer gone;
+    // past the deadline, the owner isn't asked to make a type for nothing.
+    if STATE.with_borrow(|s| s.selection) != Some(offer) || Instant::now() >= deadline {
       snapshot.missing.push(kind);
       continue;
     }
@@ -295,6 +295,7 @@ pub(super) fn snapshot(deadline: Instant) -> Snapshot {
     }
   }
 
+  paste::in_order(&mut types, &kinds);
   if !types.is_empty() {
     snapshot.items.push(types);
   }

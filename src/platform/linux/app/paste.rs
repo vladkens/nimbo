@@ -184,8 +184,8 @@ pub fn snapshot(wait: Duration) -> Result<Snapshot, String> {
 
 /// `types` (the owner's order) with those apps paste first: text, HTML, PNG and files, so a
 /// snapshot that runs out of time keeps them (a GTK app encodes an image into each of its ~20
-/// types at the read, 44 MB of BMP for 5K, in its own order, PNG last).
-pub(super) fn by_use(mut types: Vec<String>) -> Vec<String> {
+/// types at the read, 44 MB of BMP for 5K, in its own order, PNG last); [META]'s left out.
+pub(super) fn by_use(types: &[String]) -> Vec<String> {
   const FIRST: [&str; 7] = [
     "UTF8_STRING",
     "text/plain;charset=utf-8",
@@ -195,8 +195,15 @@ pub(super) fn by_use(mut types: Vec<String>) -> Vec<String> {
     "text/uri-list",
     "x-special/gnome-copied-files",
   ];
+  let mut types: Vec<String> =
+    types.iter().filter(|t| !META.contains(&t.as_str())).cloned().collect();
   types.sort_by_key(|t| FIRST.iter().position(|f| f == t).unwrap_or(FIRST.len()));
   types
+}
+
+/// `item`'s types back in the owner's order (`types`), which a restore offers them in.
+pub(super) fn in_order(item: &mut Types, types: &[String]) {
+  item.sort_by_key(|(kind, _)| types.iter().position(|t| t == kind));
 }
 
 /// The targets of clipboard `c` but [META]'s, by name and atom, waited for; `None` when the
@@ -287,13 +294,16 @@ fn contents(s: &Selection, c: P, target: P) -> Option<Vec<u8>> {
 
 /// Served by the app until another owner takes the selection, and kept after it quits where a
 /// clipboard manager stores it.
-pub fn restore(snapshot: Snapshot) -> Result<(), String> {
+pub fn restore(snapshot: Snapshot) -> Result<Vec<String>, String> {
   let types: Vec<_> = snapshot.items.into_iter().flatten().collect();
-  let served = |types| serve(types, None).map(|_| ()).ok_or("the clipboard did not take it");
+  let served =
+    |types| serve(types, None).map(|_| Vec::new()).ok_or("the clipboard did not take it");
   if remote::clipboard().is_none() && datactl::available() {
     if types.is_empty() {
       SERVED.set(None);
-      return datactl::clear().then_some(()).ok_or("the compositor did not empty it".into());
+      return datactl::clear()
+        .then_some(Vec::new())
+        .ok_or("the compositor did not empty it".into());
     }
 
     return Ok(served(types)?);
@@ -313,12 +323,12 @@ pub fn restore(snapshot: Snapshot) -> Result<(), String> {
   if types.is_empty() {
     // What the app owns goes (an offer, its plain text); GTK leaves another owner's alone.
     unsafe { (s.gtk_clipboard_clear)(c) };
-    return Ok(());
+    return Ok(Vec::new());
   }
 
   served(types)?;
   unsafe { (s.gtk_clipboard_set_can_store)(c, null(), 0) };
-  Ok(())
+  Ok(Vec::new())
 }
 
 /// Plain text as if copied, through data control where the compositor has it ([datactl]): GTK's

@@ -117,16 +117,12 @@ pub fn snapshot(_wait: Duration) -> Result<Snapshot, String> {
   Ok(Snapshot { items, missing })
 }
 
-pub fn restore(snapshot: Snapshot) -> Result<(), String> {
+/// The formats the clipboard refused, or why it took none.
+pub fn restore(snapshot: Snapshot) -> Result<Vec<String>, String> {
   let _open = Open::new().ok_or(BUSY)?;
   unsafe { EmptyClipboard() };
-  let types = snapshot.items.iter().flatten();
-  let refused: Vec<&str> =
-    types.filter(|(name, data)| !set(format(name), data)).map(|t| t.0.as_str()).collect();
-  match refused.is_empty() {
-    true => Ok(()),
-    false => Err(format!("the clipboard refused {}", refused.join(", "))),
-  }
+  let types = snapshot.items.into_iter().flatten();
+  Ok(types.filter(|(name, data)| !set(format(name), data)).map(|t| t.0).collect())
 }
 
 pub fn offer(text: &str, on_read: Option<OnRead>) -> Option<u64> {
