@@ -109,8 +109,6 @@ impl<'a> Request<'a> {
 pub(crate) enum Reply {
   /// Inserted; `confirmed` when the field showed it.
   Inserted { client: Client, confirmed: bool },
-  /// Inserted, and the field never showed it.
-  Lost(Client),
   /// No field has the focus for it.
   NoClient,
   /// The focused field's app, for [Request::Client].
@@ -127,7 +125,6 @@ impl Reply {
       Self::Inserted { client: c, confirmed } => {
         format!("outcome=inserted\nconfirmed={}\n{}", u8::from(*confirmed), client(c))
       }
-      Self::Lost(c) => format!("outcome=lost\n{}", client(c)),
       Self::NoClient => "outcome=no-client\n".into(),
       Self::Client(c) => format!("outcome=client\n{}", client(c)),
       Self::Untrusted(why) => format!("outcome=untrusted\nwhy={}\n", why.replace('\n', " ")),
@@ -152,7 +149,6 @@ impl Reply {
     };
     match get("outcome")? {
       "inserted" => Some(Self::Inserted { client: client()?, confirmed: get("confirmed")? == "1" }),
-      "lost" => Some(Self::Lost(client()?)),
       "no-client" => Some(Self::NoClient),
       "client" => Some(Self::Client(client()?)),
       "untrusted" => Some(Self::Untrusted(get("why").unwrap_or_default().to_string())),
@@ -196,7 +192,7 @@ pub(crate) enum Shown {
   Yes,
   /// Something moved, not by the text: the field took part of it (a length limit) or changed it.
   Changed,
-  /// Nothing moved yet; maybe never.
+  /// Nothing moved yet; maybe never: Rex tells the same whatever is typed.
   NotYet,
   /// The field told nothing before the insert: nothing to compare.
   Blind,
@@ -257,7 +253,6 @@ mod tests {
     let replies = [
       Reply::Inserted { client: c.clone(), confirmed: true },
       Reply::Inserted { client: c.clone(), confirmed: false },
-      Reply::Lost(c.clone()),
       Reply::NoClient,
       Reply::Client(c),
       Reply::Untrusted("x is signed by no team, not T".into()),
