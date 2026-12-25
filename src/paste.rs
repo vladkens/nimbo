@@ -7,7 +7,8 @@
 //! once), or 8 seconds after the paste when nothing reads it; only while the clipboard still holds
 //! the text: what the user copied meanwhile stays, unless it is the same text (with a Windows PC's
 //! line ends: a remote desktop's clipboard sync writes it back), which counts as the paste's (that
-//! check reads the clipboard, up to a second on macOS for an app that gives its text late). A
+//! check reads the clipboard: up to a second on macOS for an app that gives its text late, as long
+//! as such an app takes on Windows, as the read before the paste does there). A
 //! restore still waiting runs when the app quits. The clipboard is read before the offer, waiting
 //! up to 5 s for an app that gives its data at the read (Universal Clipboard, a remote desktop),
 //! less while the caller's deadline needs it; a clipboard given back in part or not at all says
@@ -391,7 +392,7 @@ fn settle_tries(sys: Sys, id: Option<u64>, tries: u32) {
   let Some(mut pending) = pending else { return };
   // A remote desktop's clipboard sync writes the text back (folding a Windows PC's line ends):
   // still the paste's.
-  // The read waits for an owner that renders late (on macOS up to a second).
+  // The read waits for an owner that renders late (on macOS up to a second; see the module docs).
   let held = (sys.holds)(pending.offer);
   let fold = |text: &str| text.replace("\r\n", "\n");
   let echo = !held && (sys.read)().is_some_and(|now| fold(&now) == fold(&pending.text));
