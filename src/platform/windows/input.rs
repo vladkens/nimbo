@@ -26,6 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use super::app::bar;
 use super::{Window, keyboard, post, settings, with};
 use crate::app::{Event, Ime, MouseButton, Phase, WHEEL_LINE};
+use crate::diag::say;
 use crate::keys::{KeyEvent, Os, printable};
 use crate::scene::{Point, Rect};
 use crate::ui::Cursor;
@@ -94,7 +95,7 @@ impl Window {
 
     self.place_ime();
     if let Err(e) = post::emoji_panel() {
-      eprintln!("nimbo: the emoji panel: {e}");
+      say!(Warn, "the emoji panel: {e}");
     }
   }
 

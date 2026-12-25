@@ -831,6 +831,7 @@ PLACES = {
     **{x: "base" for x in ("locale", "menu.rs")},
     "keys": "base",
     "error.rs": "base",
+    "diag.rs": "base",
     "transfer.rs": "base",
     "commands.rs": "base",
     "clipboard/system.rs": "service",

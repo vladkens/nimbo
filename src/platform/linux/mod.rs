@@ -58,6 +58,7 @@ use super::points;
 use crate::app::{App, Clock, Event, Runtime};
 use crate::cpu::Renderer;
 use crate::cpu::raster::IRect;
+use crate::diag::say;
 use crate::platform::drawn::Drawn;
 use crate::scene::{Point, Size};
 use crate::shell::{close_requested, token as activation_token};
@@ -670,7 +671,7 @@ fn close(id: u64, defer: bool) -> bool {
   if let Ok(w) = s.win.try_borrow()
     && w.trace
   {
-    eprintln!("nimbo: closed after {} frames", w.frames);
+    say!(Debug, "closed after {} frames", w.frames);
   }
 
   let g = gtk();
@@ -755,7 +756,7 @@ impl Win {
     if let Some(d) = self.rt.take_file_dialog()
       && let Err(e) = files::show(self.id, self.window, &d)
     {
-      eprintln!("nimbo: {e}");
+      say!(Warn, "{e}");
       self.send(Event::FileDialog(Vec::new()));
     }
 
@@ -1030,7 +1031,7 @@ unsafe extern "C" fn on_after_paint(_: P, data: P) {
       let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
       let since = w.started.elapsed().as_secs_f64() * 1e3;
       let (pw, ph) = w.shown;
-      eprintln!("nimbo: presented {:.3} (+{since:.1} ms) {pw}x{ph}", t.as_secs_f64() * 1e3);
+      say!(Trace, "presented {:.3} (+{since:.1} ms) {pw}x{ph}", t.as_secs_f64() * 1e3);
     }
   });
 }

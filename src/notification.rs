@@ -14,13 +14,14 @@
 //! macOS shows one while the app is in front too, as Windows and Linux do. Windows shows one
 //! balloon at a time: each replaces the one showing, and the id goes unused. Where the OS turns
 //! one down later (macOS: the user said no, or Launch Services doesn't know the bundle, as one
-//! under `/tmp`; Linux: no server runs), it shows nothing and the error goes to stderr.
+//! under `/tmp`; Linux: no server runs), it shows nothing and logs the error as a warning.
 //!
 //! In a process that never runs [crate::app] (tests, the [crate::Harness]) none is posted:
 //! [available] says so.
 
 use std::time::Duration;
 
+use crate::diag::say;
 use crate::permissions::Access;
 use crate::platform::notification as imp;
 use crate::{Error, runloop};
@@ -68,7 +69,7 @@ pub fn post(n: Notification) -> Result<(), Error> {
   available()?;
   runloop::after(Duration::ZERO, move || {
     if let Err(e) = imp::post(&n.title, &n.body, n.id.as_deref()) {
-      eprintln!("nimbo: notification: {e}");
+      say!(Warn, "notification: {e}");
     }
   });
   Ok(())

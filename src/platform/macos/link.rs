@@ -14,7 +14,7 @@
 //! (`CVDisplayLinkStop` returns before its thread is done), the callback's context is the display
 //! id and it touches only a static registry (a late callback finds nothing to free), and no
 //! CoreVideo call is made while the registry's lock is held. CoreVideo's functions (deprecated
-//! since macOS 15) are looked up with `dlsym`, never linked; missing (said once on stderr) or
+//! since macOS 15) are looked up with `dlsym`, never linked; missing (logged once) or
 //! its link not starting, the views tick every 1/60 s from a dispatch timer.
 
 use std::cell::{Cell, OnceCell};
@@ -37,6 +37,7 @@ use objc2_foundation::{NSNumber, NSRunLoop, NSRunLoopCommonModes, ns_string};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 
 use super::view::{View, WeakView};
+use crate::diag::say;
 
 /// What paces a view's frames.
 pub(super) enum Link {
@@ -441,7 +442,7 @@ fn core_video() -> Option<&'static CoreVideo> {
   let table = TABLE.get_or_init(|| {
     let table = load();
     if table.is_none() {
-      eprintln!("nimbo: no CVDisplayLink in CoreVideo: frames are paced at 60 Hz");
+      say!(Warn, "no CVDisplayLink in CoreVideo: frames are paced at 60 Hz");
     }
 
     table

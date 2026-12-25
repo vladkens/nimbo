@@ -11,8 +11,8 @@
 
 </div>
 
-nimbo depends on nothing but the system's own bindings: 14 crates on macOS, 2 on Windows and
-none on Linux, where other Rust toolkits pull 150 to 500. It draws every widget itself, on the
+nimbo depends on little more than the system's own bindings: 15 crates on macOS, 3 on Windows
+and 1 on Linux, where other Rust toolkits pull 150 to 500. It draws every widget itself, on the
 CPU, over the system's window, input and text. A counter app builds from scratch in 11 seconds
 into a 1.8 MB binary.
 
@@ -104,7 +104,7 @@ The same counter in each, built and run on macOS:
 
 | | Crates macOS / Win / Linux | Build, s | Binary, MB | First frame, ms | Memory, MB |
 |---|---:|---:|---:|---:|---:|
-| **nimbo** | **15 / 3 / 1** | **11** | **1.8** | **157** | **18** |
+| **nimbo** | **16 / 4 / 2** | **11** | **1.8** | **157** | **18** |
 | iced | 149 / 153 / 229 | 26 | 8.2 | 183 | 51 |
 | Tauri | 203 / 208 / 236 | 34 | 6.7 | 484 | 56 |
 | egui | 176 / 174 / 274 | 39 | 11.3 | 222 | 61 |

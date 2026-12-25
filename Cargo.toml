@@ -41,3 +41,6 @@ absolute_paths = "warn"
 # A workspace of its own: cargo looks no further up, so a worktree in `.worktrees/` never reads
 # the main checkout's manifest (and its warnings) above it.
 [workspace]
+
+[dependencies]
+log = "0.4.35"

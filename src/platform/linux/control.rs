@@ -22,6 +22,7 @@ use super::{
 };
 use crate::Anchor;
 use crate::app::Event;
+use crate::diag::say;
 use crate::scene::{Point, Size};
 use crate::shell::close_later;
 use crate::window::{Control, WindowLevel, WindowState};
@@ -134,7 +135,7 @@ impl Win {
         match c {
           Control::Title(t) => match CString::new(t) {
             Ok(t) => (g.gtk_window_set_title)(self.window, t.as_ptr()),
-            Err(e) => eprintln!("nimbo: the window title: {e}"),
+            Err(e) => say!(Warn, "the window title: {e}"),
           },
           Control::Center if placed => {
             overlay::place(self.window, self.rt.size, Anchor::Center, false, self.zoom)

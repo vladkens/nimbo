@@ -19,6 +19,7 @@ use super::a11y::Records;
 use super::attributed::Run;
 use super::textlayout::{Edit, Stop, reveal};
 use super::{Align, Axes, Clip, Dim, Float, Id, Style, TextLines, TextStyle, TruncationMode};
+use crate::diag::say;
 use crate::keys::Binding;
 use crate::scene::{Color, ImageId, Images, Rect, Size};
 use crate::text::edit::next_grapheme;
@@ -520,7 +521,7 @@ fn duplicate(id: Id) {
 
   static WARNED: AtomicBool = AtomicBool::new(false);
   if !WARNED.swap(true, Ordering::Relaxed) {
-    eprintln!("nimbo: duplicate element id {id:?} (reported once)");
+    say!(Warn, "duplicate element id {id:?} (reported once)");
   }
 }
 

@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use super::super::dbus::{self, Gv, PORTAL, PORTAL_PATH, V};
 use super::super::dl::fns;
 use super::super::{FALSE, Fp, P, S, TRUE, gtk, lib};
+use crate::diag::say;
 use crate::shell::QuitReply;
 use crate::{shell, t};
 
@@ -96,7 +97,7 @@ pub fn monitor() {
     Ok(_) => MONITOR.set(sub),
     Err(e) => {
       dbus::unsubscribe(bus, sub);
-      eprintln!("nimbo: no session monitor, the app isn't asked at logout: {e}");
+      say!(Warn, "no session monitor, the app isn't asked at logout: {e}");
     }
   }
 }
@@ -151,7 +152,7 @@ fn hold() {
   let args = V::Tuple(vec![V::s(""), V::U(LOGOUT), V::dict(vec![("reason", V::s(&why))])]);
   match dbus::call(bus, PORTAL, PORTAL_PATH, INHIBIT, "Inhibit", args, MS) {
     Ok(r) => HELD.set(Some(r.child(0).str())),
-    Err(e) => eprintln!("nimbo: the session's end not held: {e}"),
+    Err(e) => say!(Warn, "the session's end not held: {e}"),
   }
 }
 

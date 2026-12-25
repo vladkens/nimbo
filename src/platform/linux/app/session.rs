@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 use super::super::dbus::{self, Gv, V};
 use super::super::{Fp, P, S};
+use crate::diag::say;
 use crate::system::{Change, State, told};
 
 const LOGIN1: &str = "org.freedesktop.login1";
@@ -70,7 +71,7 @@ fn inhibit(bus: P) -> Option<OwnedFd> {
   let why = "Tells the app the system is going to sleep";
   let args = V::Tuple(["sleep", name, why, "delay"].map(V::s).into());
   let fd = dbus::call_fd(bus, LOGIN1, MANAGER_PATH, MANAGER, "Inhibit", args, MS);
-  fd.map_err(|e| eprintln!("nimbo: system: no sleep inhibitor: {e}")).ok()
+  fd.map_err(|e| say!(Warn, "system: no sleep inhibitor: {e}")).ok()
 }
 
 /// `PrepareForSleep(going)`: the sleep told (and delivered, on this thread) before the inhibitor

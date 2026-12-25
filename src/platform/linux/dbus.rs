@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::dl::fns;
 use super::{Fp, P, S, lib};
+use crate::diag::say;
 
 /// `G_BUS_TYPE_SYSTEM` and `G_BUS_TYPE_SESSION`.
 const SYSTEM: c_int = 1;
@@ -404,7 +405,7 @@ pub fn export(
   let mut err = null_mut();
   let info = unsafe { (g.g_dbus_node_info_new_for_xml)(xml.as_ptr(), &mut err) };
   if info.is_null() {
-    eprintln!("nimbo: D-Bus interface {iface}: {}", error(err));
+    say!(Warn, "D-Bus interface {iface}: {}", error(err));
     return 0;
   }
 
@@ -415,7 +416,7 @@ pub fn export(
     (g.g_dbus_connection_register_object)(bus, p.as_ptr(), iface_info, vtable, data, free, &mut err)
   };
   if id == 0 {
-    eprintln!("nimbo: D-Bus object {path}: {}", error(err));
+    say!(Warn, "D-Bus object {path}: {}", error(err));
   }
 
   id

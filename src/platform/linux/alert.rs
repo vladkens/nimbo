@@ -22,6 +22,7 @@ use super::dl::fns;
 use super::{FALSE, Fp, P, S, TRUE, connect_id, gtk, lib, load, slot, window_busy, with_data};
 use crate::Alert;
 use crate::app::Event;
+use crate::diag::say;
 use crate::menu::ButtonRole;
 use crate::shell::OnAlert;
 use crate::ui::Id;
@@ -97,11 +98,11 @@ pub fn ask(win: u64, on: Id, a: Alert<usize>) {
   queue(a, To::Window { win, on });
 }
 
-/// Shows `a` on its own, above the other windows, then `done` with its answer; stderr where GTK
+/// Shows `a` on its own, above the other windows, then `done` with its answer; logged where GTK
 /// isn't there, answered with no button.
 pub fn alert(a: Alert<usize>, done: OnAlert) {
   if load().is_none() || dialogs().is_none() {
-    eprintln!("{}: {}", a.title, a.message);
+    say!(Warn, "alert, with no GTK to show it: {}: {}", a.title, a.message);
     return done(None, false);
   }
 

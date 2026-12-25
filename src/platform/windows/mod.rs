@@ -67,6 +67,7 @@ pub use self::clipboard::clipboard;
 use crate::app::{App, Appearance, Clock, Event, MouseButton, Runtime};
 use crate::cpu::Renderer;
 use crate::cpu::raster::IRect;
+use crate::diag::say;
 use crate::platform::{Pace, points};
 use crate::scene::{Rect, Size};
 use crate::ui::{Cursor, Id};
@@ -204,7 +205,7 @@ struct Window {
   /// The window a wake posts to: none once it is destroyed, so a waker kept by another thread
   /// never posts to a window that took the handle over.
   target: Arc<Mutex<isize>>,
-  /// Logs each presented frame (`NIMBO_TRACE`): `nimbo: presented <unix ms>` on stderr, and the
+  /// Logs each presented frame (`NIMBO_TRACE`): `nimbo: presented <unix ms>` at trace, and the
   /// first one's time since the process started.
   trace: bool,
   frames: u64,
@@ -383,9 +384,9 @@ impl Window {
     self.frames += 1;
     if self.trace {
       let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-      eprintln!("nimbo: presented {:.3}", t.as_secs_f64() * 1e3);
+      say!(Trace, "presented {:.3}", t.as_secs_f64() * 1e3);
       if self.frames == 1 {
-        eprintln!("nimbo: first frame {:.1} ms after start", since_start());
+        say!(Debug, "first frame {:.1} ms after start", since_start());
       }
     }
   }

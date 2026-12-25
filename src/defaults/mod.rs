@@ -42,6 +42,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
+use crate::diag::say;
+
 /// A setting's key and its value until one is set, as SwiftUI's `@AppStorage("wrap") var wrap =
 /// true`: `const WRAP: AppStorage<bool> = AppStorage::new("wrap", true)`. A `String` key's
 /// default is a `&'static str`, a list's a slice of them, its type named for the array to coerce:
@@ -318,7 +320,7 @@ impl UserDefaults {
     }
   }
 
-  /// The store in the file at `path`, read now (none or unreadable: empty, the reason on stderr),
+  /// The store in the file at `path`, read now (none or unreadable: empty, the reason logged),
   /// as SwiftUI's `UserDefaults(suiteName:)`. A path opened again while a handle to it lives is
   /// that same store; once none does, the file is read again, after the last write.
   pub fn open(path: impl Into<PathBuf>) -> Self {
@@ -337,7 +339,7 @@ impl UserDefaults {
     }
 
     let values = read(&path).unwrap_or_else(|e| {
-      eprintln!("settings: {}: {e}", path.display());
+      say!(Warn, "settings: {}: {e}", path.display());
       BTreeMap::new()
     });
     let state = Mutex::new(State { values, ..State::default() });
@@ -445,12 +447,12 @@ pub(crate) fn start(path: PathBuf) {
   _ = STANDARD.set(path);
 }
 
-/// The app ends: every store open waits for its last write, a failure on stderr.
+/// The app ends: every store open waits for its last write, a failure logged.
 pub(crate) fn finish() {
   let open: Vec<_> = lock(&OPEN).iter().filter_map(|o| o.store.upgrade()).collect();
   for s in open {
     if let Err(e) = s.flush() {
-      eprintln!("settings: {e}");
+      say!(Warn, "settings: {e}");
     }
   }
 }
@@ -499,7 +501,7 @@ fn writer(shared: &Shared) {
     match done {
       Ok(()) => st.error = None,
       Err(e) => {
-        eprintln!("settings: {}: {e}", path.display());
+        say!(Warn, "settings: {}: {e}", path.display());
         st.error = Some((e.kind(), format!("{}: {e}", path.display())));
       }
     }
@@ -570,7 +572,7 @@ fn aside(path: &Path, name: &str, e: &io::Error) -> io::Result<BTreeMap<String, 
     return Ok(values);
   }
 
-  eprintln!("settings: {}: {e}; moved to {}", path.display(), to.display());
+  say!(Warn, "settings: {}: {e}; moved to {}", path.display(), to.display());
   Ok(BTreeMap::new())
 }
 

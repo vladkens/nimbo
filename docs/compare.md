@@ -18,7 +18,7 @@ The same counter (a label and two buttons) in each, default features, measured 2
 
 | | Crates macOS / Windows / Linux | Build, s | Binary, MB | Stripped, MB | First frame, ms | Memory, MB |
 |---|---:|---:|---:|---:|---:|---:|
-| **nimbo** | **15 / 3 / 1** | **11** | **2.3** | **1.8** | **157** | **18** |
+| **nimbo** | **16 / 4 / 2** | **11** | **2.3** | **1.8** | **157** | **18** |
 | iced | 149 / 153 / 229 | 26 | 10.8 | 8.2 | 183 | 51 |
 | Tauri | 203 / 208 / 236 | 34 | 10.2 | 6.7 | 484 | 56 |
 | egui | 176 / 174 / 274 | 39 | 14.4 | 11.3 | 222 | 61 |
@@ -28,7 +28,7 @@ The same counter (a label and two buttons) in each, default features, measured 2
 | GPUI Kit | 387 / 362 / 499 | 111 | 21.1 | 16.2 | 186 | 46 |
 
 - Crates: the packages in `cargo tree -e normal --target <triple>` besides the app, the toolkit's
-  own included (nimbo alone brings 14 / 2 / 0).
+  own included (nimbo alone brings 15 / 3 / 1).
 - Build: a clean `cargo build --release`, one toolkit after another, on an Apple M5, rustc 1.100,
   no compiler cache.
 - Binary: the counter's release binary on macOS; Tauri's draws in the system's WebView, which is

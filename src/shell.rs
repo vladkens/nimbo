@@ -827,7 +827,7 @@ impl Main {
   /// failed where no window or terminal shows it (a menu bar app that can't start:
   /// `main.alert(a, |main, _| main.quit())`), or a question with no window to ask over. In a
   /// window, [Alert::show] asks over it. macOS an app-modal `NSAlert`, Windows a task dialog,
-  /// Linux a GTK message dialog; printed to stderr where none shows (GTK not loaded), answered
+  /// Linux a GTK message dialog; logged as a warning where none shows (GTK not loaded), answered
   /// as closed with no button. The harness can't reach it.
   pub fn alert<A: 'static>(
     &mut self,
@@ -845,7 +845,7 @@ impl Main {
   /// thread (replacing an earlier one), then reaches every open window as [Event::System].
   /// [Error::System] names the kinds the OS refused; the rest are watched. A kind registered off
   /// the main thread (macOS's audio, whose first call costs tens of milliseconds) or refused later
-  /// (a sound server's subscription) can't come back here: it goes to stderr and is no longer
+  /// (a sound server's subscription) can't come back here: it is logged as a warning and no longer
   /// watched, so a later call tries again.
   pub fn watch(
     &mut self,

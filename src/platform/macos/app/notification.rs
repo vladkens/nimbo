@@ -17,6 +17,7 @@ use objc2::{AnyThread, class, define_class, msg_send};
 use objc2_foundation::{NSBundle, NSError, NSString, ns_string};
 
 use super::in_bundle;
+use crate::diag::say;
 use crate::permissions::Access;
 
 /// `UNAuthorizationOptionSound | UNAuthorizationOptionAlert`.
@@ -125,12 +126,12 @@ pub fn post(title: &str, body: &str, id: Option<&str>) -> Result<(), String> {
         false => describe(e),
       };
 
-      return eprintln!("nimbo: notification: {why}");
+      return say!(Warn, "notification: {why}");
     }
 
     let done = RcBlock::new(|e: *mut NSError| {
       if !e.is_null() {
-        eprintln!("nimbo: notification: {}", describe(e));
+        say!(Warn, "notification: {}", describe(e));
       }
     });
     // SAFETY: a request and a block, which the method copies.

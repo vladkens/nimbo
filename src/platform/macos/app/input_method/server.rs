@@ -30,6 +30,7 @@ use super::super::permissions;
 use super::trust;
 use super::wire::{Probe, Reply, Request, Shown, judge, read_frame, write_frame};
 use crate::Error;
+use crate::diag::say;
 use crate::input_method::bundle::{self, Bundle};
 use crate::input_method::{CONTROLLER, Client};
 
@@ -135,7 +136,7 @@ fn run() -> Result<std::convert::Infallible, Error> {
       .name("nimbo-input-method".into())
       .spawn(move || serve_on(&listener));
     if let Err(e) = spawned {
-      eprintln!("nimbo: input method: no thread: {e}");
+      say!(Warn, "input method: no thread: {e}");
     }
   };
   super::super::post(Duration::ZERO, Box::new(start));

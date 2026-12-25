@@ -37,6 +37,7 @@ use super::super::dbus::{self, Gv, V, VTable};
 use super::super::dl::fns;
 use super::super::{Fp, P, S, connect, lib, load, settings};
 use super::menu::{self, nodes};
+use crate::diag::say;
 use crate::geom::Rect;
 use crate::tray::{Set, State, TrayIcon, window};
 use crate::{Menu, paths, platform};
@@ -157,7 +158,7 @@ impl Tray {
     // A connection of its own: two trays' objects would share the paths on one.
     match dbus::private_session() {
       Ok(conn) => *tray.0.bus.borrow_mut() = Some(tray.connect(conn)),
-      Err(e) => eprintln!("nimbo: the tray shows nothing: {e}"),
+      Err(e) => say!(Warn, "the tray shows nothing: {e}"),
     }
 
     TRAYS.with_borrow_mut(|t| t.push(Rc::downgrade(&tray.0)));
@@ -210,7 +211,7 @@ impl Tray {
     if let Err(e) =
       dbus::call(b.conn, WATCHER, path, WATCHER, "RegisterStatusNotifierItem", args, 2000)
     {
-      eprintln!("nimbo: the tray item was not registered: {e}");
+      say!(Warn, "the tray item was not registered: {e}");
     }
   }
 
@@ -244,7 +245,7 @@ impl Tray {
     FIRST.call_once(|| first = true);
     let name = platform::write::tray_icon(&data, id, &icon.svg(SIDES[1], tint), first);
     if let (Err(e), true) = (&name, first) {
-      eprintln!("nimbo: the tray icon goes as pixels, its file was not written: {e}");
+      say!(Warn, "the tray icon goes as pixels, its file was not written: {e}");
     }
 
     *self.0.name.borrow_mut() = name.unwrap_or_default();

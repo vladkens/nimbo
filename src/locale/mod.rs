@@ -21,6 +21,7 @@ use catalog::{Catalog, Langs};
 pub use check::check_localizations;
 use plural::Rules;
 
+use crate::diag::say;
 use crate::platform;
 
 /// The translations an app ships: its `locales.toml`'s text, every language in it,
@@ -264,12 +265,12 @@ impl Lang {
   }
 }
 
-/// `file`'s languages and its strings in `lang`; a file that doesn't read is said once on stderr
+/// `file`'s languages and its strings in `lang`; a file that doesn't read is logged once
 /// and has none but its `source`, its strings the keys.
 fn read<'a>(file: &'a str, lang: Option<&str>) -> (Langs<'a>, Catalog) {
   let (langs, cat, read) = Catalog::read(file, lang);
   if let (Err(e), None) = (read, lang) {
-    eprintln!("nimbo: locales.toml, {e}");
+    say!(Warn, "locales.toml, {e}");
   }
 
   (langs, cat)

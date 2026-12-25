@@ -17,6 +17,7 @@ use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType
 use objc2_quartz_core::{CALayer, CATransaction};
 
 use crate::cpu::Renderer;
+use crate::diag::say;
 use crate::platform::drawn::Drawn;
 use crate::scene::{Scene, Size};
 
@@ -85,7 +86,7 @@ impl Surface {
 
 pub struct Presenter {
   pub renderer: Renderer,
-  /// Logs each frame set as the layer's contents, as `nimbo: presented <unix ms>` on stderr
+  /// Logs each frame set as the layer's contents, as `nimbo: presented <unix ms>` at trace
   /// (`NIMBO_TRACE`): when it is committed, not when it reaches the screen.
   pub trace: bool,
   layer: Retained<CALayer>,
@@ -173,7 +174,7 @@ impl Presenter {
     self.front = Some(i);
     if self.trace {
       let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-      eprintln!("nimbo: presented {:.3}", t.as_secs_f64() * 1e3);
+      say!(Trace, "presented {:.3}", t.as_secs_f64() * 1e3);
     }
 
     true

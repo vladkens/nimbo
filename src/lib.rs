@@ -45,6 +45,12 @@
 //! newer APIs are used where the system has them (the activation, the display link and menu
 //! section headers on 14+, launch at login on 13+).
 //!
+//! What nimbo loses or fails at (a clipboard not given back, a notification the OS turned down)
+//! goes through the [log](https://docs.rs/log) crate, so the app's logger keeps it: a warning (an
+//! error when the app can't go on), a trace an env variable turns on (`NIMBO_TRACE`) at debug,
+//! one per frame at trace, under the target `nimbo::<module>` (`nimbo::paste`). A line no logger
+//! takes (none installed, or the level or the target left out) goes to stderr as `nimbo: …`.
+//!
 //! What an app reads and the enums that may grow are `#[non_exhaustive]`, so a minor release can
 //! add to them: a `match` on one keeps a `_` arm, and such a struct is read or changed field by
 //! field, never built whole. What an app gives (a style, a font, a window's config) keeps its
@@ -193,8 +199,8 @@
 //! keys' language from the code.
 //!
 //! Only the TOML the rewrite writes is read; a file that doesn't read shows the keys in every
-//! language and says why on stderr, and [Harness::set_locale] panics on it. A key changed is a new
-//! string, and an empty translation is none: both show as the code has them until translated. A
+//! language and logs why as a warning, and [Harness::set_locale] panics on it. A key changed is a
+//! new string, and an empty translation is none: both show as the code has them until translated. A
 //! plural form missing at run time is the language's `other`; with no `other`, the whole string
 //! shows as the code has it, for every count.
 
@@ -210,6 +216,7 @@ pub(crate) mod cpu;
 mod date;
 pub mod defaults;
 pub mod desktop;
+mod diag;
 mod error;
 mod event;
 mod file_dialog;

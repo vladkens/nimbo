@@ -12,8 +12,8 @@
 //! restore still waiting runs when the app quits. The clipboard is read before the offer, waiting
 //! up to 5 s for an app that gives its data at the read (Universal Clipboard, a remote desktop),
 //! less while the caller's deadline needs it; a clipboard given back in part or not at all says
-//! so on stderr in one `nimbo: paste:` line, with why. Ported from wavo-app's `src/app.rs` (same
-//! author, MIT).
+//! so in one `paste:` warning with why, target `nimbo::paste` (on stderr with no logger). Ported
+//! from wavo-app's `src/app.rs` (same author, MIT).
 //!
 //! The shortcut is ⌘V on macOS and Ctrl+V elsewhere, Ctrl+Shift+V into a terminal on Linux (Ctrl+V
 //! is the shell's quoted insert there), known by its `/proc/<pid>/comm` where the focus is known
@@ -40,6 +40,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::clipboard::{Clipboard, Offer, READ, Snapshot, SystemClipboard};
+use crate::diag::say;
 use crate::focus::{self, Focused};
 use crate::keys::{CMD, Key, Shortcut};
 pub use crate::keys::{post, ready};
@@ -225,7 +226,7 @@ const SYSTEM: Sys = Sys {
   accessibility: permissions::accessibility,
   secure_input: permissions::secure_input,
   after: |delay, f| runloop::after(delay, f),
-  log: |line| eprintln!("nimbo: paste: {line}"),
+  log: |line| say!(Warn, "paste: {line}"),
 };
 
 /// The paste whose clipboard has yet to come back: its id, offer, text and the snapshot to put

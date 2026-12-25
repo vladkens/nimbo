@@ -27,6 +27,7 @@ use self::wire::{Reply, Request, read_frame, socket_name, write_frame};
 use super::super::keyboard::{
   CFTypeRef, TISCreateInputSourceList, TISGetInputSourceProperty, kTISPropertyInputSourceID,
 };
+use crate::diag::say;
 use crate::input_method::bundle::Plist;
 use crate::input_method::{Client, Inserted, NotInserted, Status, WAIT};
 use crate::{Error, paths};
@@ -150,7 +151,7 @@ pub fn enable(id: &str) -> Result<(), Error> {
     // SAFETY: a live source.
     let err = unsafe { TISEnableInputSource(raw(&src)) };
     if err != 0 {
-      eprintln!("nimbo: TISEnableInputSource of {id}: {err}");
+      say!(Warn, "TISEnableInputSource of {id}: {err}");
     }
 
     select_once_allowed(id, generation, start);
@@ -341,7 +342,7 @@ fn request(id: &str, request: Request) -> Result<Reply, NotInserted> {
 
   let text = String::from_utf8_lossy(&answer);
   if std::env::var_os("NIMBO_INPUT_METHOD_TRACE").is_some() {
-    eprintln!("nimbo: input method: {}", Reply::trace(&text).unwrap_or("-"));
+    say!(Debug, "input method: {}", Reply::trace(&text).unwrap_or("-"));
   }
 
   Reply::decode(&text).ok_or_else(|| NotInserted::NoAnswer(format!("unreadable: {text:?}")))

@@ -42,6 +42,7 @@ use super::super::keys::evdev;
 use super::super::{Fp, P, S, gtk, lib};
 use super::{paste, post};
 use crate::clipboard::Snapshot;
+use crate::diag::say;
 use crate::keys::{Shortcut, strokes};
 use crate::paste::PORTAL_WAIT;
 use crate::{Modifiers, paths, platform};
@@ -183,7 +184,7 @@ fn start() -> Result<Rc<State>, String> {
   let token = results.get("restore_token").map(|v| v.str()).unwrap_or_default();
   match platform::write::file(&token_file(), token.as_bytes()) {
     Ok(()) => s.restorable.set(!token.is_empty()),
-    Err(e) => eprintln!("nimbo: the remote desktop's restore token: {e}"),
+    Err(e) => say!(Warn, "the remote desktop's restore token: {e}"),
   }
 
   Ok(s)

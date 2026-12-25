@@ -23,6 +23,7 @@ use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, slot
 use super::ending;
 use crate::app::{App, Event};
 use crate::commands::Bar;
+use crate::diag::say;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
 use crate::tray::window;
@@ -37,7 +38,7 @@ static MAIN: OnceLock<ThreadId> = OnceLock::new();
 pub fn run(info: &AppInfo, start: impl FnOnce(&mut Main)) {
   let _ = MAIN.set(thread::current().id());
   if let Err(e) = super::super::init(info.id) {
-    eprintln!("nimbo: {e}");
+    say!(Error, "{e}");
     std::process::exit(1);
   }
 
@@ -186,7 +187,7 @@ fn mark(kind: Option<UserAttentionType>) {
   let id = super::info().id;
   match dbus::session() {
     Ok(bus) => dbus::emit(bus, &launcher_path(id), LAUNCHER, "Update", urgent(id, kind.is_some())),
-    Err(e) => eprintln!("nimbo: the request for attention: {e}"),
+    Err(e) => say!(Warn, "the request for attention: {e}"),
   }
 }
 
@@ -212,7 +213,7 @@ pub fn set_badge(count: Option<u32>) {
   let id = super::info().id;
   match dbus::session() {
     Ok(bus) => dbus::emit(bus, &launcher_path(id), LAUNCHER, "Update", launcher_entry(id, count)),
-    Err(e) => eprintln!("nimbo: the badge: {e}"),
+    Err(e) => say!(Warn, "the badge: {e}"),
   }
 }
 

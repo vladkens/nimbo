@@ -258,9 +258,8 @@
 //! - `pub mod notification` ([crate::notification]): `available() -> Result<(), String>`, and once
 //!   it is `Ok`, on the main thread: `post(title: &str, body: &str, id: Option<&str>) -> Result<(),
 //!   String>` (shown now, in place of the one with that id where the OS replaces; an answer the OS
-//!   gives later is written to stderr), `access() -> Access` (asks nothing) and
-//!   `request_access(Box<dyn FnOnce(bool) + Send>)` (`done` on the main thread; at once where
-//!   nothing asks).
+//!   gives later is logged), `access() -> Access` (asks nothing) and `request_access(Box<dyn
+//!   FnOnce(bool) + Send>)` (`done` on the main thread; at once where nothing asks).
 //! - `pub mod input_source` ([crate::input_source]), on the main thread: `available() -> bool`,
 //!   `current() -> Option<InputSource>`, `enabled() -> Vec<InputSource>`, and `watch() ->
 //!   Result<(), String>` / `unwatch()` for `hardware`'s [crate::system::Change::InputSource].

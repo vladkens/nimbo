@@ -37,6 +37,7 @@ use super::app::host;
 use super::{WAITING, handles, modal, wide, with_window};
 use crate::Alert;
 use crate::app::Event;
+use crate::diag::say;
 use crate::menu::ButtonRole;
 use crate::shell::OnAlert;
 use crate::ui::Id;
@@ -108,7 +109,7 @@ pub fn alert(a: Alert<usize>, done: OnAlert) {
 /// `None` when it closed with none or couldn't show, and the check box.
 fn run(owner: HWND, a: &Alert<usize>) -> (Option<usize>, bool) {
   let Some((ctx, show)) = comctl6() else {
-    eprintln!("nimbo: no task dialogs (comctl32 6): {}: {}", a.title, a.message);
+    say!(Warn, "no task dialogs (comctl32 6): {}: {}", a.title, a.message);
     return (None, false);
   };
 
@@ -160,7 +161,7 @@ fn run(owner: HWND, a: &Alert<usize>) -> (Option<usize>, bool) {
     hr
   };
   if hr < 0 {
-    eprintln!("nimbo: TaskDialogIndirect failed ({hr:#x}): {}", a.title);
+    say!(Warn, "TaskDialogIndirect failed ({hr:#x}): {}", a.title);
     return (None, false);
   }
 

@@ -30,6 +30,7 @@ use super::super::dbus::{self, Gv, PORTAL, PORTAL_PATH as PATH, V, portal, reque
 use super::super::keys::keysym;
 use super::super::{Fp, P, S, gtk};
 use super::grab::Grab;
+use crate::diag::say;
 use crate::hotkey::{Edge, Listener, MAX, OnEdge, Status};
 use crate::keys::{Hotkey, Shortcut};
 use crate::{Error, Modifiers};
@@ -93,7 +94,7 @@ impl Hotkeys {
       }
     });
     if let Err(e) = spawned {
-      eprintln!("nimbo: no hotkey thread: {e}");
+      say!(Warn, "no hotkey thread: {e}");
     }
 
     Self(Rc::new(State {

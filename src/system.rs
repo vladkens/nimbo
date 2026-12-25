@@ -72,6 +72,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::diag::say;
 use crate::geom::Rect;
 use crate::platform::hardware as imp;
 #[cfg(doc)]
@@ -321,8 +322,9 @@ static WATCHER: Watcher = Watcher::new();
 /// Where a change goes on the main thread: the shell's delivery to its hook and windows.
 static DELIVER: OnceLock<fn(Change)> = OnceLock::new();
 static EPOCH: OnceLock<Instant> = OnceLock::new();
-/// Each notice to stderr (`NIMBO_TRACE`), and whether it came on the main thread: for checks,
-/// not for apps (it takes stderr's lock, which the OS's callbacks shouldn't).
+/// Each notice logged at debug (`NIMBO_TRACE`), and whether it came on the main thread: for
+/// checks, not for apps (it takes stderr's or the logger's lock, which the OS's callbacks
+/// shouldn't).
 static TRACE: AtomicBool = AtomicBool::new(false);
 
 /// Nanoseconds since the first watch.
@@ -336,7 +338,7 @@ fn now() -> u64 {
 pub(crate) fn notice(kind: Change) {
   let main = platform::shell::is_main();
   if TRACE.load(Ordering::Relaxed) && WATCHER.watching(kind) {
-    eprintln!("nimbo: system raw {kind:?}{}", if main { " (main thread)" } else { "" });
+    say!(Debug, "system raw {kind:?}{}", if main { " (main thread)" } else { "" });
   }
 
   let post = WATCHER.notice(kind, now());
@@ -373,7 +375,7 @@ fn job() {
   let Some(deliver) = DELIVER.get() else { return };
   for kind in ready {
     if TRACE.load(Ordering::Relaxed) {
-      eprintln!("nimbo: system delivered {kind:?}");
+      say!(Debug, "system delivered {kind:?}");
     }
 
     deliver(kind);
@@ -456,7 +458,7 @@ pub(crate) fn watch(kinds: &[Change], deliver: fn(Change)) -> Result<(), String>
     }
 
     if TRACE.load(Ordering::Relaxed) {
-      eprintln!("nimbo: system watch {kind:?} in {:.1} ms", at.elapsed().as_secs_f64() * 1e3);
+      say!(Debug, "system watch {kind:?} in {:.1} ms", at.elapsed().as_secs_f64() * 1e3);
     }
   }
 
@@ -482,7 +484,7 @@ pub(crate) fn unwatch() {
 #[cfg_attr(windows, expect(dead_code, reason = "Windows registers on the main thread, in watch"))]
 pub(crate) fn refused(kind: Change, why: &str) {
   WATCHER.unwatch(kind);
-  eprintln!("nimbo: system: {kind:?}: {why}");
+  say!(Warn, "system: {kind:?}: {why}");
 }
 
 #[cfg(test)]
