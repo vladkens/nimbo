@@ -1,3 +1,26 @@
+## v0.2.3 – 2026-12-25
+
+### Breaking Changes
+
+- `Snapshot::missing` of the system clipboard names the types it couldn't read (`Vec<String>`) instead of counting them (#211)
+
+### Features
+
+- Added `nimbo::input_method` on macOS: an app types text into the focused field of any app through a hidden input method of its own, with no Accessibility, no administrator and no clipboard; the user allows it once in System Settings (#212, #214)
+- Added gallery blocks for permissions, a global hotkey, pasting into another app and launch at login (#210)
+
+### Fixes
+
+- Fixed a paste losing the clipboard's image, or leaving the pasted text on it, when the app that copied it gives its data late or another program writes the pasted text back (#211)
+
+### Improvements
+
+- A paste that can't give the whole clipboard back now says why on stderr (#211)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.2...v0.2.3
+
+---
+
 ## v0.2.2 – 2026-12-23
 
 ### Features
