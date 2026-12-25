@@ -86,10 +86,10 @@
 //! macOS confirms nothing: the input method reads the field's selection and length before the
 //! insert and again until they moved by the text's length, up to [InputMethod::insert]'s wait.
 //! Safari and Chrome apply an insert later than it returns, and Safari's text length stays 0 in a
-//! web page; the selection moves in each of them. An insert that never moved them is
-//! [NotInserted::Lost]: a field that lost the text (Chrome's password field) or a stale session of
-//! a page just loaded; the caller pastes instead. A client that tells neither, before or after
-//! (Terminal), gives [Inserted::confirmed] false at once.
+//! web page; the selection moves in each of them. An app may tell the same whatever is typed (Rex,
+//! a terminal), so an insert that never moved them gives [Inserted::confirmed] false, not an
+//! error: a paste would type the text twice. The inserts known to be lost are refused before they
+//! are sent, by a session that tells neither ([NotInserted::NoClient]).
 //!
 //! | | |
 //! |---|---|
@@ -150,8 +150,8 @@ pub struct Inserted {
   /// Where it went.
   pub client: Client,
   /// The field showed the text: its caret moved past it, or its length grew by it. False when the
-  /// field tells neither (Terminal), where it most likely arrived but nothing says so, or when
-  /// it changed by another length (it took a part: a length limit).
+  /// field tells nothing, or the same as before (Rex, a terminal), where it most likely arrived
+  /// but nothing says so, or when it changed by another length (it took a part: a length limit).
   pub confirmed: bool,
   /// From the request to the answer.
   pub took: Duration,
@@ -173,10 +173,6 @@ pub enum NotInserted {
   /// nor a length): a page Safari just opened with its field focused and no click in it yet,
   /// Chrome's password fields. A paste reaches the field there.
   NoClient,
-  /// Sent, and nothing in the field moved within the wait: the field dropped it. Nothing landed,
-  /// unless the app shows it later than the wait. Not seen in the six apps tried, where every
-  /// loss was a dead session ([NotInserted::NoClient]).
-  Lost(Client),
   /// Sent, and the answer didn't come in time or didn't read: the text may be in the field, so a
   /// paste may type it twice.
   NoAnswer(String),
@@ -188,7 +184,6 @@ impl std::fmt::Display for NotInserted {
       Self::NotRunning => write!(f, "the input method isn't running"),
       Self::Untrusted(why) => write!(f, "not the app's input method: {why}"),
       Self::NoClient => write!(f, "no text field has the focus"),
-      Self::Lost(c) => write!(f, "{} did not show the text", c.bundle_id),
       Self::NoAnswer(why) => write!(f, "the input method did not answer: {why}"),
     }
   }

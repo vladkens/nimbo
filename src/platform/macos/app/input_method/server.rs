@@ -233,13 +233,8 @@ fn insert(client: &AnyObject, about: Client, text: &str) -> String {
   }
 
   let _ = write!(trace, " after {} at {:.1}ms", show(now), ms(start.elapsed()));
-  let reply = match shown {
-    Shown::Yes => Reply::Inserted { client: about, confirmed: true },
-    Shown::Blind | Shown::Changed => Reply::Inserted { client: about, confirmed: false },
-    Shown::NotYet => Reply::Lost(about),
-  };
-
-  reply.encode(Some(&trace))
+  // Nothing moved is no loss: a terminal may tell the same whatever is typed.
+  Reply::Inserted { client: about, confirmed: shown == Shown::Yes }.encode(Some(&trace))
 }
 
 fn ms(d: Duration) -> f64 {

@@ -306,7 +306,6 @@ pub fn insert(id: &str, text: &str) -> Result<Inserted, NotInserted> {
     Reply::Inserted { client, confirmed } => {
       Ok(Inserted { client, confirmed, took: start.elapsed() })
     }
-    Reply::Lost(client) => Err(NotInserted::Lost(client)),
     Reply::NoClient => Err(NotInserted::NoClient),
     Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
     Reply::Client(_) => Err(NotInserted::NoAnswer("a client for an insert".into())),
