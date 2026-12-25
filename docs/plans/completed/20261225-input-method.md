@@ -1,8 +1,8 @@
 # Input method insertion
 
-A macOS input method (InputMethodKit) that commits dictated text into the focused field, so an app can insert text with no Accessibility permission, no admin and no clipboard. First a Swift spike to measure (removed, in this branch's history), then the nimbo feature in Rust.
-
 Done: 2026-12-25
+
+A macOS input method (InputMethodKit) that commits dictated text into the focused field, so an app can insert text with no Accessibility permission, no admin and no clipboard. First a Swift spike to measure (removed, in this branch's history), then the nimbo feature in Rust.
 
 ## Result
 
