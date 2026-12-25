@@ -353,16 +353,14 @@ impl UserDefaults {
     let path = path.into();
     let mut open = lock(&OPEN);
     open.retain(|o| o.store.strong_count() > 0);
-    if let Some(i) = open.iter().position(|o| o.path == path) {
-      if let Some(h) = open[i].handle.upgrade() {
-        return Self(h);
-      }
-
-      // Its handles went while its writer works: read once that write is on disk.
-      if let Some(s) = open.swap_remove(i).store.upgrade() {
-        _ = s.flush();
-      }
+    let same = open.iter().filter(|o| o.path == path);
+    if let Some(h) = same.clone().find_map(|o| o.handle.upgrade()) {
+      return Self(h);
     }
+
+    // Its handles went while its writer works: read once that write is on disk. The entry stays
+    // till the writer ends, so the app's end waits for its lines.
+    same.filter_map(|o| o.store.upgrade()).for_each(|s| _ = s.flush());
 
     let values = read(&path).unwrap_or_else(|e| {
       *unread = Some(format!("{}: {e}", path.display()));
