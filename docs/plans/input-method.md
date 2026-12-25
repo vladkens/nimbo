@@ -4,6 +4,16 @@ A macOS input method (InputMethodKit) that commits dictated text into the focuse
 
 Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` keyboard type, `WavoPalette.app` palette type, `WavoPaletteHidden.app` palette type with `ComponentInvisibleInSystemUI`, and `ctl`, which registers, enables, selects, lists sources and sends text over CFMessagePort `me.vladkens.wavo.<id>`). Tested on trivm `nimbo-mac` (macOS 27.2, admin user, SIP off).
 
+## The nimbo feature (in progress)
+
+Rust, objc2, no Swift: `src/input_method.rs` (API, docs), `src/input_method/{bundle,wire}.rs` (Info.plist, install copy, the app↔IM protocol, the delivery judge; unit tests), `src/platform/macos/app/input_method.rs` (TIS, CFMessagePort client) and `input_method/server.rs` (the IM process: IMK loaded at run time, `NimboInputController` via `define_class!`), `src/platform/input_method.rs` (none elsewhere), `examples/input_method.rs` (the IM binary + a CLI), `scripts/input-method.py` (builds `target/release/examples/Gallery Input.app`).
+
+- [x] API, bundle, protocol, server, example, script build
+- [ ] VM: install, enable (sheet; System Settings already open), select, insert in the six apps
+- [ ] VM: delivery check per app (selection/length probes), Safari after a page load, Chrome password
+- [ ] Gallery block, tests, `make check`
+- [ ] Remove the Swift spike; plan → result; PR
+
 ## Leads
 
 - Apple's own dictation is a palette input method: `/System/Library/Input Methods/DictationIM.app` has `InputMethodType = palette` and `ComponentInvisibleInSystemUI = true`; so are the Character Viewer (`CharacterPalette.app`), the Kana palette and Assistive Control. A palette is selected beside the keyboard layout, not instead of it.
