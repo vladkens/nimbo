@@ -12,11 +12,22 @@ Spike: `spikes/input-method/` (Swift; `build.sh` builds `target/`: `WavoIM.app` 
 ## Tasks
 
 - [x] Spike builds (Developer ID signed)
-- [ ] Install and enable without admin: dialogs, logout
+- [x] Install and enable without admin: dialogs, logout
 - [ ] Switch flow: timing, flicker shots, previous layout (Russian) intact
-- [ ] Palette flow: insert with the layout untouched
+- [x] Palette flow: insert with the layout untouched (first pass, TextEdit)
 - [ ] Apps: TextEdit, Notes, Safari, Chrome, Terminal, Electron/VS Code; multi-line, Enter, ⌘Z, secure fields
 - [ ] Permissions: TCC asks nothing; the whole Wavo flow for a non-admin
 - [ ] Verdict
 
 ## Findings
+
+### Install and enable (2026-12-25)
+
+- Copying the bundles into `~/Library/Input Methods` is enough for TIS to list them (`TISRegisterInputSource` returns 0 too). No admin password anywhere, no logout: the IM worked right after enabling.
+- `TISEnableInputSource` returns 0 at once but enables nothing yet: it opens System Settings › Keyboard with a sheet "Allow “<calling app>” to enable “<IM name>”? The developer of the input source will be able to access anything you type with this input source. This could include sensitive information such as your credit card number or home address." [Don't Allow] [Allow]. One sheet per call, the same text for keyboard and palette sources; while System Settings is already open a second call shows nothing (quit it first).
+- Enabling the keyboard-type IM on an ABC-only account makes the Input menu appear in the menu bar and turns the 🌐 key into "Change Input Source"; System Settings lists "ABC and WavoIM". The hidden palette (`ComponentInvisibleInSystemUI`) is not listed there.
+
+### Palette flow, first pass
+
+- A palette IM (`InputMethodType = palette`) is category `PaletteInputSource`. `TISSelectInputSource` on it keeps ABC selected (`TISCopyCurrentKeyboardInputSource` unchanged); IMK starts the IM and calls `activateServer` for the focused client (TextEdit) within ~20 ms.
+- `insertText:replacementRange:` from the IM over CFMessagePort put the text into TextEdit: 1.8 ms in the IM, 2.0 ms round trip from the sender. The layout stayed ABC.

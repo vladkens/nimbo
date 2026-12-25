@@ -10,7 +10,7 @@ let info = Bundle.main.infoDictionary!
 let connName = info["InputMethodConnectionName"] as! String
 let srcID = info["TISInputSourceID"] as! String
 let portName = info["WavoPortName"] as! String
-let logPath = "/tmp/\(srcID).log"
+let logPath = NSHomeDirectory() + "/Library/Logs/\(srcID).log"
 
 func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }
 func ms(_ a: Double, _ b: Double) -> String { String(format: "%.1f", b - a) }
@@ -57,6 +57,13 @@ func sourceID(_ s: TISInputSource) -> String {
   Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(s, kTISPropertyInputSourceID)).takeUnretainedValue() as String
 }
 
+let isPalette = (info["InputMethodType"] as? String) == "palette"
+
+func isSelected(_ s: TISInputSource) -> Bool {
+  let v = Unmanaged<CFBoolean>.fromOpaque(TISGetInputSourceProperty(s, kTISPropertyInputSourceIsSelected)).takeUnretainedValue()
+  return CFBooleanGetValue(v)
+}
+
 // Spins the run loop until `done` or the timeout; IMK's messages arrive meanwhile.
 func wait(_ timeout: Double, _ done: () -> Bool) -> Bool {
   let end = now() + timeout
@@ -80,6 +87,8 @@ func switchInsert(_ text: String) -> String {
   let prev = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
   let prevID = sourceID(prev)
   guard let me = source(srcID) else { return "error=no-self" }
+  // Already selected: no new activation comes.
+  if prevID == srcID || isSelected(me), current != nil { return insert(text) }
   let before = activations
   let st = TISSelectInputSource(me)
   let t1 = now()
@@ -87,7 +96,8 @@ func switchInsert(_ text: String) -> String {
   let t2 = now()
   let r = ok ? insert(text) : "error=no-activation"
   let t3 = now()
-  let st2 = TISSelectInputSource(prev)
+  // A palette sits beside the layout: deselect it instead of reselecting the layout.
+  let st2 = isPalette ? TISDeselectInputSource(me) : TISSelectInputSource(prev)
   let t4 = now()
   let after = sourceID(TISCopyCurrentKeyboardInputSource().takeRetainedValue())
   return "\(r) select=\(ms(t0, t1))(\(st)) activate=\(ms(t1, t2)) restore=\(ms(t3, t4))(\(st2)) total=\(ms(t0, t4)) prev=\(prevID) now=\(after)"
@@ -110,7 +120,8 @@ func handleCommand(_ msg: String) -> String {
 let callback: CFMessagePortCallBack = { _, _, data, _ in
   let msg = data.map { String(data: $0 as Data, encoding: .utf8) ?? "" } ?? ""
   let reply = handleCommand(msg)
-  log("cmd \(msg.prefix(20).debugDescription) -> \(reply)")
+  // Never the text itself: it may come from a password field.
+  log("cmd \(msg.prefix { $0 != "\n" }) len=\(msg.count) -> \(reply)")
   return Unmanaged.passRetained(reply.data(using: .utf8)! as CFData)
 }
 
