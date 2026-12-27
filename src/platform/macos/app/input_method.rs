@@ -149,8 +149,7 @@ pub fn enable(id: &str) -> Result<(), Error> {
   ASKED_AT.set(Some(Instant::now()));
   let generation = ASKED.get() + 1;
   ASKED.set(generation);
-  let settings = running(SETTINGS);
-  for app in &settings {
+  for app in running(SETTINGS) {
     app.terminate();
   }
 
@@ -168,11 +167,7 @@ pub fn enable(id: &str) -> Result<(), Error> {
 
     select_once_allowed(id, generation, start);
   };
-  if settings.is_empty() {
-    ask();
-  } else {
-    after_quit(ask, Instant::now());
-  }
+  after_quit(ask, Instant::now());
 
   Ok(())
 }
