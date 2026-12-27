@@ -37,7 +37,10 @@
 //!    read what is typed with it, though this one takes no keys). No password. While System
 //!    Settings is open already, macOS shows no sheet: `enable` asks it to quit first. Once allowed,
 //!    nimbo selects it (also on the next `enable`, [Status::Unselected]), with no sheet; it stays
-//!    selected.
+//!    selected. A sandboxed app keeps a list of the input sources, System Settings' Keyboard too,
+//!    and macOS may leave an old one as it is when an input method comes: no sheet then, and no
+//!    text into that app. `install` and `enable` drop the lists without this one; an app that had
+//!    the focus with an old one has to be reopened ([NotInserted::Reopen]).
 //! 3. [InputMethod::insert] sends the text; the focused field gets it as typed text (one undo step
 //!    in most apps), and the answer says whether it [arrived](Inserted::confirmed). It is known to
 //!    fail in some places, where the caller pastes instead ([NotInserted]).
@@ -173,6 +176,10 @@ pub enum NotInserted {
   /// nor a length): a page Safari just opened with its field focused and no click in it yet,
   /// Chrome's password fields. A paste reaches the field there.
   NoClient,
+  /// The app in front, by its name, was open before it could know the input method, and has no
+  /// session with it until the person quits and opens it again; nothing was sent. Told only by the
+  /// process that called [InputMethod::install] or [InputMethod::enable].
+  Reopen(String),
   /// Sent, and the answer didn't come in time or didn't read: the text may be in the field, so a
   /// paste may type it twice.
   NoAnswer(String),
@@ -184,6 +191,7 @@ impl std::fmt::Display for NotInserted {
       Self::NotRunning => write!(f, "the input method isn't running"),
       Self::Untrusted(why) => write!(f, "not the app's input method: {why}"),
       Self::NoClient => write!(f, "no text field has the focus"),
+      Self::Reopen(app) => write!(f, "{app} must be reopened to take text"),
       Self::NoAnswer(why) => write!(f, "the input method did not answer: {why}"),
     }
   }
@@ -239,25 +247,31 @@ impl InputMethod {
   /// with macOS; nothing to copy when it is there already. Over another build it ends that build's
   /// process and, when selected, starts the new one and selects it again once it listens (within
   /// a second, after this returns), so the apps open sessions with it (they stay disconnected from
-  /// an ended one otherwise). On the main thread.
+  /// an ended one otherwise). The sandboxed apps that keep a list of input sources without it lose
+  /// that list and read a new one; one that had the focus with the old list takes no text until it
+  /// is reopened ([NotInserted::Reopen]). On the main thread.
   pub fn install(&self) -> Result<(), Error> {
     let to = self.installed_path();
     if self.0.same_as(&to) == Some(true) {
-      return platform::input_method::register(&to);
+      platform::input_method::register(&to)?;
+      platform::input_method::drop_stale_caches(&self.0.id);
+      return Ok(());
     }
 
     bundle::copy(&self.0.path, &to).map_err(|e| Error::System(format!("{}: {e}", to.display())))?;
     platform::input_method::ended(&self.0.id);
     platform::input_method::register(&to)?;
+    platform::input_method::drop_stale_caches(&self.0.id);
     platform::input_method::restart(&to, &self.0.id);
     Ok(())
   }
 
   /// Allows and selects it, the status after: [Status::Disabled] while the consent sheet waits for
   /// the person (System Settings opens with it; nimbo selects the input method once they allow
-  /// it, up to ten minutes later), [Status::Ready] once selected. [Error::Invalid] when it isn't
-  /// installed. Call it from the person's click: each call (but one within 3 s of the last) quits
-  /// System Settings and asks again. On the main thread.
+  /// it, up to ten minutes later), [Status::Ready] once selected. A copy deleted by hand leaves it
+  /// allowed: back again, it is selected within a second, with no sheet. [Error::Invalid] when it
+  /// isn't installed. Call it from the person's click: each call (but one within 3 s of the last)
+  /// quits System Settings and asks again. On the main thread.
   pub fn enable(&self) -> Result<Status, Error> {
     match self.status() {
       Status::NotInstalled | Status::Outdated => Err(Error::Invalid("not installed".into())),
