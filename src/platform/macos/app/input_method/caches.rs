@@ -19,7 +19,8 @@ use objc2_app_kit::NSWorkspace;
 const HEADER: &str = "com.apple.IntlDataCache.le";
 const LIST: &str = "com.apple.IntlDataCache.le.kbdx";
 
-/// The apps whose pair went, by bundle id, and when.
+/// The apps whose pair went, or that ran when a deleted input method came back, by bundle id, and
+/// when.
 static DROPPED: Mutex<Vec<(String, SystemTime)>> = Mutex::new(Vec::new());
 
 /// Drops every app's pair that doesn't name input method `id`.
@@ -42,8 +43,7 @@ pub fn drop_stale(id: &str) {
 }
 
 /// The frontmost app's name when, having no session, it takes no text until it is reopened: it was
-/// running when its stale pair went, and none of its sessions came since. Known only to the
-/// process that dropped the pair.
+/// in [DROPPED] while running, and none of its sessions came since. Known only to this process.
 pub fn reopen() -> Option<String> {
   if dropped().is_empty() {
     return None;
@@ -58,6 +58,15 @@ pub fn reopen() -> Option<String> {
   }
 
   app.localizedName().map(|n| n.to_string())
+}
+
+/// The input method was gone and is back: an app that had a session with the old copy opens none
+/// with the new one either, whatever its pair says.
+pub fn replaced() {
+  let now = SystemTime::now();
+  let apps = NSWorkspace::sharedWorkspace().runningApplications();
+  let ids = apps.iter().filter_map(|app| app.bundleIdentifier());
+  dropped().extend(ids.map(|id| (id.to_string(), now)));
 }
 
 /// App `id` has a session with the input method: no need to reopen it.

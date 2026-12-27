@@ -21,7 +21,7 @@ use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, Type};
-use objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSBundle, NSDictionary, NSDistributedNotificationCenter, NSString, NSURL};
 
 pub use self::server::serve;
 use self::wire::{Reply, Request, read_frame, socket_name, write_frame};
@@ -64,6 +64,8 @@ const USER_CACHE_DIR: i32 = 65538;
 /// The pause between deselecting and selecting it again after an update: with none the apps keep
 /// their dead sessions; 50 ms was enough in a VM.
 const RESELECT_GAP: Duration = Duration::from_millis(150);
+/// How long this process takes to read the enabled input sources again; enough in a VM.
+const REREAD: Duration = Duration::from_millis(300);
 /// How long after [enable] asked another call asks nothing: one click, one sheet.
 const DEBOUNCE: Duration = Duration::from_secs(3);
 
@@ -149,12 +151,9 @@ pub fn enable(id: &str) -> Result<(), Error> {
   ASKED_AT.set(Some(Instant::now()));
   let generation = ASKED.get() + 1;
   ASKED.set(generation);
-  for app in running(SETTINGS) {
-    app.terminate();
-  }
-
-  let id = id.to_string();
+  let (id, left) = (id.to_string(), id.to_string());
   let start = Instant::now();
+  reread_enabled();
   let ask = move || {
     let Some(src) = source(&id) else { return };
     // Only now: the pane that ran would keep the list it read.
@@ -167,9 +166,35 @@ pub fn enable(id: &str) -> Result<(), Error> {
 
     select_once_allowed(id, generation, start);
   };
-  after_quit(ask, Instant::now());
+  let reread = move || {
+    // Allowed already: a copy deleted by hand leaves it so, and only System Settings may take it
+    // back. Asked again, its Allow would change nothing and nobody would hear of it.
+    if status(&left) != Status::Disabled {
+      caches::drop_stale(&left);
+      caches::replaced();
+      return reselect(left);
+    }
 
+    for app in running(SETTINGS) {
+      app.terminate();
+    }
+
+    after_quit(ask, Instant::now());
+  };
+  super::post(REREAD, Box::new(reread));
   Ok(())
+}
+
+/// Has every process read which input sources are enabled again, as System Settings does after a
+/// change (its own notification's name): this one knows only those that were installed when it
+/// read them last.
+fn reread_enabled() {
+  let name = NSString::from_str("AppleEnabledInputSourcesChangedNotification");
+  let center = NSDistributedNotificationCenter::defaultCenter();
+  // SAFETY: no object and no user info.
+  unsafe {
+    center.postNotificationName_object_userInfo_deliverImmediately(&name, None, None, true);
+  }
 }
 
 /// `f` once System Settings and its Keyboard pane have quit, up to 3 s.
@@ -265,6 +290,11 @@ fn reselect_once_up(id: String, start: Instant) {
     return;
   }
 
+  reselect(id);
+}
+
+/// Deselects `id` and selects it after [RESELECT_GAP], so the apps open sessions with it.
+fn reselect(id: String) {
   let Some(src) = source(&id) else { return };
   // SAFETY: a live source.
   unsafe { TISDeselectInputSource(raw(&src)) };

@@ -268,9 +268,10 @@ impl InputMethod {
 
   /// Allows and selects it, the status after: [Status::Disabled] while the consent sheet waits for
   /// the person (System Settings opens with it; nimbo selects the input method once they allow
-  /// it, up to ten minutes later), [Status::Ready] once selected. [Error::Invalid] when it isn't
-  /// installed. Call it from the person's click: each call (but one within 3 s of the last) quits
-  /// System Settings and asks again. On the main thread.
+  /// it, up to ten minutes later), [Status::Ready] once selected. A copy deleted by hand leaves it
+  /// allowed: back again, it is selected within a second, with no sheet. [Error::Invalid] when it
+  /// isn't installed. Call it from the person's click: each call (but one within 3 s of the last)
+  /// quits System Settings and asks again. On the main thread.
   pub fn enable(&self) -> Result<Status, Error> {
     match self.status() {
       Status::NotInstalled | Status::Outdated => Err(Error::Invalid("not installed".into())),
