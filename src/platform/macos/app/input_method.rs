@@ -155,6 +155,10 @@ pub fn enable(id: &str) -> Result<(), Error> {
   let start = Instant::now();
   reread_enabled();
   let ask = move || {
+    if ASKED.get() != generation {
+      return;
+    }
+
     let Some(src) = source(&id) else { return };
     // Only now: the pane that ran would keep the list it read.
     caches::drop_stale(&id);
@@ -167,9 +171,13 @@ pub fn enable(id: &str) -> Result<(), Error> {
     select_once_allowed(id, generation, start);
   };
   let reread = move || {
+    if ASKED.get() != generation {
+      return;
+    }
+
     // Allowed already: a copy deleted by hand leaves it so, and only System Settings may take it
     // back. Asked again, its Allow would change nothing and nobody would hear of it.
-    if status(&left) != Status::Disabled {
+    if matches!(status(&left), Status::Unselected | Status::Ready) {
       caches::drop_stale(&left);
       caches::replaced();
       return reselect(left);
