@@ -31,6 +31,8 @@ pub fn register(_path: &Path) -> Result<(), Error> {
   Err(Error::Unsupported(WHY.into()))
 }
 
+pub fn drop_stale_caches(_id: &str) {}
+
 pub fn enable(_id: &str) -> Result<(), Error> {
   Err(Error::Unsupported(WHY.into()))
 }

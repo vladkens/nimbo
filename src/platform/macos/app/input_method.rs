@@ -2,9 +2,10 @@
 
 //! The app's side of its input method on macOS ([crate::input_method]): Text Input Sources to
 //! register, enable, select and disable it (HIToolbox, on the main thread), its process ended
-//! after an update, and its socket to send it requests from any thread once [trust] says it is
-//! the app's; the input method's own side is [server].
+//! after an update, the apps' stale lists without it ([caches]), and its socket to send it requests
+//! from any thread once [trust] says it is the app's; the input method's own side is [server].
 
+mod caches;
 mod server;
 mod trust;
 mod wire;
@@ -54,6 +55,11 @@ unsafe extern "C" {
 const ALLOW_WAIT: Duration = Duration::from_secs(600);
 /// System Settings, which shows the consent sheet only when it starts with it.
 const SETTINGS: &str = "com.apple.systempreferences";
+/// Its Keyboard pane, a process of its own, which reads the input sources once.
+const KEYBOARD_PANE: &str = "com.apple.Keyboard-Settings.extension";
+/// `confstr`'s names of the user's own folders in `/var/folders/…/`: `T/` and `C/`.
+const USER_TEMP_DIR: i32 = 65537;
+const USER_CACHE_DIR: i32 = 65538;
 
 /// The pause between deselecting and selecting it again after an update: with none the apps keep
 /// their dead sessions; 50 ms was enough in a VM.
@@ -127,6 +133,11 @@ pub fn register(path: &Path) -> Result<(), Error> {
   checked("TISRegisterInputSource", err)
 }
 
+/// Lets the apps that keep a list of input sources without `id` read a new one (see [caches]).
+pub fn drop_stale_caches(id: &str) {
+  caches::drop_stale(id);
+}
+
 /// Asks macOS to enable it: System Settings, quit first if it runs (it shows the sheet only when
 /// it starts with it), opens on Keyboard with the consent sheet; then the input method is selected
 /// once the person allows it, looked for every half second.
@@ -147,6 +158,8 @@ pub fn enable(id: &str) -> Result<(), Error> {
   let start = Instant::now();
   let ask = move || {
     let Some(src) = source(&id) else { return };
+    // Only now: the pane that ran would keep the list it read.
+    caches::drop_stale(&id);
     // SAFETY: a live source.
     let err = unsafe { TISEnableInputSource(raw(&src)) };
     if err != 0 {
@@ -164,9 +177,10 @@ pub fn enable(id: &str) -> Result<(), Error> {
   Ok(())
 }
 
-/// `f` once System Settings has quit, up to 3 s.
+/// `f` once System Settings and its Keyboard pane have quit, up to 3 s.
 fn after_quit(f: impl FnOnce() + Send + 'static, start: Instant) {
-  if running(SETTINGS).is_empty() || start.elapsed() > Duration::from_secs(3) {
+  let gone = running(SETTINGS).is_empty() && running(KEYBOARD_PANE).is_empty();
+  if gone || start.elapsed() > Duration::from_secs(3) {
     return f();
   }
 
@@ -283,30 +297,34 @@ pub fn unquarantine(path: &Path) {
 /// Where input method `id` listens: a socket in the user's own temporary folder, as the system
 /// names it (`confstr`), not by `TMPDIR`, which an app may be started with another of.
 pub(super) fn socket_path(id: &str) -> PathBuf {
-  user_temp_dir().join(socket_name(id))
+  user_dir(USER_TEMP_DIR).unwrap_or_else(paths::temp_dir).join(socket_name(id))
 }
 
-/// `_CS_DARWIN_USER_TEMP_DIR`: `/var/folders/…/T/`, the user's alone.
-fn user_temp_dir() -> PathBuf {
-  const USER_TEMP_DIR: i32 = 65537;
+/// One of the user's own folders by its `confstr` name.
+fn user_dir(name: i32) -> Option<PathBuf> {
   let mut buf = vec![0u8; 1024];
   // SAFETY: a buffer of its length; confstr writes a C string into it.
-  let n = unsafe { confstr(USER_TEMP_DIR, buf.as_mut_ptr().cast(), buf.len()) };
+  let n = unsafe { confstr(name, buf.as_mut_ptr().cast(), buf.len()) };
   if n == 0 || n > buf.len() {
-    return paths::temp_dir();
+    return None;
   }
 
   buf.truncate(n - 1);
-  PathBuf::from(String::from_utf8_lossy(&buf).into_owned())
+  Some(PathBuf::from(String::from_utf8_lossy(&buf).into_owned()))
 }
 
 pub fn insert(id: &str, text: &str) -> Result<Inserted, NotInserted> {
   let start = Instant::now();
   match request(id, Request::Insert(text))? {
     Reply::Inserted { client, confirmed } => {
+      caches::connected(&client.bundle_id);
       Ok(Inserted { client, confirmed, took: start.elapsed() })
     }
-    Reply::NoClient => Err(NotInserted::NoClient),
+    // No session, or a dead one: `client` tells them apart.
+    Reply::NoClient => match client(id) {
+      Err(e @ NotInserted::Reopen(_)) => Err(e),
+      _ => Err(NotInserted::NoClient),
+    },
     Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
     Reply::Client(_) => Err(NotInserted::NoAnswer("a client for an insert".into())),
   }
@@ -314,8 +332,12 @@ pub fn insert(id: &str, text: &str) -> Result<Inserted, NotInserted> {
 
 pub fn client(id: &str) -> Result<Client, NotInserted> {
   match request(id, Request::Client)? {
-    Reply::Client(client) => Ok(client),
-    Reply::NoClient => Err(NotInserted::NoClient),
+    Reply::Client(client) => {
+      caches::connected(&client.bundle_id);
+      Ok(client)
+    }
+    // A field that isn't focused still leaves the app its session.
+    Reply::NoClient => Err(caches::reopen().map_or(NotInserted::NoClient, NotInserted::Reopen)),
     Reply::Untrusted(why) => Err(NotInserted::Untrusted(why)),
     _ => Err(NotInserted::NoAnswer("an insert for a client".into())),
   }
