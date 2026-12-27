@@ -171,7 +171,7 @@ pub fn enable(id: &str) -> Result<(), Error> {
     select_once_allowed(id, generation, start);
   };
   let reread = move || {
-    if ASKED.get() != generation {
+    if ASKED.get() != generation || status(&left) == Status::NotInstalled {
       return;
     }
 
@@ -243,6 +243,7 @@ pub fn select(id: &str) -> Result<(), Error> {
 /// Deselects and disables it; nothing when macOS doesn't list it.
 pub fn disable(id: &str) {
   ASKED.set(ASKED.get() + 1);
+  ASKED_AT.set(None);
   let Some(src) = source(id) else { return };
   // SAFETY: a live source.
   unsafe {
