@@ -1,3 +1,13 @@
+## v0.2.6 – 2026-12-28
+
+### Fixes
+
+- Fixed `permissions::accessibility()` on macOS 27.3+ not seeing access given or taken back while the app runs, until the app was restarted (#221)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.5...v0.2.6
+
+---
+
 ## v0.2.5 – 2026-12-28
 
 ### Fixes
