@@ -53,6 +53,8 @@ unsafe extern "C" {
 
 /// How long after [enable] nimbo still looks for the person's Allow, to select it then.
 const ALLOW_WAIT: Duration = Duration::from_secs(600);
+/// How long a started input method has to listen before it is opened again.
+const REOPEN_AFTER: Duration = Duration::from_millis(500);
 /// System Settings, which shows the consent sheet only when it starts with it.
 const SETTINGS: &str = "com.apple.systempreferences";
 /// Its Keyboard pane, a process of its own, which reads the input sources once.
@@ -281,19 +283,34 @@ pub fn restart(path: &Path, id: &str) {
     return;
   }
 
+  open(path);
+  let now = Instant::now();
+  reselect_once_up(path.to_path_buf(), id.to_string(), now, now);
+}
+
+/// Starts the input method's app, with no alert when it can't: just after the old process ended,
+/// macOS may still take it for running, and starts nothing.
+fn open(path: &Path) {
   let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
   let config = NSWorkspaceOpenConfiguration::configuration();
   config.setActivates(false);
+  config.setPromptsUserIfNeeded(false);
   NSWorkspace::sharedWorkspace()
     .openApplicationAtURL_configuration_completionHandler(&url, &config, None);
-  reselect_once_up(id.to_string(), Instant::now());
 }
 
-/// Selects `id` again once its socket answers, looking every 50 ms up to 5 s.
-fn reselect_once_up(id: String, start: Instant) {
+/// Selects `id` again once its socket answers, looking every 50 ms up to 5 s; `path` is opened
+/// again when it doesn't within [REOPEN_AFTER] of `opened`, the last time.
+fn reselect_once_up(path: PathBuf, id: String, start: Instant, mut opened: Instant) {
   if UnixStream::connect(socket_path(&id)).is_err() {
     if start.elapsed() < Duration::from_secs(5) {
-      super::post(Duration::from_millis(50), Box::new(move || reselect_once_up(id, start)));
+      if opened.elapsed() >= REOPEN_AFTER {
+        open(&path);
+        opened = Instant::now();
+      }
+
+      let again = move || reselect_once_up(path, id, start, opened);
+      super::post(Duration::from_millis(50), Box::new(again));
     }
 
     return;
