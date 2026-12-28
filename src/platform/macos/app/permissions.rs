@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Accessibility access (an event tap that can be created; the request is ApplicationServices'
-//! `AXIsProcessTrustedWithOptions`, on macOS 27.3+ with its all-applications target, looked up by
-//! name as it is newer than nimbo's minimum) and Secure Input
+//! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`; on macOS 27.3+
+//! with its all-applications target, looked up by name as it is newer than nimbo's minimum, after
+//! CoreGraphics' `CGPreflightPostEventAccess`) and Secure Input
 //! (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would add
 //! crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
 //! Recording, which has no public API, through the private TCC framework's `TCCAccessPreflight`
@@ -10,17 +10,14 @@
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::ptr::{NonNull, null_mut};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use block2::{Block, RcBlock};
 use objc2::runtime::Bool;
 use objc2::{class, msg_send};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
-use objc2_core_graphics::{
-  CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
-};
+use objc2_core_graphics::CGPreflightPostEventAccess;
 use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use crate::permissions::Access;
@@ -47,55 +44,17 @@ const RTLD_LAZY: c_int = 0x1;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const RTLD_LOCAL: c_int = 0x4;
 
-/// Whether the process may tap and post keys, which Accessibility gives, on macOS 27.3+ for all
-/// applications; `prompt` asks the system to show its dialog if not.
+/// Apple's own check of whether the process may tap and post keys, on macOS 27.3+ in all
+/// applications; `prompt` asks the system to show its dialog if not. No event tap to find out:
+/// refused, it brings up that dialog too.
 pub fn accessibility(prompt: bool) -> bool {
-  if can_tap() {
-    return true;
-  }
-
-  // AX's check puts the app in System Settings' list, switched off; on 27.3+ the tap refused did,
-  // under +.
-  static LISTED: Once = Once::new();
   let all = all_apps();
-  if prompt {
-    ax_trusted(true, all);
-  } else if all.is_none() {
-    LISTED.call_once(|| _ = ax_trusted(false, None));
+  // AX's check has 27.3+ note an app it refuses as recently denied; CoreGraphics' doesn't.
+  if !prompt && all.is_some() && !CGPreflightPostEventAccess() {
+    return false;
   }
 
-  false
-}
-
-/// Whether an event tap that may change events is created: macOS decides that anew each time. AX's
-/// and CoreGraphics' own checks may go on with the "no" from before access was given, until the
-/// app is started again.
-fn can_tap() -> bool {
-  // SAFETY: the callback matches `CGEventTapCallBack` and uses no pointer; it never runs, as the
-  // tap is in no run loop.
-  let tap = unsafe {
-    CGEvent::tap_create(
-      CGEventTapLocation::SessionEventTap,
-      CGEventTapPlacement::HeadInsertEventTap,
-      CGEventTapOptions::Default,
-      1 << CGEventType::FlagsChanged.0,
-      Some(pass),
-      null_mut(),
-    )
-  };
-  let Some(tap) = tap else { return false };
-  CGEvent::tap_enable(&tap, false);
-  tap.invalidate();
-  true
-}
-
-unsafe extern "C-unwind" fn pass(
-  _: CGEventTapProxy,
-  _: CGEventType,
-  event: NonNull<CGEvent>,
-  _: *mut c_void,
-) -> *mut CGEvent {
-  event.as_ptr()
+  ax_trusted(prompt, all)
 }
 
 /// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an

@@ -35,10 +35,6 @@ pub fn post(s: Shortcut) -> Result<(), String> {
     return Err("keys are posted on the main thread".into());
   }
 
-  if !super::permissions::accessibility(false) {
-    return Err("no Accessibility access: keys can't be posted".into());
-  }
-
   let cmd = s.mods.contains(Modifiers::META);
   let (key, shift) = match s.key {
     Key::Char(c) => keyboard::key_for(c, cmd).ok_or(format!("no key types {c:?}"))?,

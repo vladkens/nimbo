@@ -58,14 +58,14 @@ impl Pane {
 /// Whether the app has Accessibility access; always on Windows and Linux. On macOS 27.3+ that is
 /// System & App Protection Override with Override System Protections, control of every app:
 /// Choose Apps, control of some, is not enough for an event tap or posted keys, and reads false.
-/// Asks nothing, and sees a change while the app runs.
+/// Asks nothing. It is Apple's own check, which may answer a running app as before the access was
+/// given, on 27.3+ always: such an app offers to start itself again.
 pub fn accessibility() -> bool {
   platform::permissions::accessibility(false)
 }
 
 /// [accessibility], and when the app has not got it, macOS shows its dialog pointing the user
-/// to System Settings (once per launch is enough: the answer comes later, in System Settings, and
-/// the next [accessibility] sees it).
+/// to System Settings (once per launch is enough: the answer comes later, in System Settings).
 ///
 /// macOS 27.3+ shows no dialog to an app that isn't an assistive technology, and notes it as
 /// recently denied: this opens System Settings at System & App Protection Override instead, where
@@ -165,10 +165,10 @@ mod tests {
   /// Reading needs no permission and never prompts.
   #[test]
   fn reading_never_prompts() {
-    let (secure, mic, audio) = (secure_input(), microphone(), system_audio());
-    // On macOS accessibility() creates an event tap, which no test does.
+    let (trusted, secure, mic) = (accessibility(), secure_input(), microphone());
+    let audio = system_audio();
     if !cfg!(target_os = "macos") {
-      assert!(accessibility() && !secure && mic == Access::Granted && audio == Access::Granted);
+      assert!(trusted && !secure && mic == Access::Granted && audio == Access::Granted);
     }
   }
   /// Elsewhere nothing asks: the request is granted and no pane opens.

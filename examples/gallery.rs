@@ -2828,19 +2828,17 @@ mod pages {
             ui.text(&self.posted, t.label());
           }),
 
-          // Accessibility is read at a click, not at each frame: that tries an event tap, which no
-          // test may. Allow… asks macOS (on 27.3+ it opens System Settings, where the
+          // Reading asks nothing; Allow… asks macOS (on 27.3+ it opens System Settings, where the
           // user adds the app by hand), the microphone's pane opens from its button.
           "Permissions" => Self::variants(ui, Shown::Alone, |ui| {
             let t = ui.theme();
             let row = Style::new().gap(8.0).align(Align::Start, Align::Center);
             ui.col(Style::new().gap(8.0), |ui| {
               ui.row(row, |ui| {
-                let said = if self.trusted { "allowed" } else { "not yet" };
+                let said = if permissions::accessibility() { "allowed" } else { "not yet" };
                 ui.text(format!("Accessibility: {said}"), t.label());
                 if ui.button("Allow…").clicked {
                   permissions::request_accessibility();
-                  self.trusted = permissions::accessibility();
                 }
               });
 
@@ -3810,8 +3808,6 @@ pub struct Gallery {
   pub unread: u32,
   /// The notification block's last answer.
   pub posted: String,
-  /// The permissions block's: Accessibility, as the last Allow… found it.
-  trusted: bool,
   /// The global hotkey block's listener, from its first Listen; what came of it, and the presses.
   pub hotkeys: Option<Hotkeys>,
   pub heard: String,
@@ -4018,7 +4014,6 @@ impl Default for Gallery {
       proxy: None,
       unread: 0,
       posted: "Nothing posted yet".into(),
-      trusted: false,
       hotkeys: None,
       heard: "Not listening".into(),
       presses: 0,
