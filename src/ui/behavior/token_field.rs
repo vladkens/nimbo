@@ -155,11 +155,10 @@ impl Ui<'_> {
     let mut b = self.text_field_behavior(id, text, FieldKind::SingleLine);
     // A separator typed commits what is before it; a paste, all of it; leaving, the rest. A
     // deletion, a cut or an undo commits nothing.
-    let pasted = b.inserted == Some(Inserted::Pasted);
-    let cut = match b.inserted {
-      Some(Inserted::Typed { separator }) => separator,
-      Some(Inserted::Pasted) => text.contains(SEPARATORS),
-      None => false,
+    let (cut, pasted) = match b.inserted {
+      Some(Inserted::Typed { separator }) => (separator, false),
+      Some(Inserted::Pasted { separator }) => (separator, separator),
+      None => (false, false),
     };
 
     if b.changed && cut || b.blurred && !text.trim().is_empty() {

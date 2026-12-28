@@ -397,6 +397,21 @@ mod tests {
     assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "c@z.com"], ""));
   }
 
+  /// A paste without a separator into text with one commits nothing: the address goes on.
+  #[test]
+  fn a_paste_of_a_piece_commits_nothing() {
+    let mut h = to(&[]);
+    h.click_id(Id::of("to"));
+    for c in "junk, ".chars() {
+      h.type_text(&c.to_string());
+    }
+
+    h.rt.clipboard().write("b@y.c".into());
+    h.key('v', MAC_CMD);
+    h.frame();
+    assert_eq!((tokens(&h).len(), h.app().text.as_str()), (0, "junk, b@y.c"));
+  }
+
   /// Deleting in text with a comma commits nothing: only typing or a paste does.
   #[test]
   fn a_deletion_commits_nothing() {

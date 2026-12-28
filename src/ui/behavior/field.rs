@@ -222,8 +222,8 @@ pub(crate) enum Inserted {
   /// Typed by the keys or committed by an input method; with a comma or a semicolon in it, a
   /// token field's separators.
   Typed { separator: bool },
-  /// From the clipboard, by the keys or the edit menu.
-  Pasted,
+  /// From the clipboard, by the keys or the edit menu; with a separator in it, as typed.
+  Pasted { separator: bool },
 }
 
 /// A text field's or selectable text's edit menu as a secondary click (the right button) opened
@@ -638,7 +638,8 @@ impl Ui<'_> {
       }
 
       if used && c == Command::Paste {
-        st.inserted = Some(Inserted::Pasted);
+        let text = self.st.clipboard.read().unwrap_or_default();
+        st.inserted = Some(Inserted::Pasted { separator: separator(&text) });
       }
 
       let key = matches!(c, Command::Move(..) | Command::Delete(_) | Command::InsertNewline);
@@ -934,7 +935,12 @@ fn page(s: &mut ScrollState, h: f32, c: Command, line_h: f32) {
 
 /// Text `t` typed, as [FieldBehavior::inserted] says it.
 fn typed(t: &str) -> Inserted {
-  Inserted::Typed { separator: t.contains(super::token_field::SEPARATORS) }
+  Inserted::Typed { separator: separator(t) }
+}
+
+/// Text `t` holds a token field's separator.
+fn separator(t: &str) -> bool {
+  t.contains(super::token_field::SEPARATORS)
 }
 
 /// An input method's event on the editor; a password types its commits, nothing else.
