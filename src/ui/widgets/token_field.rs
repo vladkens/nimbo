@@ -375,6 +375,28 @@ mod tests {
     assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "b@y.com"], ""));
   }
 
+  /// A paste over a longer selection commits; an undo of a cut commits nothing.
+  #[test]
+  fn a_paste_over_text_commits_and_an_undo_does_not() {
+    let mut h = to(&[]);
+    h.click_id(Id::of("to"));
+    for c in "junk, b@y.com".chars() {
+      h.type_text(&c.to_string());
+    }
+
+    h.key('a', MAC_CMD);
+    h.key('x', MAC_CMD);
+    h.key('z', MAC_CMD);
+    h.frame();
+    assert_eq!((tokens(&h).len(), h.app().text.as_str()), (0, "junk, b@y.com"));
+
+    h.rt.clipboard().write("a@x.com, c@z.com".into());
+    h.key('a', MAC_CMD);
+    h.key('v', MAC_CMD);
+    h.frame();
+    assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "c@z.com"], ""));
+  }
+
   /// Deleting in text with a comma commits nothing: only typing or a paste does.
   #[test]
   fn a_deletion_commits_nothing() {

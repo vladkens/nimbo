@@ -19,7 +19,7 @@
 //! selected token is deleted by Backspace or Delete, ← and → move the selection (→ past the last
 //! token back to the text), Escape or typing drops it, and the caret hides while one is selected.
 
-use super::field::FieldState;
+use super::field::{FieldState, Inserted};
 use crate::NamedKey;
 use crate::app::MouseButton;
 use crate::keys::{Command, Delete, Extent, Key, Move};
@@ -27,7 +27,7 @@ use crate::text::edit::Sel;
 use crate::ui::{Enabled, FieldBehavior, FieldKind, Id, Ui};
 
 /// What commits the text typed before it, as NSTokenField's tokenizing characters.
-const SEPARATORS: [char; 2] = [',', ';'];
+pub(super) const SEPARATORS: [char; 2] = [',', ';'];
 
 /// What a token field got this frame ([Ui::token_field_behavior]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -153,13 +153,17 @@ impl Ui<'_> {
 
     let before = text.clone();
     let mut b = self.text_field_behavior(id, text, FieldKind::SingleLine);
-    // A separator typed commits what is before it; a paste, all of it; leaving, the rest. By
-    // what the edit added, whatever made it (keys, the edit menu, an input method); a deletion
-    // or a cut commits nothing.
-    let added = text.chars().count().saturating_sub(before.chars().count());
-    let cut = b.changed && added > 0 && text.contains(SEPARATORS);
-    if cut || b.blurred && !text.trim().is_empty() {
-      changed |= commit(tokens, text, tokenize, b.blurred || added > 1);
+    // A separator typed commits what is before it; a paste, all of it; leaving, the rest. A
+    // deletion, a cut or an undo commits nothing.
+    let pasted = b.inserted == Some(Inserted::Pasted);
+    let cut = match b.inserted {
+      Some(Inserted::Typed { separator }) => separator,
+      Some(Inserted::Pasted) => text.contains(SEPARATORS),
+      None => false,
+    };
+
+    if b.changed && cut || b.blurred && !text.trim().is_empty() {
+      changed |= commit(tokens, text, tokenize, b.blurred || pasted);
     }
 
     changed |= b.changed || *text != before;

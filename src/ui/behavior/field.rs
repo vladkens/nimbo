@@ -118,6 +118,8 @@ impl FieldState {
 #[derive(Default)]
 pub(super) struct FieldState {
   pub ed: Editor,
+  /// What the input this frame put in: [FieldBehavior::inserted].
+  inserted: Option<Inserted>,
   /// The text element: the field's inner one, or the selectable text itself.
   pub text_id: Id,
   /// A field of a kind, or text that only selects and copies.
@@ -209,6 +211,19 @@ pub struct FieldBehavior {
   /// The selection, marked text, caret and reveal to draw, in offsets of the text shown;
   /// [Ui::field_text] fills in the colours.
   pub(crate) edit: Edit,
+  /// What the input this frame put in, for a token field to commit by: none for a deletion, a
+  /// cut or an undo.
+  pub(crate) inserted: Option<Inserted>,
+}
+
+/// Text the input put in a field ([FieldBehavior::inserted]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Inserted {
+  /// Typed by the keys or committed by an input method; with a comma or a semicolon in it, a
+  /// token field's separators.
+  Typed { separator: bool },
+  /// From the clipboard, by the keys or the edit menu.
+  Pasted,
 }
 
 /// A text field's or selectable text's edit menu as a secondary click (the right button) opened
@@ -401,6 +416,7 @@ impl Ui<'_> {
     (b.editing, b.edit) = (st.editing, shown_edit(&st));
     b.edit.caret = b.focused && st.ed.sel().is_empty() && self.blink(st.blink);
     b.edit.reveal = st.reveal;
+    b.inserted = st.inserted.take();
     *self.state::<FieldState>(id) = st;
     b
   }
@@ -571,6 +587,7 @@ impl Ui<'_> {
 
     let multiline = st.ed.multiline;
     let (mut submitted, mut cancelled, mut typing) = (false, false, false);
+    st.inserted = None;
     if let Some(c) = self.command(id).or(st.queued.take()) {
       let c = if st.secure() { by_lines(c) } else { c };
       let used = match c {
@@ -620,6 +637,10 @@ impl Ui<'_> {
         self.pass(id);
       }
 
+      if used && c == Command::Paste {
+        st.inserted = Some(Inserted::Pasted);
+      }
+
       let key = matches!(c, Command::Move(..) | Command::Delete(_) | Command::InsertNewline);
       typing |= used && st.editable() && key;
     }
@@ -627,11 +648,15 @@ impl Ui<'_> {
     if st.editable() {
       if let Some(t) = self.typed(id) {
         st.ed.insert(t);
-        typing = true;
+        (st.inserted, typing) = (Some(typed(t)), true);
       }
 
       if let Some(ime) = self.ime(id) {
         typing |= *ime != Ime::Unmark;
+        if let Ime::Commit { text, .. } = ime {
+          st.inserted = Some(typed(text));
+        }
+
         apply_ime(st, ime);
       }
     }
@@ -905,6 +930,11 @@ fn page(s: &mut ScrollState, h: f32, c: Command, line_h: f32) {
     _ => f64::MAX,
   };
   s.pending = Point::default();
+}
+
+/// Text `t` typed, as [FieldBehavior::inserted] says it.
+fn typed(t: &str) -> Inserted {
+  Inserted::Typed { separator: t.contains(super::token_field::SEPARATORS) }
 }
 
 /// An input method's event on the editor; a password types its commits, nothing else.
