@@ -102,4 +102,4 @@ What the OS tells this process may not be what it tells the next one. Once an in
 
 ## An answer kept for the process
 
-A permission check may answer from memory: AX's, asked just as access was given, and CoreGraphics' kept the "no" from before it, so a running Wavo needed a restart, on 27.3 always and before it now and then. `accessibility()` tries the thing itself, an event tap. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.
+A permission check may answer from memory: AX's, asked just as access was given, and CoreGraphics' kept the "no" from before it, so a running app sees it only once started again, on 27.3 always and before it now and then. An event tap tried instead tells the truth, but refused it brings up the system's dialog before 27.3: 0.2.6 asked for access at every launch. `accessibility()` is Apple's own check, and an app that knows better says so with `Paste::trusted`. Test a permission by granting it to the app while it runs, and by starting the app without it and touching nothing, on 27.3 and on an older macOS.

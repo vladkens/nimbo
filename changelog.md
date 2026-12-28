@@ -1,3 +1,17 @@
+## v0.2.7 – 2026-12-28
+
+### Features
+
+- Added `Paste::trusted`: an app that knows it has Accessibility pastes without that check (#222)
+
+### Fixes
+
+- Fixed `permissions::accessibility()` bringing up macOS's own dialog before 27.3 when the app has no access, at a launch too: it is Apple's plain check again, which may not see access given to a running app until the app is started again (#222)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.6...v0.2.7
+
+---
+
 ## v0.2.6 – 2026-12-28
 
 ### Fixes

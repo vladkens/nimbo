@@ -74,6 +74,7 @@ pub struct Paste {
   pub(crate) restore: bool,
   pub(crate) target: Option<Focused>,
   pub(crate) deadline: Option<Instant>,
+  pub(crate) trusted: bool,
 }
 
 impl Paste {
@@ -82,7 +83,7 @@ impl Paste {
   /// hides the focus ([focus::hidden]: Wayland): then it goes wherever the focus is. The
   /// clipboard comes back after, and the caller waits as long as it takes.
   pub fn new(target: Option<Focused>) -> Self {
-    Self { restore: true, target, deadline: None }
+    Self { restore: true, target, deadline: None, trusted: false }
   }
 
   /// Whether the clipboard the user had comes back after the paste (the default); otherwise the
@@ -98,6 +99,13 @@ impl Paste {
   /// paste a minute late lands wherever the focus is by then).
   pub fn deadline(self, deadline: Instant) -> Self {
     Self { deadline: Some(deadline), ..self }
+  }
+
+  /// The app knows that it has Accessibility, so [permissions::accessibility] isn't asked: macOS
+  /// may answer a running app as before the access was given. Without it nothing is pasted and
+  /// macOS shows its dialog.
+  pub fn trusted(self, trusted: bool) -> Self {
+    Self { trusted, ..self }
   }
 }
 
@@ -218,7 +226,7 @@ const SYSTEM: Sys = Sys {
   read: || SystemClipboard.read(),
   restore: |old| platform::paste::restore(old.clone()),
   reaches: |offer| SystemClipboard.reaches(offer),
-  post: keys::post,
+  post: |s| keys::send(s, true),
   focus: focus::current,
   hidden: focus::hidden,
   offer_only: platform::paste::offer_only,
@@ -263,13 +271,13 @@ fn paste(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
 }
 
 fn paste_now(sys: Sys, text: &str, opts: Paste) -> Result<(), NotPasted> {
-  let Paste { restore, target, deadline } = opts;
+  let Paste { restore, target, deadline, trusted } = opts;
   static NEXT: AtomicU64 = AtomicU64::new(1);
   if target.is_none() && !(sys.hidden)() {
     return Err(NotPasted::Unknown);
   }
 
-  if !(sys.accessibility)() {
+  if !trusted && !(sys.accessibility)() {
     return Err(NotPasted::NoAccess);
   }
 
@@ -546,7 +554,7 @@ mod tests {
   fn setup(name: &str) -> Paste {
     PENDING.take();
     world(|w| *w = World { clip: "mine".into(), focus: Some(app(7, name)), ..World::default() });
-    Paste { restore: true, target: Some(app(7, name)), deadline: None }
+    Paste::new(Some(app(7, name)))
   }
 
   /// Runs the timers of `delay` due now.
@@ -824,7 +832,7 @@ mod tests {
     let opts = setup("TextEdit");
     let nested = Sys {
       snapshot: |wait| {
-        let inner = paste(FAKE, "inner", Paste { restore: true, target: None, deadline: None });
+        let inner = paste(FAKE, "inner", Paste::new(None));
         world(|w| w.nested = Some(inner));
         (FAKE.snapshot)(wait)
       },
@@ -866,16 +874,19 @@ mod tests {
     let opts = setup("TextEdit");
     world(|w| w.denied = true);
     assert_eq!(refused(opts), NotPasted::NoAccess);
+    let opts = setup("TextEdit").trusted(true);
+    world(|w| w.denied = true);
+    assert_eq!(paste(FAKE, "hello", opts), Ok(()), "the app knows better");
 
     setup("TextEdit");
-    assert_eq!(refused(Paste { restore: true, target: None, deadline: None }), NotPasted::Unknown);
+    assert_eq!(refused(Paste::new(None)), NotPasted::Unknown);
   }
 
   #[test]
   fn goes_where_the_focus_is_when_the_os_hides_it() {
     setup("TextEdit");
     world(|w| (w.focus, w.hidden) = (None, true));
-    assert_eq!(paste(FAKE, "hello", Paste { restore: true, target: None, deadline: None }), Ok(()));
+    assert_eq!(paste(FAKE, "hello", Paste::new(None)), Ok(()));
     assert_eq!(world(|w| w.posted.clone()), [PASTE]);
   }
 
@@ -911,7 +922,7 @@ mod tests {
   /// The system's paste refuses a thread other than the main one, before it reaches anything.
   #[test]
   fn refused_off_the_main_thread() {
-    let opts = Paste { restore: true, target: None, deadline: None };
+    let opts = Paste::new(None);
     let got = std::thread::spawn(move || text("hello", opts)).join().unwrap();
     assert_eq!(got, Err(NotPasted::NotMain));
   }

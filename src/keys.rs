@@ -1007,12 +1007,17 @@ pub fn ready() -> bool {
 /// | Windows | `SendInput`: the modifier keys down, the key, the modifiers up | an app in focus that does not run elevated above this one |
 /// | Linux | XTest (`libXtst`, loaded at run time) on X11; on Wayland the RemoteDesktop portal's keyboard | Wayland: the user's approval, asked once (the desktop's dialog) |
 pub fn post(s: Shortcut) -> Result<(), Error> {
+  send(s, false)
+}
+
+/// [post]; `trusted` when the caller made sure of Accessibility: macOS isn't asked again.
+pub(crate) fn send(s: Shortcut, trusted: bool) -> Result<(), Error> {
   let key = match s.key {
     Key::Char(c) => Key::Char(lower(c)),
     k => k,
   };
 
-  platform::post::post(Shortcut { key, ..s }).map_err(Error::System)
+  platform::post::post(Shortcut { key, ..s }, trusted).map_err(Error::System)
 }
 
 /// The presses that send `key` with modifiers `want` where modifier keys are pressed (Windows,

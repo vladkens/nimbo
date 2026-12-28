@@ -219,8 +219,9 @@
 //! - `pub mod activity` ([crate::activity]), from any thread: `Token: Send`,
 //!   `begin(ActivityOptions, &str) -> Token`, `end(Token)`; the screen kept on keeps the system
 //!   awake too, as on macOS.
-//! - `pub mod post` ([crate::keys::post]): `post(Shortcut) -> Result<(), String>`, the shortcut as
-//!   key events to the app in focus, its character (lowercase) found on the layout in use.
+//! - `pub mod post` ([crate::keys::post]): `post(Shortcut, trusted: bool) -> Result<(), String>`,
+//!   the shortcut as key events to the app in focus, its character (lowercase) found on the layout
+//!   in use; refused without the access it needs (macOS), unless `trusted`.
 //! - `pub fn clipboard() -> Option<impl Clipboard>`: the system clipboard outside a window
 //!   ([crate::SystemClipboard]), `None` while the platform can't reach it (no app running).
 //! - `pub mod paste` ([crate::clipboard], called on the main thread, which a read may leave for a
