@@ -59,7 +59,7 @@ pub fn accessibility(prompt: bool) -> bool {
   static LISTED: Once = Once::new();
   let all = all_apps();
   if prompt {
-    return ax_trusted(true, all);
+    ax_trusted(true, all);
   } else if all.is_none() {
     LISTED.call_once(|| _ = ax_trusted(false, None));
   }
