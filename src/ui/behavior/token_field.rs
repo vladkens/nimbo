@@ -112,8 +112,7 @@ impl Ui<'_> {
     }
 
     // Typing drops the selection and types; one character typed commits only up to it.
-    let typed = self.typed(id).map(|s| s.chars().count() == 1);
-    if typed.is_some() {
+    if self.typed(id).is_some() {
       sel = None;
       self.pass(id);
     }
@@ -154,12 +153,13 @@ impl Ui<'_> {
 
     let before = text.clone();
     let mut b = self.text_field_behavior(id, text, FieldKind::SingleLine);
-    // A separator typed commits what is before it; a paste, all of it; leaving, the rest. A
-    // deletion, a cut or an undo commits nothing.
-    let pasted = cmd == Some(Command::Paste);
-    let cut = b.changed && (typed.is_some() || pasted) && text.contains(SEPARATORS);
+    // A separator typed commits what is before it; a paste, all of it; leaving, the rest. By
+    // what the edit added, whatever made it (keys, the edit menu, an input method); a deletion
+    // or a cut commits nothing.
+    let added = text.chars().count().saturating_sub(before.chars().count());
+    let cut = b.changed && added > 0 && text.contains(SEPARATORS);
     if cut || b.blurred && !text.trim().is_empty() {
-      changed |= commit(tokens, text, tokenize, b.blurred || typed != Some(true));
+      changed |= commit(tokens, text, tokenize, b.blurred || added > 1);
     }
 
     changed |= b.changed || *text != before;

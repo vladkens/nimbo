@@ -360,6 +360,21 @@ mod tests {
     assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "b@y.com"], ""));
   }
 
+  /// A paste from the edit menu makes tokens as the keys' does.
+  #[test]
+  fn the_edit_menu_paste_makes_tokens() {
+    let mut h = to(&[]);
+    h.rt.clipboard().write("a@x.com, b@y.com".into());
+    let r = h.rect(Id::of("to")).unwrap();
+    h.right_click(r.x + r.w - 10.0, r.y + r.h / 2.0);
+    h.frame();
+    h.frame();
+    h.click_menu_item("Paste");
+    h.frame();
+    h.frame();
+    assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "b@y.com"], ""));
+  }
+
   /// Deleting in text with a comma commits nothing: only typing or a paste does.
   #[test]
   fn a_deletion_commits_nothing() {
