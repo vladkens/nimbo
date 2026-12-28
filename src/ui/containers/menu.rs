@@ -7,7 +7,7 @@
 use crate::menu::ButtonRole;
 use crate::scene::alpha;
 use crate::ui::widgets::check;
-use crate::ui::{Align, MenuItemConfiguration, MenuStyle, Style, Ui, grow, px};
+use crate::ui::{Align, MenuItemConfiguration, MenuStyle, Style, TextStyle, Ui, grow, px};
 
 /// The theme's menu, macOS 26's: [crate::Theme::popup]'s box, the highlighted item in the accent
 /// 4 in from its sides, its corners concentric with the box's; a column of check marks and one of
@@ -49,9 +49,14 @@ impl MenuStyle for DefaultMenuStyle {
 
     // The check column 8 in, as a pop-up button's menu; without one, the text 12 in.
     let pads = if c.has_check_column() { [0.0, 12.0, 0.0, 8.0] } else { [0.0, 12.0, 0.0, 12.0] };
-    let s = Style::new()
-      .w(grow())
-      .h(px(t.sizes.item_h))
+
+    // A second line makes it taller, 4 above and below its lines.
+    let sub = c.subtitle();
+    let s = Style::new().w(grow());
+    let s = if sub.is_empty() { s.h(px(t.sizes.item_h)) } else { s.min_h(t.sizes.item_h) };
+    let [_, right, _, left] = pads;
+    let pads = if sub.is_empty() { pads } else { [4.0, right, 4.0, left] };
+    let s = s
       .pads(pads)
       .gap(4.0)
       .align(Align::Start, Align::Center)
@@ -76,7 +81,17 @@ impl MenuStyle for DefaultMenuStyle {
         });
       }
 
-      ui.text(c.label(), t.label().color(ink));
+      match sub {
+        "" => ui.text(c.label(), t.label().color(ink)),
+        sub => {
+          let faint = if c.is_highlighted() { ink } else { t.secondary };
+          ui.col(Style::new().w(grow()), |ui| {
+            ui.text(c.label(), t.label().color(ink));
+            ui.text(sub, TextStyle::new(t.small, faint).line_limit(1));
+          });
+        }
+      }
+
       if !key.is_empty() {
         ui.el(Style::new().w(grow()).min_w(20.0));
         let ink = if c.is_highlighted() { ink } else { t.secondary };

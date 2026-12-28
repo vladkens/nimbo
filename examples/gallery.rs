@@ -99,6 +99,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Custom button style", "struct Pill: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.padding(…).background(…) } }", "impl ButtonStyle for Pill {\n  fn make_body(&self, ui: &mut Ui, mut c: ButtonConfiguration) { … }\n}"),
   b("Controls", "Switch", "Toggle(\"Live\", isOn: $live)", "ui.toggle(&mut self.live, \"Live\")"),
   b("Controls", "Check box", "Toggle(\"Wrap\", isOn: $wrap).toggleStyle(.checkbox)", "ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, \"Wrap\")"),
+  b("Controls", "Mixed check box", "Toggle(sources: $rows, isOn: \\.isOn) { Text(\"All\") }.toggleStyle(.checkbox)", "ui.toggle_sources(self.boxes.iter_mut(), \"All\")"),
   b("Controls", "Button toggle", "Toggle(\"Bold\", isOn: $bold).toggleStyle(.button)", "ui.toggle_style(&ButtonToggleStyle).toggle(&mut self.bold, \"Bold\")"),
   b("Controls", "Toggle style", "VStack { Toggle(\"Wrap\", …); Toggle(\"Numbers\", …) }.toggleStyle(.checkbox)", "ui.toggle_style(&CheckboxToggleStyle).col(Style::new().gap(6.0), |ui| { … })"),
   b("Controls", "Custom toggle style", "struct Dot: ToggleStyle { func makeBody(configuration: Configuration) -> some View { HStack { Circle()…; configuration.label } } }", "impl ToggleStyle for Dot {\n  fn make_body(&self, ui: &mut Ui, mut c: ToggleConfiguration) { … }\n}"),
@@ -118,6 +119,8 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Secure field", "SecureField(\"Password\", text: $key)", "ui.secure_field(&mut self.key, \"Password\")"),
   b("Controls", "Keychain", "SecItemAdd(query, nil); SecItemCopyMatching(query, &item); SecItemDelete(query) (Security; SwiftUI has none)", "keychain::set(\"com.example.gallery\", \"ann\", &self.key)\nkeychain::get(\"com.example.gallery\", \"ann\")\nkeychain::delete(\"com.example.gallery\", \"ann\")"),
   b("Controls", "Search field", ".searchable(text: $query)", "ui.search_field(&mut self.query, \"Search\")"),
+  b("Controls", "Token field", ".searchable(text: $typed, tokens: $to) { Text($0.name) }; NSTokenField with its delegate's displayStringForRepresentedObject, representedObjectForEditingString", "let rows = people(&self.typing, &self.to);\nTokenField::new(&mut self.to, &mut self.typing, \"To\", |a: &String| name_of(a))\n  .tokenize(address).suggestions(&rows).show(ui)"),
+  b("Controls", "Text input suggestions", "TextField(\"City\", text: $city).textInputSuggestions { ForEach(cities) { Text($0.name).textInputCompletion($0.name) } }", "let rows = cities(&self.place);\nTextField::new(&mut self.place, \"City\").suggestions(&rows).show(ui)"),
   b("Controls", "Field accessories", "TextField(…).overlay(alignment: .trailing) { Text(\"USD\") } (SwiftUI has no accessory slot)", "TextField::new(&mut self.amount, \"Amount\").leading(\"$\").trailing(\"USD\").show(ui)"),
   b("Controls", "Date picker", "DatePicker(\"Start\", selection: $start, in: ...end, displayedComponents: .date)", "DatePicker::new(&mut self.start).range(..=end).show(ui)"),
   b("Controls", "Date picker style", "DatePicker(…).datePickerStyle(.field)", "ui.date_picker_style(&FieldDatePickerStyle).date_picker(&mut self.start)"),
@@ -857,11 +860,11 @@ mod pages {
       InlinePickerStyle, Picker, PickerConfiguration, PickerStyle, PlainSliderStyle,
       PlainTextFieldStyle, PlainToggleStyle, Quad, RadioGroupPickerStyle, Rect,
       SegmentedPickerStyle, Slider, SliderConfiguration, SliderStyle, Style, Tag, TextField,
-      TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration, ToggleStyle, Tone,
-      Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
+      TextFieldConfiguration, TextFieldStyle, TextStyle, ToggleConfiguration, ToggleStyle,
+      TokenField, Tone, Ui, activity, alpha, character_palette, grow, keychain, mix, px, t,
     };
 
-    use super::super::port_error;
+    use super::super::{address, cities, name_of, people, port_error};
     use super::{Gallery, SIZES, Shown};
 
     impl Gallery {
@@ -929,6 +932,15 @@ mod pages {
           }),
           "Check box" => Self::variants(ui, Shown::Plain, |ui| {
             ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, "Wrap");
+          }),
+          // Over three rows, one on: the dash; a click picks them all.
+          "Mixed check box" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.toggle_style(&CheckboxToggleStyle).col(Style::new().gap(6.0), |ui| {
+              ui.toggle_sources(self.boxes.iter_mut(), "All");
+              for (i, on) in self.boxes.iter_mut().enumerate() {
+                ui.toggle(on, ["Inbox", "Sent", "Drafts"][i]);
+              }
+            });
           }),
           "Button toggle" => Self::variants(ui, Shown::Sized, |ui| {
             ui.toggle_style(&ButtonToggleStyle).toggle(&mut self.bold, "Bold");
@@ -1147,6 +1159,26 @@ mod pages {
 
           "Search field" => Self::variants(ui, Shown::Plain, |ui| {
             ui.frame(px(200.0), None).search_field(&mut self.query, "Search");
+          }),
+
+          // Recipients as chips: an address typed up to a comma or Enter, pasted or picked from
+          // the suggestions becomes one, shown by the person's name when the gallery knows them.
+          "Token field" => Self::variants(ui, Shown::Alone, |ui| {
+            // Room under the field for its suggestions, open in the picture.
+            ui.col(Style::new().h(px(150.0)), |ui| {
+              let rows = people(&self.typing, &self.to);
+              TokenField::new(&mut self.to, &mut self.typing, "To", |a: &String| name_of(a))
+                .tokenize(address)
+                .suggestions(&rows)
+                .show(ui.frame(px(300.0), None));
+            });
+          }),
+          "Text input suggestions" => Self::variants(ui, Shown::Alone, |ui| {
+            ui.col(Style::new().h(px(150.0)), |ui| {
+              let rows = cities(&self.place);
+              let city = TextField::new(&mut self.place, "City").suggestions(&rows);
+              city.show(ui.frame(px(200.0), None));
+            });
           }),
 
           // A sign and a unit beside the text; a button after it takes its own clicks.
@@ -3654,8 +3686,8 @@ use nimbo::system::{Change, Display};
 use nimbo::{
   AlertAnswer, App, AppInfo, Axes, Bitmap, CMD, ColorScheme, Config, Cx, Date, DateTime, Event,
   Font, Harness, HelpStyle, Hotkey, Id, Key, List, Localizations, Main, Modifiers, Phase, Png,
-  Point, Proxy, Rect, Selection, Style, Tag, TextStyle, Ui, UnitPoint, UserAttentionType, WindowId,
-  grow, px,
+  Point, Proxy, Rect, Selection, Style, Suggestion, Tag, TextStyle, Ui, UnitPoint,
+  UserAttentionType, WindowId, grow, px,
 };
 
 pub use self::blocks::{BLOCKS, Block, GROUPS};
@@ -3700,6 +3732,8 @@ pub struct Gallery {
   pub only: bool,
   pub live: bool,
   pub wrap: bool,
+  /// The mixed check box's mailboxes.
+  pub boxes: [bool; 3],
   pub numbers: bool,
   pub bold: bool,
   pub italic: bool,
@@ -3734,6 +3768,11 @@ pub struct Gallery {
   pub email: String,
   /// The frame block's field.
   pub celsius: String,
+  /// The token field's recipients, by address, and the text typed after them.
+  pub to: Vec<String>,
+  pub typing: String,
+  /// The text input suggestions block's city.
+  pub place: String,
   /// The field accessories' amount and port.
   pub amount: String,
   pub port: String,
@@ -3864,6 +3903,49 @@ fn port_error(s: &str) -> Option<&'static str> {
   port.is_none().then_some("Use a port from 1 to 65535.")
 }
 
+/// The token field block's people: their names and addresses.
+pub const PEOPLE: [(&str, &str); 6] = [
+  ("Ada Lovelace", "ada@example.com"),
+  ("Alan Turing", "alan@example.com"),
+  ("Annie Easley", "annie@example.com"),
+  ("Grace Hopper", "grace@example.com"),
+  ("Linus Torvalds", "linus@example.com"),
+  ("Margaret Hamilton", "margaret@example.com"),
+];
+
+/// The people not in `to` whose name or address has a word starting with `typed`, as suggestions
+/// of their address; none for no text.
+fn people(typed: &str, to: &[String]) -> Vec<Suggestion<'static, String>> {
+  let typed = typed.trim().to_lowercase();
+  let starts = |s: &str| s.to_lowercase().split([' ', '@']).any(|w| w.starts_with(&typed));
+  let new = |email: &str| !to.iter().any(|a| a == email);
+  let found = PEOPLE.iter().filter(|(name, email)| (starts(name) || starts(email)) && new(email));
+  let rows = found.map(|&(name, email)| Suggestion::new(email.to_owned(), name).subtitle(email));
+  if typed.is_empty() { Vec::new() } else { rows.collect() }
+}
+
+/// The person's name for address `a`, else the address.
+fn name_of(a: &String) -> String {
+  PEOPLE.iter().find(|p| p.1 == a).map_or_else(|| a.clone(), |p| p.0.to_owned())
+}
+
+/// The address in `s` ("ada@example.com", "Ada <ada@example.com>"); `None` without one.
+fn address(s: &str) -> Option<String> {
+  let s = s.trim();
+  let inner = s.rsplit_once('<').and_then(|(_, r)| r.strip_suffix('>')).unwrap_or(s);
+  inner.contains('@').then(|| inner.trim().to_owned())
+}
+
+/// The text input suggestions block's cities.
+const CITIES: [&str; 6] = ["Amsterdam", "Athens", "Barcelona", "Berlin", "Lisbon", "London"];
+
+/// The cities starting with `typed`, ignoring case; none for no text.
+fn cities(typed: &str) -> Vec<Suggestion<'static, &'static str>> {
+  let typed = typed.trim().to_lowercase();
+  let found = CITIES.iter().filter(|c| !typed.is_empty() && c.to_lowercase().starts_with(&typed));
+  found.map(|&c| Suggestion::new(c, c)).collect()
+}
+
 /// The list selection block's crew: their ids and names.
 pub const CREW: [(u32, &str); 5] =
   [(7, "Ada"), (3, "Grace"), (11, "Linus"), (5, "Margaret"), (9, "Rob")];
@@ -3883,6 +3965,7 @@ impl Default for Gallery {
       only: false,
       live: true,
       wrap: false,
+      boxes: [true, false, false],
       numbers: true,
       bold: true,
       italic: false,
@@ -3905,6 +3988,9 @@ impl Default for Gallery {
       draft: "Teh quick brown fox jumpd over the lazy dog. Превет, мир!".into(),
       subject: "Weekly reprot".into(),
       city: String::new(),
+      to: vec!["ada@example.com".into(), "grace@example.com".into()],
+      typing: String::new(),
+      place: String::new(),
       typed: String::new(),
       email: String::new(),
       celsius: "36.6".into(),
@@ -4356,6 +4442,15 @@ pub fn stage(h: &mut Harness<Gallery>) {
       }
 
       h.leave();
+    }
+
+    // Typed, the suggestions open under the field.
+    Some(name @ ("Token field" | "Text input suggestions")) => {
+      let (prompt, typed) = if name == "Token field" { ("To", "a") } else { ("City", "L") };
+      let Some(field) = h.find(Role::TextField, prompt) else { return };
+      h.click_id(field.id);
+      h.type_text(typed);
+      h.frame();
     }
 
     Some("Pointer visibility") => {

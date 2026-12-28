@@ -87,6 +87,7 @@ pub trait MenuStyle: 'static {
 pub struct MenuItemConfiguration<'s> {
   b: Behavior,
   label: &'s str,
+  subtitle: &'s str,
   shortcut: &'s str,
   role: Option<ButtonRole>,
   checks: bool,
@@ -99,7 +100,13 @@ impl<'s> MenuItemConfiguration<'s> {
   /// Item `b` showing `label`, with no shortcut, role, check mark or icon.
   pub(crate) fn new(b: Behavior, label: &'s str) -> Self {
     let (checks, checked, icons) = (false, false, false);
-    Self { b, label, shortcut: "", role: None, checks, checked, icons, icon: None }
+    let (subtitle, shortcut) = ("", "");
+    Self { b, label, subtitle, shortcut, role: None, checks, checked, icons, icon: None }
+  }
+
+  /// With `subtitle` under its label: a suggestion's second line ([Ui::suggestion_list]).
+  pub(crate) fn with_subtitle(self, subtitle: &'s str) -> Self {
+    Self { subtitle, ..self }
   }
 
   /// In a menu with a check column, checked or not.
@@ -133,6 +140,12 @@ impl<'s> MenuItemConfiguration<'s> {
 
   pub fn label(&self) -> &'s str {
     self.label
+  }
+
+  /// A second line under the label, in secondary text, as SwiftUI's second `Text` in a menu's
+  /// button: a suggestion's address under its name ([Ui::suggestion_list]); empty for none.
+  pub fn subtitle(&self) -> &'s str {
+    self.subtitle
   }
 
   /// Its keyboard shortcut as the menu bar shows it (`⌘C`), empty for none.
@@ -183,7 +196,8 @@ impl MenuStyle for PlainMenuStyle {
   fn make_item(&self, ui: &mut Ui<'_>, c: MenuItemConfiguration<'_>) {
     let text = plain_text(ui, if c.is_enabled() { 0.85 } else { 0.25 }).line_limit(1);
     let bg = if c.is_highlighted() { alpha(text.color, 0.1) } else { [0.0; 4] };
-    let s = Style::new().w(grow()).h(px(24.0)).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
+    let s = Style::new().w(grow()).pad_xy(8.0, 0.0).gap(4.0).radius(4.0).bg(bg);
+    let s = if c.subtitle().is_empty() { s.h(px(24.0)) } else { s.min_h(24.0).pad_xy(8.0, 4.0) };
     let (checked, icon) = (if c.is_checked() { "✓" } else { "" }, c.icon());
     ui.row(s.align(Align::Start, Align::Center), |ui| {
       if c.has_check_column() {
@@ -198,10 +212,20 @@ impl MenuStyle for PlainMenuStyle {
         });
       }
 
-      ui.text(c.label(), text);
+      let faint = text.color(alpha(text.color, text.color[3] * 0.6));
+      match c.subtitle() {
+        "" => ui.text(c.label(), text),
+        sub => {
+          _ = ui.col(Style::new().w(grow()), |ui| {
+            ui.text(c.label(), text);
+            ui.text(sub, faint);
+          })
+        }
+      }
+
       if !c.shortcut().is_empty() {
         ui.el(Style::new().w(grow()).min_w(20.0));
-        ui.text(c.shortcut(), text.color(alpha(text.color, text.color[3] * 0.6)));
+        ui.text(c.shortcut(), faint);
       }
     });
   }

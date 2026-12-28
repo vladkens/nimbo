@@ -14,9 +14,9 @@ use crate::scene::{Point, Rect};
 use crate::ui::{Behavior, Enabled, Float, Id, Role, State, Style, Ui, UnitPoint, grow, pct};
 
 /// Paint order of menus among overlays.
-const MENU_Z: i32 = 1000;
+pub(super) const MENU_Z: i32 = 1000;
 /// The least distance of a menu from the window's edges.
-const EDGE: f32 = 6.0;
+pub(super) const EDGE: f32 = 6.0;
 /// How long letters typed one after another keep adding to a type-select prefix, as in
 /// AppKit's menus.
 const TYPE_SELECT: Duration = Duration::from_millis(1000);

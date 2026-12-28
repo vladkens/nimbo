@@ -55,8 +55,9 @@ pub use behavior::{
   PlainDisclosureGroupStyle, PlainHelpStyle, PlainListStyle, PlainMenuStyle, PlainSliderStyle,
   PlainTextFieldStyle, PlainToggleStyle, Row, ScrollBar, ScrollBehavior, ScrollerKnob,
   SectionHeader, Selection, Slider, SliderConfiguration, SliderStyle, SplitBehavior,
-  SplitConfiguration, SplitStyle, Tag, TextField, TextFieldConfiguration, TextFieldStyle,
-  ToggleConfiguration, ToggleStyle, TypeSelect,
+  SplitConfiguration, SplitStyle, Suggestion, SuggestionsBehavior, Tag, TextField,
+  TextFieldConfiguration, TextFieldStyle, ToggleConfiguration, ToggleStyle, TokenFieldBehavior,
+  TypeSelect,
 };
 pub use containers::{
   AutomaticDisclosureGroupStyle, DefaultMenuStyle, InsetGroupedListStyle, InsetListStyle,
@@ -89,7 +90,7 @@ pub use widgets::{
   BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonToggleStyle, ChartContent, ChartMark,
   CheckboxToggleStyle, FieldDatePickerStyle, GraphicalDatePickerStyle, LinearSliderStyle,
   RadioGroupPickerStyle, RoundedBorderTextFieldStyle, SegmentedPickerStyle,
-  StepperFieldDatePickerStyle, SwitchToggleStyle, TooltipHelpStyle,
+  StepperFieldDatePickerStyle, SwitchToggleStyle, TokenField, TooltipHelpStyle,
 };
 
 use self::input::{Deliver, Input, ScrollState};
@@ -442,8 +443,8 @@ impl UiState {
 
   /// Starts delivering `ev` to `id` in a view pass.
   pub(crate) fn deliver(&mut self, id: Id, ev: Event) {
-    let (used, seen) = Default::default();
-    self.input.deliver = Some(Deliver { target: id, ev, used, seen });
+    let (used, seen, gone) = Default::default();
+    self.input.deliver = Some(Deliver { target: id, ev, used, seen, gone });
   }
 
   /// Ends a delivery: whether the view used it, and whether it read it at all.
@@ -454,7 +455,7 @@ impl UiState {
   /// What `pick` finds in the event being delivered to `id`, which is then marked used and
   /// seen; when it finds nothing, the event is left as it was.
   fn take<'s, T>(&'s self, id: Id, pick: impl FnOnce(&'s Event) -> Option<T>) -> Option<T> {
-    let d = self.input.deliver.as_ref().filter(|d| d.target == id)?;
+    let d = self.input.deliver.as_ref().filter(|d| d.target == id && !d.gone.get())?;
     let found = pick(&d.ev)?;
     d.used.set(true);
     d.seen.set(true);

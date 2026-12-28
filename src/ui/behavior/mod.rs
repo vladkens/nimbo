@@ -57,7 +57,13 @@
 //!   (`Editor`), drawn by [Ui::field_text] ([FieldBehavior] has the details), with the edit menu
 //!   ([Ui::edit_menu]); the [TextField] over it, drawn by a [TextFieldStyle]
 //!   ([Ui::text_field_style]);
-//! - [Ui::search_behavior]: a single-line field's, its text cleared by a ⊗ or Escape.
+//! - [Ui::search_behavior]: a single-line field's, its text cleared by a ⊗ or Escape;
+//! - [Ui::suggestions_behavior]: a list of suggestions under a field as the person types, its
+//!   highlight moved by ↑ and ↓, a row picked by Enter, Tab or a click; drawn by
+//!   [Ui::suggestion_list] in the environment's [MenuStyle];
+//! - [Ui::token_field_behavior]: a single-line field's after the app's tokens, the text typed up to
+//!   a comma or Enter made one by the app, a token selected by a click or the arrows and deleted;
+//!   the [crate::TokenField] over it.
 //!
 //! The looks over them are the widgets' and the containers' ([super::widgets],
 //! [super::containers]), which build on what is public here and in the core; but the scroll
@@ -83,8 +89,10 @@ mod search;
 mod slider;
 mod spell;
 mod split;
+mod suggestions;
 mod text_field;
 mod toggle;
+mod token_field;
 
 pub use button::{Button, ButtonConfiguration, ButtonStyle, PlainButtonStyle};
 pub use content::Content;
@@ -110,8 +118,10 @@ pub use picker::{InlinePickerStyle, Picker, PickerConfiguration, PickerStyle, Ta
 pub use scroll::{ContentMarginPlacement, ScrollBar, ScrollBehavior, ScrollerKnob};
 pub use slider::{PlainSliderStyle, Slider, SliderConfiguration, SliderStyle};
 pub use split::{SplitBehavior, SplitConfiguration, SplitStyle};
+pub use suggestions::{Suggestion, SuggestionsBehavior};
 pub use text_field::{PlainTextFieldStyle, TextField, TextFieldConfiguration, TextFieldStyle};
 pub use toggle::{PlainToggleStyle, ToggleConfiguration, ToggleStyle};
+pub use token_field::TokenFieldBehavior;
 
 use super::{Cursor, Enabled, Id, Response, Role, State, Style, Ui};
 use crate::keys::{Command, Key, KeyEvent, Move, Os};
