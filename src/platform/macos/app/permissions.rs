@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`; on macOS 27.3+
-//! its all-applications target, looked up by name, and TCC's preflight) and Secure Input
+//! Accessibility access (an event tap that can be created; the request is ApplicationServices'
+//! `AXIsProcessTrustedWithOptions`, on macOS 27.3+ with its all-applications target, looked up by
+//! name as it is newer than nimbo's minimum) and Secure Input
 //! (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would add
 //! crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
 //! Recording, which has no public API, through the private TCC framework's `TCCAccessPreflight`
@@ -9,13 +10,17 @@
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::sync::{Mutex, OnceLock};
+use std::ptr::{NonNull, null_mut};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::Duration;
 
 use block2::{Block, RcBlock};
 use objc2::runtime::Bool;
 use objc2::{class, msg_send};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
+use objc2_core_graphics::{
+  CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
+};
 use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use crate::permissions::Access;
@@ -42,20 +47,55 @@ const RTLD_LAZY: c_int = 0x1;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const RTLD_LOCAL: c_int = 0x4;
 
-/// Whether the process is trusted for Accessibility; `prompt` asks the system to show its dialog
-/// if not. On macOS 27.3+ that means trusted for all applications (Choose Apps passes plain AX),
-/// and the check asks TCC: any AX check of an untrusted app there notes it as recently denied.
+/// Whether the process may tap and post keys, which Accessibility gives, on macOS 27.3+ for all
+/// applications; `prompt` asks the system to show its dialog if not.
 pub fn accessibility(prompt: bool) -> bool {
-  let Some(all) = all_apps() else { return ax_trusted(prompt, None) };
-  if prompt {
-    return ax_trusted(true, Some(all));
+  if can_tap() {
+    return true;
   }
 
-  match tcc() {
-    // SAFETY: a service name and no options; it never prompts.
-    Some(tcc) => unsafe { (tcc.preflight)(&accessibility_service(), std::ptr::null()) == 0 },
-    None => ax_trusted(false, Some(all)),
+  // AX's check puts the app in System Settings' list, switched off; on 27.3+ the tap refused did,
+  // under +.
+  static LISTED: Once = Once::new();
+  let all = all_apps();
+  if prompt {
+    ax_trusted(true, all);
+  } else if all.is_none() {
+    LISTED.call_once(|| _ = ax_trusted(false, None));
   }
+
+  false
+}
+
+/// Whether an event tap that may change events is created: macOS decides that anew each time. AX's
+/// and CoreGraphics' own checks may go on with the "no" from before access was given, until the
+/// app is started again.
+fn can_tap() -> bool {
+  // SAFETY: the callback matches `CGEventTapCallBack` and uses no pointer; it never runs, as the
+  // tap is in no run loop.
+  let tap = unsafe {
+    CGEvent::tap_create(
+      CGEventTapLocation::SessionEventTap,
+      CGEventTapPlacement::HeadInsertEventTap,
+      CGEventTapOptions::Default,
+      1 << CGEventType::FlagsChanged.0,
+      Some(pass),
+      null_mut(),
+    )
+  };
+  let Some(tap) = tap else { return false };
+  CGEvent::tap_enable(&tap, false);
+  tap.invalidate();
+  true
+}
+
+unsafe extern "C-unwind" fn pass(
+  _: CGEventTapProxy,
+  _: CGEventType,
+  event: NonNull<CGEvent>,
+  _: *mut c_void,
+) -> *mut CGEvent {
+  event.as_ptr()
 }
 
 /// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an
@@ -182,12 +222,6 @@ fn tcc() -> Option<&'static Tcc> {
     Some(Tcc { preflight, request })
   };
   TCC.get_or_init(load).as_ref()
-}
-
-/// TCC's service of Accessibility; on macOS 27.3+ its grant is to control every app, Choose Apps'
-/// being `kTCCServiceAccessibilityPerTarget`.
-fn accessibility_service() -> CFRetained<CFString> {
-  CFString::from_static_str("kTCCServiceAccessibility")
 }
 
 /// TCC's service of System Audio Recording, new in macOS 14.4.
