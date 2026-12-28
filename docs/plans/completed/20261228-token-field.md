@@ -20,5 +20,5 @@ Two controls an app's address fields need: a token field, recipients drawn as ch
 - [x] Tests: behaviour, pixels, accessibility
 - [x] Gallery rows and staged shots; shots read in light and dark
 - [x] `make check`, `make test`, commits
-- [ ] `make api-shots` for the two new rows (the owner, once for the PR)
-- [ ] The app that asked switches its address fields to `TokenField`
+- [x] `make api-shots` for the two new rows
+- [x] The app that asked switches its address fields to `TokenField` (under `PlainTextFieldStyle`: no box)
