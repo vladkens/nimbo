@@ -20,6 +20,7 @@
 //! TextField::new(&mut self.notes, "Notes").axis(Axis::Vertical).show(ui);
 //! ```
 
+use std::any::Any;
 use std::cell::Cell;
 
 use super::button::plain_text;
@@ -46,7 +47,7 @@ const HOT: Transition = Transition::smooth(6.0);
 /// field's root first, scrolling along [TextFieldConfiguration::axis] (the field gives it its id,
 /// focus, I-beam and keys), and the editable text in it. Chosen with [Ui::text_field_style] as
 /// `&'static`, a unit struct's `&MyStyle`.
-pub trait TextFieldStyle: 'static {
+pub trait TextFieldStyle: Any {
   /// Builds the field `config` describes.
   fn make_body(&self, ui: &mut Ui<'_>, config: TextFieldConfiguration<'_>);
 }
@@ -387,6 +388,14 @@ impl TextFieldStyle for PlainTextFieldStyle {
       Axis::Vertical => ui.col(root.h(grow()), |ui| c.text(ui, &style)),
       Axis::Horizontal => ui.row(root.align(Align::Start, Align::Center), |ui| c.text(ui, &style)),
     };
+  }
+}
+
+impl dyn TextFieldStyle {
+  /// It is `S`, as `dyn Any::is`: what draws its own field (a token field) draws no box under
+  /// [PlainTextFieldStyle].
+  pub fn is<S: TextFieldStyle>(&self) -> bool {
+    (self as &dyn Any).is::<S>()
   }
 }
 

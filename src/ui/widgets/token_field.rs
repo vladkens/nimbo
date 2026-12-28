@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! The token field drawn from the theme ([TokenField]), as AppKit's `NSTokenField` and Mail's To
-//! field: the app's tokens as rounded chips inside the theme's text field box, wrapping onto more
+//! field: the app's tokens as rounded chips inside the theme's text field box (none under
+//! [PlainTextFieldStyle](crate::ui::PlainTextFieldStyle)), wrapping onto more
 //! lines as the field grows, the text typed after the last one, a list of suggestions under it;
 //! over [Ui::token_field_behavior] and [Ui::suggestions_behavior].
 //!
@@ -19,8 +20,8 @@ use super::field::field_frame;
 use crate::keys::EDIT_KEYS;
 use crate::scene::{alpha, mix};
 use crate::ui::{
-  Align, Axes, Cursor, Response, Role, State, Style, Suggestion, Theme, TokenFieldBehavior, Ui,
-  grow, px,
+  Align, Axes, Cursor, PlainTextFieldStyle, Response, Role, State, Style, Suggestion,
+  TextFieldStyle, Theme, TokenFieldBehavior, Ui, grow, px,
 };
 
 /// Between two chips, and between a chip and the text.
@@ -39,10 +40,11 @@ type Tokenize<'s, T> = Box<dyn Fn(&str) -> Option<T> + 's>;
 /// A text field of tokens, as AppKit's `NSTokenField` and SwiftUI's
 /// `.searchable(text:tokens:token:)`: the app's `tokens` drawn as rounded chips, each one's text
 /// from `token` (NSTokenField's `displayStringForRepresentedObject`), before the `text` typed
-/// after them, `prompt` shown while both are empty; in the theme's field box, its chips wrapping
-/// onto more lines and the field growing with them. A click selects a chip; the keys and commits
-/// are [Ui::token_field_behavior]'s. Named by its prompt for assistive technology unless
-/// something else names it ([Ui::a11y_label]), each chip a button named by its text.
+/// after them, `prompt` shown while both are empty; in the theme's field box (none under
+/// [PlainTextFieldStyle](crate::ui::PlainTextFieldStyle), as NSTokenField's `isBordered`), its
+/// chips wrapping onto more lines and the field growing with them. A click selects a chip; the keys
+/// and commits are [Ui::token_field_behavior]'s. Named by its prompt for assistive technology
+/// unless something else names it ([Ui::a11y_label]), each chip a button named by its text.
 pub struct TokenField<'a, 's, T> {
   tokens: &'a mut Vec<T>,
   text: &'a mut String,
@@ -124,10 +126,12 @@ impl<'a, 's, T: Clone> TokenField<'a, 's, T> {
 /// box was last frame, the text after them, `prompt` while it is empty.
 fn build(ui: &mut Ui, tb: &TokenFieldBehavior, labels: &[String], text: &str, prompt: &str) {
   let (t, b) = (ui.theme(), tb.field);
+  let plain = ui.environment_value::<&dyn TextFieldStyle>().is::<PlainTextFieldStyle>();
   let fs = t.field();
+  let pad = if plain { [PAD[0], 0.0, PAD[2], 0.0] } else { PAD };
   let label = t.label();
   let chip_h = chip_h(ui, &t);
-  let inner = ui.rect(b.id).map(|r| (r.w - PAD[1] - PAD[3]).max(0.0));
+  let inner = ui.rect(b.id).map(|r| (r.w - pad[1] - pad[3]).max(0.0));
   // Fitted to its width: built again before it is painted when that changed.
   ui.settle(b.id);
   let widths: Vec<f32> = labels.iter().map(|l| ui.measure(l, label) + 2.0 * CHIP_PAD).collect();
@@ -135,10 +139,15 @@ fn build(ui: &mut Ui, tb: &TokenFieldBehavior, labels: &[String], text: &str, pr
   let input = (ui.measure(typed, label) + GAP).max(INPUT);
   let lines = lines(&widths, input, inner);
 
-  let frame = field_frame(ui, &fs, b.focused, !b.disabled);
-  let root = Style { pad: PAD, ..frame }.gap(LINE_GAP).align(Align::Start, Align::Start);
-  // The text where a text field's starts, when it starts a line.
-  let lead = (fs.get_frame().pad[3] - PAD[3]).max(0.0);
+  let frame = match plain {
+    true if b.disabled => Style::new().w(grow()).opacity(t.disabled),
+    true => Style::new().w(grow()),
+    false => field_frame(ui, &fs, b.focused, !b.disabled),
+  };
+
+  let root = Style { pad, ..frame }.gap(LINE_GAP).align(Align::Start, Align::Start);
+  // The text where a text field's starts, when it starts a line; at the edge without a box.
+  let lead = if plain { 0.0 } else { (fs.get_frame().pad[3] - pad[3]).max(0.0) };
   let line = Style::new().w(grow()).h(px(chip_h)).gap(GAP).align(Align::Start, Align::Center);
   ui.with_id(b.id).keymap(EDIT_KEYS).col(b.style(root), |ui| {
     for (k, range) in lines.iter().enumerate() {
@@ -225,7 +234,7 @@ mod tests {
   use super::*;
   use crate::a11y::Role;
   use crate::app::App;
-  use crate::scene::Size;
+  use crate::scene::{Rect, Size};
   use crate::ui::{Id, Theme};
   use crate::{Harness, Modifiers, NamedKey};
 
@@ -264,6 +273,7 @@ mod tests {
     w: f32,
     people: bool,
     off: bool,
+    plain: bool,
     changes: u32,
     submits: u32,
   }
@@ -281,7 +291,12 @@ mod tests {
       let w = if self.w > 0.0 { self.w } else { 240.0 };
       let field = TokenField::new(&mut self.to, &mut self.text, "To", |a: &String| a.clone());
       let field = field.tokenize(address).suggestions(&rows);
-      let r = field.show(ui.disabled(self.off).frame(px(w), None).id("to"));
+      let ui = ui.disabled(self.off).frame(px(w), None).id("to");
+      let r = match self.plain {
+        true => field.show(ui.text_field_style(&PlainTextFieldStyle)),
+        false => field.show(ui),
+      };
+
       (self.changes, self.submits) =
         (self.changes + r.changed as u32, self.submits + r.submitted as u32);
       ui.id("plain").text_field(&mut String::new(), "");
@@ -445,6 +460,23 @@ mod tests {
         assert!(r.x >= field.x && r.x + r.w <= field.x + field.w, "{i}: {r:?} in {field:?}");
       }
     }
+  }
+
+  /// Under the plain text field style, no box: the chips start where the field does, and its
+  /// edge is the window's ground.
+  #[test]
+  fn a_plain_field_has_no_box() {
+    let mut h = to(&["a@x.com"]);
+    let boxed = (h.rect(chip(0)).unwrap().x, h.rect(Id::of("to")).unwrap());
+    let edge = |h: &mut Harness<To>, f: Rect| h.render().pixel(f.x + f.w / 2.0, f.y);
+    let ground = h.render().pixel(1.0, 1.0);
+    assert!(boxed.0 > boxed.1.x && edge(&mut h, boxed.1) != ground, "{boxed:?}");
+
+    h.app_mut().plain = true;
+    h.frame();
+    let f = h.rect(Id::of("to")).unwrap();
+    assert_eq!(h.rect(chip(0)).unwrap().x, f.x);
+    assert_eq!(edge(&mut h, f), ground);
   }
 
   /// Named by its prompt, each chip a button named by its text.
