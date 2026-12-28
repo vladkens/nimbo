@@ -56,6 +56,7 @@ pub struct ToggleConfiguration<'s> {
   b: Behavior,
   label: Content<'s>,
   icon_only: bool,
+  mixed: bool,
 }
 
 impl ToggleConfiguration<'_> {
@@ -67,6 +68,12 @@ impl ToggleConfiguration<'_> {
   /// On, the value after this frame's click.
   pub fn is_on(&self) -> bool {
     self.b.on
+  }
+
+  /// Over some of its sources on and some off ([Ui::toggle_sources]), as AppKit's mixed state:
+  /// neither on nor off; a check box shows a dash.
+  pub fn is_mixed(&self) -> bool {
+    self.mixed
   }
 
   /// Held with the pointer over it, or Space flashing it.
@@ -109,7 +116,7 @@ impl ToggleStyle for PlainToggleStyle {
     let s = plain_label(ui, c.is_enabled(), c.is_pressed());
     let d = (s.font.size * 0.9).round();
     let mark = Style::new().w(px(d)).h(px(d)).radius(2.0).border(1.0, s.color);
-    let mark = if c.is_on() { mark.bg(s.color) } else { mark };
+    let mark = if c.is_on() || c.is_mixed() { mark.bg(s.color) } else { mark };
     // Rigid, as every control: the text beside it wraps, the label never does.
     ui.row(Style::new().w(Dim::Rigid).gap(4.0).center(), |ui| {
       ui.el(mark);
@@ -132,17 +139,46 @@ impl Ui<'_> {
   /// `()` shows none, as `Toggle(isOn:) {}`: a form row's switch, named by its row
   /// (`ui.form_row(&fs, row, |ui| ui.toggle(&mut on, ()))`).
   pub fn toggle<'s>(&mut self, on: &mut bool, label: impl Into<Content<'s>>) -> Response {
+    self.toggle_of(on, false, label.into())
+  }
+
+  /// A toggle over all of `sources`, as SwiftUI's `Toggle(sources:isOn:)`: on when all are, off
+  /// when none is, else mixed ([ToggleConfiguration::is_mixed]); a click turns all on, or all off
+  /// when all were: `ui.toggle_sources(rows.iter_mut().map(|r| &mut r.picked), "All")`.
+  pub fn toggle_sources<'a, 's>(
+    &mut self,
+    sources: impl IntoIterator<Item = &'a mut bool>,
+    label: impl Into<Content<'s>>,
+  ) -> Response {
+    let mut all: Vec<&mut bool> = sources.into_iter().collect();
+    let n = all.iter().filter(|x| ***x).count();
+    let mut on = n > 0 && n == all.len();
+    let mixed = n > 0 && !on;
+    let r = self.toggle_of(&mut on, mixed, label.into());
+    if r.changed {
+      all.iter_mut().for_each(|x| **x = on);
+    }
+
+    r
+  }
+
+  /// [Ui::toggle] over `on`, shown mixed while `mixed` and not clicked.
+  fn toggle_of(&mut self, on: &mut bool, mixed: bool, label: Content<'_>) -> Response {
     let style = self.environment_value::<&dyn ToggleStyle>();
     let id = self.take_id();
     let b = self.toggle_behavior(id, on);
-    let label = label.into();
+    let mixed = mixed && !b.changed;
+    if let Some(a) = self.a11y_of(id).filter(|_| mixed) {
+      _ = a.value(Value::Mixed);
+    }
+
     let icon = if let Content::Icon(i) = label { i.name() } else { None };
     if let Some((a, n)) = self.a11y_of(id).zip(icon) {
       a.name_or(n);
     }
 
     let icon_only = matches!(label, Content::Icon(_));
-    let config = ToggleConfiguration { b, label, icon_only };
+    let config = ToggleConfiguration { b, label, icon_only, mixed };
     self.root_first(id, |ui| style.make_body(ui.control(&b), config));
     self.control_response(&b)
   }

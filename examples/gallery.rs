@@ -99,6 +99,7 @@ pub const BLOCKS: &[Block] = &[
   b("Controls", "Custom button style", "struct Pill: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.padding(…).background(…) } }", "impl ButtonStyle for Pill {\n  fn make_body(&self, ui: &mut Ui, mut c: ButtonConfiguration) { … }\n}"),
   b("Controls", "Switch", "Toggle(\"Live\", isOn: $live)", "ui.toggle(&mut self.live, \"Live\")"),
   b("Controls", "Check box", "Toggle(\"Wrap\", isOn: $wrap).toggleStyle(.checkbox)", "ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, \"Wrap\")"),
+  b("Controls", "Mixed check box", "Toggle(sources: $rows, isOn: \\.isOn) { Text(\"All\") }.toggleStyle(.checkbox)", "ui.toggle_sources(self.boxes.iter_mut(), \"All\")"),
   b("Controls", "Button toggle", "Toggle(\"Bold\", isOn: $bold).toggleStyle(.button)", "ui.toggle_style(&ButtonToggleStyle).toggle(&mut self.bold, \"Bold\")"),
   b("Controls", "Toggle style", "VStack { Toggle(\"Wrap\", …); Toggle(\"Numbers\", …) }.toggleStyle(.checkbox)", "ui.toggle_style(&CheckboxToggleStyle).col(Style::new().gap(6.0), |ui| { … })"),
   b("Controls", "Custom toggle style", "struct Dot: ToggleStyle { func makeBody(configuration: Configuration) -> some View { HStack { Circle()…; configuration.label } } }", "impl ToggleStyle for Dot {\n  fn make_body(&self, ui: &mut Ui, mut c: ToggleConfiguration) { … }\n}"),
@@ -929,6 +930,15 @@ mod pages {
           }),
           "Check box" => Self::variants(ui, Shown::Plain, |ui| {
             ui.toggle_style(&CheckboxToggleStyle).toggle(&mut self.wrap, "Wrap");
+          }),
+          // Over three rows, one on: the dash; a click picks them all.
+          "Mixed check box" => Self::variants(ui, Shown::Plain, |ui| {
+            ui.toggle_style(&CheckboxToggleStyle).col(Style::new().gap(6.0), |ui| {
+              ui.toggle_sources(self.boxes.iter_mut(), "All");
+              for (i, on) in self.boxes.iter_mut().enumerate() {
+                ui.toggle(on, ["Inbox", "Sent", "Drafts"][i]);
+              }
+            });
           }),
           "Button toggle" => Self::variants(ui, Shown::Sized, |ui| {
             ui.toggle_style(&ButtonToggleStyle).toggle(&mut self.bold, "Bold");
@@ -3700,6 +3710,8 @@ pub struct Gallery {
   pub only: bool,
   pub live: bool,
   pub wrap: bool,
+  /// The mixed check box's mailboxes.
+  pub boxes: [bool; 3],
   pub numbers: bool,
   pub bold: bool,
   pub italic: bool,
@@ -3883,6 +3895,7 @@ impl Default for Gallery {
       only: false,
       live: true,
       wrap: false,
+      boxes: [true, false, false],
       numbers: true,
       bold: true,
       italic: false,
