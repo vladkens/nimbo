@@ -102,4 +102,4 @@ What the OS tells this process may not be what it tells the next one. Once an in
 
 ## An answer kept for the process
 
-A check may answer from memory. AX and TCC's plain preflight keep an answer for the process: on 27.3 a person allowed the running Wavo and it read denied until it was restarted; before 27.3 an AX check made just as macOS told of the change kept the "no" from before it, so a poll broke it now and then. `accessibility()` asks tccd each time, by the process' audit token. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.
+A check may answer from memory. AX asked just as macOS told of a change (`com.apple.accessibility.api`) kept the "no" from before it for the process, so a poll broke Wavo's shortcut now and then until a restart; on 27.3 TCC's private preflight always kept its first answer. `accessibility()` asks public AX once, a second after the change. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.
