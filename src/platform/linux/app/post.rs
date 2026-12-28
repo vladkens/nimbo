@@ -50,7 +50,7 @@ pub fn ready() -> bool {
     }
 }
 
-pub fn post(s: Shortcut) -> Result<(), String> {
+pub fn post(s: Shortcut, _trusted: bool) -> Result<(), String> {
   // The compositor's virtual keyboard, where it has one (wlroots', Hyprland: their portals have no
   // RemoteDesktop), by GTK's display: a compositor started from a TTY leaves XDG_SESSION_TYPE so.
   if let Some(r) = super::vkbd::post(s) {

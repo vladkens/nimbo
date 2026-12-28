@@ -33,7 +33,7 @@ pub fn ready() -> bool {
   true
 }
 
-pub fn post(s: Shortcut) -> Result<(), String> {
+pub fn post(s: Shortcut, _trusted: bool) -> Result<(), String> {
   let (vk, shift) = match s.key {
     Key::Char(c) => char_key(c).ok_or(format!("no key types {c:?} without AltGr"))?,
     Key::Named(k) => (keyboard::vk_of(k).ok_or("no such key")?, false),

@@ -226,7 +226,7 @@ const SYSTEM: Sys = Sys {
   read: || SystemClipboard.read(),
   restore: |old| platform::paste::restore(old.clone()),
   reaches: |offer| SystemClipboard.reaches(offer),
-  post: keys::send,
+  post: |s| keys::send(s, true),
   focus: focus::current,
   hidden: focus::hidden,
   offer_only: platform::paste::offer_only,

@@ -29,10 +29,14 @@ pub fn ready() -> bool {
   super::permissions::accessibility(false)
 }
 
-pub fn post(s: Shortcut) -> Result<(), String> {
+pub fn post(s: Shortcut, trusted: bool) -> Result<(), String> {
   // The layout's lookup (TIS) aborts the process when another thread calls it at once.
   if objc2::MainThreadMarker::new().is_none() {
     return Err("keys are posted on the main thread".into());
+  }
+
+  if !trusted && !super::permissions::accessibility(false) {
+    return Err("no Accessibility access: keys can't be posted".into());
   }
 
   let cmd = s.mods.contains(Modifiers::META);
