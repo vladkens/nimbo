@@ -132,8 +132,18 @@ impl Ui<'_> {
   /// Gives back the key, text or command `id` read: it goes on as if unused (a single-line
   /// field passing Enter on to the app).
   pub fn pass(&self, id: Id) {
-    if let Some(d) = self.st.input.deliver.as_ref().filter(|d| d.target == id) {
+    if let Some(d) = self.st.input.deliver.as_ref().filter(|d| d.target == id && !d.gone.get()) {
       d.used.set(false);
+    }
+  }
+
+  /// Uses the key, text or command `id` read for good: no reader built after it sees it, and
+  /// [Ui::pass] gives it back no more. A control taking a key before the field it holds edits by
+  /// it (a list of suggestions' Enter, a token's Backspace).
+  pub(crate) fn swallow(&self, id: Id) {
+    if let Some(d) = self.st.input.deliver.as_ref().filter(|d| d.target == id) {
+      d.used.set(true);
+      d.gone.set(true);
     }
   }
 

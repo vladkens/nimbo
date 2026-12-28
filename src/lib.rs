@@ -294,11 +294,12 @@ pub use ui::{
   RoundedBorderTextFieldStyle, Row, Scroll, ScrollBar, ScrollBehavior, ScrollerKnob, Section,
   SectionHeader, SegmentedPickerStyle, Selectable, Selection, Shadow, Sizes, Slider,
   SliderConfiguration, SliderStyle, Split, SplitBehavior, SplitConfiguration, SplitStyle,
-  StepperFieldDatePickerStyle, Style, SwitchSize, SwitchToggleStyle, Tabs, Tag, TextAlignment,
-  TextField, TextFieldConfiguration, TextFieldStyle, TextInput, TextLines, TextStyle, Theme,
-  ThinSplitStyle, ToggleConfiguration, ToggleStyle, Tone, ToolbarItemPlacement,
-  ToolbarTitleDisplayMode, TooltipHelpStyle, Transition, TruncationMode, TypeSelect, Ui, UnitPoint,
-  Visibility, grow, pct, px, rigid,
+  StepperFieldDatePickerStyle, Style, Suggestion, SuggestionsBehavior, SwitchSize,
+  SwitchToggleStyle, Tabs, Tag, TextAlignment, TextField, TextFieldConfiguration, TextFieldStyle,
+  TextInput, TextLines, TextStyle, Theme, ThinSplitStyle, ToggleConfiguration, ToggleStyle,
+  TokenField, TokenFieldBehavior, Tone, ToolbarItemPlacement, ToolbarTitleDisplayMode,
+  TooltipHelpStyle, Transition, TruncationMode, TypeSelect, Ui, UnitPoint, Visibility, grow, pct,
+  px, rigid,
 };
 pub use window::{Config, TitleBar, WindowControl, WindowLevel, WindowState, WindowToolbarStyle};
 

@@ -23,7 +23,8 @@
 use std::cell::Cell;
 
 use super::button::plain_text;
-use super::{Content, FieldBehavior};
+use super::field::FieldState;
+use super::{Content, FieldBehavior, Suggestion, SuggestionsBehavior};
 use crate::keys::EDIT_KEYS;
 use crate::scene::{alpha, mix};
 use crate::t;
@@ -140,12 +141,13 @@ pub struct TextField<'a, 's> {
   kind: FieldKind,
   leading: Content<'s>,
   trailing: Content<'s>,
+  suggestions: Option<&'s [Suggestion<'s, &'s str>]>,
 }
 
 impl<'a, 's> TextField<'a, 's> {
   pub fn new(text: &'a mut String, prompt: &'s str) -> Self {
-    let (leading, trailing) = (Content::None, Content::None);
-    Self { text, prompt, kind: FieldKind::SingleLine, leading, trailing }
+    let (leading, trailing, kind) = (Content::None, Content::None, FieldKind::SingleLine);
+    Self { text, prompt, kind, leading, trailing, suggestions: None }
   }
 
   /// A search field ([Ui::search_field]) to give what goes after its text, before its ⊗: how
@@ -166,6 +168,15 @@ impl<'a, 's> TextField<'a, 's> {
     Self { trailing: content.into(), ..self }
   }
 
+  /// A list of `rows` under the field while the person types, as SwiftUI's
+  /// `.textInputSuggestions`: the app gives the rows for the text it has; the first is
+  /// highlighted, ↑ and ↓ move the highlight, Enter or Tab picks it, a click picks any, Escape
+  /// closes the list ([Ui::suggestions_behavior]). Picking replaces the text with the row's
+  /// completion, as one edit that undoes, and reports it `changed`.
+  pub fn suggestions(self, rows: &'s [Suggestion<'s, &'s str>]) -> Self {
+    Self { suggestions: Some(rows), ..self }
+  }
+
   /// Where text past its width goes, as SwiftUI's `TextField(axis:)`: sideways on one line (the
   /// default), or down onto lines wrapped at its width ([Axis::Vertical]), Enter a line break;
   /// give its frame a height, it scrolls past it.
@@ -182,11 +193,23 @@ impl<'a, 's> TextField<'a, 's> {
   /// technology (the prompt when nothing else names it, as a browser names a field) and error
   /// ([Ui::invalid]), the style's body and the edit menu, which the values put for it reach.
   pub fn show(self, ui: &mut Ui) -> Response {
-    let Self { text, prompt, kind, leading, trailing } = self;
+    let Self { text, prompt, kind, leading, trailing, suggestions } = self;
     let style = ui.environment_value::<&dyn TextFieldStyle>();
     ui.group(|ui| {
       let id = ui.take_id();
-      let b = match kind {
+      let rows = suggestions.unwrap_or_default();
+      let list = match suggestions {
+        Some(rows) => ui.suggestions_behavior(id, rows.len()),
+        None => SuggestionsBehavior::default(),
+      };
+
+      let picked = list.picked.and_then(|i| rows.get(i));
+      if let Some(r) = picked {
+        let now = ui.now;
+        ui.state::<FieldState>(id).set(text, r.completion, now);
+      }
+
+      let mut b = match kind {
         FieldKind::Search => ui.search_behavior(id, text),
         _ => ui.text_field_behavior(id, text, kind),
       };
@@ -240,6 +263,12 @@ impl<'a, 's> TextField<'a, 's> {
       }
 
       ui.edit_menu(&b);
+      if suggestions.is_some() {
+        ui.suggestion_list(&b, &list, rows);
+      }
+
+      b.changed |= picked.is_some();
+
       let (changed, submitted, cancelled, blurred) =
         (b.changed, b.submitted, b.cancelled, b.blurred);
       let r = ui.st.response(id);

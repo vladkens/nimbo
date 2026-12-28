@@ -160,12 +160,18 @@ impl FieldState {
   /// `text` with it, at `now`: the caret shows and scrolls into view. A search field's ⊗ and
   /// Escape.
   pub(super) fn clear(&mut self, text: &mut String, now: Duration) {
+    self.set(text, "", now);
+  }
+
+  /// [FieldState::clear], the text then `new`, the caret after it: a suggestion picked.
+  pub(super) fn set(&mut self, text: &mut String, new: &str, now: Duration) {
     self.ed.discard_marked();
-    if !self.ed.text().is_empty() {
-      self.ed.replace(0..self.ed.text().len(), "");
+    if self.ed.text() != new {
+      self.ed.replace(0..self.ed.text().len(), new);
     }
 
     text.clear();
+    text.push_str(self.ed.text());
     self.held = None;
     synced(self, text);
     self.blink = now;

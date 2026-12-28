@@ -135,6 +135,8 @@ pub(crate) struct Deliver {
   pub used: Cell<bool>,
   /// The view read it, even if it gave it back: what it did may show.
   pub seen: Cell<bool>,
+  /// Taken for good ([super::Ui::swallow]): no reader after it sees it.
+  pub gone: Cell<bool>,
 }
 
 #[derive(Default)]
