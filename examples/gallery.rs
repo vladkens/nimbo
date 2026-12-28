@@ -2839,7 +2839,8 @@ mod pages {
                 let said = if self.trusted { "allowed" } else { "not yet" };
                 ui.text(format!("Accessibility: {said}"), t.label());
                 if ui.button("Allow…").clicked {
-                  self.trusted = permissions::request_accessibility();
+                  permissions::request_accessibility();
+                  self.trusted = permissions::accessibility();
                 }
               });
 
