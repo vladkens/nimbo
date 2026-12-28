@@ -102,4 +102,4 @@ What the OS tells this process may not be what it tells the next one. Once an in
 
 ## An answer kept for the process
 
-A check that costs nothing may cost its freshness. TCC's preflight gives a process the answer it gave first, until that process is started again: a person allowed Wavo in System & App Protection Override, a new process of it read granted and the running one went on reading denied, so its single-key shortcut waited for a restart, though an event tap would have worked at once. `accessibility()` now asks AX once more after macOS tells of a change (`com.apple.accessibility.api`). Test a permission by granting it to the app while it runs, not before its launch.
+A check may answer from memory. AX and TCC's plain preflight keep an answer for the process: on 27.3 a person allowed the running Wavo and it read denied until it was restarted; before 27.3 an AX check made just as macOS told of the change kept the "no" from before it, so a poll broke it now and then. `accessibility()` asks tccd each time, by the process' audit token. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.

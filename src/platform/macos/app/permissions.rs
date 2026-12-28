@@ -1,26 +1,22 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
 //! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`; on macOS 27.3+
-//! its all-applications target, looked up by name, and TCC's preflight) and Secure Input
-//! (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would add
-//! crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
+//! its all-applications target, looked up by name) with TCC's preflight for its token, and Secure
+//! Input (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would
+//! add crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
 //! Recording, which has no public API, through the private TCC framework's `TCCAccessPreflight`
 //! and `TCCAccessRequest`, looked up with `dlsym` as AudioCap's `AudioRecordingPermission.swift`
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::{Mutex, Once, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use block2::{Block, RcBlock};
-use objc2::rc::Retained;
-use objc2::runtime::{Bool, NSObject};
-use objc2::{AnyThread, class, define_class, msg_send, sel};
+use objc2::runtime::Bool;
+use objc2::{class, msg_send};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
-use objc2_foundation::{
-  NSBundle, NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior,
-  NSString, ns_string,
-};
+use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use crate::permissions::Access;
 
@@ -39,6 +35,9 @@ unsafe extern "C" {
 unsafe extern "C" {
   fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
   fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+  // <mach/task_info.h>.
+  static mach_task_self_: u32;
+  fn task_info(task: u32, flavor: u32, info: *mut u32, count: *mut u32) -> c_int;
 }
 
 const RTLD_LAZY: c_int = 0x1;
@@ -47,90 +46,33 @@ const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const RTLD_LOCAL: c_int = 0x4;
 
 /// Whether the process is trusted for Accessibility; `prompt` asks the system to show its dialog
-/// if not. On macOS 27.3+ that means trusted for all applications (Choose Apps passes plain AX),
-/// and the check asks TCC: any AX check of an untrusted app there notes it as recently denied.
+/// if not. On macOS 27.3+ that means trusted for all applications (Choose Apps passes plain AX).
 pub fn accessibility(prompt: bool) -> bool {
-  let Some(all) = all_apps() else { return ax_trusted(prompt, None) };
-  if prompt {
-    return ax_trusted(true, Some(all));
+  let all = all_apps();
+  let fresh = tcc().and_then(|t| Some((t.preflight_token?, token()?)));
+  let Some((preflight, token)) = fresh.filter(|_| !prompt) else { return ax_trusted(prompt, all) };
+
+  // AX's check puts the app in System Settings' list, switched off; on 27.3+ it would note it as
+  // recently denied instead.
+  static LISTED: Once = Once::new();
+  if all.is_none() {
+    LISTED.call_once(|| _ = ax_trusted(false, None));
   }
 
-  watch_changes();
-  let ask = || ax_trusted(false, Some(all));
-  if let Some(answer) = NEWS.lock().ok().and_then(|mut n| n.answer(Instant::now(), ask)) {
-    return answer;
-  }
-
-  match tcc() {
-    // SAFETY: a service name and no options; it never prompts.
-    Some(tcc) => unsafe { (tcc.preflight)(&accessibility_service(), std::ptr::null()) == 0 },
-    None => ax_trusted(false, Some(all)),
-  }
+  // tccd's answer now. AX's and the plain preflight's are kept for the process, and an AX check
+  // made just as access is given keeps the "no" from before it.
+  // SAFETY: a service name, this process' token and no options; it never prompts.
+  unsafe { preflight(&accessibility_service(), token, std::ptr::null()) == 0 }
 }
 
-/// What macOS told of who has Accessibility since this process asked. TCC's preflight answers the
-/// process as it did first, until it is started again; AX answers anew, and an event tap works at
-/// once.
-static NEWS: Mutex<News> = Mutex::new(News { at: None, answer: None });
-/// How long after macOS tells of a change AX may still give the answer from before it.
-const SETTLED: Duration = Duration::from_secs(1);
-
-struct News {
-  /// A change AX wasn't asked about yet; of any app, macOS doesn't say which.
-  at: Option<Instant>,
-  /// AX's answer after the last change.
-  answer: Option<bool>,
-}
-
-impl News {
-  /// `ask` runs once a change, settled, as an AX check notes an untrusted app as denied; until then
-  /// the answer from before it.
-  fn answer(&mut self, now: Instant, ask: impl FnOnce() -> bool) -> Option<bool> {
-    if self.at.take_if(|at| now.saturating_duration_since(*at) >= SETTLED).is_some() {
-      self.answer = Some(ask());
-    }
-
-    self.answer
-  }
-}
-
-define_class!(
-  // SAFETY: NSObject has no subclassing requirements; Observer has no Drop impl.
-  #[unsafe(super(NSObject))]
-  #[name = "NimboAccessibilityObserver"]
-  struct Observer;
-
-  impl Observer {
-    #[unsafe(method(changed:))]
-    fn changed(&self, _: &NSNotification) {
-      if let Ok(mut news) = NEWS.lock() {
-        news.at = Some(Instant::now());
-      }
-    }
-  }
-);
-
-/// Hears of the changes from now on; delivered at once, as the person is in System Settings then,
-/// and the center holds notifications back from an app in the background by default.
-fn watch_changes() {
-  static WATCH: Once = Once::new();
-  WATCH.call_once(|| {
-    // SAFETY: NSObject's `init`.
-    let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(), init] };
-    // SAFETY: the observer has `changed:`, taking a notification, and is never released.
-    unsafe {
-      NSDistributedNotificationCenter::defaultCenter()
-        .addObserver_selector_name_object_suspensionBehavior(
-          &observer,
-          sel!(changed:),
-          Some(ns_string!("com.apple.accessibility.api")),
-          None,
-          NSNotificationSuspensionBehavior::DeliverImmediately,
-        );
-    }
-
-    std::mem::forget(observer);
-  });
+/// The process as tccd knows it; the same for its life.
+fn token() -> Option<AuditToken> {
+  const TASK_AUDIT_TOKEN: u32 = 15;
+  let (mut token, mut count) = (AuditToken([0; 8]), 8);
+  // SAFETY: this task, and a buffer of `count` words.
+  let result =
+    unsafe { task_info(mach_task_self_, TASK_AUDIT_TOKEN, token.0.as_mut_ptr(), &mut count) };
+  (result == 0).then_some(token)
 }
 
 /// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an
@@ -226,12 +168,21 @@ pub fn request_microphone(done: Box<dyn FnOnce(bool) + Send>) {
 /// answer, later, on a queue of its own.
 struct Tcc {
   preflight: Preflight,
+  /// The preflight of another process, by its token: asked of tccd each time.
+  preflight_token: Option<PreflightToken>,
   request: Request,
 }
 
 type Preflight = unsafe extern "C" fn(service: &CFString, options: *const c_void) -> i32;
+type PreflightToken =
+  unsafe extern "C" fn(service: &CFString, token: AuditToken, options: *const c_void) -> i32;
 type Request =
   unsafe extern "C" fn(service: &CFString, options: *const c_void, done: &Block<dyn Fn(u8)>);
+
+/// `audit_token_t`, <mach/message.h>.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AuditToken([u32; 8]);
 
 /// The TCC framework's calls, looked up at the first question; `None` when either is missing.
 fn tcc() -> Option<&'static Tcc> {
@@ -247,6 +198,9 @@ fn tcc() -> Option<&'static Tcc> {
     // SAFETY: an open handle and a NUL-terminated name.
     let sym = |name: &CStr| Some(unsafe { dlsym(lib, name.as_ptr()) }).filter(|p| !p.is_null());
     let (preflight, request) = (sym(c"TCCAccessPreflight")?, sym(c"TCCAccessRequest")?);
+    // SAFETY: the function has this type.
+    let preflight_token = sym(c"TCCAccessPreflightWithAuditToken")
+      .map(|p| unsafe { std::mem::transmute::<*mut c_void, PreflightToken>(p) });
     // SAFETY: the functions have these types.
     let (preflight, request) = unsafe {
       (
@@ -254,7 +208,7 @@ fn tcc() -> Option<&'static Tcc> {
         std::mem::transmute::<*mut c_void, Request>(request),
       )
     };
-    Some(Tcc { preflight, request })
+    Some(Tcc { preflight, preflight_token, request })
   };
   TCC.get_or_init(load).as_ref()
 }
@@ -312,26 +266,17 @@ mod tests {
     assert_eq!(accessibility_prompts(), all_apps().is_none());
   }
 
-  /// AX is asked once a change, when it settled; until then the answer stays.
-  #[test]
-  fn a_change_is_asked_about_once() {
-    let at = Instant::now();
-    let mut news = News { at: None, answer: None };
-    assert_eq!(news.answer(at, || unreachable!("no change")), None);
-    news.at = Some(at);
-    assert_eq!(news.answer(at + SETTLED / 2, || unreachable!("not settled")), None);
-    assert_eq!(news.answer(at + SETTLED, || true), Some(true));
-    assert_eq!(news.answer(at + SETTLED * 2, || unreachable!("asked already")), Some(true));
-    news.at = Some(at + SETTLED * 3);
-    assert_eq!(news.answer(at + SETTLED * 3, || unreachable!("not settled")), Some(true));
-    assert_eq!(news.answer(at + SETTLED * 4, || false), Some(false), "taken back");
-  }
-
-  /// The private calls are still there; neither is called, so nothing prompts.
+  /// The private calls are still there; none that prompts is called.
   #[test]
   fn tcc_has_its_calls() {
     if objc2::available!(macos = 14.4) {
-      assert!(tcc().is_some());
+      assert!(tcc().is_some_and(|t| t.preflight_token.is_some()));
     }
+  }
+
+  /// The token names this process: its pid is the sixth word.
+  #[test]
+  fn the_token_is_this_process() {
+    assert_eq!(token().map(|t| t.0[5]), Some(std::process::id()));
   }
 }
