@@ -1,5 +1,7 @@
 # Token field and text input suggestions
 
+Done: 2026-12-28
+
 Two controls an app's address fields need: a token field, recipients drawn as chips inside a text field as NSTokenField and Mail's To field show them, and a list of suggestions under a text field as the person types, as SwiftUI's `.textInputSuggestions` (macOS 15) and NSTokenField's completions.
 
 ## Shape
@@ -22,3 +24,7 @@ Two controls an app's address fields need: a token field, recipients drawn as ch
 - [x] `make check`, `make test`, commits
 - [x] `make api-shots` for the two new rows
 - [x] The app that asked switches its address fields to `TokenField` (under `PlainTextFieldStyle`: no box)
+
+## Result
+
+`TokenField` with `.tokenize` and `.suggestions`, `TextField::suggestions` and `Suggestion` shipped in #219 with their gallery rows; under `PlainTextFieldStyle` the token field draws no box. A typed separator commits the text before it, a paste with one all of it, Enter or a blur the rest; deletions, cuts and undo commit nothing.

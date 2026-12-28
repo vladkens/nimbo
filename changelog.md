@@ -1,3 +1,21 @@
+## v0.2.4 – 2026-12-28
+
+### Features
+
+- Added a mixed check box: `Ui::toggle_sources` is one toggle over many rows, on when all are, off when none and mixed (a dash) otherwise, as SwiftUI's `Toggle(sources:)` (#219)
+- Added `TokenField`: the app's tokens as chips inside a text field, as Mail's To field and `NSTokenField`, made from the text typed up to a comma or a semicolon, a paste or a suggestion picked (#219)
+- Added text input suggestions: `TextField::suggestions` shows a list of `Suggestion` rows under the field as the person types, picked with the arrows, Enter, Tab or a click, as SwiftUI's `.textInputSuggestions` (#219)
+- Added `NotInserted::Reopen`: names the app in front that was open before it could know the input method and takes text once the user reopens it (#216)
+
+### Fixes
+
+- Fixed the input method on a Mac with a keyboard layout of its own in `~/Library/Keyboard Layouts`: System Settings showed no "Allow" sheet, and Safari, Notes, TextEdit and other sandboxed apps took no text (#216)
+- Fixed an input method deleted by hand and installed again staying off, though macOS still allowed it (#216)
+
+**Full Changelog**: https://github.com/vladkens/nimbo/compare/v0.2.3...v0.2.4
+
+---
+
 ## v0.2.3 – 2026-12-25
 
 ### Breaking Changes
