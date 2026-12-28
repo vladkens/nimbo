@@ -50,19 +50,24 @@ const RTLD_LOCAL: c_int = 0x4;
 pub fn accessibility(prompt: bool) -> bool {
   let all = all_apps();
   let fresh = tcc().and_then(|t| Some((t.preflight_token?, token()?)));
-  let Some((preflight, token)) = fresh.filter(|_| !prompt) else { return ax_trusted(prompt, all) };
+  let Some((preflight, token)) = fresh else { return ax_trusted(prompt, all) };
+  // tccd's answer now. AX's and the plain preflight's are kept for the process, and an AX check
+  // made just as access is given keeps the "no" from before it.
+  // SAFETY: a service name, this process' token and no options; it never prompts.
+  if unsafe { preflight(&accessibility_service(), token, std::ptr::null()) == 0 } {
+    return true;
+  }
 
   // AX's check puts the app in System Settings' list, switched off; on 27.3+ it would note it as
   // recently denied instead.
   static LISTED: Once = Once::new();
-  if all.is_none() {
+  if prompt {
+    return ax_trusted(true, all);
+  } else if all.is_none() {
     LISTED.call_once(|| _ = ax_trusted(false, None));
   }
 
-  // tccd's answer now. AX's and the plain preflight's are kept for the process, and an AX check
-  // made just as access is given keeps the "no" from before it.
-  // SAFETY: a service name, this process' token and no options; it never prompts.
-  unsafe { preflight(&accessibility_service(), token, std::ptr::null()) == 0 }
+  false
 }
 
 /// The process as tccd knows it; the same for its life.
