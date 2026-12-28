@@ -9,17 +9,17 @@
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::ptr::{NonNull, null};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::{Block, RcBlock};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool};
-use objc2::{class, msg_send};
+use objc2::runtime::{Bool, NSObject};
+use objc2::{AnyThread, class, define_class, msg_send, sel};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_foundation::{
-  NSBundle, NSDistributedNotificationCenter, NSNotification, NSString, ns_string,
+  NSBundle, NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior,
+  NSString, ns_string,
 };
 
 use crate::permissions::Access;
@@ -56,10 +56,9 @@ pub fn accessibility(prompt: bool) -> bool {
   }
 
   watch_changes();
-  if let Ok(mut change) = CHANGE.lock()
-    && let Some(change) = &mut *change
-  {
-    return change.answer(Instant::now(), || ax_trusted(false, Some(all)));
+  let ask = || ax_trusted(false, Some(all));
+  if let Some(answer) = NEWS.lock().ok().and_then(|mut n| n.answer(Instant::now(), ask)) {
+    return answer;
   }
 
   match tcc() {
@@ -69,55 +68,68 @@ pub fn accessibility(prompt: bool) -> bool {
   }
 }
 
-/// The last change of who has Accessibility since this process asked. TCC's preflight answers the
+/// What macOS told of who has Accessibility since this process asked. TCC's preflight answers the
 /// process as it did first, until it is started again; AX answers anew, and an event tap works at
 /// once.
-static CHANGE: Mutex<Option<Change>> = Mutex::new(None);
+static NEWS: Mutex<News> = Mutex::new(News { at: None, answer: None });
 /// How long after macOS tells of a change AX may still give the answer from before it.
-const SETTLED: Duration = Duration::from_secs(2);
+const SETTLED: Duration = Duration::from_secs(1);
 
-struct Change {
-  at: Instant,
-  /// What AX said once settled: asked no more, as an AX check notes an untrusted app as denied.
+struct News {
+  /// A change AX wasn't asked about yet; of any app, macOS doesn't say which.
+  at: Option<Instant>,
+  /// AX's answer after the last change.
   answer: Option<bool>,
 }
 
-impl Change {
-  fn answer(&mut self, now: Instant, ask: impl FnOnce() -> bool) -> bool {
-    if let Some(answer) = self.answer {
-      return answer;
+impl News {
+  /// `ask` runs once a change, settled, as an AX check notes an untrusted app as denied; until then
+  /// the answer from before it.
+  fn answer(&mut self, now: Instant, ask: impl FnOnce() -> bool) -> Option<bool> {
+    if self.at.take_if(|at| now.saturating_duration_since(*at) >= SETTLED).is_some() {
+      self.answer = Some(ask());
     }
 
-    let answer = ask();
-    if now.saturating_duration_since(self.at) >= SETTLED {
-      self.answer = Some(answer);
-    }
-
-    answer
+    self.answer
   }
 }
 
-/// Notes each change macOS tells of, for any app: it doesn't say which. Once a process.
+define_class!(
+  // SAFETY: NSObject has no subclassing requirements; Observer has no Drop impl.
+  #[unsafe(super(NSObject))]
+  #[name = "NimboAccessibilityObserver"]
+  struct Observer;
+
+  impl Observer {
+    #[unsafe(method(changed:))]
+    fn changed(&self, _: &NSNotification) {
+      if let Ok(mut news) = NEWS.lock() {
+        news.at = Some(Instant::now());
+      }
+    }
+  }
+);
+
+/// Hears of the changes from now on; delivered at once, as the person is in System Settings then,
+/// and the center holds notifications back from an app in the background by default.
 fn watch_changes() {
   static WATCH: Once = Once::new();
   WATCH.call_once(|| {
-    let noted = RcBlock::new(|_: NonNull<NSNotification>| {
-      if let Ok(mut change) = CHANGE.lock() {
-        *change = Some(Change { at: Instant::now(), answer: None });
-      }
-    });
-    let center = NSDistributedNotificationCenter::defaultCenter();
-    // SAFETY: a name, no object, no queue (the main thread) and a block, which the method copies;
-    // the observer it returns is kept by the center.
-    let _: Retained<AnyObject> = unsafe {
-      msg_send![
-        &center,
-        addObserverForName: ns_string!("com.apple.accessibility.api"),
-        object: null::<AnyObject>(),
-        queue: null::<AnyObject>(),
-        usingBlock: &*noted
-      ]
-    };
+    // SAFETY: NSObject's `init`.
+    let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(), init] };
+    // SAFETY: the observer has `changed:`, taking a notification, and is never released.
+    unsafe {
+      NSDistributedNotificationCenter::defaultCenter()
+        .addObserver_selector_name_object_suspensionBehavior(
+          &observer,
+          sel!(changed:),
+          Some(ns_string!("com.apple.accessibility.api")),
+          None,
+          NSNotificationSuspensionBehavior::DeliverImmediately,
+        );
+    }
+
+    std::mem::forget(observer);
   });
 }
 
@@ -300,15 +312,19 @@ mod tests {
     assert_eq!(accessibility_prompts(), all_apps().is_none());
   }
 
-  /// After a change AX is asked until its answer settles, then no more.
+  /// AX is asked once a change, when it settled; until then the answer stays.
   #[test]
-  fn a_change_is_asked_until_settled() {
+  fn a_change_is_asked_about_once() {
     let at = Instant::now();
-    let mut change = Change { at, answer: None };
-    assert!(!change.answer(at, || false), "the answer from before it");
-    assert!(change.answer(at + SETTLED / 2, || true));
-    assert!(change.answer(at + SETTLED, || true));
-    assert!(change.answer(at + SETTLED * 2, || unreachable!("settled")));
+    let mut news = News { at: None, answer: None };
+    assert_eq!(news.answer(at, || unreachable!("no change")), None);
+    news.at = Some(at);
+    assert_eq!(news.answer(at + SETTLED / 2, || unreachable!("not settled")), None);
+    assert_eq!(news.answer(at + SETTLED, || true), Some(true));
+    assert_eq!(news.answer(at + SETTLED * 2, || unreachable!("asked already")), Some(true));
+    news.at = Some(at + SETTLED * 3);
+    assert_eq!(news.answer(at + SETTLED * 3, || unreachable!("not settled")), Some(true));
+    assert_eq!(news.answer(at + SETTLED * 4, || false), Some(false), "taken back");
   }
 
   /// The private calls are still there; neither is called, so nothing prompts.
