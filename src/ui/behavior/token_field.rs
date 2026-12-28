@@ -112,15 +112,11 @@ impl Ui<'_> {
     }
 
     // Typing drops the selection and types; one character typed commits only up to it.
-    let typed = match self.typed(id) {
-      Some(s) => {
-        sel = None;
-        let one = s.chars().count() == 1;
-        self.pass(id);
-        one
-      }
-      None => false,
-    };
+    let typed = self.typed(id).map(|s| s.chars().count() == 1);
+    if typed.is_some() {
+      sel = None;
+      self.pass(id);
+    }
 
     let cmd = if off { None } else { self.command(id) };
     let mut used = true;
@@ -158,10 +154,12 @@ impl Ui<'_> {
 
     let before = text.clone();
     let mut b = self.text_field_behavior(id, text, FieldKind::SingleLine);
-    // A separator typed commits what is before it; a paste, all of it; leaving, the rest.
-    let cut = b.changed && text.contains(SEPARATORS);
+    // A separator typed commits what is before it; a paste, all of it; leaving, the rest. A
+    // deletion, a cut or an undo commits nothing.
+    let pasted = cmd == Some(Command::Paste);
+    let cut = b.changed && (typed.is_some() || pasted) && text.contains(SEPARATORS);
     if cut || b.blurred && !text.trim().is_empty() {
-      changed |= commit(tokens, text, tokenize, b.blurred || !typed);
+      changed |= commit(tokens, text, tokenize, b.blurred || typed != Some(true));
     }
 
     changed |= b.changed || *text != before;

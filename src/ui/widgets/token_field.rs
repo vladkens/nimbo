@@ -360,6 +360,22 @@ mod tests {
     assert_eq!((tokens(&h), h.app().text.as_str()), (vec!["a@x.com", "b@y.com"], ""));
   }
 
+  /// Deleting in text with a comma commits nothing: only typing or a paste does.
+  #[test]
+  fn a_deletion_commits_nothing() {
+    let mut h = to(&[]);
+    h.click_id(Id::of("to"));
+    for c in "junk, b@y.com".chars() {
+      h.type_text(&c.to_string());
+    }
+
+    h.frame();
+    assert_eq!((tokens(&h).len(), h.app().text.as_str()), (0, "junk, b@y.com"));
+    h.key(NamedKey::Backspace, NONE);
+    h.frame();
+    assert_eq!((tokens(&h).len(), h.app().text.as_str()), (0, "junk, b@y.co"));
+  }
+
   /// Leaving the field commits what was typed.
   #[test]
   fn blurring_commits_the_text() {

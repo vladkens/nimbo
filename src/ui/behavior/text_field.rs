@@ -173,7 +173,8 @@ impl<'a, 's> TextField<'a, 's> {
   /// `.textInputSuggestions`: the app gives the rows for the text it has; the first is
   /// highlighted, ↑ and ↓ move the highlight, Enter or Tab picks it, a click picks any, Escape
   /// closes the list ([Ui::suggestions_behavior]). Picking replaces the text with the row's
-  /// completion, as one edit that undoes, and reports it `changed`.
+  /// completion, as one edit that undoes, and reports it `changed`. A single-line field's only:
+  /// in one of many lines ↑ and ↓ move the caret, and it shows none.
   pub fn suggestions(self, rows: &'s [Suggestion<'s, &'s str>]) -> Self {
     Self { suggestions: Some(rows), ..self }
   }
@@ -198,6 +199,7 @@ impl<'a, 's> TextField<'a, 's> {
     let style = ui.environment_value::<&dyn TextFieldStyle>();
     ui.group(|ui| {
       let id = ui.take_id();
+      let suggestions = suggestions.filter(|_| kind != FieldKind::MultiLine);
       let rows = suggestions.unwrap_or_default();
       let list = match suggestions {
         Some(rows) => ui.suggestions_behavior(id, rows.len()),
