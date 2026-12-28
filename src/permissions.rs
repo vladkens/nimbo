@@ -58,7 +58,7 @@ impl Pane {
 /// Whether the app has Accessibility access; always on Windows and Linux. On macOS 27.3+ that is
 /// System & App Protection Override with Override System Protections, control of every app:
 /// Choose Apps, control of some, is not enough for an event tap or posted keys, and reads false.
-/// Asks nothing, and macOS notes nothing.
+/// Asks nothing, and sees a change while the app runs.
 pub fn accessibility() -> bool {
   platform::permissions::accessibility(false)
 }

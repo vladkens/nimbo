@@ -1,26 +1,27 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/nimbo
 
-//! Accessibility access (ApplicationServices' `AXIsProcessTrustedWithOptions`; on macOS 27.3+
-//! its all-applications target, looked up by name, and `CGPreflightPostEventAccess`) and Secure
-//! Input (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would
-//! add crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
+//! Accessibility access (an event tap that can be created; the request is ApplicationServices'
+//! `AXIsProcessTrustedWithOptions`, on macOS 27.3+ with its all-applications target, looked up by
+//! name as it is newer than nimbo's minimum) and Secure Input
+//! (Carbon's `IsSecureEventInputEnabled`), declared by hand: the objc2 crates for them would add
+//! crates for two calls; the microphone through `AVCaptureDevice`, sent by name; System Audio
 //! Recording, which has no public API, through the private TCC framework's `TCCAccessPreflight`
 //! and `TCCAccessRequest`, looked up with `dlsym` as AudioCap's `AudioRecordingPermission.swift`
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ptr::{NonNull, null_mut};
 use std::sync::{Mutex, Once, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use block2::{Block, RcBlock};
-use objc2::rc::Retained;
-use objc2::runtime::{Bool, NSObject};
-use objc2::{AnyThread, class, define_class, msg_send, sel};
+use objc2::runtime::Bool;
+use objc2::{class, msg_send};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
-use objc2_foundation::{
-  NSBundle, NSDistributedNotificationCenter, NSNotification, NSNotificationSuspensionBehavior,
-  NSString, ns_string,
+use objc2_core_graphics::{
+  CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
+use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use crate::permissions::Access;
 
@@ -28,7 +29,6 @@ use crate::permissions::Access;
 unsafe extern "C" {
   static kAXTrustedCheckOptionPrompt: &'static CFString;
   fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
-  fn CGPreflightPostEventAccess() -> bool;
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -47,105 +47,55 @@ const RTLD_LAZY: c_int = 0x1;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const RTLD_LOCAL: c_int = 0x4;
 
-/// Whether the process is trusted for Accessibility; `prompt` asks the system to show its dialog
-/// if not. On macOS 27.3+ that means trusted for all applications (Choose Apps passes plain AX).
+/// Whether the process may tap and post keys, which Accessibility gives, on macOS 27.3+ for all
+/// applications; `prompt` asks the system to show its dialog if not.
 pub fn accessibility(prompt: bool) -> bool {
+  if can_tap() {
+    return true;
+  }
+
+  // AX's check puts the app in System Settings' list, switched off; on 27.3+ the tap refused did,
+  // under +.
+  static LISTED: Once = Once::new();
   let all = all_apps();
   if prompt {
     return ax_trusted(true, all);
+  } else if all.is_none() {
+    LISTED.call_once(|| _ = ax_trusted(false, None));
   }
 
-  watch_changes();
-  let first = || match all {
-    // Any AX check of an untrusted app there notes it as recently denied.
-    // SAFETY: no arguments, no preconditions; it never prompts.
-    Some(_) => unsafe { CGPreflightPostEventAccess() },
-    None => ax_trusted(false, None),
+  false
+}
+
+/// Whether an event tap that may change events is created: macOS decides that anew each time. AX's
+/// and CoreGraphics' own checks may go on with the "no" from before access was given, until the
+/// app is started again.
+fn can_tap() -> bool {
+  // SAFETY: the callback matches `CGEventTapCallBack` and uses no pointer; it never runs, as the
+  // tap is in no run loop.
+  let tap = unsafe {
+    CGEvent::tap_create(
+      CGEventTapLocation::SessionEventTap,
+      CGEventTapPlacement::HeadInsertEventTap,
+      CGEventTapOptions::Default,
+      1 << CGEventType::FlagsChanged.0,
+      Some(pass),
+      null_mut(),
+    )
   };
-  match NEWS.lock() {
-    Ok(mut news) => {
-      // Before 27.3 a check costs nothing and AX hears of the changes too.
-      if all.is_none() {
-        news.answer = news.answer.filter(|_| news.at.is_some());
-      }
-
-      news.answer(Instant::now(), first, || ax_trusted(false, all))
-    }
-    Err(_) => first(),
-  }
+  let Some(tap) = tap else { return false };
+  CGEvent::tap_enable(&tap, false);
+  tap.invalidate();
+  true
 }
 
-/// The answer so far, and what macOS told of who has Accessibility since.
-static NEWS: Mutex<News> = Mutex::new(News { at: None, answer: None });
-/// AX asked just as macOS tells of a change gives the answer from before it, and keeps that for the
-/// process until the next change; this long after, it gives the new one.
-const SETTLED: Duration = Duration::from_secs(1);
-
-struct News {
-  /// A change AX wasn't asked about yet; of any app, macOS doesn't say which.
-  at: Option<Instant>,
-  /// The first answer, or AX's after the last change.
-  answer: Option<bool>,
-}
-
-impl News {
-  /// `first` runs once, `ask` once a change, when it settled; until then the answer from before it.
-  fn answer(
-    &mut self,
-    now: Instant,
-    first: impl FnOnce() -> bool,
-    ask: impl FnOnce() -> bool,
-  ) -> bool {
-    if self.at.take_if(|at| now.saturating_duration_since(*at) >= SETTLED).is_some() {
-      self.answer = Some(ask());
-    }
-
-    // Asked in the middle of a change, the first answer could be the one kept.
-    match (self.answer, self.at) {
-      (Some(answer), _) => answer,
-      (None, Some(_)) => false,
-      (None, None) => *self.answer.insert(first()),
-    }
-  }
-}
-
-define_class!(
-  // SAFETY: NSObject has no subclassing requirements; Observer has no Drop impl.
-  #[unsafe(super(NSObject))]
-  #[name = "NimboAccessibilityObserver"]
-  struct Observer;
-
-  impl Observer {
-    #[unsafe(method(changed:))]
-    fn changed(&self, _: &NSNotification) {
-      if let Ok(mut news) = NEWS.lock() {
-        news.at = Some(Instant::now());
-      }
-    }
-  }
-);
-
-/// Hears of the changes from now on; delivered at once, as the person is in System Settings then,
-/// and the center holds notifications back from an app in the background by default.
-fn watch_changes() {
-  static WATCH: Once = Once::new();
-  WATCH.call_once(|| {
-    // SAFETY: NSObject's `init`.
-    let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(), init] };
-    // SAFETY: the observer has `changed:`, taking a notification, and is never released.
-    unsafe {
-      NSDistributedNotificationCenter::defaultCenter()
-        .addObserver_selector_name_object_suspensionBehavior(
-          &observer,
-          sel!(changed:),
-          Some(ns_string!("com.apple.accessibility.api")),
-          None,
-          NSNotificationSuspensionBehavior::DeliverImmediately,
-        );
-    }
-
-    std::mem::forget(observer);
-  });
+unsafe extern "C-unwind" fn pass(
+  _: CGEventTapProxy,
+  _: CGEventType,
+  event: NonNull<CGEvent>,
+  _: *mut c_void,
+) -> *mut CGEvent {
+  event.as_ptr()
 }
 
 /// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an
@@ -319,26 +269,6 @@ mod tests {
   fn all_apps_from_27_3() {
     assert_eq!(all_apps().is_some(), objc2::available!(macos = 27.3));
     assert_eq!(accessibility_prompts(), all_apps().is_none());
-  }
-
-  /// The first answer holds until a change; AX is asked once a change, when it settled.
-  #[test]
-  fn a_change_is_asked_about_once() {
-    let (at, no) = (Instant::now(), || -> bool { unreachable!("asked too often") });
-    let mut news = News { at: None, answer: None };
-    assert!(!news.answer(at, || false, no));
-    assert!(!news.answer(at + SETTLED, no, no));
-    news.at = Some(at);
-    assert!(!news.answer(at + SETTLED / 2, no, no), "not settled");
-    assert!(news.answer(at + SETTLED, no, || true));
-    assert!(news.answer(at + SETTLED * 2, no, no));
-    news.at = Some(at + SETTLED * 3);
-    assert!(news.answer(at + SETTLED * 3, no, no), "not settled");
-    assert!(!news.answer(at + SETTLED * 4, no, || false), "taken back");
-
-    let mut news = News { at: Some(at), answer: None };
-    assert!(!news.answer(at, no, no), "the first question in the middle of a change");
-    assert!(news.answer(at + SETTLED, no, || true));
   }
 
   /// The private calls are still there; neither is called, so nothing prompts.

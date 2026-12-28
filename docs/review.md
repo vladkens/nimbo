@@ -102,4 +102,4 @@ What the OS tells this process may not be what it tells the next one. Once an in
 
 ## An answer kept for the process
 
-A check may answer from memory. AX asked just as macOS told of a change (`com.apple.accessibility.api`) kept the "no" from before it for the process, so a poll broke Wavo's shortcut now and then until a restart; on 27.3 TCC's private preflight always kept its first answer. `accessibility()` asks public AX once, a second after the change. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.
+A permission check may answer from memory: AX's, asked just as access was given, and CoreGraphics' kept the "no" from before it, so a running Wavo needed a restart, on 27.3 always and before it now and then. `accessibility()` tries the thing itself, an event tap. Test a permission by granting it to the app while it runs, on 27.3 and on an older macOS, not before its launch.
