@@ -99,3 +99,7 @@ What reads as a question can be an answer to the OS. On macOS 27.3 every `AXIsPr
 ## A list each app keeps for itself
 
 What the OS tells this process may not be what it tells the next one. Once an input method was registered, macOS listed it at once for the app that registered it, while every sandboxed app, System Settings' Keyboard pane included, went on reading its own older list on disk: no consent sheet, and no text into Safari, Notes or TextEdit, though `status()` said ready. The VMs never showed it: macOS 27.3 renewed the lists there, and leaves them old only where `~/Library/Keyboard Layouts` exists, as on a Mac with a layout of its own. After registering something with the OS, check that another process sees it, a sandboxed one too, and test on a system that was used before the install, its apps opened first.
+
+## An answer kept for the process
+
+A check that costs nothing may cost its freshness. TCC's preflight gives a process the answer it gave first, until that process is started again: a person allowed Wavo in System & App Protection Override, a new process of it read granted and the running one went on reading denied, so its single-key shortcut waited for a restart, though an event tap would have worked at once. `accessibility()` now asks AX once more after macOS tells of a change (`com.apple.accessibility.api`). Test a permission by granting it to the app while it runs, not before its launch.

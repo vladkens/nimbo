@@ -9,14 +9,18 @@
 //! does (https://github.com/insidegui/AudioCap, BSD-2-Clause, Copyright (c) 2024 Guilherme Rambo).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::ptr::{NonNull, null};
+use std::sync::{Mutex, Once, OnceLock};
+use std::time::{Duration, Instant};
 
 use block2::{Block, RcBlock};
-use objc2::runtime::Bool;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
-use objc2_foundation::{NSBundle, NSString, ns_string};
+use objc2_foundation::{
+  NSBundle, NSDistributedNotificationCenter, NSNotification, NSString, ns_string,
+};
 
 use crate::permissions::Access;
 
@@ -51,11 +55,70 @@ pub fn accessibility(prompt: bool) -> bool {
     return ax_trusted(true, Some(all));
   }
 
+  watch_changes();
+  if let Ok(mut change) = CHANGE.lock()
+    && let Some(change) = &mut *change
+  {
+    return change.answer(Instant::now(), || ax_trusted(false, Some(all)));
+  }
+
   match tcc() {
     // SAFETY: a service name and no options; it never prompts.
     Some(tcc) => unsafe { (tcc.preflight)(&accessibility_service(), std::ptr::null()) == 0 },
     None => ax_trusted(false, Some(all)),
   }
+}
+
+/// The last change of who has Accessibility since this process asked. TCC's preflight answers the
+/// process as it did first, until it is started again; AX answers anew, and an event tap works at
+/// once.
+static CHANGE: Mutex<Option<Change>> = Mutex::new(None);
+/// How long after macOS tells of a change AX may still give the answer from before it.
+const SETTLED: Duration = Duration::from_secs(2);
+
+struct Change {
+  at: Instant,
+  /// What AX said once settled: asked no more, as an AX check notes an untrusted app as denied.
+  answer: Option<bool>,
+}
+
+impl Change {
+  fn answer(&mut self, now: Instant, ask: impl FnOnce() -> bool) -> bool {
+    if let Some(answer) = self.answer {
+      return answer;
+    }
+
+    let answer = ask();
+    if now.saturating_duration_since(self.at) >= SETTLED {
+      self.answer = Some(answer);
+    }
+
+    answer
+  }
+}
+
+/// Notes each change macOS tells of, for any app: it doesn't say which. Once a process.
+fn watch_changes() {
+  static WATCH: Once = Once::new();
+  WATCH.call_once(|| {
+    let noted = RcBlock::new(|_: NonNull<NSNotification>| {
+      if let Ok(mut change) = CHANGE.lock() {
+        *change = Some(Change { at: Instant::now(), answer: None });
+      }
+    });
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    // SAFETY: a name, no object, no queue (the main thread) and a block, which the method copies;
+    // the observer it returns is kept by the center.
+    let _: Retained<AnyObject> = unsafe {
+      msg_send![
+        &center,
+        addObserverForName: ns_string!("com.apple.accessibility.api"),
+        object: null::<AnyObject>(),
+        queue: null::<AnyObject>(),
+        usingBlock: &*noted
+      ]
+    };
+  });
 }
 
 /// Whether [accessibility]'s `prompt` shows a dialog: not on macOS 27.3+, which shows none to an
@@ -235,6 +298,17 @@ mod tests {
   fn all_apps_from_27_3() {
     assert_eq!(all_apps().is_some(), objc2::available!(macos = 27.3));
     assert_eq!(accessibility_prompts(), all_apps().is_none());
+  }
+
+  /// After a change AX is asked until its answer settles, then no more.
+  #[test]
+  fn a_change_is_asked_until_settled() {
+    let at = Instant::now();
+    let mut change = Change { at, answer: None };
+    assert!(!change.answer(at, || false), "the answer from before it");
+    assert!(change.answer(at + SETTLED / 2, || true));
+    assert!(change.answer(at + SETTLED, || true));
+    assert!(change.answer(at + SETTLED * 2, || unreachable!("settled")));
   }
 
   /// The private calls are still there; neither is called, so nothing prompts.
