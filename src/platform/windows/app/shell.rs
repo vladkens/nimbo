@@ -36,7 +36,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub use super::super::alert::alert;
 pub use super::super::settings::set_color_scheme;
 use super::super::{
-  Timer, control, create, panel, run_loop, settings, show_overlay, wide, with_window,
+  Timer, control, create, panel, run_loop, set_icon as set_window_icon, settings, show_overlay,
+  wide, with_window,
 };
 use super::{badge, bar, displays, hardware, host, notification, paste, session, tray};
 use crate::app::{App, Event};
@@ -44,8 +45,8 @@ use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, QuitReply, UserAttentionType};
 use crate::tray::window;
-use crate::window::{Control, WindowState};
-use crate::{Config, shell, t};
+use crate::window::{Control, ShownIcon, WindowState};
+use crate::{Config, Png, shell, t};
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -221,6 +222,14 @@ fn flash(kind: Option<UserAttentionType>) {
 pub fn set_badge(count: Option<u32>) {
   let hwnds: Vec<HWND> = shell(|s| s.windows.iter().map(|w| w.1).collect());
   badge::set(count, &hwnds);
+}
+
+/// Each window's icon: the app's, or its own.
+pub fn set_icon(_: Option<Png>, windows: &[ShownIcon]) {
+  for &(id, icon) in windows {
+    let hwnd = shell(|s| s.windows.iter().find(|w| w.0 == id).map(|w| w.1));
+    hwnd.into_iter().for_each(|hwnd| set_window_icon(hwnd, icon));
+  }
 }
 
 /// The app's menu bar from `make` for its name, on each window with a title bar ([bar]).

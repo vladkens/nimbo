@@ -70,6 +70,7 @@ use crate::cpu::raster::IRect;
 use crate::platform::{Pace, points};
 use crate::scene::{Rect, Size};
 use crate::ui::{Cursor, Id};
+use crate::window::WindowIcon;
 use crate::{Anchor, Config, Modifiers, WindowLevel};
 
 /// Posted by the waker: something changed on another thread.
@@ -735,6 +736,28 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
   }
 }
 
+/// `icon` in window `hwnd`'s title bar and taskbar button, big and small alike (the system scales
+/// it); `None`, the class's. Made once per image (`'static`), the windows share it for the app's
+/// life.
+fn set_icon(hwnd: HWND, icon: Option<WindowIcon>) {
+  thread_local!(static ICONS: RefCell<Vec<((usize, u32), HICON)>> = const { RefCell::new(Vec::new()) });
+  let icon = icon.map_or(null_mut(), |icon| {
+    let (side, px) = icon.rgba();
+    let key = (px.as_ptr() as usize, side);
+    ICONS.with_borrow_mut(|all| {
+      if let Some(&(_, icon)) = all.iter().find(|i| i.0 == key) {
+        return icon;
+      }
+
+      let icon = hicon(side as i32, px);
+      all.push((key, icon));
+      icon
+    })
+  }) as LPARAM;
+  unsafe { SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, icon) };
+  unsafe { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, icon) };
+}
+
 /// Makes a window running `app`, hidden, and keeps it in [WINDOWS].
 fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
@@ -793,22 +816,8 @@ fn create(cfg: &Config, app: Box<dyn App>) -> HWND {
   };
   assert!(!hwnd.is_null(), "nimbo: CreateWindowExW failed");
 
-  if let Some((side, px)) = cfg.window_icon() {
-    // Big and small alike, the system scales it. One per image (`'static`), the windows share it
-    // for the app's life.
-    thread_local!(static ICONS: RefCell<Vec<((usize, u32), HICON)>> = const { RefCell::new(Vec::new()) });
-    let key = (px.as_ptr() as usize, side);
-    let icon = ICONS.with_borrow_mut(|all| {
-      if let Some(&(_, icon)) = all.iter().find(|i| i.0 == key) {
-        return icon;
-      }
-
-      let icon = hicon(side as i32, px);
-      all.push((key, icon));
-      icon
-    }) as LPARAM;
-    unsafe { SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, icon) };
-    unsafe { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, icon) };
+  if cfg.icon.is_some() {
+    set_icon(hwnd, cfg.icon);
   }
 
   // Told when the taskbar makes its button, to put the app's count on it.

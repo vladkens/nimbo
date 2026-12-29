@@ -23,4 +23,4 @@ os src/text/mod.rs target_os 1
 os src/tray/icon.rs target_os 3
 os src/tray/mod.rs target_os 5
 os src/uninstall.rs windows 1
-os src/window.rs target_os 3
+os src/window.rs target_os 2

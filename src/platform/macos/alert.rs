@@ -25,6 +25,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSString;
 
+use super::app::icon;
 use super::view::View;
 use crate::Alert;
 use crate::app::Event;
@@ -68,6 +69,11 @@ fn build(a: &Alert<usize>) -> (Retained<NSAlert>, Vec<usize>) {
   let alert = NSAlert::new(super::mtm());
   alert.setMessageText(&ns(&a.title));
   alert.setInformativeText(&ns(&a.message));
+  if let Some(icon) = icon() {
+    // SAFETY: an image.
+    unsafe { alert.setIcon(Some(&icon)) };
+  }
+
   let (cancel, default) = (a.cancel_button(), a.default_button());
   let mut order = a.primary();
   if let Some(c) = cancel {

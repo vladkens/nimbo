@@ -770,6 +770,17 @@ fn the_activity_block_holds_the_display_while_on() {
   }
 }
 
+/// The app icon block picks an icon by a click and by the arrows, as a group of radio buttons.
+#[test]
+fn the_app_icon_block_picks_an_icon() {
+  let mut h = gallery(page("App icon"), false);
+  h.click_id(find(&h, Role::RadioButton, "Mint"));
+  assert_eq!(h.app().app_icon, 2);
+  h.set_focus(Some(find(&h, Role::RadioGroup, "App icon")));
+  h.key(NamedKey::ArrowLeft, Modifiers::empty());
+  assert_eq!(h.app().app_icon, 1);
+}
+
 /// The alert block asks the system's alert with its three buttons, Return's Save, Cancel Escape's,
 /// and the check box; the answer chosen and the check box reach it, Escape answering Cancel. With
 /// no proxy (the harness) the button for no window does nothing.

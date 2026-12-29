@@ -19,15 +19,17 @@ use std::time::Duration;
 pub use super::super::alert::alert;
 use super::super::dbus::{self, V};
 pub use super::super::settings::set_color_scheme;
-use super::super::{FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, slot};
+use super::super::{
+  FALSE, Fp, P, Slot, WINS, as_window, display, gtk, load, set_icon as set_window_icon, slot,
+};
 use super::ending;
 use crate::app::{App, Event};
 use crate::commands::Bar;
 use crate::platform::attention;
 use crate::shell::{AppInfo, Main, Presence, UserAttentionType};
 use crate::tray::window;
-use crate::window::{Control, WindowState};
-use crate::{Config, shell};
+use crate::window::{Control, ShownIcon, WindowState};
+use crate::{Config, Png, shell};
 
 /// The thread GTK runs on.
 static MAIN: OnceLock<ThreadId> = OnceLock::new();
@@ -222,6 +224,14 @@ fn launcher_entry(id: &str, count: Option<u32>) -> V {
   let props =
     vec![("count", V::X(count.unwrap_or(0).into())), ("count-visible", V::B(count.is_some()))];
   V::Tuple(vec![V::S(format!("application://{id}.desktop")), V::dict(props)])
+}
+
+/// Each window's icon: the app's, or its own.
+pub fn set_icon(_: Option<Png>, windows: &[ShownIcon]) {
+  for &(id, icon) in windows {
+    let window = slot(id, |s| s.window);
+    window.into_iter().for_each(|w| set_window_icon(w, icon));
+  }
 }
 
 /// The app's menu bar from `make` for its name, over each window with a title bar ([super::bar]).

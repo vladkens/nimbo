@@ -68,6 +68,10 @@
 //!     none, never `Some(0)`; called only with a change): the Dock's badge (macOS), each window's
 //!     taskbar overlay, those opened later too (Windows, drawn by `badge`), Unity's launcher entry
 //!     (Linux);
+//!   - `set_icon(Option<Png>, windows: &[ShownIcon])` ([crate::Main::set_icon]), the app's icon
+//!     (`None` for its own; called only with a change) and what each window shows from then on,
+//!     that or its own: the Dock's, the alerts' and About's (macOS), the windows' (Windows, X11); a
+//!     window opened later has it in its `cfg.icon`;
 //!   - `set_color_scheme(Option<ColorScheme>)` ([crate::Main::set_color_scheme]): from then on
 //!     `appearance()` has that scheme in place of the OS's (`None`: the OS's again), every open
 //!     window gets the new `Event::Appearance`, its title bar too, and what the OS draws for the

@@ -62,6 +62,7 @@ use crate::platform::drawn::Drawn;
 use crate::scene::{Point, Size};
 use crate::shell::{close_requested, token as activation_token};
 use crate::ui::Cursor;
+use crate::window::WindowIcon;
 use crate::{Anchor, Config, WindowLevel};
 
 type P = *mut c_void;
@@ -437,6 +438,25 @@ fn main_loop() {
   }
 }
 
+/// `icon` on GTK window `window`, X11's `_NET_WM_ICON`; `None`, none of its own. GTK 3 asks
+/// nothing of the kind on Wayland (the `.desktop` entry's icon shows).
+fn set_icon(window: P, icon: Option<WindowIcon>) {
+  let g = gtk();
+  let Some(icon) = icon else {
+    return unsafe { (g.gtk_window_set_icon)(window, null_mut()) };
+  };
+
+  let (side, px) = icon.rgba();
+  let s = side as c_int;
+  // SAFETY: the pixels are `side`² of RGBA and `'static`; the window keeps its own reference.
+  unsafe {
+    let pixbuf =
+      (g.gdk_pixbuf_new_from_data)(px.as_ptr(), 0, TRUE, 8, s, s, s * 4, null_mut(), null_mut());
+    (g.gtk_window_set_icon)(window, pixbuf);
+    (g.g_object_unref)(pixbuf);
+  }
+}
+
 /// Opens a window running `app`, shown unless `cfg.hidden`; its id.
 fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
   let started = Instant::now();
@@ -466,13 +486,8 @@ fn open(cfg: &Config, app: Box<dyn App>) -> Result<u64, std::ffi::NulError> {
 
     let area = (g.gtk_drawing_area_new)();
     (g.gtk_window_set_title)(window, title.as_ptr());
-    // X11's `_NET_WM_ICON`; Wayland has no such request (the `.desktop` entry's icon shows).
-    if let Some((side, px)) = cfg.window_icon() {
-      let s = side as c_int;
-      let pixbuf =
-        (g.gdk_pixbuf_new_from_data)(px.as_ptr(), 0, TRUE, 8, s, s, s * 4, null_mut(), null_mut());
-      (g.gtk_window_set_icon)(window, pixbuf);
-      (g.g_object_unref)(pixbuf);
+    if cfg.icon.is_some() {
+      set_icon(window, cfg.icon);
     }
 
     // A window's area in a box under the menu bar; an overlay's or a tray window's alone.

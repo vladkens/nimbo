@@ -1,6 +1,6 @@
 # How the logo was made
 
-Drawn by Codex (image generation) in two rounds, 2026-10-21: six ideas with two variants each, then the chosen idea in six colours. Each idea ran as its own `codex exec` in a folder of its own, with the brief, the idea and wavo's logo attached as a reference; round 2 resumed the session that drew the chosen idea. The result is `header-iris.png` (README header, 1200×300) and `mark-iris.png` (512×512) in this folder; every other variant and colour is on the `brand-drafts` branch.
+Drawn by Codex (image generation) in two rounds, 2026-10-21: six ideas with two variants each, then the chosen idea in six colours. Each idea ran as its own `codex exec` in a folder of its own, with the brief, the idea and wavo's logo attached as a reference; round 2 resumed the session that drew the chosen idea. The result is `header-iris.png` (README header, 1200×300) and `mark-iris.png` (512×512) in this folder; every other variant and colour is on the `brand-drafts` branch, but dawn's and mint's marks at 256 px (`mark-dawn.png`, `mark-mint.png`), the icons the gallery offers to pick.
 
 ## Round 1: the brief
 
