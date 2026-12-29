@@ -11,16 +11,18 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, MainThreadMarker, Message, class, msg_send, sel};
 use objc2_app_kit::{
-  NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionCredits, NSAboutPanelOptionVersion,
-  NSApplication, NSColor, NSCursor, NSCursorAttributeName, NSFont, NSFontAttributeName,
-  NSForegroundColorAttributeName, NSLinkAttributeName, NSMenu, NSMenuItem, NSMutableParagraphStyle,
-  NSParagraphStyleAttributeName, NSTextAlignment, NSView,
+  NSAboutPanelOptionApplicationIcon, NSAboutPanelOptionApplicationVersion,
+  NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication, NSColor, NSCursor,
+  NSCursorAttributeName, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
+  NSLinkAttributeName, NSMenu, NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
+  NSTextAlignment, NSView,
 };
 use objc2_foundation::{
   NSAttributedString, NSDictionary, NSMutableAttributedString, NSObjectProtocol, NSRange, NSString,
   NSURL,
 };
 
+use super::app::icon;
 use super::app::menu::{chooses, fill};
 use crate::commands::{Bar, Standard};
 use crate::keys::Command;
@@ -96,25 +98,33 @@ fn set(
   }
 }
 
-/// AppKit's About panel: the bundle's name and icon, [AppInfo::version] (else the bundle's) once,
-/// an empty Version dropping the build AppKit adds in parentheses, and [AppInfo::credits],
-/// translated now, their links in the link colour but not underlined ([calm_links]).
+/// AppKit's About panel: the bundle's name, the app's icon ([icon]), [AppInfo::version] (else the
+/// bundle's) once, an empty Version dropping the build AppKit adds in parentheses, and
+/// [AppInfo::credits], translated now, their links in the link colour but not underlined
+/// ([calm_links]).
 pub fn about(mtm: MainThreadMarker, info: &AppInfo) {
   let empty = NSString::new();
   let version = info.get_version().map(NSString::from_str);
   let credits = (!info.get_credits().is_empty()).then(|| credits(info.get_credits()));
+  let icon = icon();
   // SAFETY: AppKit's keys, static strings.
   let keys = unsafe {
-    (NSAboutPanelOptionVersion, NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionCredits)
+    (
+      NSAboutPanelOptionVersion,
+      NSAboutPanelOptionApplicationVersion,
+      NSAboutPanelOptionCredits,
+      NSAboutPanelOptionApplicationIcon,
+    )
   };
   let mut options: Vec<(&NSString, &AnyObject)> = vec![(keys.0, empty.as_ref())];
   options.extend(version.as_deref().map(|v| (keys.1, v.as_ref())));
   options.extend(credits.as_deref().map(|c| (keys.2, c.as_ref())));
+  options.extend(icon.as_deref().map(|i| (keys.3, i.as_ref())));
 
   let (keys, values): (Vec<_>, Vec<_>) = options.into_iter().unzip();
   let options = NSDictionary::from_slices(&keys, &values);
   let ns_app = NSApplication::sharedApplication(mtm);
-  // SAFETY: AppKit's keys with the values they take: strings, an attributed string.
+  // SAFETY: AppKit's keys with the values they take: strings, an attributed string, an image.
   unsafe { ns_app.orderFrontStandardAboutPanelWithOptions(&options) };
   if let Some(credits) = credits {
     calm_links(&ns_app, &credits.string());

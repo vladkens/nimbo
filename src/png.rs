@@ -459,7 +459,7 @@ impl Reader<'_> {
 /// first time its pixels are asked for ([Png::rgba]), then kept for the app's life. For the
 /// windows' icon ([crate::Config::png_icon]), the launcher's ([crate::desktop::Launcher::icon]),
 /// a view's image ([crate::Ui::image]); [Png::tile] and [Png::side] shape it first.
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Png {
   file: &'static [u8],
   side: u32,
@@ -476,6 +476,11 @@ impl Png {
   /// they show.
   pub const fn icon(file: &'static [u8]) -> Self {
     Self::new(file).tile().side(256)
+  }
+
+  /// The file as the app ships it, whatever its shape here.
+  pub(crate) const fn file(&self) -> &'static [u8] {
+    self.file
   }
 
   /// Cut to the square around its visible pixels, centred: a macOS icon's tile without the

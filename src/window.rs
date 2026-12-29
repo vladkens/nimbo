@@ -162,12 +162,8 @@ pub struct Config {
   pub(crate) hit_testing: bool,
   /// The content runs under the title bar ([Config::unified]).
   pub(crate) unified: bool,
-  /// The window's icon off macOS ([Config::icon]): its side and straight RGBA pixels, `side`²
-  /// of them, as only the builder checks; or a PNG's ([Config::png_icon]).
-  #[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
-  pub(crate) icon: Option<(u32, &'static [u8])>,
-  #[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
-  pub(crate) png_icon: Option<Png>,
+  /// The window's icon off macOS ([Config::icon], [Config::png_icon]).
+  pub(crate) icon: Option<WindowIcon>,
   /// The app's translations ([Config::localizations]).
   pub(crate) localizations: Localizations,
   /// A tray window and its icon's frame ([Config::tray_window]); `None` for any other.
@@ -178,6 +174,29 @@ pub struct Config {
   pub(crate) position: Option<UnitPoint>,
   /// Its level among the windows ([Config::window_level]).
   pub(crate) level: WindowLevel,
+}
+
+/// A window's icon off macOS: the side and straight RGBA pixels of a square ([Config::icon]), or a
+/// PNG ([Config::png_icon]).
+#[derive(Clone, Copy)]
+#[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
+pub(crate) enum WindowIcon {
+  Pixels(u32, &'static [u8]),
+  Png(Png),
+}
+
+/// A window's id and the icon it shows, the app's or its own ([Main::set_icon]).
+pub(crate) type ShownIcon = (u64, Option<WindowIcon>);
+
+#[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
+impl WindowIcon {
+  /// Its side and pixels, a PNG's decoded now.
+  pub(crate) fn rgba(self) -> (u32, &'static [u8]) {
+    match self {
+      Self::Pixels(side, px) => (side, px),
+      Self::Png(png) => png.square(),
+    }
+  }
 }
 
 impl Config {
@@ -198,7 +217,6 @@ impl Config {
       hit_testing: false,
       unified,
       icon,
-      png_icon: None,
       localizations: "",
       tray: None,
       autosave: None,
@@ -315,22 +333,16 @@ impl Config {
   /// The icon in the window's title bar and taskbar entry on Windows and X11: `side` × `side`
   /// pixels of straight RGBA, rows top-down (256 serves every size the system shows). macOS
   /// shows the bundle's icon; Wayland the one of the app's `.desktop` entry, found by the app id
-  /// ([AppInfo::id]).
+  /// ([AppInfo::id]). The app's icon goes over it while one is set ([Main::set_icon]).
   pub const fn icon(self, side: u32, px: &'static [u8]) -> Self {
     assert!(px.len() == side as usize * side as usize * 4, "an icon is side² RGBA pixels");
-    Self { icon: Some((side, px)), png_icon: None, ..self }
+    Self { icon: Some(WindowIcon::Pixels(side, px)), ..self }
   }
 
   /// [Config::icon] from a square PNG the app ships, decoded as the first window opens (not on
   /// macOS): `Png::icon(include_bytes!("icon.png"))` for the app's icon, its margin cut.
   pub const fn png_icon(self, png: Png) -> Self {
-    Self { png_icon: Some(png), icon: None, ..self }
-  }
-
-  /// The window's icon: its side and pixels, a PNG's decoded now.
-  #[cfg_attr(target_os = "macos", expect(dead_code, reason = "a macOS window has no icon"))]
-  pub(crate) fn window_icon(&self) -> Option<(u32, &'static [u8])> {
-    self.icon.or_else(|| self.png_icon.map(|png| png.square()))
+    Self { icon: Some(WindowIcon::Png(png)), ..self }
   }
 
   /// A window [Main::open] makes without showing it, until [Window::front].

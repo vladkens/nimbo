@@ -181,6 +181,7 @@ pub const BLOCKS: &[Block] = &[
   b("Presentation", "Menu bar", ".commands { CommandMenu(\"Track\") { Button(\"Play\", systemImage: \"play.fill\") { … } }; CommandGroup(replacing: .newItem) { … } }; Settings { … }", "main.set_commands(&Gallery::menu_bar(), …)"),
   b("Presentation", "App attention", "let r = NSApp.requestUserAttention(.criticalRequest); NSApp.cancelUserAttentionRequest(r) (AppKit; SwiftUI has none)", "let r = main.request_attention(UserAttentionType::Critical);\nmain.cancel_attention_request(r?)"),
   b("Presentation", "App icon badge", "NSApp.dockTile.badgeLabel = \"3\" (AppKit; SwiftUI's .badge(3) is a tab's)", "main.set_badge(Some(self.unread))"),
+  b("Presentation", "App icon", "NSApp.applicationIconImage = NSImage(data: file) (AppKit; iOS's UIApplication.shared.setAlternateIconName(\"Dawn\"); SwiftUI has none)", "let icon = (self.app_icon > 0).then_some(APP_ICONS[self.app_icon].1);\nself.on_main(move |main| main.set_icon(icon));"),
   b("Presentation", "Notification", "let c = UNMutableNotificationContent(); c.title = \"Export finished\"; c.body = \"…\"; UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: \"export\", content: c, trigger: nil)) (UserNotifications; SwiftUI has none)", "let n = Notification::new(\"Export finished\").body(\"…\").id(\"export\");\nself.posted = match notification::post(n) { … }"),
   b("Presentation", "Permissions", "AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt: true]) (ApplicationServices); AVCaptureDevice.authorizationStatus(for: .audio) (AVFoundation); SwiftUI has none", "permissions::accessibility(); permissions::request_accessibility()\npermissions::microphone()\npermissions::open_pane(Pane::Microphone)"),
   b("Presentation", "Global hotkey", "RegisterEventHotKey(…) (Carbon), an event tap (CGEvent.tapCreate) for a modifier alone; SwiftUI's .keyboardShortcut works only in the app", "let mut keys = Hotkeys::new(move |edge| { … });\nlet space = Hotkey::Shortcut(Shortcut::char(' ').option());\nkeys.set(&[Some(space)]).and_then(|()| keys.start())"),
@@ -2306,12 +2307,13 @@ mod pages {
       Alert, AlertAnswer, Align, Anchor, Answer, App, AppInfo, Bitmap,
       BorderedProminentButtonStyle, ButtonRole, CheckboxToggleStyle, ColorScheme,
       CommandGroupPlacement, Commands, Config, ContentMode, Dialog, FileDialog, Font,
-      HelpConfiguration, HelpStyle, Hotkey, Icon, Id, Item, Main, Menu, Point,
-      SegmentedPickerStyle, Shortcut, Style, Tag, TextStyle, Transfer, TruncationMode, Ui,
-      UserAttentionType, Weight, WindowId, WindowLevel, autostart, focus, grow, px,
+      HelpConfiguration, HelpStyle, Hotkey, Icon, Id, Item, Main, Menu, PickerConfiguration,
+      PickerStyle, Point, SegmentedPickerStyle, Shortcut, Style, Tag, TextStyle, Transfer,
+      TruncationMode, Ui, UserAttentionType, Weight, WindowId, WindowLevel, autostart, focus, grow,
+      px,
     };
 
-    use super::super::{COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
+    use super::super::{APP_ICONS, COPIED_HTML, COPIED_TEXT, SUNSET_PNG};
     use super::{ALERT, DIALOG, Gallery, Shown, line};
 
     /// The attention block asks this long after a click, time to switch to another app, and
@@ -2810,6 +2812,39 @@ mod pages {
             }
 
             ui.text(format_args!("On the app's icon: {}", self.unread), t.label());
+          }),
+
+          // The app's icon is the app's too: a real one keeps the choice and sets it as it starts.
+          "App icon" => Self::variants(ui, Shown::Alone, |ui| {
+            /// The icons over their names, the accent around the selected one.
+            struct Icons;
+
+            impl PickerStyle for Icons {
+              fn make_body(&self, ui: &mut Ui, mut c: PickerConfiguration) {
+                let t = ui.theme();
+                let b = c.segments(ui);
+                ui.row(Style::new().gap(8.0), |ui| {
+                  for (i, (_, icon)) in APP_ICONS.iter().enumerate() {
+                    let item = c.item_id(i);
+                    let edge = if c.selection() == Some(i) { t.accent() } else { [0.0; 4] };
+                    let bg = if ui.hovered(item) { t.hover() } else { [0.0; 4] };
+
+                    let card = Style::new().pad(8.0).gap(4.0).center().radius(12.0);
+                    ui.with_id(item).col(b.pointer(card.bg(bg).border(2.0, edge)), |ui| {
+                      ui.image(icon.side(128), Style::new().w(px(64.0)).h(px(64.0)));
+                      ui.text(c.label(i), t.body());
+                    });
+                  }
+                });
+              }
+            }
+
+            let names = [0, 1, 2].map(|i| Tag::new(i, APP_ICONS[i].0));
+            let picker = ui.picker_style(&Icons).a11y_label("App icon");
+            if picker.picker(&mut self.app_icon, &names).changed {
+              let icon = (self.app_icon > 0).then_some(APP_ICONS[self.app_icon].1);
+              self.on_main(move |main| main.set_icon(icon));
+            }
           }),
 
           // Posted from the main thread here; [notification::post] takes any thread's. Outside an
@@ -3808,6 +3843,8 @@ pub struct Gallery {
   pub proxy: Option<Proxy>,
   /// The app icon badge block's count, on the app's icon through [Gallery::proxy].
   pub unread: u32,
+  /// The app icon block's, of [APP_ICONS]: the app's own first.
+  pub app_icon: usize,
   /// The notification block's last answer.
   pub posted: String,
   /// The permissions block's: Accessibility, as the last Allow… found it.
@@ -3895,6 +3932,12 @@ pub const START: Date = Date::new(2026, 11, 27).unwrap();
 
 /// A sunset drawn for the photo block, 240 × 160.
 pub const SUNSET: &[u8] = include_bytes!("../tests/images/sunset.jpg");
+/// The app icon block's icons: the logo in its colours, the gallery's own first.
+pub const APP_ICONS: [(&str, Png); 3] = [
+  ("Iris", Png::new(MARK)),
+  ("Dawn", Png::new(include_bytes!("../docs/brand/mark-dawn.png"))),
+  ("Mint", Png::new(include_bytes!("../docs/brand/mark-mint.png"))),
+];
 /// The sunset as a PNG, 240 × 160, which the clipboard block copies with HTML and its plain text
 /// and the draggable block's image carries.
 pub const SUNSET_PNG: &[u8] = include_bytes!("../tests/images/sunset.png");
@@ -4017,6 +4060,7 @@ impl Default for Gallery {
       asked: None,
       proxy: None,
       unread: 0,
+      app_icon: 0,
       posted: "Nothing posted yet".into(),
       trusted: false,
       hotkeys: None,

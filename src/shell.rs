@@ -34,10 +34,10 @@ use crate::system::{self, Change};
 pub use crate::window::Anchor;
 #[cfg(doc)]
 use crate::window::WindowControl;
-use crate::window::{Control, WindowLevel, WindowState};
+use crate::window::{Control, ShownIcon, WindowIcon, WindowLevel, WindowState};
 use crate::{
-  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, defaults, frame_autosave,
-  paste, paths, runloop, t,
+  Alert, AlertAnswer, App, ColorScheme, Commands, Config, Error, Event, Png, defaults,
+  frame_autosave, paste, paths, runloop, t,
 };
 
 /// Runs the event loop with no window: `start` opens what the app needs (windows, a
@@ -91,7 +91,8 @@ pub(crate) type OnAlert = Box<dyn FnOnce(Option<usize>, bool)>;
 /// answer to a quit asked for with the press-twice guard's state.
 #[derive(Default)]
 struct Hooks {
-  windows: Vec<(u64, TypeId, Option<OnMain>)>,
+  /// Each window's id, its app's type, its close callback and its own icon ([Config::icon]).
+  windows: Vec<(u64, TypeId, Option<OnMain>, Option<WindowIcon>)>,
   reopen: Option<OnReopen>,
   open: Option<OnOpen>,
   opened: VecDeque<Vec<Opened>>,
@@ -104,6 +105,7 @@ struct Hooks {
   change: Option<OnChange>,
   changes: Option<VecDeque<Change>>,
   badge: Option<u32>,
+  icon: Option<Png>,
   /// The alerts with no window asked for ([Main::alert]), until the loop shows them, and whether
   /// one shows now.
   alerts: VecDeque<(Alert<usize>, OnAlert)>,
@@ -129,7 +131,7 @@ fn hooks<R>(f: impl FnOnce(&mut Hooks) -> R) -> R {
 /// The platform opened window `id`, running an app of type `ty`: kept where the platform keeps
 /// it, before the window can run app code.
 pub(crate) fn opened(id: u64, ty: TypeId) {
-  hooks(|h| h.windows.push((id, ty, None)));
+  hooks(|h| h.windows.push((id, ty, None, None)));
 }
 
 /// Window `id` is open.
@@ -525,6 +527,23 @@ fn set_badge(count: Option<u32>, apply: fn(Option<u32>)) {
   }
 }
 
+/// The app's icon as its windows show it ([Main::set_icon]): the tile at 256 px.
+fn app_icon(png: Png) -> WindowIcon {
+  WindowIcon::Png(Png::icon(png.file()))
+}
+
+/// [Main::set_icon] with the platform's `apply`, a fake in tests: called only with a change, with
+/// each window's icon from then on, its own with none of the app's.
+fn set_icon(icon: Option<Png>, apply: fn(Option<Png>, &[ShownIcon])) {
+  if hooks(|h| replace(&mut h.icon, icon)) == icon {
+    return;
+  }
+
+  let shown = icon.map(app_icon);
+  let windows: Vec<_> = hooks(|h| h.windows.iter().map(|w| (w.0, shown.or(w.3))).collect());
+  apply(icon, &windows);
+}
+
 /// The app ends: its quit hook runs (once), a paste's clipboard comes back ([crate::paste]), the
 /// settings are written ([crate::defaults]), then the platform's `close` closes each window.
 pub(crate) fn finish(close: impl Fn(u64)) {
@@ -568,8 +587,10 @@ impl Main {
     locale::provide(cfg.localizations);
     let (place, autosave) = frame_autosave::open(cfg);
     // Placed before it shows.
-    let hidden = Config { hidden: cfg.hidden || place.is_some(), ..*cfg };
+    let icon = hooks(|h| h.icon).map(app_icon).or(cfg.icon);
+    let hidden = Config { hidden: cfg.hidden || place.is_some(), icon, ..*cfg };
     let id = imp::open(&hidden, Box::new(app), TypeId::of::<A>());
+    hooks(|h| h.windows.iter_mut().filter(|w| w.0 == id).for_each(|w| w.3 = cfg.icon));
     if let Some(p) = place {
       imp::control(id, Control::Frame(p.at, p.size, p.zoomed, p.scale));
     }
@@ -655,6 +676,22 @@ impl Main {
   ///   extension shows nothing.
   pub fn set_badge(&mut self, count: Option<u32>) {
     set_badge(count, imp::set_badge);
+  }
+
+  /// The app's icon from now on, as AppKit's `NSApp.applicationIconImage`: one the user picks in
+  /// the settings, as Telegram offers; `None`, the app's own again. It lasts until the app ends, so
+  /// the app keeps the choice ([crate::Ui::app_storage]) and sets it as it starts. A square PNG as
+  /// the app's own is, 1024 px with macOS's margin: macOS shows it whole, the others its tile
+  /// ([Png::icon]). As each OS shows it:
+  ///
+  /// - macOS: the Dock, ⌘Tab, the app's alerts and its About. Finder shows the bundle's, as does
+  ///   the Dock once the app quits.
+  /// - Windows: the title bar and the taskbar button of each window, those opened later too, over
+  ///   its [Config::icon]. The Start menu and Explorer show the exe's.
+  /// - Linux: the same windows on X11. Wayland and the launcher show the `.desktop` entry's: an app
+  ///   that writes its own gives [crate::desktop::install] the same icon.
+  pub fn set_icon(&mut self, icon: Option<Png>) {
+    set_icon(icon, imp::set_icon);
   }
 
   /// The language of the app's strings from now on ([crate::t!]), as SwiftUI's
@@ -1060,7 +1097,9 @@ mod tests {
   /// hook runs once.
   #[test]
   fn windows_and_hooks_by_id() {
-    hooks(|h| h.windows.extend([(1, TypeId::of::<u8>(), None), (2, TypeId::of::<u16>(), None)]));
+    hooks(|h| {
+      h.windows.extend([(1, TypeId::of::<u8>(), None, None), (2, TypeId::of::<u16>(), None, None)])
+    });
     on_close(2, Box::new(|_| {}));
     on_close(3, Box::new(|_| {}));
     assert_eq!((windows(), type_of(2), type_of(3)), (vec![1, 2], Some(TypeId::of::<u16>()), None));
@@ -1072,7 +1111,7 @@ mod tests {
     let ran = Rc::new(Cell::new(0));
     let r = ran.clone();
     Main::here().on_quit(move |_| r.set(r.get() + 1));
-    hooks(|h| h.windows.push((4, TypeId::of::<u8>(), None)));
+    hooks(|h| h.windows.push((4, TypeId::of::<u8>(), None, None)));
     let closing = Rc::new(Cell::new(0));
     finish(|id| closing.set(id));
     finish(|_| {});
@@ -1281,7 +1320,9 @@ mod tests {
   }
 
   fn two_windows() {
-    hooks(|h| h.windows.extend([(1, TypeId::of::<u8>(), None), (2, TypeId::of::<u8>(), None)]));
+    hooks(|h| {
+      h.windows.extend([(1, TypeId::of::<u8>(), None, None), (2, TypeId::of::<u8>(), None, None)])
+    });
   }
 
   /// A change runs the hook, then each window; one delivered while the hook runs (a nested loop
@@ -1356,6 +1397,30 @@ mod tests {
 
     assert_eq!(SEEN.take(), ["Some(3)", "None", "Some(12)"]);
     assert_eq!(hooks(|h| h.badge), Some(12));
+    HOOKS.take();
+  }
+
+  /// The icon goes to the platform only as it changes, over each window's own, which is back with
+  /// none.
+  #[test]
+  fn the_icon_goes_over_the_windows_own() {
+    const OWN: WindowIcon = WindowIcon::Pixels(1, &[9; 4]);
+    let apply = |icon: Option<Png>, windows: &[ShownIcon]| {
+      let shown = windows.iter().map(|(id, icon)| match icon {
+        Some(WindowIcon::Png(png)) => format!("{id} {}", png.file()[0]),
+        Some(WindowIcon::Pixels(..)) => format!("{id} own"),
+        None => format!("{id} none"),
+      });
+      let shown = shown.collect::<Vec<_>>().join(", ");
+      seen(format!("{:?}: {shown}", icon.map(|p| p.file()[0])));
+    };
+    hooks(|h| h.windows = vec![(1, TypeId::of::<()>(), None, Some(OWN))]);
+    hooks(|h| h.windows.push((2, TypeId::of::<()>(), None, None)));
+    for icon in [None, Some(Png::new(&[1])), Some(Png::new(&[1])), Some(Png::new(&[2])), None] {
+      set_icon(icon, apply);
+    }
+
+    assert_eq!(SEEN.take(), ["Some(1): 1 1, 2 1", "Some(2): 1 2, 2 2", "None: 1 own, 2 none"]);
     HOOKS.take();
   }
 

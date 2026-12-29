@@ -4,13 +4,13 @@
 //! menu ([tray]), context menus ([menu]), global hotkeys ([hotkey]: an event tap with Carbon's
 //! hotkeys as the fallback), launch at login ([autostart]: SMAppService), notifications
 //! ([notification]), work from other threads on the main thread ([post()]), and the Dock
-//! ([Presence], its icon bouncing for attention, its badge); links and files opened ([open]),
-//! Accessibility, Secure Input and the microphone ([permissions]), secrets in the keychain
-//! ([keychain]), shortcuts posted to the app in focus ([post]), where the user types ([focus]) and
-//! with which input source ([input_source]), the pasteboard for a paste ([paste]), what an
-//! uninstall resets ([uninstall]), and a microphone's transport and the lid and their changes
-//! ([hardware]), with the session's sleep and lock ([session]), the network ([network]) and the
-//! displays ([displays]).
+//! ([Presence], its icon bouncing for attention, its badge and icon); links and files opened
+//! ([open]), Accessibility, Secure Input and the microphone ([permissions]), secrets in the
+//! keychain ([keychain]), shortcuts posted to the app in focus ([post]), where the user types
+//! ([focus]) and with which input source ([input_source]), the pasteboard for a paste ([paste]),
+//! what an uninstall resets ([uninstall]), and a microphone's transport and the lid and their
+//! changes ([hardware]), with the session's sleep and lock ([session]), the network ([network]) and
+//! the displays ([displays]).
 
 pub mod activity;
 pub mod autostart;
@@ -34,19 +34,25 @@ pub mod spell;
 pub mod tray;
 pub mod uninstall;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSRequestUserAttentionType};
+use objc2::rc::Retained;
+use objc2::{AllocAnyThread, MainThreadMarker};
+use objc2_app_kit::{
+  NSApplication, NSApplicationActivationPolicy, NSImage, NSRequestUserAttentionType,
+};
 use objc2_core_graphics::CGEventFlags;
-use objc2_foundation::{NSBundle, NSString};
+use objc2_foundation::{NSBundle, NSData, NSString};
 
 use crate::shell::{Presence, UserAttentionType};
-use crate::{Event, Modifiers};
+use crate::window::ShownIcon;
+use crate::{Event, Modifiers, Png};
 
 thread_local! {
   static PRESENCE: Cell<Presence> = const { Cell::new(Presence::Regular) };
+  /// The app's icon in place of the bundle's ([set_icon]).
+  static ICON: RefCell<Option<Retained<NSImage>>> = const { RefCell::new(None) };
 }
 
 pub fn set_presence(p: Presence) {
@@ -65,6 +71,12 @@ pub(super) fn sync_presence() {
   let ns_app = NSApplication::sharedApplication(super::mtm());
   if ns_app.activationPolicy() != policy {
     ns_app.setActivationPolicy(policy);
+    // The Dock makes the tile with the bundle's icon, a moment later: one taken away and made
+    // again at once loses an icon set in its first 0.3 s (macOS 27.2, 2026-12-29).
+    if regular && ICON.with_borrow(Option::is_some) {
+      post(Duration::ZERO, Box::new(show_icon));
+      post(Duration::from_secs(1), Box::new(show_icon));
+    }
   }
 }
 
@@ -93,6 +105,27 @@ pub fn set_badge(count: Option<u32>) {
   let label = count.map(|n| NSString::from_str(&n.to_string()));
   let tile = NSApplication::sharedApplication(super::mtm()).dockTile();
   tile.setBadgeLabel(label.as_deref());
+}
+
+/// The Dock's icon, the PNG whole as the Dock draws a bundle's, with its margin; `None`, the
+/// bundle's again. A window has none.
+pub fn set_icon(icon: Option<Png>, _: &[ShownIcon]) {
+  ICON.set(icon.map(|png| {
+    let data = NSData::with_bytes(png.file());
+    NSImage::initWithData(NSImage::alloc(), &data).expect("nimbo: the icon is not an image")
+  }));
+  show_icon();
+}
+
+/// The app's icon in place of the bundle's, for what AppKit draws with the bundle's.
+pub(super) fn icon() -> Option<Retained<NSImage>> {
+  ICON.with_borrow(Clone::clone)
+}
+
+fn show_icon() {
+  let ns_app = NSApplication::sharedApplication(super::mtm());
+  // SAFETY: an image, or none for the bundle's.
+  ICON.with_borrow(|i| unsafe { ns_app.setApplicationIconImage(i.as_deref()) });
 }
 
 /// The process runs from an app bundle with an identifier: what launch at login and notifications
